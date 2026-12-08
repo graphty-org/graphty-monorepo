@@ -1,7 +1,9 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { noteSlabOutline } from "./convexHit";
@@ -31,15 +33,24 @@ export function setLabelBox(mesh: Mesh, outline: readonly Point2[]): void {
 }
 
 /**
- * Give a mesh the label box another mesh has, if it has one: a batched row's anchor stands in for
- * its source mesh.
- * @param from - The mesh whose box is shared.
- * @param to - The mesh that takes it.
+ * A batched row's anchor (design/rendering/row-renderer.md 4.7): a scene node with no mesh of its own, which the row's
+ * labels hang from and are placed against as they would be against the mesh the batch draws the row from. A
+ * geometry-free mesh in its place cost about 7.5 KB of heap for every labeled row, about 750 MB at 100,000 labeled
+ * nodes (issue #10978).
  */
-export function shareLabelBox(from: Mesh, to: Mesh): void {
-    const box = LABEL_BOXES.get(from);
-    if (box !== undefined) {
-        LABEL_BOXES.set(to, box);
+export class LabelAnchor extends TransformNode {
+    /**
+     * An anchor for one row.
+     * @param name - Its name.
+     * @param scene - Its scene.
+     * @param box - The mesh the row is drawn from, whose box the labels are placed against.
+     */
+    constructor(
+        name: string,
+        scene: Scene,
+        readonly box: () => AbstractMesh,
+    ) {
+        super(name, scene);
     }
 }
 
@@ -98,6 +109,16 @@ class SlabBuilder {
      */
     build(name: string, scene?: Scene): Mesh {
         const mesh = new Mesh(name, scene);
+        this.data().applyToMesh(mesh);
+
+        return mesh;
+    }
+
+    /**
+     * The built geometry, for a mesh of its own or one rebuilt in place.
+     * @returns Positions, indices, normals and texture coordinates.
+     */
+    data(): VertexData {
         const data = new VertexData();
         const normals: number[] = [];
 
@@ -106,9 +127,8 @@ class SlabBuilder {
         data.indices = this.indices;
         data.normals = normals;
         data.uvs = this.planarUvs();
-        data.applyToMesh(mesh);
 
-        return mesh;
+        return data;
     }
 
     /**
@@ -206,39 +226,62 @@ export function bodilessSlab(name: string, outline: readonly Point2[], depth: nu
  * @param pieces - The ring's pieces, from `borderRing`.
  * @param depth - How deep each piece is along z.
  * @param scene - The scene it belongs to.
+ * @param walls - False for a plate always turned to the camera (a shadow, underlay or overlay): its walls are seen
+ * edge-on, and an edge-on triangle's depth is so badly conditioned that a sliver of one wins the depth test through
+ * an opaque fill in front of it (issue #10704).
  * @returns The mesh.
  */
-export function ringSlab(name: string, pieces: readonly RingPiece[], depth: number, scene?: Scene): Mesh {
+export function ringSlab(name: string, pieces: readonly RingPiece[], depth: number, scene?: Scene, walls = true): Mesh {
+    return ringBuilder(pieces, depth, walls).build(name, scene);
+}
+
+/**
+ * A node border's geometry as {@link ringSlab} builds it, for a ring rebuilt in place.
+ * @param pieces - The ring's pieces, from `borderRing`.
+ * @param depth - How deep each piece is along z, centered on z = 0.
+ * @param walls - False for a plate without side walls ({@link ringSlab}).
+ * @returns The geometry.
+ */
+export function ringVertexData(pieces: readonly RingPiece[], depth: number, walls = true): VertexData {
+    return ringBuilder(pieces, depth, walls).data();
+}
+
+function ringBuilder(pieces: readonly RingPiece[], depth: number, walls: boolean): SlabBuilder {
     const slab = new SlabBuilder(-depth / 2, depth / 2);
 
     for (const piece of pieces) {
-        addRingPiece(slab, piece);
+        addRingPiece(slab, piece, walls);
     }
 
-    return slab.build(name, scene);
+    return slab;
 }
 
 /**
  * One ring piece's faces and walls.
  * @param slab - The slab being built.
  * @param piece - The piece.
+ * @param walls - Whether to wall it.
  */
-function addRingPiece(slab: SlabBuilder, piece: RingPiece): void {
+function addRingPiece(slab: SlabBuilder, piece: RingPiece, walls: boolean): void {
     const { inner, outer, closed } = piece;
     const steps = closed ? inner.length : inner.length - 1;
 
     for (let i = 0; i < steps; i++) {
         const j = (i + 1) % inner.length;
         slab.face(inner[i], outer[i], outer[j]);
-        slab.wall(outer[i], outer[j]);
+        if (walls) {
+            slab.wall(outer[i], outer[j]);
+        }
         // a corner cut square (`mitredEdges`) is the outline's one point twice: no second triangle, no inner wall
         if (inner[i][0] !== inner[j][0] || inner[i][1] !== inner[j][1]) {
             slab.face(inner[i], outer[j], inner[j]);
-            slab.wall(inner[j], inner[i]);
+            if (walls) {
+                slab.wall(inner[j], inner[i]);
+            }
         }
     }
 
-    if (!closed) {
+    if (!closed && walls) {
         slab.wall(inner[0], outer[0]);
         slab.wall(outer.at(-1) ?? outer[0], inner.at(-1) ?? inner[0]);
     }
@@ -321,16 +364,29 @@ function isIdentity(cx: number, cy: number, cz: number, sx: number, sy: number, 
 }
 
 /**
- * The outline a built mesh shows a camera looking along z: the convex hull of its vertices.
+ * The points whose convex hull is the outline a built mesh shows a camera.
  * @param mesh - The mesh.
+ * @param view - What turns the mesh's units into the camera's (right, up, forward), its move ignored; absent, a
+ *     camera looking along z.
+ * @param at - Where the mesh's middle is in the camera's view (right, up, forward), in the mesh's own units, for a camera
+ *     with perspective: each point is then where the camera sees it on the plane through the middle, square to its view,
+ *     less the middle. Absent, a camera without perspective.
  * @returns Its vertices projected onto the plane, for `convexHull`.
  */
-export function projectedVertices(mesh: Mesh): Point2[] {
+export function projectedVertices(mesh: Mesh, view?: Matrix, at?: Vector3): Point2[] {
     const positions = mesh.getVerticesData(VertexBuffer.PositionKind) ?? [];
     const points: Point2[] = [];
+    // a row vector times the view: right is its first column, up its second, forward its third
+    const m = view?.m ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+    const [cx, cy, cz] = at === undefined ? [0, 0, Infinity] : [at.x, at.y, at.z];
 
     for (let i = 0; i < positions.length; i += 3) {
-        points.push([positions[i], positions[i + 1]]);
+        const [x, y, z] = [positions[i], positions[i + 1], positions[i + 2]];
+        const near = Number.isFinite(cz) ? cz / (cz + x * m[2] + y * m[6] + z * m[10]) : 1;
+        points.push([
+            (cx + x * m[0] + y * m[4] + z * m[8]) * near - cx,
+            (cy + x * m[1] + y * m[5] + z * m[9]) * near - cy,
+        ]);
     }
 
     return points;

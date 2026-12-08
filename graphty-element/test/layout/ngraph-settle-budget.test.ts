@@ -88,10 +88,11 @@ async function dataset(name: string): Promise<TestGraph> {
  * Step a seeded ngraph layout until it says it is at rest.
  * @param graph - what to lay out
  * @param dim - 2 or 3 dimensions
+ * @param config - more engine options
  * @returns the steps it took
  */
-function stepsToSettle(graph: TestGraph, dim: 2 | 3): number {
-    const simulation = new NGraphEngine({ seed: 1, dim });
+function stepsToSettle(graph: TestGraph, dim: 2 | 3, config: object = {}): number {
+    const simulation = new NGraphEngine({ seed: 1, dim, ...config });
     layoutEngineInternals.addNodes(simulation, graph.nodes);
     layoutEngineInternals.addEdges(simulation, graph.edges);
     let steps = 0;
@@ -125,17 +126,27 @@ describe("the ngraph layout's steps to settle", () => {
  * graph is so stiff that the configured time step overshoots. A simulation that stalls swinging in
  * place now shortens its time step; one still coming to rest never does, so the other samples
  * settle at the very step they did before the fix (measured 2026-11-14, seed 1).
+ *
+ * The exact counts were measured again on 2026-11-21, seed 1, when the start box grew with the node
+ * count (issue #9280): 701, 146, 168, 202, 188 and 300 steps before, in the order below.
+ *
+ * Issue #7919: political-blogs in 3D also ran to the cap, though its stall was not read as one. Its
+ * largest component kept its shape from about step 400 while the whole of it slid on, so its nodes
+ * looked as if they were traveling. A stall now leaves out what every node moved together.
  */
 describe("the ngraph layout on graph-samples datasets", () => {
     const cases: { name: string; dim: 2 | 3; steps: number; exact: boolean }[] = [
         // Before the fix both hit the 1,000-step cap; 313 and 202 with it, given 10% here.
         { name: "knuth-miles", dim: 3, steps: 313, exact: false },
         { name: "knuth-miles", dim: 2, steps: 202, exact: false },
-        { name: "football", dim: 3, steps: 146, exact: true },
-        { name: "football", dim: 2, steps: 168, exact: true },
-        { name: "political-books", dim: 2, steps: 202, exact: true },
-        { name: "dolphins", dim: 2, steps: 188, exact: true },
-        { name: "yeast-perturbation", dim: 2, steps: 300, exact: true },
+        // Before #7919's fix it hit the 1,000-step cap; 612 with it, given 10% here.
+        { name: "political-blogs", dim: 3, steps: 612, exact: false },
+        { name: "political-blogs", dim: 2, steps: 504, exact: true },
+        { name: "football", dim: 3, steps: 152, exact: true },
+        { name: "football", dim: 2, steps: 193, exact: true },
+        { name: "political-books", dim: 2, steps: 205, exact: true },
+        { name: "dolphins", dim: 2, steps: 152, exact: true },
+        { name: "yeast-perturbation", dim: 2, steps: 330, exact: true },
     ];
 
     for (const { name, dim, steps: expected, exact } of cases) {
@@ -148,4 +159,17 @@ describe("the ngraph layout on graph-samples datasets", () => {
             }
         });
     }
+});
+
+/**
+ * Issue #10577: `coolingIterations` shortens the time step to a thousandth of `timeStep` over that many steps, so a
+ * time step ten times ngraph's still comes to rest instead of swinging at it until the 1,000-step cap.
+ */
+describe("the ngraph layout's coolingIterations", () => {
+    it("lets Les Miserables settle at ten times the time step, within the cooling and well before the cap", () => {
+        const hot = stepsToSettle(miserables(), 2, { timeStep: 5 });
+        const cooled = stepsToSettle(miserables(), 2, { timeStep: 5, coolingIterations: 200 });
+        assert.isAtMost(cooled, 200, `cooled: settled in ${cooled} steps`);
+        assert.isBelow(cooled, hot, `${cooled} steps cooled against ${hot} without (67 and 544 on 2026-11-29)`);
+    });
 });

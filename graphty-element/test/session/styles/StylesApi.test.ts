@@ -20,7 +20,6 @@ import {
     type ChannelExplanation,
     type CompiledLayer,
     createStylesApi,
-    type ElementLayerSpec,
     type EncodingRun,
     type EncodingSource,
     type EncodingSpec,
@@ -52,6 +51,7 @@ import {
     type ValidationResult,
 } from "../../../src/session/styles/index";
 import type { SelectorSource } from "../../../src/session/styles/predicate";
+import type { RowSpec } from "../../../src/session/styles/rows";
 import { createScaleRegistry, type ScaleRegistry } from "../../../src/session/styles/scales";
 import { DEFAULT_HIGHLIGHT } from "../../../src/session/styles/StylesApi";
 import { takeCaughtErrors } from "../../helpers/caught-errors";
@@ -97,10 +97,9 @@ const DIRECTORY: PathDirectory = {
 };
 
 /** The element's own layer, which every harness seeds at the bottom. */
-const ELEMENT_BASE: ElementLayerSpec = {
+const ELEMENT_BASE: RowSpec = {
     name: "Default",
-    source: { by: "element", reason: "default" },
-    kind: "base",
+    target: "node",
     selector: { match: "everything" },
     set: { "node.color": "#333333" },
 };
@@ -307,7 +306,7 @@ function makeStyles(extra: Partial<StylesSources> = {}): Harness {
     const scales = createScaleRegistry();
     const sources: StylesSources = {
         elements: ELEMENTS,
-        base: [ELEMENT_BASE],
+        base: ELEMENT_BASE,
         paths: DIRECTORY,
         repaint,
         runs: RUN_SOURCE,
@@ -334,6 +333,14 @@ function makeStyles(extra: Partial<StylesSources> = {}): Harness {
 /** The names in the stack, bottom first. */
 function namesOf(styles: StylesApi): string[] {
     return styles.list().map((layer) => layer.name);
+}
+
+/** The names of the layers a run made, bottom first. */
+function runLayerNames(styles: StylesApi): string[] {
+    return styles
+        .list()
+        .filter((layer) => layer.source.by === "run")
+        .map((layer) => layer.name);
 }
 
 /** The code a rejected run rejected with, or what it did instead. */
@@ -394,13 +401,12 @@ function codesOf(result: ValidationResult): string[] {
 }
 
 describe("the stack a session holds", () => {
-    it("seeds the element's own layers at the bottom and locks them", () => {
+    it("seeds the default look at the bottom as an ordinary layer", () => {
         const { styles } = makeStyles();
         const [base] = styles.list();
 
         assert.deepStrictEqual(namesOf(styles), ["Default"]);
-        assert.isTrue(base?.locked);
-        assert.deepStrictEqual(base?.source, { by: "element", reason: "default" });
+        assert.deepStrictEqual(base?.source, { by: "user" });
     });
 
     it("puts a new layer on top, because index 0 is the bottom", async () => {
@@ -583,14 +589,14 @@ describe("the stack moves at once, and the picture follows it", () => {
         assert.lengthOf(harness.changes, told, "a failed pass is not told as a painted change");
     });
 
-    it("resolves with the edit applied when it is cancelled after the call", async () => {
+    it("resolves with the edit applied when it is canceled after the call", async () => {
         const harness = makeStyles();
         let release = (): void => undefined;
         harness.gate = new Promise<void>((resolve) => {
             release = resolve;
         });
 
-        const run = harness.styles.add(layerSpec("Cancelled"));
+        const run = harness.styles.add(layerSpec("Canceled"));
 
         await flush();
         run.cancel("a newer edit replaced this one");
@@ -598,8 +604,8 @@ describe("the stack moves at once, and the picture follows it", () => {
 
         const layer = await run;
 
-        assert.strictEqual(layer.name, "Cancelled");
-        assert.deepStrictEqual(namesOf(harness.styles), ["Default", "Cancelled"]);
+        assert.strictEqual(layer.name, "Canceled");
+        assert.deepStrictEqual(namesOf(harness.styles), ["Default", "Canceled"]);
     });
 
     it("writes nothing when its signal is already aborted", async () => {
@@ -720,47 +726,28 @@ describe("what the repaint is handed", () => {
     });
 });
 
-describe("a layer the element owns", () => {
-    it("refuses to be removed, changed or moved", async () => {
+describe("the default look, an ordinary layer (no layer is special)", () => {
+    it("is removed, changed and moved like any layer", async () => {
         const { styles } = makeStyles();
+        await styles.add(layerSpec("Mine"));
         const [base] = styles.list();
         const id = base?.id ?? "";
 
-        assert.strictEqual(await codeOfRejection(styles.remove(id)), "E_PROTECTED");
-        assert.strictEqual(await codeOfRejection(styles.update(id, { name: "Mine now" })), "E_PROTECTED");
-        assert.strictEqual(await codeOfRejection(styles.move(id, null)), "E_PROTECTED");
-        assert.deepStrictEqual(namesOf(styles), ["Default"]);
+        await styles.update(id, { name: "Mine now" });
+        await styles.move(id, null);
+        assert.deepStrictEqual(namesOf(styles), ["Mine", "Mine now"]);
+        await styles.remove(id);
+        assert.deepStrictEqual(namesOf(styles), ["Mine"]);
     });
 
-    it("cannot be minted through add", async () => {
-        const { styles } = makeStyles();
-
-        const code = await codeOfRejection(
-            styles.add(layerSpec("Pretender", { source: { by: "element", reason: "selection" } })),
-        );
-
-        assert.strictEqual(code, "E_PROTECTED");
-        assert.deepStrictEqual(namesOf(styles), ["Default"]);
-    });
-
-    it("is never swept, whatever the predicate says", async () => {
+    it("is swept like any layer the predicate names", async () => {
         const { styles } = makeStyles();
         await styles.add(layerSpec("Mine"));
 
         const removed = await styles.removeBySource(() => true);
 
-        assert.strictEqual(removed.length, 1);
-        assert.deepStrictEqual(namesOf(styles), ["Default"]);
-    });
-
-    it("is told apart by its source rather than by its name", async () => {
-        const { styles } = makeStyles();
-        await styles.add(layerSpec("Default"));
-
-        const locked = styles.list().filter((layer) => layer.locked);
-
-        assert.strictEqual(locked.length, 1);
-        assert.deepStrictEqual(locked[0]?.source, { by: "element", reason: "default" });
+        assert.strictEqual(removed.length, 2);
+        assert.deepStrictEqual(namesOf(styles), []);
     });
 });
 
@@ -1044,6 +1031,17 @@ describe("encode(), the one path an analysis layer takes", () => {
         assert.strictEqual(rebound !== undefined && "by" in rebound ? rebound.palette : null, "inferno");
     });
 
+    it("replaces its own layer whatever kind it carries, as a migrated file opens it", async () => {
+        const { styles } = makeStyles();
+        const first = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
+        await styles.update(first.id, { kind: "custom" });
+
+        const second = await styles.encode({ run: "betweenness", channel: "node.color", name: "By betweenness" });
+
+        assert.strictEqual(second.id, first.id);
+        assert.deepStrictEqual(runLayerNames(styles), ["By betweenness"]);
+    });
+
     it("refuses a palette nothing registered, at the call rather than at the repaint", async () => {
         // The palette used to be written onto the layer unchecked, so a misspelling became a
         // layer that painted nothing one frame later, with the failure arriving somewhere a
@@ -1056,24 +1054,6 @@ describe("encode(), the one path an analysis layer takes", () => {
 
         assert.strictEqual(code, "E_UNKNOWN_PALETTE");
         assert.deepStrictEqual(namesOf(styles), ["Default"], "and nothing was added");
-    });
-
-    it("takes over the layer the element derived, and the layer stops being the element's", async () => {
-        const derived: ElementLayerSpec = {
-            name: "Betweenness",
-            source: { by: "element", reason: "default" },
-            kind: "encoding",
-            selector: { match: "has", path: "results.betweenness.value" },
-            encode: { "node.color": { by: "results.betweenness.value", palette: "viridis" } },
-        };
-        const { styles } = makeStyles({ base: [ELEMENT_BASE, derived] });
-        const before = styles.list()[1];
-
-        const taken = await styles.encode({ run: "betweenness", channel: "node.color", name: "Betweenness" });
-
-        assert.strictEqual(taken.id, before?.id);
-        assert.strictEqual(styles.list().length, 2);
-        assert.isFalse(taken.locked);
     });
 
     it("leaves a layer somebody wrote by hand alone, and stacks above it", async () => {
@@ -1238,7 +1218,7 @@ describe("highlight(), which is exclusive", () => {
 
         assert.throws(() => {
             styles.setHighlightColor("not a colour");
-        }, /not a colour a layer accepts/);
+        }, /not a color a layer accepts/);
     });
 
     it("draws a highlighted edge wider than a default edge, so a route reads as a route", async () => {
@@ -1274,6 +1254,27 @@ describe("highlight(), which is exclusive", () => {
         assert.deepStrictEqual(namesOf(styles), ["Default", "Mine", "Influencers"]);
         assert.isUndefined(styles.get(route[0]?.id ?? ""));
         assert.strictEqual(styles.get(chosen[0]?.id ?? "")?.kind, "highlight");
+    });
+
+    it("replaces a highlight whatever kind it carries, as a migrated file opens it", async () => {
+        const { styles } = makeStyles();
+        const first = await styles.highlight({ run: "route" });
+        await styles.update(first[0]?.id ?? "", { kind: "custom" });
+
+        const again = await styles.highlight({ run: "route" });
+
+        assert.strictEqual(styles.list().filter((layer) => layer.source.by === "run").length, again.length);
+        assert.isUndefined(styles.get(first[0]?.id ?? ""));
+        assert.isTrue(styles.list().every((layer) => layer.source.by !== "run" || layer.source.exclusive === true));
+    });
+
+    it("keeps a mark when a highlight lands, and a highlight when a mark lands", async () => {
+        const { styles } = makeStyles();
+        await styles.mark({ run: "route", set: { "node.color": "#00ff00" }, name: "Marked" });
+        await styles.highlight({ run: "influencers" });
+        await styles.mark({ run: "route", set: { "node.color": "#0000ff" }, name: "Marked" });
+
+        assert.deepStrictEqual(runLayerNames(styles), ["Influencers", "Marked"]);
     });
 
     it("refuses a run that measured every element, and names the verb that paints one", async () => {
@@ -1417,17 +1418,12 @@ describe("the legend, and why one element looks the way it does", () => {
         });
     });
 
-    it("says why the element's own layer cannot be edited as a code and its values", () => {
+    it("says the default look's value is editable, as any layer's is", () => {
         const { styles } = makeStyles();
-        const base = styles.list()[0];
 
-        const colour = styles.explain({ node: "n1" }).channels.find((entry) => entry.channel === "node.color");
+        const color = styles.explain({ node: "n1" }).channels.find((entry) => entry.channel === "node.color");
 
-        assert.isFalse(colour?.editable);
-        assert.deepStrictEqual(colour?.fact, {
-            code: "layer.locked",
-            params: { layerId: base?.id ?? "", name: "Default" },
-        });
+        assert.isTrue(color?.editable);
     });
 
     it("gives an editable channel no fact", async () => {
@@ -1494,13 +1490,6 @@ describe("resolveToStatic, which makes a rule editable by ending it", () => {
 
         assert.strictEqual(await codeOfRejection(styles.resolveToStatic(added.id, "node.color")), "E_BAD_COMMAND");
     });
-
-    it("refuses a layer the element owns", async () => {
-        const { styles } = makeStyles();
-        const base = styles.list()[0];
-
-        assert.strictEqual(await codeOfRejection(styles.resolveToStatic(base?.id ?? "", "node.color")), "E_PROTECTED");
-    });
 });
 
 /** A document with one layer this session can answer and one it cannot. */
@@ -1530,16 +1519,17 @@ const DOCUMENT: StyleDocument = {
 };
 
 describe("a style document, out and back in", () => {
-    it("carries the layers somebody chose, and not the element's own", async () => {
+    it("carries every layer, the default look included, and says so", async () => {
         const { styles } = makeStyles();
         await styles.add(layerSpec("Mine"));
 
         const document = styles.toDocument();
 
         assert.strictEqual(document.version, 1);
+        assert.isTrue(document.defaultLookInLayers);
         assert.deepStrictEqual(
             document.layers.map((layer) => layer.name),
-            ["Mine"],
+            ["Default", "Mine"],
         );
     });
 
@@ -1550,8 +1540,9 @@ describe("a style document, out and back in", () => {
 
         const report = await styles.applyTemplate(source.toDocument());
 
+        // The document's base look takes the place of this stack's: one floor, at the bottom.
         assert.deepStrictEqual(namesOf(styles), ["Default", "Mine"]);
-        assert.strictEqual(report.applied.length, 1);
+        assert.strictEqual(report.applied.length, 2);
         assert.deepStrictEqual(report.unbound, []);
     });
 
@@ -1589,6 +1580,26 @@ describe("a style document, out and back in", () => {
         assert.isTrue(styles.get(applied[0] ?? "")?.enabled);
     });
 
+    it("keeps a layer on every element enabled when only its encodings wait (issue #11011)", async () => {
+        const { styles } = makeStyles();
+
+        const report = await styles.applyTemplate({
+            version: 1,
+            layers: [
+                {
+                    name: "Wide",
+                    target: "edge",
+                    selector: { match: "everything" },
+                    set: { "edge.width": 12 },
+                    encode: { "edge.label": { by: "data.shared_chapters", scale: "passthrough" } },
+                },
+            ],
+        });
+
+        assert.deepStrictEqual(report.unbound, []);
+        assert.isTrue(styles.get(report.applied[0] ?? "")?.enabled);
+    });
+
     it("files a layer that named no source under the template it arrived in", async () => {
         const { styles } = makeStyles();
 
@@ -1617,26 +1628,6 @@ describe("a style document, out and back in", () => {
 
         assert.strictEqual(code, "E_BAD_LAYER");
         assert.deepStrictEqual(namesOf(styles), ["Default"]);
-    });
-
-    it("refuses a document claiming to carry the element's own layers", async () => {
-        const { styles } = makeStyles();
-
-        const code = await codeOfRejection(
-            styles.applyTemplate({
-                version: 1,
-                layers: [
-                    {
-                        name: "Pretender",
-                        source: { by: "element", reason: "default" },
-                        selector: { match: "everything" },
-                        set: { "node.color": "#ffffff" },
-                    },
-                ],
-            }),
-        );
-
-        assert.strictEqual(code, "E_PROTECTED");
     });
 
     it("applies a document naming a palette this page never registered when the document carries it", async () => {

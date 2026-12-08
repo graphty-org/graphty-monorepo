@@ -12,6 +12,7 @@ import { algorithmByKey } from "../../src/catalog/algorithms";
 import type { ReadableValue, RuleTree } from "../../src/catalog/types";
 import { exportSession } from "../../src/data/export";
 import { createGraphSession, type GraphSession } from "../../src/session";
+import { describeRunCounters } from "../../src/session/readable";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
 import { lesMiserables } from "../helpers/les-miserables";
@@ -108,6 +109,106 @@ function entry(values: readonly ReadableValue[], suffix: string): ReadableValue 
 }
 
 describe("session.data.readableValues()", () => {
+    // Issue #10557: describing a run's columns reads every element's record, about 50-90 ms at 50,000 nodes, and the
+    // graphty app's Style panel asked for the list several times a render. A finished run is described once.
+    it("describes each finished run's columns once, however often the list is read", async () => {
+        const session = await lesMisAfterRuns();
+        const first = session.data.readableValues();
+        const { described } = describeRunCounters;
+        for (let read = 0; read < 5; read++) {
+            assert.deepEqual(session.data.readableValues(), first, "the same list each time");
+        }
+        assert.strictEqual(describeRunCounters.described - described, 0, "run descriptions after the first read");
+
+        // a new node changes what the runs' columns cover: they are described again
+        await session.data.addNodes([{ id: "newcomer", name: "newcomer" }]);
+        const after = session.data.readableValues();
+        assert.strictEqual(describeRunCounters.described - described, 2, "both runs described again for the new node");
+        assert.isBelow(entry(after, ".value").completeness ?? 1, 1, "the newcomer has no Connections value");
+    });
+
+    // Issue #11798: describing a run's columns built a record of every field for each element, most of the 23 ms
+    // the first read after a run cost at 50,000 nodes. Each field is read straight from its column.
+    it("describes a run's columns without building an element's record, as its records describe them", async () => {
+        const session = await lesMisAfterRuns();
+        const records = { built: 0 };
+        for (const run of session.runs.list()) {
+            const { result } = run;
+            assert.isDefined(result);
+            const node = result.node.bind(result);
+            Object.defineProperty(result, "node", {
+                value: (id: Parameters<typeof node>[0]) => {
+                    records.built++;
+                    return node(id);
+                },
+            });
+        }
+        const values = session.data.readableValues();
+        assert.strictEqual(records.built, 0, "records built to describe the runs");
+
+        // The same facts the records give, field by field.
+        const ids = session.data.nodes().map((node) => node.id);
+        for (const run of session.runs.list()) {
+            for (const field of (run.result?.fields ?? []).filter(
+                // The graph is undirected: a field read only on a directed one is not listed.
+                (each) => each.kind === "node" && each.type !== "table" && each.directedOnly !== true,
+            )) {
+                const column = values.find((value) => value.end === undefined && value.path === field.path);
+                assert.isDefined(column, field.path);
+                const read = ids.map((id) => run.result?.node(id)?.[field.name]);
+                const present = read.filter((value) => value !== undefined);
+                assert.strictEqual(column.completeness, present.length / ids.length, `${field.path} completeness`);
+                if (column.kind === "number") {
+                    const numbers = present.map(Number);
+                    assert.deepEqual(
+                        column.range,
+                        { min: Math.min(...numbers), max: Math.max(...numbers) },
+                        `${field.path} range`,
+                    );
+                }
+                if (column.valueCount !== undefined) {
+                    assert.strictEqual(column.valueCount, new Set(present).size, `${field.path} distinct values`);
+                }
+            }
+        }
+    });
+
+    // Issue #11770: the list was laid out again on every read, about 30 ms at 50,000 nodes.
+    it("hands back the same list while nothing it describes moves, and a new one when it does", async () => {
+        const session = await lesMisAfterRuns();
+        const first = session.data.readableValues();
+        assert.strictEqual(session.data.readableValues(), first, "kept while nothing moved");
+
+        // A layer that reads a value moves who reads it.
+        const degree = entry(first, ".value");
+        await session.styles.add({
+            name: "Sized",
+            target: "node",
+            selector: { match: "has", path: degree.path },
+            encode: { "node.size": { by: degree.path } },
+        });
+        await session.styles.settled();
+        const read = session.data.readableValues();
+        assert.notStrictEqual(read, first, "a new reader");
+        assert.isDefined(entry(read, ".value").usedBy);
+        assert.strictEqual(session.data.readableValues(), read, "kept again");
+
+        // A re-run publishes a new result under the same run id.
+        const degreeRun = session.runs.list().find((run) => run.algorithm === "degree");
+        assert.isDefined(degreeRun);
+        const { described } = describeRunCounters;
+        await degreeRun.rerun();
+        const rerun = session.data.readableValues();
+        assert.notStrictEqual(rerun, read, "a new result");
+        assert.strictEqual(describeRunCounters.described - described, 1, "the new result is described");
+
+        // A data edit moves the columns.
+        await session.data.addNodes([{ id: "newcomer", name: "newcomer" }]);
+        const edited = session.data.readableValues();
+        assert.notStrictEqual(edited, rerun, "the data moved");
+        assert.isBelow(entry(edited, ".value").completeness ?? 1, 1, "the newcomer has no Connections value");
+    });
+
     it("lists the data columns and the run results with their path, kind and facts", async () => {
         const session = await lesMisAfterRuns();
         const values = session.data.readableValues();

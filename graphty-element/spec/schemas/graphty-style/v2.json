@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://graphty.app/schema/documents/graphty-style/v2.json",
     "title": "graphty style section, version 2",
-    "description": "Style layers, palettes, shaders as source text, the style tree, value labels and the assets the layers draw. Reusable: names no element.",
+    "description": "Style layers, palettes, shaders as source text, the style tree, value labels, the assets the layers draw and the palettes a person saved. Reusable: names no element.",
     "type": "object",
     "allOf": [
         {
@@ -134,10 +134,34 @@
                 ]
             }
         },
+        "defaultLookInLayers": {
+            "const": true,
+            "description": "The layers are the project's whole look, its default look (the Everything row) included or deleted by the reader. Absent in a file written before the default look was a saved row: opening it as a project adds the default look beneath its layers."
+        },
         "palettes": {
             "type": "array",
             "items": {
                 "$ref": "https://graphty.app/schema/documents/common/v2.json#/$defs/palette"
+            }
+        },
+        "labelLooks": {
+            "description": "Optional (spec 4.2 rule 6): every label look a layer names, built-ins included, as the writing build drew it. A layer's look resolves here before the reader's own catalog.",
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "plainName": {
+                        "type": "string"
+                    },
+                    "style": {
+                        "type": "object"
+                    }
+                },
+                "required": ["id", "style"]
             }
         },
         "shaders": {
@@ -187,6 +211,34 @@
             "type": "array",
             "items": {
                 "$ref": "https://graphty.app/schema/documents/common/v2.json#/$defs/asset"
+            }
+        },
+        "savedPalettes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "name": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "kind": {
+                        "enum": ["sequential", "diverging", "categorical"]
+                    },
+                    "colors": {
+                        "type": "array",
+                        "minItems": 2,
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "required": ["id", "name", "colors"],
+                "unevaluatedProperties": false
             }
         }
     },

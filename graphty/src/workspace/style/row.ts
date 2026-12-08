@@ -339,7 +339,7 @@ export async function writeLine(
     const home = scope ?? fresh?.selector;
     const own = [...layers]
         .reverse()
-        .find((layer) => !layer.locked && (!everything || home === undefined || sameSelector(layer.selector, home)));
+        .find((layer) => !everything || home === undefined || sameSelector(layer.selector, home));
     // A literal that combines with what lies beneath is an encoding of the value; a plain one is set.
     const combined = "value" in write && write.combine !== undefined && write.combine !== "replace";
     const literal = "value" in write && !combined ? { [channel]: write.value } : undefined;
@@ -396,10 +396,7 @@ function encodeOf(
  */
 function othersWriting(layers: readonly Layer[], own: Layer | undefined, channel: EncodeKey): Layer[] {
     return layers.filter(
-        (layer) =>
-            !layer.locked &&
-            layer !== own &&
-            (setOf(layer, channel) !== undefined || layer.encode?.[channel] !== undefined),
+        (layer) => layer !== own && (setOf(layer, channel) !== undefined || layer.encode?.[channel] !== undefined),
     );
 }
 
@@ -911,7 +908,7 @@ export function startFor(
             return beneath;
         }
     }
-    const selector = ctx.layers.find((layer) => !layer.locked)?.selector ?? ctx.fresh?.selector;
+    const selector = ctx.layers[0]?.selector ?? ctx.fresh?.selector;
     return startingValue(descriptor, ctx.session, selector);
 }
 
@@ -1084,4 +1081,70 @@ export function layersBinding(
     // Each layer's own value is its row's entry: nothing is kept between openings.
     const map = Object.fromEntries(prefill.map((each) => [each.id, each.value]));
     return { ...binding, map: map as LayerBinding["map"] };
+}
+
+/** The binding the popover holds while it is open: by Layer, or by a value of the data. */
+export type Held =
+    | { readonly kind: "layers"; readonly binding: LayerBinding }
+    | { readonly kind: "data"; readonly binding: DataBinding };
+
+/** Each layer's value when the popover opened by Layer. */
+export type Prefill = readonly { readonly id: LayerId; readonly value: ChannelValue }[];
+
+/**
+ * An open popover, kept in the workspace store so a reload opens it again as the reader left it.
+ */
+export interface KeptBulk {
+    /** The binding it holds. */
+    readonly held: Held;
+    /** By Layer: each layer's value when it opened, since each change is written at once. */
+    readonly opened?: Prefill;
+    /** The reader changed something in it: closing it writes, never cancels. */
+    readonly changed?: true;
+}
+
+/**
+ * What the popover holds when it opens.
+ * @param session - the element's session
+ * @param descriptor - the property
+ * @param count - how many layers a write reaches
+ * @param pick - what it reads: Layer, or a value of the data
+ * @param prefill - by Layer: each layer's value now
+ * @returns the binding, or null when the value cannot be read
+ */
+export function bulkHeld(
+    session: GraphSession,
+    descriptor: ChannelDescriptor,
+    count: number,
+    pick: DataChoice | "layer",
+    prefill: Prefill | undefined,
+): Held | null {
+    if (pick === "layer") {
+        return { kind: "layers", binding: layersBinding(session, descriptor, prefill, count) };
+    }
+    const proposal = propose(session, pick, descriptor.channel);
+    return proposal.ok ? { kind: "data", binding: proposal.binding } : null;
+}
+
+/**
+ * The popover as it opens: what it reads first, held on each layer's value now.
+ * @param session - the element's session
+ * @param descriptor - the property
+ * @param count - how many layers a write reaches
+ * @param start - what it reads first: Layer, or a value of the data
+ * @param prefill - by Layer: each layer's value now
+ * @returns what to keep, or undefined when the value cannot be read
+ */
+export function bulkOpened(
+    session: GraphSession,
+    descriptor: ChannelDescriptor,
+    count: number,
+    start: DataChoice | "layer",
+    prefill: Prefill | undefined,
+): KeptBulk | undefined {
+    const held = bulkHeld(session, descriptor, count, start, prefill);
+    if (held === null) {
+        return undefined;
+    }
+    return start === "layer" && prefill !== undefined ? { held, opened: prefill } : { held };
 }

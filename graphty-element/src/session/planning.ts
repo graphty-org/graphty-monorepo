@@ -20,6 +20,7 @@ import { type GraphSnapshot, INVALID_INDEX } from "@graphty/graph-format";
 import { planar } from "@graphty/layout";
 
 import { askedWeight, type LoadedWeightFact, resolveRunWeight } from "../algorithms/input/weight";
+import { algorithmByKey } from "../catalog/algorithms";
 import { layoutAlias, layoutDescriptor, layoutEntry, layoutIdForEngine } from "../catalog/layouts";
 import type {
     AlgorithmDescriptor,
@@ -33,7 +34,9 @@ import type {
 } from "../catalog/types";
 import type { GraphtyErrorCode } from "../errors";
 import { GraphtyError } from "../errors/GraphtyError";
+import { forceAtlas2MaxIterFor } from "../layout/forceAtlas2Iterations";
 import { bestRole, cachedGazetteer, type Gazetteer, GAZETTEER_URL } from "../layout/locationMap/gazetteer";
+import { detectionRows } from "../layout/locationMap/sample";
 import {
     chosenLocation,
     type ColumnValues,
@@ -55,6 +58,7 @@ import type { PositionsCommand } from "./commands/positions";
 import type { SetCommand } from "./commands/sets";
 import type { ShaderCommand } from "./commands/shaders";
 import type { SourceExpandOpCommand } from "./commands/source-expand";
+import type { DataStepsSetCommand } from "./commands/source-steps";
 import type { StyleCommand } from "./commands/style";
 import type { TourCommand } from "./commands/tour";
 import type { ViewCommand } from "./commands/view";
@@ -138,6 +142,7 @@ export type SessionCommand =
     | DataDeriveCommand
     | DataIssuesCommand
     | SourceExpandOpCommand
+    | DataStepsSetCommand
     | StyleCommand
     | ShaderCommand
     | AssetCommand
@@ -332,6 +337,14 @@ export interface PlanningContext {
     readonly snapshot?: () => GraphSnapshot;
     /** The values a layout's `groupBy` names, by row of the snapshot, or null when no node carries it. */
     readonly nodeValues?: (path: string) => readonly unknown[] | null;
+    /**
+     * {@link PlanningContext.nodeValues} of many paths, each node's record read once for all of
+     * them; with `rows`, only those rows are read and the others left empty.
+     */
+    readonly nodeColumns?: (
+        paths: readonly string[],
+        rows?: readonly number[],
+    ) => readonly (readonly unknown[] | null)[];
     /** The run whose result field a `groupBy` path is, or undefined for a data attribute. */
     readonly runOf?: (path: string) => string | undefined;
     /** Every node attribute's name, for a layout that looks for its input among them. */
@@ -341,7 +354,7 @@ export interface PlanningContext {
     /** What a filter-steps list would leave visible, step by step. */
     readonly previewSteps?: (steps: readonly FilterStep[]) => StepCounts;
     /** The weight the graph was loaded with, for the weight a run would read. */
-    readonly loadedWeight?: () => LoadedWeightFact | null;
+    readonly loadedWeight?: (scope?: Scope) => LoadedWeightFact | null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -439,6 +452,10 @@ function costInput(
             ...(measurements === undefined ? {} : { measurements }),
             acceleratorAvailable: context.acceleratorAvailable(),
             ...(command.sample === undefined ? {} : { sample: command.sample }),
+            // A built-in run never holds the page: its heavy work computes in the element's Worker
+            // or in chunks that yield the frame, and Cancel stops it (algorithms/offThread.ts). An
+            // extension's own compute makes no such promise.
+            chunked: algorithmByKey(command.algorithm) !== undefined,
         },
     };
 }
@@ -505,7 +522,7 @@ function unavailableEstimate(descriptor: AlgorithmDescriptor | undefined, { refu
         confidence: "unknown",
         costClass: descriptor?.costClass ?? "unbounded",
         blocksFrame: false,
-        cancellable: false,
+        cancelable: false,
         available: false,
         refusal,
         basisFacts: bareBasis("cost.refused"),
@@ -665,7 +682,7 @@ function weighedCaveats(
         const reading = resolveRunWeight(
             descriptor?.weightMeaning ?? null,
             askedWeight(command.params?.weight, descriptor?.options),
-            context.loadedWeight?.() ?? null,
+            context.loadedWeight?.(command.scope ?? context.defaultScope) ?? null,
         );
         return {
             caveats: Object.freeze({
@@ -885,12 +902,19 @@ function layoutRefusal(
 }
 
 /**
- * Every node attribute with its values, for finding the location.
+ * Every node attribute with its values, for finding the location: read only at the rows that
+ * decide what a column holds ({@link detectionRows}), so a wide graph costs a bounded read.
  * @param context - What planning reads.
  * @returns The columns.
  */
 function nodeColumns(context: PlanningContext): ColumnValues[] {
-    return (context.nodeAttributes?.() ?? []).map((name) => ({ name, values: context.nodeValues?.(name) ?? [] }));
+    const names = context.nodeAttributes?.() ?? [];
+    const count = context.snapshot?.().nodeCount;
+    const read = context.nodeColumns?.(names, count === undefined ? undefined : detectionRows(count));
+    return names.map((name, at) => ({
+        name,
+        values: (read === undefined ? context.nodeValues?.(name) : read[at]) ?? [],
+    }));
 }
 
 /**
@@ -1198,7 +1222,9 @@ function layoutEstimateNow(
     const { nodeCount: n, edgeCount: e } = context.statistics();
     const rates = context.calibration?.()?.rates ?? DEFAULT_COST_RATES;
     const declared = Number(options.maxIter ?? options.iterations);
-    const iterations = Number.isFinite(declared) && declared > 0 ? declared : ASSUMED_ITERATION_BOUND;
+    // ForceAtlas2 with no cap of its own runs for one scaled to the graph.
+    const bound = engine === "forceatlas2" ? forceAtlas2MaxIterFor(n) : ASSUMED_ITERATION_BOUND;
+    const iterations = Number.isFinite(declared) && declared > 0 ? declared : bound;
     // ponytail: rates borrowed from the algorithm model; time a layout run and fit its own when the
     // seconds start gating anything finer than "fast or slow".
     const seconds = {
@@ -1211,11 +1237,11 @@ function layoutEstimateNow(
 
     return Object.freeze({
         seconds,
-        confidence: "modelled",
+        confidence: "modeled",
         costClass,
         // A live layout steps once a frame; a batch one computes in one go.
         blocksFrame: kind === "batch" && seconds > 1 / 60,
-        cancellable: true,
+        cancelable: true,
         available: true,
         basisFacts: Object.freeze({
             nodes: n,
@@ -1245,7 +1271,7 @@ function unavailableLayout(costClass: CostClass, { reason, refusal }: EstimateRe
         confidence: "unknown",
         costClass,
         blocksFrame: false,
-        cancellable: false,
+        cancelable: false,
         available: false,
         refusal,
         basisFacts: bareBasis("cost.refused"),

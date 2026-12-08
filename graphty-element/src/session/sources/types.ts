@@ -15,7 +15,7 @@ import type {
 
 import type { AttributeDescriptor, NodeId, SourceKey } from "../../catalog/types";
 import type { CodedFact } from "../shared";
-import type { LoadChoices } from "../types";
+import type { LoadChoices, SourceRefreshIssue } from "../types";
 
 /**
  * How a load from a network source runs. The credential is used for this call only: it is never
@@ -256,7 +256,11 @@ export interface SourcePreviewRow {
 
 /** The options of `data.previewSource`. Experimental. */
 export interface SourcePreviewOptions extends Omit<SourceLoadOptions, "mode" | "cursor"> {
-    /** At most this many nodes. @defaultValue 25 */
+    /**
+     * At most this many nodes, and never more than `limits.maxNodes`, the cap a load would read to.
+     * Reaching `limits.maxNodes` warns `W_SOURCE_LIMIT` in `issues`, as the load would; reaching
+     * only this preview cap sets `more`. @defaultValue 25
+     */
     readonly maxNodes?: number;
 }
 
@@ -286,6 +290,11 @@ export interface SourceRefreshReport {
      * @since 3.30.0
      */
     readonly fact: CodedFact<"I_SOURCE_REFRESHED" | "I_SOURCE_UNCHANGED">;
+    /**
+     * Under the source-steps experiment: held steps, new columns and reader edits whose source moved.
+     * @experimental source-steps
+     */
+    readonly issues?: readonly SourceRefreshIssue[];
 }
 
 /** What a source can do beyond one load, for a form to offer or leave out. Experimental. */

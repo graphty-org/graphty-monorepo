@@ -15,10 +15,12 @@ import { afterEach, assert, describe, it } from "vitest";
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import type { RenderPath } from "../../src/meshes/NodeBatch";
-import { dragHandlersBuilt } from "../../src/NodeBehavior";
+// dragHandlersBuilt is read through the module, not imported by name: the build from before the renderer work
+// lacks it, and this file's other cases run against that build too (benchmarks/compare/parity-vs-reference.mjs).
+import * as nodeBehavior from "../../src/NodeBehavior";
 import type { SourceExpanded } from "../../src/session/sources/types";
 import { loadRecordedSeed, PEOPLE_SEED } from "../../stories/fixtures/expand/source";
-import { click, hover, type Point } from "../helpers/real-input";
+import { click, hover, type Point, wheel } from "../helpers/real-input";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -63,6 +65,28 @@ async function settled(element: Graphty): Promise<void> {
 }
 
 /**
+ * A settled element drawing a node smaller than a pixel, "tiny", between two others.
+ * @param path - The render path.
+ * @returns The element.
+ */
+async function tinyBetweenTwo(path: RenderPath): Promise<Graphty> {
+    const element = await mounted(path);
+    await element.session.data.addNodes([
+        { id: "left", position: { x: -6, y: -4, z: 0 } },
+        { id: "right", position: { x: 6, y: 4, z: 0 } },
+        { id: "tiny", position: { x: 0, y: 0, z: 0 } },
+    ]);
+    await element.session.styles.add({
+        name: "Tiny",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.size": 0.01 },
+    });
+    await settled(element);
+    return element;
+}
+
+/**
  * Where a node is drawn.
  * @param element - The element.
  * @param id - The node.
@@ -93,7 +117,7 @@ describe("pointer on rows", () => {
         describe(`on the ${path} path`, () => {
             it("builds a drag handler only for the node the pointer reaches", async () => {
                 const element = await mounted(path);
-                const before = dragHandlersBuilt();
+                const before = nodeBehavior.dragHandlersBuilt();
                 await element.session.data.addNodes(
                     Array.from({ length: 20 }, (_, id) => ({
                         id,
@@ -102,12 +126,21 @@ describe("pointer on rows", () => {
                 );
                 await settled(element);
                 drawnOn(element, path, 20);
-                assert.equal(dragHandlersBuilt() - before, 0, "no node has a handler before the pointer comes");
+                assert.equal(
+                    nodeBehavior.dragHandlersBuilt() - before,
+                    0,
+                    "no node has a handler before the pointer comes",
+                );
 
                 await hover(element, at(element, 7));
                 await element.waitForStableFrame();
 
-                assert.equal(dragHandlersBuilt() - before, 1, "the hovered node has one");
+                // A batched row is hovered as a row, with no `Node` and so no handler (issue #11213).
+                assert.equal(
+                    nodeBehavior.dragHandlersBuilt() - before,
+                    path === "batched" ? 0 : 1,
+                    path === "batched" ? "the hovered row has none" : "the hovered node has one",
+                );
                 assert.equal(element.session.selection.hovered, 7);
             });
 
@@ -145,6 +178,56 @@ describe("pointer on rows", () => {
                 assert.equal(expansions, 1);
                 const snapshot = element.session.data.store.getSnapshot();
                 assert.deepEqual([snapshot.nodeCount, snapshot.edgeCount], [5, 4]);
+            });
+
+            // Issue #9915: hover, a click and elementAt agree about a node smaller than a pixel. Issue #10553: each
+            // finds it within NODE_PICK_MIN_RADIUS_PX of its center, and none finds it past that.
+            it("hovers a node smaller than a pixel only where a click finds it", async () => {
+                const element = await tinyBetweenTwo(path);
+                drawnOn(element, path, 3);
+                const tiny = element.nodeScreenPosition("tiny");
+                assert.isDefined(tiny);
+                assert.isBelow(tiny.radius ?? Infinity, 0.3, "the node is smaller than a pixel");
+
+                await hover(element, { x: tiny.x, y: tiny.y });
+                await element.waitForStableFrame();
+                assert.equal(element.session.selection.hovered, "tiny", "its center hovers it");
+
+                await hover(element, { x: tiny.x + 1, y: tiny.y });
+                await element.waitForStableFrame();
+                assert.equal(element.session.selection.hovered, "tiny", "a point a pixel off hovers it");
+                assert.deepEqual(element.elementAt({ x: tiny.x + 1, y: tiny.y }), { kind: "node", id: "tiny" });
+
+                // NODE_PICK_MIN_RADIUS_PX is 1.5 (src/render/PickService.ts); not imported, as the reference build lacks it.
+                const beside = { x: tiny.x + 3, y: tiny.y };
+                await hover(element, beside);
+                await element.waitForStableFrame();
+                assert.isNull(element.elementAt(beside), "elementAt finds nothing beside it");
+                assert.isNull(element.session.selection.hovered, "hover finds nothing there either");
+                await click(element, beside);
+                await element.waitForStableFrame();
+                assert.deepEqual(element.session.selection.nodes, [], "a click there selects nothing");
+            });
+
+            // Issue #11211 re-picks the hover when the camera moves under a still pointer; that re-pick finds a node
+            // smaller than a pixel where a click does, or a zoom drops the hover a click would still find.
+            it("keeps the hover on a node smaller than a pixel a zoom leaves under a still pointer", async () => {
+                const element = await tinyBetweenTwo(path);
+                const tiny = element.nodeScreenPosition("tiny");
+                assert.isDefined(tiny);
+                const point = { x: tiny.x + 1, y: tiny.y };
+                await hover(element, point);
+                await element.waitForStableFrame();
+                assert.equal(element.session.selection.hovered, "tiny", "a point a pixel off hovers it");
+
+                await wheel(element, point, -1);
+                await element.waitForStableFrame();
+                assert.deepEqual(
+                    element.elementAt(point),
+                    { kind: "node", id: "tiny" },
+                    "a click there still finds it",
+                );
+                assert.equal(element.session.selection.hovered, "tiny", "the zoom keeps the hover a click would find");
             });
 
             it("runs an action a consumer put on a node's mesh", async () => {

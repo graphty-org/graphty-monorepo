@@ -28,7 +28,7 @@
  * element keeps whatever the layers below it gave it. Every refusal happens at prepare time, in
  * front of whoever authored the layer, and carries a code the layer can be disabled with.
  *
- * TWO BEHAVIOURS THE DESIGN FIXES RATHER THAN LEAVING TO THIS FILE:
+ * TWO BEHAVIORS THE DESIGN FIXES RATHER THAN LEAVING TO THIS FILE:
  *
  * - A value that is zero or negative under a logarithmic scale takes the `missing` branch, which
  *   by default is "skip", so it is NOT PAINTED. It is never NaN, never clamped to the domain
@@ -90,12 +90,12 @@ import {
     prototypeFreeMap,
     type ShaderParamTarget,
     toColorValue,
-    withoutFileStyleValues,
 } from "./channels";
 import { parseTemplate, prepareTemplate, TEMPLATE_CHANNELS } from "./labelTemplate";
 import type { LegendFact } from "./legend";
 import { overflowCapacity, type PreparedRamp, prepareRamp, type RampSpec } from "./palettes";
 import {
+    asNumber,
     BUILT_IN_SCALES,
     groupCount,
     isScaleMiss,
@@ -284,12 +284,6 @@ export interface PrepareBindingOptions {
      * afresh.
      */
     readonly order?: Map<string, number>;
-    /**
-     * Whether the session switched the file styles experiment on; absent reads on. Off, a binding
-     * that spreads over a channel's values (a number onto a shape, groups onto line patterns)
-     * spreads over the values the channel had without it.
-     */
-    readonly fileStyles?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -400,30 +394,8 @@ export function isBuiltInScale(name: string): boolean {
 // Reading a value
 // ---------------------------------------------------------------------------------------------
 
-/**
- * Read a value as a number, the way the scales read one.
- *
- * It agrees with the reading inside `scales.ts` deliberately, and the tests assert that it does:
- * a domain worked out over values this function accepts, handed to a scale that accepts a
- * different set, is a domain that does not describe what is painted. A numeric string counts,
- * because an imported column of numbers often arrives as text; a boolean does not, because "true"
- * is a category rather than the number one.
- * @param value - Anything at all, including the absent value of an unmeasured element.
- * @returns The number, or NaN when the value is not one.
- */
-function readNumber(value: unknown): number {
-    if (typeof value === "number") {
-        return Number.isFinite(value) ? value : Number.NaN;
-    }
-
-    if (typeof value === "string" && value.trim() !== "") {
-        const parsed = Number(value);
-
-        return Number.isFinite(parsed) ? parsed : Number.NaN;
-    }
-
-    return Number.NaN;
-}
+/** Read a value as a number, exactly as the scales read one (see `asNumber`). */
+const readNumber = asNumber;
 
 /**
  * Read a value as a category name, the way the ordinal scale reads one.
@@ -953,7 +925,7 @@ function converterFor(descriptor: ChannelDescriptor, format?: BindingNumberForma
 function requireColor(value: unknown, what: string): ColorValue {
     const parsed = typeof value === "string" || isRgba(value) ? toColorValue(value) : null;
     if (parsed === null) {
-        throw badBinding(`${what} is not a colour.`, { value });
+        throw badBinding(`${what} is not a color.`, { value });
     }
 
     return parsed;
@@ -1073,7 +1045,7 @@ function authoredEnum(descriptor: ChannelDescriptor, value: ChannelValue, what: 
  * @returns The value in the form a repaint reads, which for a color means its components.
  * @throws A `GraphtyError` with code `E_BAD_LAYER`, `E_OPTION_RANGE` or `E_UNSUPPORTED`.
  */
-function authoredValue(descriptor: ChannelDescriptor, value: ChannelValue, what: string): EncodedValue {
+export function authoredValue(descriptor: ChannelDescriptor, value: ChannelValue, what: string): EncodedValue {
     const { accepts } = descriptor;
     const wrongKind = (expected: string): GraphtyError =>
         badBinding(`${what} is ${expected}.`, { channel: descriptor.channel, value });
@@ -1168,15 +1140,15 @@ function prepareLiteral(descriptor: ChannelDescriptor, binding: LiteralBinding):
  * What it paints is read through a function rather than one value: {@link PreparedBinding.paint}
  * is handed `(path) => value` for the element, because a template reads several paths.
  * @param descriptor - The channel.
- * @param template - The lines, as authored.
+ * @param binding - The template binding: its lines, as authored, and its number format.
  * @param options - Everything preparing it was given, for the columns `|count` and `|rank` read.
  * @returns The prepared binding.
- * @throws A `GraphtyError` with code `E_BAD_LAYER` for a channel that is not a text channel, or
- *   a template that does not parse.
+ * @throws A `GraphtyError` with code `E_BAD_LAYER` for a channel that is not a text channel, a
+ *   template that does not parse, or a format `Intl.NumberFormat` refuses.
  */
 function prepareTemplateBinding(
     descriptor: ChannelDescriptor,
-    template: unknown,
+    binding: Extract<Binding, { template: readonly string[] }>,
     options: PrepareBindingOptions,
 ): PreparedBinding {
     if (!TEMPLATE_CHANNELS.includes(descriptor.channel)) {
@@ -1186,7 +1158,11 @@ function prepareTemplateBinding(
         });
     }
 
-    const text = prepareTemplate(parseTemplate(template), (path) => options.columnOf?.(path) ?? []);
+    const text = prepareTemplate(
+        parseTemplate(binding.template),
+        (path) => options.columnOf?.(path) ?? [],
+        numberWriter(descriptor, binding.format),
+    );
     const paint = (read: unknown): EncodedValue | undefined =>
         typeof read === "function" ? text(read as (path: Path) => unknown) : undefined;
 
@@ -1248,13 +1224,42 @@ function combineFactor(value: ChannelValue, what: string): number {
  * switch takes the value as it is, because there is nothing between "gene" and a shape to
  * interpolate. A binding that names its values with `map` takes them as they are on every
  * channel: a map is a list of categories, not a measurement, and reading it through `"linear"`
- * painted the map's colors while the legend described a ramp nobody drew.
+ * painted the map's colors while the legend described a ramp nobody drew. A color or a number
+ * over a column of text reads its values as groups (`"ordinal"`): text has no order to ramp over,
+ * and `"linear"` would place none of it (issue #9622). A column with any value that reads as a
+ * number keeps the ramp, so a stray `"N/A"` among numbers does not turn every number into a group.
  * @param kind - The kind of value the channel accepts.
  * @param binding - The binding, read for `map`.
+ * @param column - Every value the bound path carries, when the caller has it. Absent, the column
+ *   is read as numbers.
  * @returns The scale's name.
  */
-export function defaultScaleFor(kind: ChannelValueKind, binding: RuleBinding): string {
-    return binding.map === undefined && (kind === "color" || kind === "number") ? "linear" : "passthrough";
+export function defaultScaleFor(kind: ChannelValueKind, binding: RuleBinding, column?: Iterable<unknown>): string {
+    if (binding.map !== undefined || (kind !== "color" && kind !== "number")) {
+        return "passthrough";
+    }
+
+    return column !== undefined && isTextColumn(column) ? "ordinal" : "linear";
+}
+
+/**
+ * Whether a column holds values and none of them reads as a number.
+ * @param column - The column.
+ * @returns True for a column of text (or of switches).
+ */
+function isTextColumn(column: Iterable<unknown>): boolean {
+    let present = false;
+    for (const value of column) {
+        if (value === undefined || value === null) {
+            continue;
+        }
+        if (!Number.isNaN(readNumber(value))) {
+            return false;
+        }
+        present = true;
+    }
+
+    return present;
 }
 
 /**
@@ -1354,11 +1359,6 @@ interface AssemblyParts {
     readonly numeric: boolean;
     /** How many elements in scope the run measured nothing for. */
     readonly unmeasured: number;
-    /**
-     * The channel whose values a slot or a group lands on, when that is not the channel as
-     * declared: without the file styles experiment's values while it is off.
-     */
-    readonly slots?: ChannelDescriptor;
 }
 
 /** What either painter hands back. */
@@ -1394,7 +1394,7 @@ function colorMissing(missing: RuleBinding["missing"], descriptor: ChannelDescri
     }
 
     if (typeof missing.value !== "string") {
-        throw badBinding(`What a missing value paints on ${descriptor.channel} is a colour, not a number.`, {
+        throw badBinding(`What a missing value paints on ${descriptor.channel} is a color, not a number.`, {
             channel: descriptor.channel,
             missing: missing.value,
         });
@@ -1423,7 +1423,7 @@ function colorOverrides(
         // Folded by an overflow policy with no bucket declared, the lumped groups get the gray.
         const color = requireColor(
             other?.value ?? OTHER_GROUP_COLOR,
-            `The colour the "other" bucket paints on ${descriptor.channel}`,
+            `The color the "other" bucket paints on ${descriptor.channel}`,
         );
         for (const name of lumped) {
             overrides.set(name, color);
@@ -1435,7 +1435,7 @@ function colorOverrides(
             name,
             descriptor.off !== undefined && value === descriptor.off
                 ? OFF_COLOR
-                : requireColor(value, `The colour "${name}" is mapped to on ${descriptor.channel}`),
+                : requireColor(value, `The color "${name}" is mapped to on ${descriptor.channel}`),
         );
     }
 
@@ -1546,7 +1546,7 @@ function rangeFor(
  * @throws A `GraphtyError` with code `E_BAD_LAYER` or `E_OPTION_RANGE` when the value is not one
  *   the channel carries.
  */
-function missingValue(descriptor: ChannelDescriptor, binding: RuleBinding): EncodedValue | undefined {
+export function missingValue(descriptor: ChannelDescriptor, binding: RuleBinding): EncodedValue | undefined {
     const { missing } = binding;
     if (missing === undefined || missing === "skip") {
         return undefined;
@@ -1632,8 +1632,6 @@ function withChoices(descriptor: ChannelDescriptor, choices: readonly string[] |
  */
 function valuePainter(declared: ChannelDescriptor, binding: RuleBinding, parts: AssemblyParts): Painter {
     const descriptor = withChoices(declared, binding.choices);
-    // A value the binding names itself is checked against every value; slots land on the offered ones.
-    const slots = binding.choices === undefined ? (parts.slots ?? descriptor) : descriptor;
     if (binding.overflow === "shape" && descriptor.channel === "node.shape") {
         return cyclePainter(binding, parts, OVERFLOW_SHAPES);
     }
@@ -1641,9 +1639,9 @@ function valuePainter(declared: ChannelDescriptor, binding: RuleBinding, parts: 
         return cyclePainter(binding, parts, OVERFLOW_PATTERNS);
     }
 
-    const convert = converterFor(slots, binding.format);
+    const convert = converterFor(descriptor, binding.format);
     const groups = groupCount(parts.scale, parts.context);
-    const context = rangeFor(slots, binding, parts, groups);
+    const context = rangeFor(descriptor, binding, parts, groups);
     const absent = missingValue(descriptor, binding);
     const overrides = valueOverrides(binding, parts.categories.lumped, descriptor);
     const otherwise =
@@ -1983,13 +1981,13 @@ function prepareRule(
         return prepareStops(descriptor, binding, options);
     }
 
-    const scale = binding.scale ?? defaultScaleFor(descriptor.accepts, binding);
+    const scale = binding.scale ?? defaultScaleFor(descriptor.accepts, binding, options.column);
     const map = options.scales.require(scale);
     const described = options.scales.describe(scale);
     if (described === undefined) {
         throw new GraphtyError({
             code: "E_INTERNAL",
-            message: `The scale "${scale}" is registered with no catalogue entry, so nothing can say what domain it reads.`,
+            message: `The scale "${scale}" is registered with no catalog entry, so nothing can say what domain it reads.`,
             source: "style",
             details: { scale },
         });
@@ -2007,8 +2005,11 @@ function prepareRule(
     }
 
     const facts = walkColumn(options.column, numeric);
-    const slots = options.fileStyles === false ? withoutFileStyleValues(descriptor) : descriptor;
-    const categories = settleCategories(facts, binding.other, overflowKeep(slots, binding, numeric, options.scales));
+    const categories = settleCategories(
+        facts,
+        binding.other,
+        overflowKeep(descriptor, binding, numeric, options.scales),
+    );
     const order = scale === "index" ? (options.order ?? new Map<string, number>()) : undefined;
     if (order !== undefined) {
         // First seen in element order, before any element is painted, so which value gets which
@@ -2043,7 +2044,6 @@ function prepareRule(
         context: { ...base, domain: settled.domain },
         numeric,
         unmeasured: options.unmeasured ?? 0,
-        ...(slots === descriptor ? {} : { slots }),
     });
 }
 
@@ -2312,7 +2312,7 @@ export function prepareBinding(options: PrepareBindingOptions): PreparedBinding 
     const { binding } = options;
 
     if ("template" in binding) {
-        return prepareTemplateBinding(descriptor, binding.template, options);
+        return prepareTemplateBinding(descriptor, binding, options);
     }
 
     return "value" in binding ? prepareLiteral(descriptor, binding) : prepareRule(descriptor, binding, options);
@@ -2449,8 +2449,6 @@ export interface PreviewBindingOptions {
      * {@link BindingPreview.defaulted} is read against. `binding` when absent.
      */
     readonly asWritten?: RuleBinding;
-    /** Whether the file styles experiment is on; see {@link PrepareBindingOptions.fileStyles}. */
-    readonly fileStyles?: boolean;
 }
 
 /**
@@ -2579,7 +2577,6 @@ export function previewBinding(options: PreviewBindingOptions): BindingPreview {
         binding,
         column,
         scales,
-        ...(options.fileStyles === undefined ? {} : { fileStyles: options.fileStyles }),
     });
     const tally = options.counted ?? column;
     const ends = previewEnds(column, prepared.domain);
@@ -2873,7 +2870,12 @@ export interface StyleSequence {
      * node shapes, `"pattern"` on `edge.color` gives edge patterns), one per item; null when the
      * binding cycles none.
      */
-    readonly cue: { readonly channel: Channel; readonly values: readonly (EncodedValue | undefined)[] } | null;
+    readonly cue: {
+        /** The channel the second cue paints. */
+        readonly channel: Channel;
+        /** What the second cue paints for each item, first item first; undefined where it paints nothing. */
+        readonly values: readonly (EncodedValue | undefined)[];
+    } | null;
     /** The palette painting a color channel, `"custom"` for its own stops, null otherwise. */
     readonly palette: PaletteId | null;
 }
@@ -2888,8 +2890,6 @@ export interface SequenceOptions {
     readonly count: number;
     /** The session's scales. */
     readonly scales: ScaleRegistry;
-    /** Whether the file styles experiment is on; see {@link PrepareBindingOptions.fileStyles}. */
-    readonly fileStyles?: boolean;
 }
 
 /**
@@ -2924,7 +2924,6 @@ export function sequenceOf(options: SequenceOptions): StyleSequence {
             binding: rule,
             column,
             scales,
-            ...(options.fileStyles === undefined ? {} : { fileStyles: options.fileStyles }),
         });
     const main = prepare(descriptor.channel, binding);
     const half = overflowHalf(descriptor.channel, binding);
@@ -3043,7 +3042,7 @@ function prepareParamBinding(address: ShaderParamTarget, options: PrepareBinding
             : binding;
     let prepared: PreparedBinding;
     if ("template" in ranged) {
-        prepared = prepareTemplateBinding(descriptor, ranged.template, options);
+        prepared = prepareTemplateBinding(descriptor, ranged, options);
     } else if ("value" in ranged) {
         prepared = prepareLiteral(descriptor, ranged);
     } else {

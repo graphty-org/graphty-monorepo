@@ -2,27 +2,9 @@
 import Hammer from "hammerjs";
 
 import { type CanvasKeyAction, canvasKeyAction } from "../catalog/canvasKeys";
+import { type CameraGestureKind, type GestureEndHooks, owePress, WheelRun } from "./gestureEnd";
 import { wheelZoomFactor } from "./InputUtils";
 import { OrbitCameraController, OrbitConfig } from "./OrbitCameraController";
-
-/**
- * The frames of motion one press of a camera key gives, however short the press: 8 frames of
- * keyboardRotationSpeed (0.02) turn the camera 0.16 rad, about 9 degrees. Held longer, the key
- * keeps moving the camera every frame, so a hold starts as smoothly as a tap.
- */
-const TAP_FRAMES = 8;
-
-/** Each camera action and the action that moves the camera the other way. */
-const OPPOSITE_ACTION: Readonly<Partial<Record<CanvasKeyAction, CanvasKeyAction>>> = {
-    "turn-left": "turn-right",
-    "turn-right": "turn-left",
-    "turn-up": "turn-down",
-    "turn-down": "turn-up",
-    "roll-left": "roll-right",
-    "roll-right": "roll-left",
-    "zoom-in": "zoom-out",
-    "zoom-out": "zoom-in",
-};
 
 /**
  * The factor one wheel notch changes the camera's distance by: about what a tap of W or S zooms
@@ -35,6 +17,12 @@ const PAN_BUTTONS: ReadonlySet<number> = new Set([1, 2]);
 
 /** CSS pixels a right-button drag must move before its release opens no context menu. */
 const PAN_CLICK_SLOP = 3;
+
+/** Each `PointerEvent.button` this controller handles and its bit in `PointerEvent.buttons`. */
+const BUTTON_BITS: Readonly<Record<number, number>> = { 0: 1, 1: 4, 2: 2 };
+
+/** The `PointerEvent.button` of the right mouse button. */
+const RIGHT_BUTTON = 2;
 
 /**
  * One axis from a pair of opposing keys: 1, -1, or 0 when neither or both are on.
@@ -50,7 +38,18 @@ function axisOf(plus: boolean, minus: boolean): number {
  * Handles user input for the orbit camera controller.
  * Processes mouse, touch, and keyboard input for camera manipulation.
  */
-export class OrbitInputController {
+export class OrbitInputController implements GestureEndHooks {
+    /** Told once when a reader's camera gesture ends; see `camera:gesture-end`. */
+    public onGestureEnd: ((kind: CameraGestureKind) => void) | null = null;
+    /** Told at each press, the moment it happens; see the camera manager's `onPress`. */
+    public onPress: (() => void) | null = null;
+    /** What the pointer drag under way has done, once it moved the camera. */
+    private dragKind: CameraGestureKind | null = null;
+    /** Whether the pinch under way has moved the camera. */
+    private pinched = false;
+    /** What the camera keys have been doing, until the camera comes to rest. */
+    private keyKind: CameraGestureKind | null = null;
+    private readonly wheelRun = new WheelRun();
     private readonly canvas: HTMLCanvasElement;
     private readonly controller: OrbitCameraController;
     private isPointerDown = false;
@@ -58,6 +57,12 @@ export class OrbitInputController {
     private isPanning = false;
     /** CSS pixels the current or last pan drag moved, to tell a right-click from a right-drag. */
     private panTravel = 0;
+    /** The `PointerEvent.button` of the drag under way. */
+    private pressedButton = 0;
+    /** Whether the browser's context menu request at this right press was held back to the release. */
+    private menuHeld = false;
+    /** Set while the controller sends the held-back request, so its own handler lets it pass. */
+    private sendingMenu = false;
     private lastX = 0;
     private lastY = 0;
     private isMultiTouch = false;
@@ -84,8 +89,15 @@ export class OrbitInputController {
         const pans = PAN_BUTTONS.has(evt.button);
         if ((evt.button === 0 || pans) && !this.isMultiTouch) {
             this.isPointerDown = true;
+            this.onPress?.();
             this.isPanning = pans;
             this.panTravel = 0;
+            this.pressedButton = evt.button;
+            this.menuHeld = false;
+            this.dragKind = null;
+            // The drag keeps the pointer wherever it goes until the button comes up: moves over a
+            // page's side panel or a menu, and the release outside the canvas, still reach it.
+            this.capture(evt.pointerId);
             if (evt.button === 1) {
                 // Not the browser's middle-click autoscroll
                 evt.preventDefault();
@@ -97,13 +109,100 @@ export class OrbitInputController {
         }
     };
 
-    private readonly pointerUpHandler = (): void => {
+    private readonly pointerUpHandler = (evt?: PointerEvent): void => {
+        if (evt?.type === "pointerup" && this.menuHeld && evt.button === RIGHT_BUTTON) {
+            this.sendHeldMenu(evt);
+        }
+        this.menuHeld = false;
         this.isPointerDown = false;
         this.isPanning = false;
+        // The pointer up ends the drag; a click that moved nothing is no gesture.
+        const kind = this.dragKind;
+        this.dragKind = null;
+        if (kind !== null) {
+            this.onGestureEnd?.(kind);
+        }
     };
+
+    // Babylon.js lets go of the pointer whenever the canvas loses focus, as it does when a context
+    // menu opened at the right press (macOS, Linux) takes focus under a drag that is just starting.
+    // The button is still held, so the drag keeps the pointer: without it, moves off the canvas or
+    // over the menu never reach the canvas and the pan stops (#10200).
+    private readonly lostPointerCaptureHandler = (evt: PointerEvent): void => {
+        if (!this.isPointerDown || this.isMultiTouch) {
+            return;
+        }
+        if (this.released(evt)) {
+            this.pointerUpHandler();
+            return;
+        }
+        this.capture(evt.pointerId);
+    };
+
+    /**
+     * Whether the mouse button the drag began with is no longer held: it came up where the canvas
+     * never heard it (outside the window).
+     * @param evt - A pointer event of the drag.
+     * @returns True when the drag is over.
+     */
+    private released(evt: PointerEvent): boolean {
+        return evt.pointerType === "mouse" && (evt.buttons & (BUTTON_BITS[this.pressedButton] ?? 0)) === 0;
+    }
+
+    /**
+     * Takes the pointer for the canvas, unless the pointer is no longer down (its release raced
+     * the call).
+     * @param pointerId - The pointer.
+     */
+    private capture(pointerId: number): void {
+        try {
+            this.canvas.setPointerCapture(pointerId);
+        } catch {
+            // NotFoundError: the pointer is not active any more, so there is nothing to keep.
+        }
+    }
+
+    /**
+     * Sends the context menu request held back at a right press, now that the release shows it was a
+     * click: one `contextmenu` event from the canvas at the release point, as a right-click raises
+     * on Windows. A right-drag that panned sends none.
+     * @param evt - The right button's release.
+     */
+    private sendHeldMenu(evt: PointerEvent): void {
+        if (this.panTravel >= PAN_CLICK_SLOP) {
+            return;
+        }
+        this.sendingMenu = true;
+        try {
+            this.canvas.dispatchEvent(
+                new MouseEvent("contextmenu", {
+                    bubbles: true,
+                    cancelable: true,
+                    composed: true,
+                    clientX: evt.clientX,
+                    clientY: evt.clientY,
+                    screenX: evt.screenX,
+                    screenY: evt.screenY,
+                    button: RIGHT_BUTTON,
+                    buttons: 0,
+                    ctrlKey: evt.ctrlKey,
+                    shiftKey: evt.shiftKey,
+                    altKey: evt.altKey,
+                    metaKey: evt.metaKey,
+                }),
+            );
+        } finally {
+            this.sendingMenu = false;
+        }
+    }
 
     private readonly pointerMoveHandler = (evt: PointerEvent): void => {
         if (!this.isPointerDown || this.isMultiTouch) {
+            return;
+        }
+        // The button came up where the canvas never heard it (outside the window): the drag is over.
+        if (this.released(evt)) {
+            this.pointerUpHandler();
             return;
         }
 
@@ -113,6 +212,10 @@ export class OrbitInputController {
         const from = { x: this.lastX - rect.left, y: this.lastY - rect.top };
         this.lastX = evt.clientX;
         this.lastY = evt.clientY;
+        if (dx !== 0 || dy !== 0) {
+            this.dragKind = this.isPanning ? "pan" : "orbit";
+        }
+
         if (this.isPanning) {
             this.panTravel += Math.hypot(dx, dy);
             this.controller.pan(dx, dy);
@@ -139,16 +242,17 @@ export class OrbitInputController {
         // must not jump on the press: the first frame zooms as far as every frame after it.
         this.held.add(action);
         if (!evt.repeat) {
-            // Added, not set: presses quicker than TAP_FRAMES apart each turn the full step.
-            this.owed.set(action, (this.owed.get(action) ?? 0) + TAP_FRAMES);
-            // A press the other way ends what is left of the last step, rather than canceling
-            // itself against it.
-            const opposite = OPPOSITE_ACTION[action];
-            if (opposite !== undefined) {
-                this.owed.set(opposite, 0);
-            }
+            this.tap(action);
         }
     };
+
+    /**
+     * One step of a camera action, as one press of its key gives: TAP_FRAMES frames of motion.
+     * @param action - The action; one the orbit camera has no key for does nothing.
+     */
+    public tap(action: CanvasKeyAction): void {
+        owePress(this.owed, action);
+    }
 
     private readonly keyUpHandler = (evt: KeyboardEvent): void => {
         // Released whatever modifiers are down by then.
@@ -164,9 +268,21 @@ export class OrbitInputController {
         }
     };
 
-    // A right-button drag that panned is not a right-click: on Windows its release would open
-    // the context menu. Where the menu opens on the press (macOS, Linux) it opens as before.
+    // A right-button drag that pans is not a right-click, so it asks for no context menu. Where
+    // the browser asks for the menu at the right press (macOS, Linux), the press cannot tell a
+    // click from a drag yet: the request is held back and sent at the release, only when the
+    // pointer stayed put (sendHeldMenu). On Windows it comes after the release, and only a drag's
+    // is stopped. A request with no right button held (a touch-and-hold, Shift+F10) passes.
     private readonly contextMenuHandler = (evt: MouseEvent): void => {
+        if (this.sendingMenu) {
+            return;
+        }
+        if (this.isPointerDown && this.pressedButton === RIGHT_BUTTON && !this.isMultiTouch) {
+            this.menuHeld = true;
+            evt.preventDefault();
+            evt.stopPropagation();
+            return;
+        }
         if (this.panTravel >= PAN_CLICK_SLOP) {
             evt.preventDefault();
             evt.stopPropagation();
@@ -177,6 +293,7 @@ export class OrbitInputController {
     // deltas add up to the same, and a pinch follows the fingers. See wheelZoomFactor.
     private readonly wheelHandler = (evt: WheelEvent): void => {
         evt.preventDefault();
+        this.wheelRun.wheel();
         const distance = this.controller.zoomDelta(wheelZoomFactor(evt, NOTCH_ZOOM));
         if (this.zoomToPointer) {
             const rect = this.canvas.getBoundingClientRect();
@@ -212,7 +329,10 @@ export class OrbitInputController {
     }
 
     private attachMouseTouch(): void {
-        this.hammer = new Hammer.Manager(this.canvas);
+        // Touch events, not pointer events: a recognizer rebuilt while fingers are down (a press on
+        // a node becoming a pinch) learns every finger from the next touch event's list, where
+        // pointer input knows only the fingers it saw land.
+        this.hammer = new Hammer.Manager(this.canvas, { inputClass: Hammer.TouchInput });
         this.hammer.add(new Hammer.Pinch());
         this.hammer.add(new Hammer.Rotate());
 
@@ -225,8 +345,17 @@ export class OrbitInputController {
             lastScale = ev.scale || 1;
         });
 
+        // A pinch and a twist are one gesture: whichever ends first ends it.
+        const endPinch = (): void => {
+            if (this.pinched) {
+                this.pinched = false;
+                this.onGestureEnd?.("zoom");
+            }
+        };
+
         this.hammer.on("pinchend rotateend", () => {
             this.isMultiTouch = false;
+            endPinch();
         });
 
         // Touches the browser cancels never end the gesture, and a gesture left open blocks every
@@ -234,10 +363,12 @@ export class OrbitInputController {
         this.hammer.on("pinchcancel rotatecancel", (ev: HammerInput) => {
             if (ev.eventType === Hammer.INPUT_CANCEL) {
                 this.isMultiTouch = false;
+                endPinch();
             }
         });
 
         this.hammer.on("pinchmove rotatemove", (ev: HammerInput) => {
+            this.pinched = true;
             // The distance follows the finger gap: spreading the fingers to twice the gap halves it
             this.controller.zoomBy(lastScale / ev.scale);
             lastScale = ev.scale;
@@ -254,13 +385,16 @@ export class OrbitInputController {
      * @returns True while it is.
      */
     public get busy(): boolean {
-        return (
-            !this.enabled ||
-            this.isPointerDown ||
-            this.isMultiTouch ||
-            this.held.size > 0 ||
-            [...this.owed.values()].some((frames) => frames > 0)
-        );
+        return !this.enabled || this.isPointerDown || this.isMultiTouch || this.moving;
+    }
+
+    /**
+     * Whether the camera keys are still moving the camera: a key held, or a press's frames of
+     * motion still owed. Unlike `busy`, false while input is merely switched off for a node drag.
+     * @returns True while they are.
+     */
+    public get moving(): boolean {
+        return this.held.size > 0 || [...this.owed.values()].some((frames) => frames > 0);
     }
 
     /**
@@ -276,7 +410,10 @@ export class OrbitInputController {
 
         this.canvas.addEventListener("pointerdown", this.pointerDownHandler);
         this.canvas.addEventListener("pointerup", this.pointerUpHandler);
+        // A canceled pointer (the system took a touch) ends the drag as its release would.
+        this.canvas.addEventListener("pointercancel", this.pointerUpHandler);
         this.canvas.addEventListener("pointermove", this.pointerMoveHandler);
+        this.canvas.addEventListener("lostpointercapture", this.lostPointerCaptureHandler);
         this.canvas.addEventListener("wheel", this.wheelHandler, { passive: false });
         this.canvas.addEventListener("contextmenu", this.contextMenuHandler);
 
@@ -303,7 +440,9 @@ export class OrbitInputController {
 
         this.canvas.removeEventListener("pointerdown", this.pointerDownHandler);
         this.canvas.removeEventListener("pointerup", this.pointerUpHandler);
+        this.canvas.removeEventListener("pointercancel", this.pointerUpHandler);
         this.canvas.removeEventListener("pointermove", this.pointerMoveHandler);
+        this.canvas.removeEventListener("lostpointercapture", this.lostPointerCaptureHandler);
         this.canvas.removeEventListener("wheel", this.wheelHandler);
         this.canvas.removeEventListener("contextmenu", this.contextMenuHandler);
 
@@ -312,6 +451,11 @@ export class OrbitInputController {
         this.canvas.removeEventListener("blur", this.releaseKeys);
         document.removeEventListener("visibilitychange", this.releaseKeys);
         this.releaseKeys();
+        // Input taken away (a node drag, another camera) ends nothing a reader can finish.
+        this.dragKind = null;
+        this.pinched = false;
+        this.keyKind = null;
+        this.wheelRun.reset();
 
         if (this.hammer) {
             this.hammer.destroy();
@@ -356,6 +500,21 @@ export class OrbitInputController {
         const zoom = axisOf(on("zoom-out"), on("zoom-in"));
         if (zoom !== 0) {
             cam.zoomBy((1 - this.config.keyboardZoomSpeed) ** -zoom);
+        }
+
+        // The keys move the camera with no inertia, so it is at rest the first frame they move
+        // nothing: a key gesture ends there, and a key pressed before then continues it.
+        const turns = yaw !== 0 || pitch !== 0 || on("roll-left") || on("roll-right");
+        if (turns || zoom !== 0) {
+            this.keyKind = turns ? "orbit" : (this.keyKind ?? "zoom");
+        } else if (this.keyKind !== null) {
+            const kind = this.keyKind;
+            this.keyKind = null;
+            this.onGestureEnd?.(kind);
+        }
+
+        if (this.wheelRun.frame()) {
+            this.onGestureEnd?.("zoom");
         }
 
         for (const [action, frames] of owed) {

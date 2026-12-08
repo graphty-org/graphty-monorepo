@@ -12,33 +12,21 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, describe, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { type Locator, page, server, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
+import { dropOnFileRow } from "../../../test/file-row";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import policeUrl from "../__fixtures__/car-kit/police.glb?url";
 import colormapUrl from "../__fixtures__/car-kit/Textures/colormap.png?url";
-import {
-    addModel,
-    choose,
-    drawn,
-    dropOn,
-    openCustom,
-    openShapes,
-    previewOf,
-    shapeField,
-    written,
-} from "./modelHarness";
+import { addModel, choose, drawn, dropOn, openCustom, openShapes, previewOf, written } from "./modelHarness";
 import { tooltipOf } from "./tooltip";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** The car kit's folder, as the file chooser reads it (relative to the graphty project). */
 const KIT_FOLDER = "src/workspace/style/__fixtures__/car-kit";
 
 const PART = "Textures/colormap.png";
+/** colormap.png on disk, for a file dragged in from the desktop. */
+const COLORMAP_FILE = `${server.config.root}/${KIT_FOLDER}/${PART}`;
 /** The part as the reader reads and hears it: its file name (design 13.9). */
 const PART_NAME = "colormap.png";
 
@@ -183,9 +171,9 @@ async function finished(session: GraphSession, tab: HTMLElement): Promise<void> 
     await waitFor(() => {
         assert.isNull(screen.queryByRole("dialog", { name: "police.glb" }));
         assert.isNull(within(tab).queryByRole("button", { name: CHIP }));
-        assert.equal(document.activeElement, shapeField(tab));
+        // While the layer names a model, Shape is its combobox, still named police.
+        assert.equal(document.activeElement, within(tab).getByRole("combobox", { name: "Node shape, police" }));
     });
-    assert.isNotNull(within(tab).getByRole("combobox", { name: "Node shape, police" }), "still named police");
 }
 
 describe("a model missing parts, on the real element", () => {
@@ -222,7 +210,10 @@ describe("a model missing parts, on the real element", () => {
         const parts = await openParts(chip);
         const row = within(parts).getByRole("group", { name: PART_NAME });
         assert.isNotNull(within(row).getByText("Texture"));
-        dropOn(within(row).getByRole("textbox", { name: `${PART_NAME} address` }), [await colormapFile()]);
+        // colormap.png brought in from the desktop over the row's address field: the row says it
+        // takes a drop, and what the drop does while the file is held over it.
+        const address = within(row).getByRole<HTMLInputElement>("textbox", { name: `${PART_NAME} address` });
+        assert.strictEqual(await dropOnFileRow(address, COLORMAP_FILE), `Drop to use as ${PART_NAME}`);
         await finished(session, tab);
     });
 
@@ -249,7 +240,7 @@ describe("a model missing parts, on the real element", () => {
 
     it("says why a layer's model is not drawn as a plain row in its Model settings, never a pill", async () => {
         const { tab } = await openShapes([], () => Promise.resolve({ "node.model": "asset:not-held" }));
-        await userEvent.click(await within(tab).findByRole("button", { name: "Model settings" }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }));
         const settings = await screen.findByRole("dialog", { name: "Model settings" });
         const notes = await within(settings).findByTestId("model-notes");
         assert.isNotNull(within(notes).getByRole("group", { name: "Not loaded" }));
@@ -269,7 +260,9 @@ describe("a model missing parts, on the real element", () => {
     it("draws without the picture on Load without it, saying 'Without 1' on Model settings' tooltip", async () => {
         const { session, tab, chip } = await policeAlone();
         const parts = await openParts(chip);
-        await userEvent.click(within(parts).getByRole("button", { name: `Load without ${PART_NAME}` }));
+        await userEvent.click(
+            page.elementLocator(parts).getByRole("button", { name: `Load without ${PART_NAME}`, exact: true }),
+        );
         await finished(session, tab);
         assert.isNull(within(tab).queryByText(/Without 1/), "no words in the sidebar");
         assert.include(await tooltipOf(within(tab).getByRole("button", { name: "Model settings" })), "Without 1");
@@ -291,20 +284,21 @@ describe("a model missing parts, on the real element", () => {
 
         // Another site: the web-address question comes first, worded for a part the reader supplied.
         await userEvent.type(
-            within(parts).getByRole("textbox", { name: `${PART_NAME} address` }),
+            page.elementLocator(parts).getByRole("textbox", { name: `${PART_NAME} address`, exact: true }),
             "https://assets.example.com/colormap.png{Enter}",
         );
         const question = await screen.findByRole("dialog", { name: "Open a web address?" });
         assert.include(question.textContent, "Load a part of this model from assets.example.com?");
         assert.include(question.textContent, "colormap.png");
-        await userEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.elementLocator(question).getByRole("button", { name: "Cancel", exact: true }));
         const still = await within(tab).findByRole("button", { name: CHIP });
 
         // The same site: fetched at once, and drawn.
         parts = screen.queryByRole("dialog", { name: "police.glb" }) ?? (await openParts(still));
-        const field = within(parts).getByRole("textbox", { name: `${PART_NAME} address` });
-        await userEvent.clear(field);
-        await userEvent.type(field, `${new URL(colormapUrl, location.href).href}{Enter}`);
+        const field = (): Locator =>
+            page.elementLocator(parts).getByRole("textbox", { name: `${PART_NAME} address`, exact: true });
+        await userEvent.clear(field());
+        await userEvent.type(field(), `${new URL(colormapUrl, location.href).href}{Enter}`);
         await finished(session, tab);
     });
 
@@ -320,14 +314,17 @@ describe("a model missing parts, on the real element", () => {
         });
         const { tab, chip } = await policeAlone();
         const parts = await openParts(chip);
-        await userEvent.type(within(parts).getByRole("textbox", { name: `${PART_NAME} address` }), `${blob}{Enter}`);
+        await userEvent.type(
+            page.elementLocator(parts).getByRole("textbox", { name: `${PART_NAME} address`, exact: true }),
+            `${blob}{Enter}`,
+        );
 
         // Known as a page by its address: no question, and nothing fetched.
         const row = within(parts).getByRole("group", { name: PART_NAME });
         assert.isNotNull(await within(row).findByText(/^Web page/));
         assert.isNull(screen.queryByRole("dialog", { name: "Open a web address?" }));
         assert.notInclude(requested, blob);
-        await userEvent.click(within(row).getByRole("button", { name: "Use file address" }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Use file address", exact: true }));
         assert.equal(within(row).getByRole<HTMLInputElement>("textbox", { name: `${PART_NAME} address` }).value, raw);
         assert.isNotNull(within(tab).getByRole("button", { name: CHIP }));
     });

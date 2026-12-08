@@ -20,6 +20,8 @@ export type WeightReads = WeightMeaning["meaning"];
 export interface LoadedWeightFact {
     readonly attribute: string;
     readonly meaning: WeightReads | null;
+    /** Under source-steps: the edges' weights mix meanings (design 8.6), with their sources. */
+    readonly mixed?: { readonly sources: readonly string[] };
 }
 
 /** What a run reads, and what its input is built with. */
@@ -121,6 +123,18 @@ export function resolveRunWeight(
         return { weight: null, input: null };
     }
 
+    if (named === undefined && loaded?.mixed !== undefined) {
+        // The one weight rule (design 8.6): weights of several meanings are read as none.
+        return {
+            weight: null,
+            input: null,
+            skipped: Object.freeze({
+                code: "weight.meaning-mixed",
+                params: Object.freeze({ sources: Object.freeze([...loaded.mixed.sources]) }),
+            }),
+        };
+    }
+
     const candidate = named === undefined ? loaded : { attribute: named.attribute, meaning: named.meaning ?? reads };
 
     if (candidate === null) {
@@ -150,9 +164,27 @@ export function resolveRunWeight(
     };
 }
 
+/**
+ * A distance reader's reading with the strength it left unread read after all, for an algorithm
+ * that has its own use for a strength (a spanning tree keeps the strongest edges; a route with
+ * `invertStrength` crosses an edge at 1 / weight). Any other reading is returned as it is.
+ * @param reading - What the distance reader reads.
+ * @returns The reading, with a skipped strength read.
+ */
+export function readSkippedStrength(reading: WeightReading): WeightReading {
+    if (reading.skipped?.params.meaning !== "strength") {
+        return reading;
+    }
+
+    const { attribute } = reading.skipped.params as { attribute: string };
+    const weight = Object.freeze({ attribute, meaning: "strength" as const });
+    // The column is read again for this run: the input left it out as unreadable.
+    return { weight, input: weight };
+}
+
 /** What a layout's warning about its weight says: a code and its parameters, never a sentence. */
 interface LayoutWeightWarning {
-    readonly code: "W_WEIGHT_MEANING_ASSUMED" | "W_WEIGHT_MEANING_MISMATCH";
+    readonly code: "W_WEIGHT_MEANING_ASSUMED" | "W_WEIGHT_MEANING_MISMATCH" | "W_WEIGHT_MEANING_MIXED";
     readonly params: Readonly<Record<string, unknown>>;
 }
 
@@ -179,6 +211,9 @@ export interface LayoutWeightReading {
  */
 export function resolveLayoutWeight(loaded: LoadedWeightFact | null): LayoutWeightReading {
     const reading = resolveRunWeight(loaded?.meaning === "distance" ? "distance" : "strength", undefined, loaded);
+    if (reading.skipped?.code === "weight.meaning-mixed") {
+        return { meaning: null, warning: { code: "W_WEIGHT_MEANING_MIXED", params: reading.skipped.params } };
+    }
     if (reading.skipped !== undefined) {
         const { attribute, meaning } = reading.skipped.params;
         return { meaning: null, warning: { code: "W_WEIGHT_MEANING_MISMATCH", params: { attribute, meaning } } };

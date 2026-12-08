@@ -13,7 +13,7 @@
  * columns and scales. This module says how each op behaves under undo.
  */
 
-import type { Channel, LayerId, LayerSpec, RunId, StyleDocument } from "../../catalog/types";
+import type { Channel, LayerId, LayerSpec, PaletteToSave, RunId, StyleDocument } from "../../catalog/types";
 import { GraphtyError } from "../../errors/GraphtyError";
 import type { UndoableDefinition } from "../project/Dispatcher";
 import type { Draft } from "../project/draft";
@@ -25,11 +25,11 @@ import type { ExplainTarget } from "../styles/explain";
 import type { LayerPosition, ValidationResult } from "../styles/Layer";
 import type { RowSpec, RowWrite } from "../styles/rows";
 import type { HighlightSpec, MarkSpec, TemplatePosition } from "../styles/StylesApi";
-import { findRow, rowsOf, type StyleRowId, type StyleRowPin, type StyleRowPlace } from "../styles/tree";
+import { findRow, palettesOf, rowsOf, type StyleRowId, type StyleRowPin, type StyleRowPlace } from "../styles/tree";
 import type { HistoryCode } from "../types";
 
-/** The values of `style.patch`'s discriminant: one per styles verb that reaches it. */
-const STYLE_PATCH_ACTIONS = Object.freeze([
+/** The values of `style.patch`'s discriminant (`action`): one per styles verb that reaches it. */
+export const STYLE_PATCH_ACTIONS = Object.freeze([
     "add",
     "update",
     "remove",
@@ -47,7 +47,10 @@ const STYLE_PATCH_ACTIONS = Object.freeze([
     "lockRow",
     "hideRow",
     "deleteRow",
+    "duplicateRow",
     "addDefaultRows",
+    "savePalette",
+    "removeSavedPalette",
 ] as const);
 
 /** `style.patch`: one change to the stack, said the way the styles verb that made it says it. */
@@ -123,12 +126,22 @@ export type StylePatchCommand =
     | { readonly op: "style.patch"; readonly action: "deleteRow"; readonly id: StyleRowId }
     | {
           readonly op: "style.patch";
+          readonly action: "duplicateRow";
+          readonly id: StyleRowId;
+          /** The copy's name; the source's when absent. */
+          readonly name?: string;
+      }
+    | {
+          readonly op: "style.patch";
           readonly action: "addRow";
           readonly spec: RowSpec;
           /** Which neighbor to sit next to; the top of the stack when absent. */
           readonly at?: LayerPosition;
       }
-    | { readonly op: "style.patch"; readonly action: "writeRow"; readonly id: LayerId; readonly write: RowWrite };
+    | { readonly op: "style.patch"; readonly action: "writeRow"; readonly id: LayerId; readonly write: RowWrite }
+    /** Save a palette in the project; the stack's layers are unchanged. */
+    | { readonly op: "style.patch"; readonly action: "savePalette"; readonly palette: PaletteToSave }
+    | { readonly op: "style.patch"; readonly action: "removeSavedPalette"; readonly id: string };
 
 /** `style.encode`: paint a run's measurement onto a channel. */
 export interface StyleEncodeCommand {
@@ -148,6 +161,8 @@ interface StyleTemplateCommand {
     readonly at?: TemplatePosition;
     /** What to do with the document's shaders: hold them (absent), run them, or refuse to run them (still kept, held, so a save carries them). */
     readonly shaders?: "run" | "hold" | "refuse";
+    /** Whether a layer that reads nothing keeps its own `enabled` instead of being added disabled. */
+    readonly keepEnabled?: boolean;
 }
 
 /** Every style op. */
@@ -177,6 +192,13 @@ export interface StyleService {
      * @returns The check's result.
      */
     validate?(spec: LayerSpec): ValidationResult;
+    /**
+     * The id a command that adds a layer or a folder will give it, against the stack as it
+     * stands, so the step's fact can name it before it runs.
+     * @param command - The command.
+     * @returns The id: a row's for a row of two parts; undefined for a command that adds none.
+     */
+    mintedId?(command: StylePatchCommand): string | undefined;
 }
 
 /** What a style op's step is keyed on: the stack, one frozen value. */
@@ -215,54 +237,103 @@ function rowOf(state: ProjectState, id: StyleRowId): string {
 }
 
 /**
+ * The name of a saved palette, for a fact or a label.
+ * @param state - The state.
+ * @param id - The palette.
+ * @returns Its name, or its id when the project does not hold it.
+ */
+function paletteOf(state: ProjectState, id: string): string {
+    return palettesOf(state.styles).find((palette) => palette.id === id)?.name ?? id;
+}
+
+/**
  * The fact of a `style.patch` step.
  * @param command - The command.
  * @param state - The state before it runs.
- * @returns `style.add-layer` with the layer's name, and the like.
+ * @param services - The session's services, whose style compiler knows the id an added layer gets.
+ * @param services.styles - The style compiler.
+ * @returns `style.add-layer` with the layer's name and id, and the like.
  */
-function patchFact(command: StylePatchCommand, state: ProjectState): CodedFact<HistoryCode> {
+function patchFact(
+    command: StylePatchCommand,
+    state: ProjectState,
+    services: { readonly styles?: StyleService },
+): CodedFact<HistoryCode> {
+    const minted = (): string | null => services.styles?.mintedId?.(command) ?? null;
     switch (command.action) {
         case "add":
         case "addRow":
-            return { code: "style.add-layer", params: { layer: command.spec.name } };
+            return { code: "style.add-layer", params: { layer: command.spec.name, layerId: minted() } };
         case "writeRow":
-            return { code: "style.update-layer", params: { layer: layerOf(state, command.id), channels: [] } };
+            return { code: "style.update-layer", params: { ...layerParams(state, command.id), channels: [] } };
         case "removeBySource":
             return { code: "style.remove-layers", params: { count: command.ids.length } };
         case "highlight":
             return { code: "style.highlight", params: { run: command.spec.run } };
         case "mark":
-            return { code: "style.add-layer", params: { layer: command.spec.name ?? command.spec.run } };
+            return {
+                code: "style.add-layer",
+                params: { layer: command.spec.name ?? command.spec.run, layerId: minted() },
+            };
         case "resolveToStatic":
             return {
                 code: "style.fix-channel",
-                params: { channel: command.channel, layer: layerOf(state, command.id) },
+                params: { channel: command.channel, ...layerParams(state, command.id) },
             };
         case "addFolder":
-            return { code: "style.add-folder", params: { name: command.name } };
+            return { code: "style.add-folder", params: { name: command.name, rowId: minted() } };
         case "renameRow":
-            return { code: "style.rename-row", params: { row: rowOf(state, command.id), name: command.name } };
+            return { code: "style.rename-row", params: { ...rowParams(state, command.id), name: command.name } };
         case "moveRow":
-            return { code: "style.move-row", params: { row: rowOf(state, command.id) } };
+            return { code: "style.move-row", params: rowParams(state, command.id) };
         case "deleteRow":
-            return { code: "style.delete-row", params: { row: rowOf(state, command.id) } };
+            return { code: "style.delete-row", params: rowParams(state, command.id) };
+        case "duplicateRow":
+            return {
+                code: "style.duplicate-row",
+                params: { ...rowParams(state, command.id), copyId: minted() },
+            };
         case "addDefaultRows":
             return { code: "style.add-default-rows", params: {} };
+        case "savePalette":
+            return { code: "style.save-palette", params: { palette: command.palette.name } };
+        case "removeSavedPalette":
+            return { code: "style.remove-palette", params: { palette: paletteOf(state, command.id) } };
         case "pinRow":
-            return { code: "style.pin-row", params: { row: rowOf(state, command.id), pin: command.pin } };
+            return { code: "style.pin-row", params: { ...rowParams(state, command.id), pin: command.pin } };
         case "lockRow":
-            return { code: "style.lock-row", params: { row: rowOf(state, command.id), locked: command.locked } };
+            return { code: "style.lock-row", params: { ...rowParams(state, command.id), locked: command.locked } };
         case "hideRow":
-            return { code: "style.hide-row", params: { row: rowOf(state, command.id), hidden: command.hidden } };
+            return { code: "style.hide-row", params: { ...rowParams(state, command.id), hidden: command.hidden } };
         case "update":
             return {
                 code: "style.update-layer",
-                params: { layer: layerOf(state, command.id), channels: changedChannels(command, state) },
+                params: { ...layerParams(state, command.id), channels: changedChannels(command, state) },
             };
         default:
             // remove and move: one layer, named.
-            return { code: `style.${command.action}-layer`, params: { layer: layerOf(state, command.id) } };
+            return { code: `style.${command.action}-layer`, params: layerParams(state, command.id) };
     }
+}
+
+/**
+ * A fact's params naming a layer: its name, and its id, so two layers of one name stay apart.
+ * @param state - The state.
+ * @param id - The layer.
+ * @returns `layer` and `layerId`.
+ */
+function layerParams(state: ProjectState, id: LayerId): { layer: string; layerId: LayerId } {
+    return { layer: layerOf(state, id), layerId: id };
+}
+
+/**
+ * A fact's params naming a row of the style tree: its name, and its id.
+ * @param state - The state.
+ * @param id - The row.
+ * @returns `row` and `rowId`.
+ */
+function rowParams(state: ProjectState, id: StyleRowId): { row: string; rowId: StyleRowId } {
+    return { row: rowOf(state, id), rowId: id };
 }
 
 /**
@@ -334,8 +405,14 @@ function patchLabel(command: StylePatchCommand, state: ProjectState): string {
             return `${command.hidden ? "Hid" : "Showed"} "${rowOf(state, command.id)}"`;
         case "deleteRow":
             return `Deleted "${rowOf(state, command.id)}"`;
+        case "duplicateRow":
+            return `Duplicated "${rowOf(state, command.id)}"`;
         case "addDefaultRows":
             return "Added the default layers";
+        case "savePalette":
+            return `Saved the palette "${command.palette.name}"`;
+        case "removeSavedPalette":
+            return `Removed the palette "${paletteOf(state, command.id)}"`;
         default:
             return "Changed the style layers";
     }
@@ -375,9 +452,9 @@ const stylePatch: UndoableDefinition<StylePatchCommand> = {
         kind: "undoable",
         label: patchLabel,
         fact: patchFact,
-        // A drag of a color picker is one step: updates of the same keys of one layer merge. The
-        // keys are `set` and `encode`, not channels, so edits of two channels within a second merge
-        // too; the merged step's fact then names both (History's mergedFact).
+        // A drag of a color picker is one step: consecutive updates of the same keys of one layer
+        // merge while each changes only channels the step already changes (History's
+        // sameChannels), whatever the time between them. A transaction is a step of its own.
         coalesce: (command) =>
             command.action === "update" ? `style:${command.id}:${Object.keys(command.patch).sort().join(",")}` : null,
     },

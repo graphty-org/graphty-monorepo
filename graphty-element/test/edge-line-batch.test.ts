@@ -301,6 +301,41 @@ describe("EdgeLineBatch", () => {
             assert.closeTo(slotOf(drawn, slots[1])[13], 1.6, 1e-6);
         });
 
+        /**
+         * A straight piece meets no neighbor, so the join template's eight join triangles have no area. Drawn anyway, they
+         * were most of what SwiftShader spent on a frame of the gephi-worldcup sample's 9,228 straight edges (issue
+         * #10725): the batch draws the rectangle's two triangles while no piece meets one, and the whole template once
+         * one does, by the count of indices its one sub-mesh draws, with no index uploaded.
+         */
+        test("draws two triangles a piece while no piece meets a neighbor, and the whole join template once one does", () => {
+            const drawn = joined();
+            const sub = drawn.mesh.subMeshes[0];
+            const indexBuffers = vi.spyOn(scene.getEngine(), "createIndexBuffer");
+            const slots = Array.from({ length: 3 }, () => drawn.acquire());
+            for (const [i, slot] of slots.entries()) {
+                drawn.place(slot, new Vector3(i, 0, 0), new Vector3(i, 4, 0));
+            }
+            scene.render();
+            assert.strictEqual(sub.indexCount, 6, "straight edges: the rectangle's two triangles");
+
+            drawn.placeRun([slots[0], slots[1]], [0, 0, 0, 3, 0, 0, 3, 4, 0]);
+            scene.render();
+            assert.strictEqual(sub.indexCount, 30, "a bent edge's pieces meet: the whole template, its joins drawn");
+
+            drawn.placeRun([slots[0], slots[1]], [0, 0, 0, 3, 0, 0]);
+            scene.render();
+            assert.strictEqual(sub.indexCount, 6, "straight again");
+
+            drawn.placeRun([slots[0], slots[1]], [0, 0, 0, 3, 0, 0, 3, 4, 0]);
+            drawn.release(slots[0]);
+            drawn.release(slots[1]);
+            scene.render();
+            assert.strictEqual(sub.indexCount, 6, "a released piece meets nothing");
+
+            assert.strictEqual(drawn.mesh.subMeshes[0], sub, "the same sub-mesh, which a frozen draw list keeps");
+            assert.strictEqual(indexBuffers.mock.calls.length, 0, "and no index buffer made");
+        });
+
         test("upload once for a frame however many pieces moved", () => {
             const drawn = joined();
             const update = vi.spyOn(Buffer.prototype, "updateDirectly");
@@ -411,6 +446,40 @@ describe("EdgeLineBatch", () => {
             }
             scene.render();
             assert.deepStrictEqual(sent, [], "the same color again writes nothing");
+        });
+
+        /**
+         * Curved edges at 10,000 nodes held 1,147 MB where they held 996 before per-slot colors and hidden flags:
+         * 20 bytes a slot for arrays that, with every edge in the batch's color and none hidden, hold nothing.
+         */
+        test("a batch keeps per-slot colors and hidden flags only once a slot needs them", () => {
+            const drawn = joined();
+            const held = (): { colors: number; hidden: number } => {
+                const fields = drawn as unknown as { colors: Float32Array | null; hidden: Float32Array | null };
+                return { colors: fields.colors?.length ?? 0, hidden: fields.hidden?.length ?? 0 };
+            };
+            const slots = Array.from({ length: 100 }, (_, i) => {
+                const slot = drawn.acquire();
+                drawn.place(slot, new Vector3(i, 0, 0), new Vector3(i, 1, 0));
+                return slot;
+            });
+            const blue = [0x33, 0x66, 0x99].map((byte) => byte / 255);
+            drawn.setColor(slots[0], blue[0], blue[1], blue[2], 1);
+            drawn.copyColor(slots[1], slots[0]);
+            drawn.release(slots[2]);
+            assert.isFalse(drawn.unpark(slots[3]), "a shown slot has nothing to put back");
+            scene.render();
+            assert.deepEqual(held(), { colors: 0, hidden: 0 }, "every slot in the default and shown: nothing held");
+            assert.deepStrictEqual(drawn.colorOf(slots[4]), [...blue.map(Math.fround), 1]);
+
+            drawn.setColor(slots[5], 1, 0, 0, 1);
+            drawn.park(slots[6]);
+            const capacity = 128;
+            assert.deepEqual(held(), { colors: capacity * 4, hidden: capacity }, "one row and one flag a slot");
+            assert.deepStrictEqual(drawn.colorOf(slots[5]), [1, 0, 0, 1]);
+            assert.deepStrictEqual(drawn.colorOf(slots[4]), [...blue.map(Math.fround), 1], "the rest keep the default");
+            assert.isTrue(drawn.isParked(slots[6]));
+            assert.isFalse(drawn.isParked(slots[7]));
         });
 
         test("a batch is drawn in the transparent pass exactly while a slot in it is translucent", () => {

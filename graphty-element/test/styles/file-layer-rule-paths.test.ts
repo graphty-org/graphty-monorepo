@@ -11,9 +11,6 @@ import { assert, describe, it } from "vitest";
 import { createGraphSession, selectorRule } from "../../session";
 import { parseSetDefinition } from "../../src/catalog/sets/parse";
 import { isGraphtyError } from "../../src/errors";
-import { fileStylesOn } from "../helpers/file-styles-on";
-
-fileStylesOn();
 
 const FILE = join(
     __dirname,
@@ -68,7 +65,7 @@ describe("a file layer's rule form", () => {
             assert.ok(isGraphtyError(thrown), reads);
             assert.strictEqual(thrown.details.reason, "reserved-root", reads);
         }
-        for (const reads of ["data.el_load", "graphty.notes.count"]) {
+        for (const reads of ["data.el_load", "store.graphty.notes.count"]) {
             assert.doesNotThrow(() =>
                 parseSetDefinition({
                     kind: "rule",

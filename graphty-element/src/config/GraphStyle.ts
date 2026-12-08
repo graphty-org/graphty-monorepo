@@ -43,6 +43,7 @@ const GraphBackgroundShaderLook = z.strictObject({
 });
 
 const GraphBackgroundColor = z.strictObject({
+    /** `"color"`: the graph is drawn against a flat color. */
     backgroundType: z.literal("color"),
     /** Absent, the element draws {@link DEFAULT_BACKGROUND_COLOR}. */
     color: ColorStyle.optional(),
@@ -56,8 +57,16 @@ const GraphBackgroundColor = z.strictObject({
 });
 
 const GraphBackgroundSkybox = z.strictObject({
+    /** `"skybox"`: the graph is drawn against an image. */
     backgroundType: z.literal("skybox"),
+    /** The image: a URL, or a base64-encoded PNG. */
     data: ImageData,
+    /**
+     * How the image is drawn: `"dome"` wraps the graph in it, turning with the camera; `"flat"`
+     * draws it still behind the graph, covering the canvas and cropped to its shape, never
+     * stretched. Absent, `"dome"`. @since 3.40.0
+     */
+    projection: z.literal(["dome", "flat"]).optional(),
     /** Drawn while the image loads, and wherever it is transparent. @since 3.36.0 */
     color: ColorStyle.optional(),
     /** `color` under a dark color scheme, as on a color background. @since 3.58.0 */
@@ -72,7 +81,8 @@ const GraphBackgroundSkybox = z.strictObject({
  *
  * The color accepts any CSS color the element understands and is normalized to hex on parse;
  * absent, the element draws {@link DEFAULT_BACKGROUND_COLOR} (`session.config.backgroundColor`
- * reports the color drawn). The skybox's `data` is an image URL or a base64 PNG. Either member
+ * reports the color drawn). The skybox's `data` is an image URL or a base64 PNG, drawn as a photo
+ * dome or, with `projection: "flat"`, flat behind the graph. Either member
  * may carry a `shader`, drawn over the color or the image behind every node and label at 30
  * frames a second or fewer: `{ backgroundType: "color", color: "#000", shader: { id: "nebula" } }`.
  * Where the shader's alpha is low, what is beneath it shows. It is the shape
@@ -93,20 +103,21 @@ export type GraphBackgroundConfig = z.infer<typeof GraphBackground>;
  * what it LOOKS like is configuration, beside the background.
  *
  * In 1.x this was `SelectionManager.setSelectionStyleLayer`. 2.0 drew a gold halo from three
- * constants and published no way to change it -- and because the element's own layers answer
- * `E_PROTECTED`, a consumer could not reach it by adding a layer either. This is the door.
+ * constants and published no way to change it. This is the door.
  */
 const GraphSelectionStyle = z.strictObject({
     /**
      * The halo's color. Any color the element understands; normalized to hex on parse.
      *
-     * The default is the selected edge's blue, so one color marks the selection on nodes and
-     * edges alike. Drawn solid, it stands 4.4:1 off the light default background and 3.9:1 off a
-     * near-black one (#121212), past the 3:1 WCAG 1.4.11 asks of a state indicator
-     * (`test/catalog/default-palette-quality.test.ts`). It replaced a gold halo at 0.4 opacity,
-     * which stood 1.3:1 off the default background.
+     * The default is a dark gold, so a selected node reads as highlighted in yellow. Pure yellow
+     * cannot stand 3:1 off the light default background; this gold, drawn solid, stands 3.5:1
+     * off it and 4.3:1 off the darkest dark canvas the element offers (#202020), past the 3:1
+     * WCAG 1.4.11 asks of a state indicator (`test/catalog/default-palette-quality.test.ts`).
+     * It replaced a pale gold (#FFD700) at 0.4 opacity, which stood 1.3:1 off the default
+     * background. A selected edge keeps its own blue band (`edgeColor`), because gold sits
+     * among the default measurement palette's oranges on a thin line.
      */
-    color: ColorStyle.default("#0077BB"),
+    color: ColorStyle.default("#A67C00"),
     /**
      * How much of the node's own size the halo is drawn at.
      *

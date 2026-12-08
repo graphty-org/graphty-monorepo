@@ -156,6 +156,36 @@ describe("runs on the session", () => {
         harness.session.dispose();
     });
 
+    it("paints again when a run is asked for after every layer it painted was removed", async () => {
+        const { harness } = withRunner();
+        harness.add([{ id: "a" }, { id: "b" }, { id: "c" }], [{ src: "a", dst: "b" }]);
+        const { session } = harness;
+
+        const run = session.runs.start("degree");
+        await run;
+        await session.styles.settled();
+        const painted = session.runs.layers(run.id)?.present ?? [];
+        assert.isAbove(painted.length, 0, "the first completion paints");
+        for (const id of painted) {
+            await session.styles.remove(id);
+        }
+
+        // The same question under an unchanged graph: nothing is computed, the layers come back.
+        await session.runs.start("degree");
+        await session.styles.settled();
+        assert.isAbove(session.runs.layers(run.id)?.present.length ?? 0, 0, "the same question paints again");
+
+        for (const id of session.runs.layers(run.id)?.present ?? []) {
+            await session.styles.remove(id);
+        }
+        // The data moved: the run computes again, and paints again.
+        harness.add([{ id: "d" }], [{ src: "c", dst: "d" }]);
+        await session.runs.start("degree");
+        await session.styles.settled();
+        assert.isAbove(session.runs.layers(run.id)?.present.length ?? 0, 0, "a re-run on new data paints again");
+        session.dispose();
+    });
+
     it("tells a watcher about every run, whoever started it", async () => {
         const { harness } = withRunner();
         harness.add([{ id: "a" }, { id: "b" }], [{ src: "a", dst: "b" }]);
@@ -196,7 +226,24 @@ describe("runs on the session", () => {
         assert.isTrue(estimate.available);
         assert.isBelow(estimate.seconds, 1, "counting two degrees is not slow");
         assert.strictEqual(estimate.basisFacts.nodes, 2);
+        assert.isTrue(estimate.cancelable, "a built-in run can be stopped");
+        assert.isFalse(estimate.blocksFrame, "and never holds the page");
         assert.strictEqual(harness.session.run(command).id, "degree");
+        harness.session.dispose();
+    });
+
+    it("estimates a slow built-in run on a big graph as cancelable and leaving the page live", () => {
+        const { harness } = withRunner();
+        const ids = Array.from({ length: 3000 }, (_, at) => ({ id: `n${String(at)}` }));
+        harness.add(
+            ids,
+            ids.map((node, at) => ({ src: node.id, dst: ids[(at + 1) % ids.length].id })),
+        );
+
+        const estimate = harness.session.estimate({ op: "algo.run", algorithm: "betweenness" });
+
+        assert.isTrue(estimate.cancelable, "Cancel stops it");
+        assert.isFalse(estimate.blocksFrame, "it computes off the page, so the page keeps drawing");
         harness.session.dispose();
     });
 

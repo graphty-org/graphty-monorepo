@@ -4,7 +4,6 @@ import type { GraphSession, HistoryStepId, Layer } from "@graphty/graphty-elemen
 import { Stack } from "@mantine/core";
 import React, { useState } from "react";
 
-import { fileStylesOn } from "../features";
 import { findTreeRow, type FoundRow } from "../graph-place/rows";
 import { count } from "../inspector/words";
 import { useWorkspace } from "../state/WorkspaceContext";
@@ -161,14 +160,11 @@ function manyOf(
 ): Pick<RowContext, "many" | "beneath"> {
     const layersOf = (row: FoundRow): Layer[] => rowLayers(session, [...treeLayers(session, row.row.id)], side);
     const rows = all.filter((row) => layersOf(row).length > 0);
-    const lineOfRow = (row: FoundRow, channel: EncodeKey): Line | undefined => {
-        const line = lineOf(layersOf(row), channel);
-        return line?.layer.locked === true ? undefined : line;
-    };
+    const lineOfRow = (row: FoundRow, channel: EncodeKey): Line | undefined => lineOf(layersOf(row), channel);
     const linesOf = (channel: EncodeKey): (Line | undefined)[] => rows.map((row) => lineOfRow(row, channel));
     // Where a row takes a write: the layer that already sets the channel, else its topmost layer.
     const homeOf = (row: FoundRow, channel: EncodeKey): Layer | undefined =>
-        lineOfRow(row, channel)?.layer ?? layersOf(row).findLast((layer) => !layer.locked);
+        lineOfRow(row, channel)?.layer ?? layersOf(row).at(-1);
     // Copies of one binding differ only in each layer's own table: they count as one value.
     const key = (line: Line): string => {
         const { map: _map, ...binding } = line.binding ?? { by: "" };
@@ -417,7 +413,7 @@ function kindControl(
                 rows={layerRows.filter((id) => has(id, side))}
                 side={side}
                 autoOpen={justOn}
-                {...(fileStylesOn(session) ? { summary: ruleLine } : {})}
+                summary={ruleLine}
                 {...elsewhere}
             />
         ),
@@ -438,6 +434,7 @@ function kindControl(
 export function MultiRowPanel({ ids }: Readonly<{ ids: readonly string[] }>): React.JSX.Element | null {
     const { session, element, store } = useWorkspace();
     useStyleVersion(session, element);
+    // on reload: fresh: notice: what the last write did, said under it with Also set those
     const [last, setLast] = useState<LastWrite | null>(null);
     if (session === null) {
         return null;
@@ -458,11 +455,15 @@ export function MultiRowPanel({ ids }: Readonly<{ ids: readonly string[] }>): Re
     // Layer rows only: a folder has no pick of its own.
     const layerRows = open.filter((row) => row.row.kind !== "folder").map((row) => row.row.id);
     const kinds = kindControl(session, store, layerRows);
+    // Keyed by the rows, not their layers, so turning a kind on keeps the tab, and a card asked
+    // for on the other kind's tab, where they are (#9537).
+    const rows = open.map((row) => row.row.id).join(" ");
     return (
         <Stack gap={0}>
             {sides.length > 0 && (
                 <RowStyle
-                    key={layerIds.join(" ")}
+                    key={rows}
+                    panel={rows}
                     session={session}
                     row={layerIds}
                     sides={sides}

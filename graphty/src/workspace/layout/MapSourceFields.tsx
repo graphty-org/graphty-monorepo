@@ -3,9 +3,10 @@ import type { BasemapStatusEvent } from "@graphty/graphty-element";
 import { BASEMAP_SOURCE_DESCRIPTORS, type BasemapSourceDescriptor } from "@graphty/graphty-element/catalog";
 import type { BasemapConfig, BasemapSourceId } from "@graphty/graphty-element/schema";
 import { Input, Select, Stack, TextInput } from "@mantine/core";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { readDataUrl } from "../start/open";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace } from "../state/WorkspaceContext";
 
 /** The list's values for a map of the reader's own, beside the catalog's source ids. */
@@ -119,6 +120,7 @@ function CommitField({
             key={value}
             size="xs"
             label={label}
+            // on reload: fresh: derived: the credit in effect, else the kept credit waiting for its address
             defaultValue={value}
             onBlur={commit}
             onKeyDown={(event) => {
@@ -146,14 +148,33 @@ export function MapSourceFields({
     const unreachable = useBasemapUnreachable();
     const set = choiceOf(value);
     // A custom entry is picked before its address is typed: an empty address is refused, so the
-    // choice waits here until the address is written.
-    const [picked, setPicked] = useState<Custom | null>(null);
-    // A credit typed before the address waits here for it.
-    const [pendingCredit, setPendingCredit] = useState("");
-    // Once the map changes (written here, undone, or a project opened), it is what shows.
+    // choice waits until the address is written. A credit typed before the address waits for it
+    // too. Both are kept while the Map form is shown (`layout:map`: the entry as `typing`, the
+    // credit as `words`), so a reload puts them back.
+    const [kept, keep] = useKeptEntry("textDrafts", "layout:map");
+    const picked: Custom | null = kept?.typing === "tiles" || kept?.typing === "image" ? kept.typing : null;
+    const pendingCredit = kept?.words ?? "";
+    const setPicked = (next: Custom | null): void => {
+        keep((was) => ({
+            ...(next === null ? {} : { typing: next }),
+            ...(was?.words === undefined ? {} : { words: was.words }),
+        }));
+    };
+    const setPendingCredit = (words: string): void => {
+        keep((was) => ({
+            ...(was?.typing === undefined ? {} : { typing: was.typing }),
+            ...(words === "" ? {} : { words }),
+        }));
+    };
+    // Once the map changes (written here, undone, or a project opened), it is what shows. Not on
+    // mount: an entry picked before a reload is still waiting for its address.
+    const pickedOver = useRef(set);
     useEffect(() => {
-        setPicked(null);
-    }, [set]);
+        if (pickedOver.current !== set) {
+            pickedOver.current = set;
+            setPicked(null);
+        }
+    });
     const shown = picked ?? set;
     const custom: Custom | null = shown === "tiles" || shown === "image" ? shown : null;
     const address = addressOf(value);
@@ -199,7 +220,10 @@ export function MapSourceFields({
                             variant="row"
                             url
                             accept="image/*"
-                            placeholder="Address"
+                            placeholder="Address, or drop a file"
+                            urlLabel="Address"
+                            dropLabel="Drop to use as map"
+                            // on reload: fresh: derived: the address in effect, from the project
                             defaultValue={sameKind && !address.startsWith("data:") ? address : ""}
                             label="Upload image"
                             onUrl={(next) => {
@@ -236,6 +260,7 @@ export function MapSourceFields({
  */
 function useBasemapUnreachable(): boolean {
     const { element } = useWorkspace();
+    // on reload: fresh: read: the element's basemap status, read again at start
     const [unreachable, setUnreachable] = useState(element?.basemapStatus.state === "fallback");
     useEffect(() => {
         if (element === null) {

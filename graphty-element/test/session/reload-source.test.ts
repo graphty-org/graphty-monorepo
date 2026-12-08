@@ -4,7 +4,7 @@
  * proportion to the graph; and the edge weight meaning setting.
  */
 
-import { assert, describe, it } from "vitest";
+import { afterEach, assert, describe, it, vi } from "vitest";
 
 import { createGraphSession, defineSource, registerSource } from "../../session";
 import type { GraphSession } from "../../src/session/types";
@@ -61,6 +61,16 @@ describe("data.reloadSource", () => {
         assert.isUndefined(source.loadKey);
     });
 
+    it("says which unmatched choice a load was read with, the default included", async () => {
+        const session = await loaded();
+        assert.strictEqual(session.data.sources()[0].choices?.unmatched, "add");
+        await session.data.reloadSource(session.data.sources()[0].key, {
+            mapping: { rowsAre: "edges", source: "user", target: "host" },
+            unmatched: "leave-out",
+        });
+        assert.strictEqual(session.data.sources()[0].choices?.unmatched, "leave-out");
+    });
+
     it("gives back what a load this session read was read from, and nothing for one it did not", async () => {
         const session = await loaded();
         const [{ key }] = session.data.sources();
@@ -114,6 +124,17 @@ describe("data.reloadSource", () => {
         assert.include(ids(session), "alice");
         assert.deepEqual(session.data.sources()[0].choices?.mapping, {
             tables: { rows: { rowsAre: "edges", source: "user", target: "host", sourceKind: "user" } },
+        });
+    });
+
+    it("lays a mapping named by side over the table read as that side (#9078)", async () => {
+        const session = await loaded();
+        const [{ key }] = session.data.sources();
+        await session.data.reloadSource(key, { mapping: { edges: { source: "ip" } } });
+        assert.include(ids(session), "10.0.0.1");
+        assert.notInclude(ids(session), "alice");
+        assert.deepEqual(session.data.sources()[0].choices?.mapping, {
+            tables: { rows: { rowsAre: "edges", source: "ip", target: "host" } },
         });
     });
 
@@ -225,5 +246,36 @@ describe("a load's network key and a rename by key", () => {
         } catch (error) {
             assert.strictEqual((error as { code?: string }).code, "E_SOURCE_UNKNOWN");
         }
+    });
+});
+
+describe("data.reloadSource on a web address", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("fetches the address again, so a changed file's new rows arrive", async () => {
+        const url = "https://data.example.com/links.csv";
+        let body = ["from,to", "a,b", "b,c"].join("\n");
+        let fetches = 0;
+        vi.stubGlobal("fetch", () => {
+            fetches++;
+            return Promise.resolve(new Response(body, { status: 200 }));
+        });
+        const session = createGraphSession();
+        session.network.setPolicy("allow");
+        const choices = {
+            mode: "merge" as const,
+            mapping: { rowsAre: "edges" as const, source: "from", target: "to" },
+        };
+        await session.data.import({ type: "csv", config: { url }, name: "links.csv" }, choices);
+        assert.strictEqual(session.data.edges().length, 2);
+
+        body = ["from,to", "a,b", "b,c", "c,d"].join("\n");
+        const before = fetches;
+        await session.data.reloadSource(session.data.sources()[0].key, choices);
+        assert.isAbove(fetches, before);
+        assert.strictEqual(session.data.edges().length, 3);
+        assert.deepEqual(ids(session), ["a", "b", "c", "d"]);
     });
 });

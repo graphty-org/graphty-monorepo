@@ -1,8 +1,7 @@
 /**
  * test-slots.mjs -- a machine-wide limit on how many test runs execute at once (issue #1316).
  *
- * Several sessions share one dev machine. Each pre-push gate runs several vitest shards side by side,
- * and agents run test suites of their own besides, so the machine ran two to four times more test
+ * Several sessions share one dev machine, each running test suites of its own, so the machine ran two to four times more test
  * work than it has cores and tests whose own work is a large part of their time limit failed at
  * random. Every vitest run therefore takes one of GRAPHTY_TEST_SLOTS slots before its tests start
  * (default: one per 8 of the machine's cores, at least 2 -- 4 on a 32-thread machine, whatever CPU
@@ -21,7 +20,7 @@
  *    in every package waits for a slot without anyone remembering to. Watch mode (an interactive
  *    developer) does not take one.
  *  - As a command wrapper: `node tools/test-slots.mjs <command...>` holds one slot for the whole
- *    command (tools/prepush-tests.mjs wraps each shard in it), so a command's several vitest runs
+ *    command, so a command's several vitest runs
  *    share one slot and its wait does not count against its time limit.
  *  - In process: a script that runs tests under a time limit of its own (webgpu-graph-algorithms'
  *    scripts/run-browser-project.js) awaits acquire() before it starts the clock and passes HELD on.
@@ -29,8 +28,8 @@
  * The GPU slot: `node tools/test-slots.mjs --gpu <command...>` holds the one machine-wide GPU slot
  * (<main checkout>/tmp/gpu-slots; this machine has one NVIDIA card) for the whole command INSTEAD of
  * a test slot, and marks the command's environment HELD so its vitest runs take no test slot either.
- * tools/prepush.sh runs its NVIDIA step that way, beside the CPU test shards: it waits on the card
- * for most of its run and uses under one core, so it should not keep a CPU test slot from them.
+ * A run on the NVIDIA card goes that way, beside the CPU test shards: it waits on the card for most
+ * of its run and uses under one core, so it should not keep a CPU test slot from them.
  *
  * The lint slot: `node tools/test-slots.mjs --lint <command...>` holds the one machine-wide lint slot
  * (<main checkout>/tmp/lint-slots) in its own queue, beside the test slots. graphty-element's lint
@@ -56,6 +55,16 @@
  *  - The GPU slot holder takes no test slot (HELD), and nothing holding a test slot waits for the
  *    GPU slot (the gate starts its NVIDIA step outside any test slot), so those never wait on each
  *    other either.
+ *  - A run inside a run that holds the GPU or lint slot does not wait for that slot again: the holder sets
+ *    GRAPHTY_GPU_SLOT_HELD (GRAPHTY_LINT_SLOT_HELD) to its pid for everything it runs, and a nested
+ *    `--gpu` (`--lint`) whose environment names a live holder, or whose ancestor holds the slot, runs at
+ *    once (#11288). `status` names a waiter that runs under the holder of the slot it waits for as
+ *    deadlocked (an older checkout's copy of this file, which other worktrees run, may still queue).
+ *  - A run that needs the GPU slot and a browser slot takes the GPU slot first: tools/with-browser.sh
+ *    runs a `test-slots.mjs --gpu` command as `test-slots.mjs --gpu with-browser.sh ...` (#10979). A `--gpu`
+ *    run that starts deeper inside a browser slot (graphty/acceptance/run.mjs under with-browser.sh) lends that
+ *    slot while it waits: it writes its pid to <browser slot>.gpuwait, and the GPU slot's holder may run its
+ *    browser on the loan, so the holder never waits on a slot whose holder waits for it (#11579).
  *  - Liveness is a signal-0 check of the pid plus its start time from /proc, never pgrep (whose
  *    pattern matches its own command line).
  *
@@ -70,7 +79,7 @@
  * GRAPHTY_TEST_SLOTS=0. Not keyed on CI: tools/run-tests.sh sets CI=true for every local shard.
  */
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, constants, cpus, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -80,6 +89,14 @@ import { logWait } from "./wait-log.mjs";
 
 /** Set in the environment of everything a slot holder runs, so a nested run takes no second slot. */
 export const HELD = "GRAPHTY_TEST_SLOT_HELD";
+
+/**
+ * The variable a slot holder sets to its pid for everything it runs: GRAPHTY_TEST_SLOT_HELD (HELD),
+ * GRAPHTY_GPU_SLOT_HELD, GRAPHTY_LINT_SLOT_HELD.
+ * @param kind "test", "gpu" or "lint"
+ * @returns the variable's name
+ */
+export const heldVar = (kind) => `GRAPHTY_${kind.toUpperCase()}_SLOT_HELD`;
 
 /** How long a written `.count` holds: 2 hours, four 30-minute rounds that did not rewrite it. */
 export const COUNT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
@@ -203,16 +220,36 @@ export function workerShare(env = process.env, cores = cpus().length, usable = a
 }
 
 /**
- * This run's own Vite cache directory when it runs as one shard of the pre-push gate, which runs
- * several shards of one package side by side in one checkout (tools/prepush-tests.mjs names each in
- * GRAPHTY_TEST_SHARD). Sharing one cache, every shard that finds it stale re-optimizes it at once
- * and deletes the chunks the others are loading (issue #3319). Set it as a vitest config's
- * `cacheDir`, at the root and on every inline project that does not extend the root.
+ * This run's own Vite cache directory, so runs side by side in one checkout never share one. Every
+ * browser config sets `optimizeDeps.force`, so each run deletes and re-bundles its dependencies when it
+ * starts; in one shared directory a second run starting deleted the chunks the first was still loading,
+ * and the first run's next test file failed with "Failed to fetch dynamically imported module"
+ * (issues #3319, #9956). With GRAPHTY_TEST_SHARD set it is that shard's directory; otherwise it is this
+ * process's, and the directories of runs no longer alive are removed here (not on exit: vitest already
+ * holds ten exit listeners, and an eleventh prints a MaxListenersExceededWarning). `force` re-bundles every run anyway, so a directory of its own costs nothing. Set it as a vitest
+ * config's `cacheDir`, at the root and on every inline project that does not extend the root.
  * @param env the environment (GRAPHTY_TEST_SHARD)
- * @returns node_modules/.vite/shard-<shard>, or undefined (Vite's own default) outside a gate shard
+ * @param pid this run's process
+ * @returns node_modules/.vite/shard-<shard>, or the absolute path of node_modules/.vite/run-<pid>
  */
-export function shardCacheDir(env = process.env) {
-    return env.GRAPHTY_TEST_SHARD ? `node_modules/.vite/shard-${env.GRAPHTY_TEST_SHARD}` : undefined;
+export function shardCacheDir(env = process.env, pid = process.pid) {
+    if (env.GRAPHTY_TEST_SHARD) {
+        return `node_modules/.vite/shard-${env.GRAPHTY_TEST_SHARD}`;
+    }
+    const parent = join(process.cwd(), "node_modules/.vite");
+    let names = [];
+    try {
+        names = readdirSync(parent);
+    } catch {
+        // No cache yet.
+    }
+    for (const name of names) {
+        const owner = /^run-(\d+)$/.exec(name)?.[1];
+        if (owner !== undefined && !alive({ pid: Number(owner), start: null })) {
+            rmSync(join(parent, name), { recursive: true, force: true });
+        }
+    }
+    return join(parent, `run-${pid}`);
 }
 
 /**
@@ -479,7 +516,7 @@ function watchIdle({ release, kind, pid, granted, idle, label, what, log, waitLo
  * @param options.dir the ticket directory
  * @param options.slots the slot count (0: no limit)
  * @param options.pid the holding process
- * @param options.env its environment (HELD)
+ * @param options.env its environment (HELD; heldVar(kind) names a holder this run runs under)
  * @param options.poll milliseconds between looks
  * @param options.log where the one waiting line goes
  * @param options.list reads the live tickets (a test replaces it)
@@ -530,6 +567,9 @@ export async function acquire({
     };
     mkdirSync(dir, { recursive: true });
     const mine = ancestors(pid).add(pid);
+    // A holder named by the environment counts as an ancestor, so a nested run of the same kind never waits
+    // on the slot its own holder has, even where /proc does not show the chain (#11288).
+    if (Number(env[heldVar(kind)]) > 0) mine.add(Number(env[heldVar(kind)]));
     if ((await look()).some((t) => mine.has(t.pid))) {
         return none; // this process or one it runs under already holds a slot
     }
@@ -641,11 +681,13 @@ export default async function setup(project) {
 }
 
 /**
- * `node tools/test-slots.mjs status`: every live ticket, holding or waiting, with its lane.
+ * `node tools/test-slots.mjs status`: every live ticket, holding or waiting, with its lane. A waiter that runs
+ * under a holder of the same slot is named as deadlocked: it waits for a slot its own ancestor keeps (#11288).
  * @param dir the ticket directory
+ * @param slots the slot count to print
  * @returns lines
  */
-export function statusLines(dir = slotDir()) {
+export function statusLines(dir = slotDir(), slots = slotCount()) {
     const lane = (n) => (n[0] === LOW ? "low" : "ordinary");
     let tickets = [];
     try {
@@ -653,19 +695,64 @@ export function statusLines(dir = slotDir()) {
     } catch {
         // no directory yet: nothing runs
     }
+    const holders = tickets.filter((t) => t.granted);
+    const deadlock = (t) => {
+        if (t.granted) return "";
+        const up = ancestors(t.pid);
+        const h = holders.find((x) => up.has(x.pid));
+        return h ? ` -- DEADLOCKED: it runs under pid ${h.pid}, which holds this slot` : "";
+    };
     return [
-        `slots: ${slotCount()} in ${dir}`,
+        `slots: ${slots} in ${dir}`,
         ...tickets.map(
             (t) =>
-                `${t.granted ? "holds" : "waits"} (${lane(t.name)}): pid ${t.pid} ${t.label} (${age(Date.now() - t.since)})`,
+                `${t.granted ? "holds" : "waits"} (${lane(t.name)}): pid ${t.pid} ${t.label} (${age(Date.now() - t.since)})${deadlock(t)}`,
         ),
     ];
+}
+
+/**
+ * Waits for a slot; a GPU slot wait inside a browser slot held by an ancestor (BROWSER_SLOT_FILE, tools/with-browser.sh)
+ * lends that browser slot to the GPU slot's holder while it waits, by writing its pid to <slot>.gpuwait (#11579).
+ * @param gpu whether the wait is for the GPU slot
+ * @param take waits for the slot
+ * @returns what take returns
+ */
+async function lendingBrowserSlot(gpu, take) {
+    const slot = process.env.BROWSER_SLOT_FILE;
+    let holder = Number.NaN;
+    try {
+        holder = Number(readFileSync(`${slot}.holder`, "utf8").split(" ")[0]);
+    } catch {
+        // no browser slot holder: nothing to lend
+    }
+    if (!gpu || process.env[heldVar("gpu")] || !ancestors(process.pid).has(holder)) return take();
+    const mark = `${slot}.gpuwait`;
+    const unmark = () => rmSync(mark, { force: true });
+    writeFileSync(mark, String(process.pid));
+    process.on("exit", unmark);
+    try {
+        return await take();
+    } finally {
+        unmark();
+        process.off("exit", unmark);
+    }
 }
 
 // The command wrapper: node tools/test-slots.mjs [--gpu | --lint] <command...>, or `status`
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (process.argv[2] === "status") {
-        console.log(statusLines().join("\n"));
+        console.log(
+            [
+                ...statusLines(),
+                ...statusLines(slotDir("gpu"), Math.min(1, slotCount())),
+                ...statusLines(slotDir("lint"), Math.min(1, slotCount())),
+            ].join("\n"),
+        );
+        // The GPU bench lock's holder and queue too (tools/gpu-bench-lock.mjs, #10342); its own process, so a
+        // failure there never hides the slots above.
+        const gpu = join(dirname(fileURLToPath(import.meta.url)), "gpu-bench-lock.mjs");
+        spawnSync(process.execPath, [gpu, "status"], { stdio: "inherit" });
         process.exit(0);
     }
     if (process.argv[2] === "recount") {
@@ -680,21 +767,26 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     }
     const label = labelOf([cmd, ...args]);
     // The GPU and lint slots are one thing each, not a share of the cores: one holder, whatever
-    // GRAPHTY_TEST_SLOTS says (0 still turns every limit off), and HELD (a test slot) does not stand in for them.
+    // GRAPHTY_TEST_SLOTS says (0 still turns every limit off), and HELD (a test slot) does not stand in for them;
+    // only their own variable, heldVar(kind), set by a holder of the same slot, does.
     const take = single
         ? () =>
               acquire({
                   label,
                   dir: slotDir(single),
                   slots: Math.min(1, slotCount()),
-                  env: {},
+                  env: { [heldVar(single)]: process.env[heldVar(single)] },
                   kind: single,
                   what: commandWhat([cmd, ...args]),
               })
         : () => acquire({ label, what: commandWhat([cmd, ...args]) });
-    const release = off() ? () => {} : await take();
+    const release = off() ? () => {} : await lendingBrowserSlot(single === "gpu", take);
     process.on("exit", release);
-    const child = spawn(cmd, args, { stdio: "inherit", env: { ...process.env, [HELD]: String(process.pid) } });
+    // A nested run that took no slot passes on the holder it runs under, so the variable always names the holder.
+    const outer = single && !off() && process.env[heldVar(single)];
+    const holder = outer && liveTickets(slotDir(single)).some((t) => t.pid === Number(outer)) ? outer : process.pid;
+    const held = { [HELD]: String(process.pid), ...(single ? { [heldVar(single)]: String(holder) } : {}) };
+    const child = spawn(cmd, args, { stdio: "inherit", env: { ...process.env, ...held } });
     child.on("error", (err) => {
         console.error(`test-slots: ${err.message}`);
         process.exit(127);

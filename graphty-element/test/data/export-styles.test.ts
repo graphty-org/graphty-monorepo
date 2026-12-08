@@ -20,9 +20,6 @@ import {
 } from "../../session";
 import { formatDescriptor } from "../../src/catalog/formats";
 import { type ExportLoss, exportSession } from "../../src/data/export";
-import { fileStylesOn } from "../helpers/file-styles-on";
-
-fileStylesOn();
 
 /** The formats that keep layers, and the options that pick each. */
 const FORMATS: readonly [string, string, Readonly<Record<string, unknown>>][] = [
@@ -54,6 +51,22 @@ async function chain(): Promise<GraphSession> {
     await session.data.import({ type: "json", config: { data: JSON.stringify({ nodes, edges }) } });
     return session;
 }
+
+/** Node `n7` and the edges of kind `a` drawn hidden. */
+const HIDDEN: readonly LayerSpec[] = [
+    {
+        name: "hidden node",
+        target: "node",
+        selector: { match: "expression", where: "data.w == `8`" },
+        set: { "node.visible": false },
+    },
+    {
+        name: "hidden edge",
+        target: "edge",
+        selector: { match: "expression", where: "data.kind == 'a'" },
+        set: { "edge.visible": false },
+    },
+];
 
 /** A stack covering every kind of layer a file keeps as a layer, edge and node layers interleaved. */
 const STACK: readonly LayerSpec[] = [
@@ -125,7 +138,7 @@ const STACK: readonly LayerSpec[] = [
 ];
 
 /**
- * The chain with the stack above and node `n7` and edge `n2 -> n3` hidden.
+ * The chain with the stack above and node `n7` and the edges of kind `a` drawn hidden.
  * @returns The session.
  */
 async function styled(): Promise<GraphSession> {
@@ -134,13 +147,11 @@ async function styled(): Promise<GraphSession> {
         await session.styles.add(spec);
     }
 
-    await session.visibility.set({
-        kind: "all",
-        of: [
-            { kind: "not", of: { kind: "expression", where: "data.w == `8`" } },
-            { kind: "not", of: { kind: "edges", where: "data.source == 'n2'" } },
-        ],
-    });
+    // Hidden by style: a file's `visible: false` is a look, drawn hidden and kept in the graph (issue #9949).
+    for (const spec of HIDDEN) {
+        await session.styles.add(spec);
+    }
+
     return session;
 }
 
@@ -188,27 +199,24 @@ const SCOPE = String.raw`data\.(?:"el_load[^"]*"|el_load(?: \([^)]*\))?)`;
  * @returns The layers above the element's own, bottom first.
  */
 function specs(session: GraphSession): Record<string, unknown>[] {
-    return session.styles
-        .list()
-        .filter((layer) => layer.source.by !== "element")
-        .map((layer) => {
-            let { selector } = layer;
-            if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
-                selector = { match: "everything" };
-            } else if (selector.match === "expression") {
-                const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
-                selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
-            }
+    return session.styles.list().map((layer) => {
+        let { selector } = layer;
+        if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
+            selector = { match: "everything" };
+        } else if (selector.match === "expression") {
+            const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
+            selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
+        }
 
-            return {
-                name: layer.name,
-                target: layer.target,
-                kind: layer.kind,
-                selector,
-                set: layer.set ?? {},
-                encode: layer.encode ?? {},
-            };
-        });
+        return {
+            name: layer.name,
+            target: layer.target,
+            kind: layer.kind,
+            selector,
+            set: layer.set ?? {},
+            encode: layer.encode ?? {},
+        };
+    });
 }
 
 /**
@@ -259,6 +267,21 @@ describe("styles written into a file come back as the same layers", () => {
             },
         );
     }
+
+    it("writes what the default look's row binds to data, not only its fixed values", async () => {
+        const session = await chain();
+        const [floor] = session.styles.tree();
+        await session.styles.writeRow(floor.id, {
+            set: { "node.color": undefined },
+            encode: { "node.color": { by: "data.w", palette: "viridis" } },
+        });
+        const result = exportSession(session, "gexf", { styles: true });
+
+        const back = await loadBack(await result.text(), "gexf");
+        assert.deepEqual(picture(back), picture(session), "the bound colors come back");
+        session.dispose();
+        back.dispose();
+    });
 
     it("writes a palette as the colors it paints, says so, and draws the same colors after a load", async () => {
         const session = await chain();

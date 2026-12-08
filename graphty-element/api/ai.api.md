@@ -42,12 +42,14 @@ import type { InstancedMesh } from '@babylonjs/core';
 import { JSON_LOSS } from '@graphty/graph-io';
 import type { LocationFormat } from 'babylonjs-map/location';
 import { LOSS } from '@graphty/graph-io';
+import type { Material } from '@babylonjs/core/Materials/material.js';
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { ModelFormat } from 'babylonjs-models/detect';
 import type { ModelLimits as ModelLimits_2 } from 'babylonjs-models/files';
 import type { ModelSummary } from 'babylonjs-models/files';
 import { NEO4J_LOSS } from '@graphty/graph-io';
+import type { Node as Node_3 } from '@babylonjs/core/node.js';
 import { NodeId as NodeId_2 } from '@graphty/graph-format';
 import { NodeMask } from '@graphty/graph-format';
 import { Observable } from '@babylonjs/core/Misc/observable.js';
@@ -669,18 +671,19 @@ export class ApiKeyManager {
     constructor(options?: ApiKeyManagerOptions);
     clear(): void;
     disablePersistence(clearStorage?: boolean): void;
-    enablePersistence(config?: PersistenceConfig): void;
+    enablePersistence(config?: PersistenceConfig): Promise<void>;
     enablePersistenceWithPassphrase(passphrase: string, config?: PassphrasePersistenceConfig): Promise<void>;
-    forgetKey(provider: ProviderType): void;
-    forgetKeys(): void;
+    forgetKey(provider: ProviderType): Promise<void>;
+    forgetKeys(): Promise<void>;
     getConfiguredProviders(): ProviderType[];
     getDefaultProvider(): ProviderType | null;
     getKey(provider: ProviderType): string | undefined;
     getStoredItem(name: string): unknown;
     hasKey(provider: ProviderType): boolean;
     isPersistenceEnabled(): boolean;
+    ready(): Promise<void>;
     removeKey(provider: ProviderType): void;
-    retireOtherStorage(): void;
+    retireOtherStorage(): Promise<void>;
     setDefaultProvider(provider: ProviderType | null): void;
     setKey(provider: ProviderType, key: string): void;
     setStoredItem(name: string, value: unknown): void;
@@ -704,13 +707,9 @@ export interface AssistantGateLimits {
 
 // @public
 export interface AttributeHistogramBin {
-    // (undocumented)
     count: number;
-    // (undocumented)
     max: number;
-    // (undocumented)
     min: number;
-    // (undocumented)
     range: string;
 }
 
@@ -917,15 +916,10 @@ export class MockLlmProvider implements LlmProvider {
 
 // @public
 export interface NumericStatistics {
-    // (undocumented)
     avg: number;
-    // (undocumented)
     count: number;
-    // (undocumented)
     max: number;
-    // (undocumented)
     median: number;
-    // (undocumented)
     min: number;
 }
 
@@ -989,7 +983,7 @@ export const sampleData: GraphCommand;
 
 // @public
 export class SchemaExtractor {
-    constructor(graph: Graph, options?: SchemaExtractorOptions);
+    constructor(graph: Graph | GraphSession, options?: SchemaExtractorOptions);
     extract(): SchemaSummary;
 }
 
@@ -1005,7 +999,7 @@ export interface SchemaExtractorOptions {
 
 // @public
 export class SchemaManager {
-    constructor(graph: Graph, options?: SchemaExtractorOptions);
+    constructor(graph: Graph | GraphSession, options?: SchemaExtractorOptions);
     extract(): SchemaSummary;
     getFormattedSchema(): string;
     getSchema(): SchemaSummary | null;

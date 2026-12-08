@@ -10,17 +10,12 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { act, findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { registration } from "../commands";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 const NODES = [
     { id: "1", name: "Alpha", dept: "east", code: 1 },
@@ -90,7 +85,7 @@ function styleTab(): HTMLElement {
  * @returns the layers, bottom first.
  */
 function readerLayers(session: GraphSession): ReturnType<GraphSession["styles"]["list"]> {
-    return session.styles.list().filter((l) => l.source.by !== "element");
+    return session.styles.list();
 }
 
 describe("labels from an attribute (task T10) on the real element", () => {
@@ -112,10 +107,10 @@ describe("labels from an attribute (task T10) on the real element", () => {
             throw new Error("the Style tab draws no Nodes group");
         }
         const text = within(nodes).getByRole("group", { name: "Text" });
-        await userEvent.click(within(text).getByRole("button", { name: "Add to node text" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: /^Label(?! at )/ }));
+        await userEvent.click(page.elementLocator(text).getByRole("button", { name: "Add to node text", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
         const list = await findValuePicker();
-        await userEvent.click(within(list).getByRole("option", { name: /^name(,|$)/ }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^name(,|$)/ }));
 
         await waitFor(() => {
             const binding = readerLayers(session).find((l) => l.target === "node")?.encode?.["node.label"];
@@ -148,7 +143,7 @@ describe("labels from an attribute (task T10) on the real element", () => {
         assert.isNull(command.disabled?.(ctx) ?? null);
         await command.run(ctx);
         const list = await findValuePicker();
-        await userEvent.click(within(list).getByRole("option", { name: /^name(,|$)/ }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^name(,|$)/ }));
         await waitFor(() => {
             assert.equal(element.labelOf("1")?.text, "Alpha");
         });
@@ -161,7 +156,8 @@ describe("labels from an attribute (task T10) on the real element", () => {
         store.set({ inspected: { kind: "attribute", id: "data.name" } });
         await command.run(ctx);
         assert.deepEqual(userLayers(), byPlus);
-        assert.deepEqual(store.get().inspected, { kind: "everything-row" });
+        // A new project's default look is the row that paints the whole graph.
+        assert.deepEqual(store.get().inspected, { kind: "layer-row", id: session.styles.tree()[0]?.id });
     });
 });
 
@@ -179,7 +175,7 @@ describe("the Selection row's highlight on the real element", () => {
         const part = (name: string): HTMLElement => within(highlight).getByRole("group", { name });
         const hexOf = (name: string): HTMLInputElement =>
             within(part(name)).getByRole<HTMLInputElement>("textbox", { name: /^Color hex value(,|$)/ });
-        assert.equal(hexOf("Nodes").value, "0077BB", "the halo the element draws selected nodes with");
+        assert.equal(hexOf("Nodes").value, "A67C00", "the halo the element draws selected nodes with");
         assert.equal(hexOf("Edges").value, "0077BB", "the band the element draws selected edges with");
 
         await userEvent.clear(hexOf("Edges"));
@@ -187,11 +183,12 @@ describe("the Selection row's highlight on the real element", () => {
         await waitFor(() => {
             assert.equal(session.config.selectionStyle.edgeColor.toUpperCase(), "#FF0000");
         });
-        assert.equal(session.config.selectionStyle.color.toUpperCase(), "#0077BB", "the halo is left alone");
+        assert.equal(session.config.selectionStyle.color.toUpperCase(), "#A67C00", "the halo is left alone");
 
-        const size = within(part("Edges")).getByRole("spinbutton", { name: "Size" });
-        await userEvent.clear(size);
-        await userEvent.type(size, "4{Enter}");
+        const size = (): Locator =>
+            page.elementLocator(part("Edges")).getByRole("spinbutton", { name: "Size", exact: true });
+        await userEvent.clear(size());
+        await userEvent.type(size(), "4{Enter}");
         await waitFor(() => {
             assert.equal(session.config.selectionStyle.edgeScale, 4);
         });

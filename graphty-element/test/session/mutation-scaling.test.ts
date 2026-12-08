@@ -10,7 +10,6 @@
 
 import { afterEach, assert, describe, it, vi } from "vitest";
 
-import { setDefaultFeatures } from "../../src/features/resolve";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
 import { edgeSpaceOf } from "../../src/session/scope/ScopeApi";
@@ -329,7 +328,6 @@ const CASES: readonly Case[] = [
         method: "SelectionApi.peek",
         growth: "linear",
         prepare: (session, size) => {
-            setDefaultFeatures(["timeline", "assistant"]);
             return Promise.resolve(async () => {
                 await session.selection.peek({ nodes: ids(size) });
                 await session.styles.settled();
@@ -551,6 +549,29 @@ const CASES: readonly Case[] = [
         },
     },
     {
+        method: "StylesApi.savePalette",
+        growth: "constant",
+        prepare: async (session) => {
+            await everyNodeLayer(session);
+            return async () => {
+                await session.styles.savePalette({ name: "Saved", colors: ["#000000", "#ffffff"] });
+                await session.styles.settled();
+            };
+        },
+    },
+    {
+        method: "StylesApi.removeSavedPalette",
+        growth: "constant",
+        prepare: async (session) => {
+            await everyNodeLayer(session);
+            const saved = await session.styles.savePalette({ name: "Saved", colors: ["#000000", "#ffffff"] });
+            return async () => {
+                await session.styles.removeSavedPalette(saved.id);
+                await session.styles.settled();
+            };
+        },
+    },
+    {
         method: "StylesApi.moveRow",
         growth: "linear",
         prepare: async (session) => {
@@ -625,6 +646,17 @@ const CASES: readonly Case[] = [
             const id = await everyNodeLayer(session);
             return async () => {
                 await session.styles.deleteRow(id);
+                await session.styles.settled();
+            };
+        },
+    },
+    {
+        method: "StylesApi.duplicateRow",
+        growth: "linear",
+        prepare: async (session) => {
+            const id = await everyNodeLayer(session);
+            return async () => {
+                await session.styles.duplicateRow(id);
                 await session.styles.settled();
             };
         },
@@ -788,6 +820,17 @@ const CASES: readonly Case[] = [
         prepare: async (session) => {
             await session.visibility.addCondition({ id: "c", effect: "exclude", rule: { kind: "degree", min: 2 } });
             return () => session.visibility.removeCondition("c");
+        },
+    },
+    {
+        method: "VisibilityApi.moveStep",
+        growth: "linear",
+        prepare: async (session) => {
+            await session.visibility.setConditions([
+                { id: "a", effect: "keep", rule: { kind: "degree", min: 1 } },
+                { id: "b", effect: "exclude", rule: { kind: "degree", min: 3 } },
+            ]);
+            return () => session.visibility.moveStep("b", 0);
         },
     },
     {

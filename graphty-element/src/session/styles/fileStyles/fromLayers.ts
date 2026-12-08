@@ -44,6 +44,7 @@ import {
 import type { Binding, Channel, EdgeId, LayerSpec, NodeId, Path, Rgba } from "../../../catalog/types";
 import { parseArrowStack } from "../../../meshes/arrowStack";
 import { toColorValue } from "../channels";
+import { floorLayerIds } from "../defaultLook";
 import type { ExplainTarget, StyleExplanation } from "../explain";
 import type { CompiledLayer } from "../Layer";
 import type { ResolvedStyle } from "../repaint";
@@ -247,11 +248,13 @@ const PLANS: Readonly<Record<StyleTarget, ReadonlyMap<string, PropertyPlan>>> = 
         ["node.labelTextAlign", plan(text, "labelTextAlign")],
         ["node.labelLocation", plan(text, "labelPosition")],
         ["node.labelItalic", plan(flag, "labelItalic")],
+        ["node.labelUnderline", plan(flag, "labelUnderline")],
         ["node.labelRotation", plan(number, "labelRotation")],
         // The scene's units, written in a node size's, which a file graphty wrote is read back in.
         ["node.labelWrapWidth", plan((value) => scaled(value, 1 / SCENE_PER_UNIT.node), "labelWrapWidth")],
         ["node.labelWrapTrailingSpace", plan(flag, "labelWrapTrailingSpace")],
         ["node.labelWrapSkipEndSpace", plan(flag, "labelWrapSkipEndSpace")],
+        ["node.labelWrapUnkerned", plan(flag, "labelWrapUnkerned")],
         // Screen pixels: never scaled with the file's lengths.
         ["node.labelMinScreenSize", plan(number, "labelMinScreenSize")],
         ["node.labelOnTop", plan(flag, "labelOnTop")],
@@ -261,10 +264,12 @@ const PLANS: Readonly<Record<StyleTarget, ReadonlyMap<string, PropertyPlan>>> = 
         ["node.shape", plan(table(NODE_SHAPES), "shape")],
         ["node.size", plan(number, "width", "height")],
         ["node.opacity", plan(opacity, "opacity")],
+        ["node.visible", plan(flag, "visible")],
     ]),
     edge: new Map([
         ["edge.color", plan(color, "color")],
         ["edge.opacity", plan(opacity, "opacity")],
+        ["edge.visible", plan(flag, "visible")],
         ["edge.width", plan(number, "width")],
         // Screen pixels: never scaled with the file's lengths.
         ["edge.minScreenWidth", plan(number, "minScreenWidth")],
@@ -280,6 +285,7 @@ const PLANS: Readonly<Record<StyleTarget, ReadonlyMap<string, PropertyPlan>>> = 
         ["edge.arrowHeadFillColor", plan(color, "targetArrowFillColor")],
         ["edge.arrowTailFillColor", plan(color, "sourceArrowFillColor")],
         ["edge.label", plan(text, "label")],
+        ["edge.tooltip", plan(text, "tooltip")],
         ["edge.arrowHeadText", plan(text, "targetLabel")],
         ["edge.arrowTailText", plan(text, "sourceLabel")],
         ["edge.xlabel", plan(text, "xlabel")],
@@ -290,6 +296,7 @@ const PLANS: Readonly<Record<StyleTarget, ReadonlyMap<string, PropertyPlan>>> = 
         ["edge.labelTextAlign", plan(text, "labelTextAlign")],
         ["edge.labelLocation", plan(text, "labelPosition")],
         ["edge.labelItalic", plan(flag, "labelItalic")],
+        ["edge.labelUnderline", plan(flag, "labelUnderline")],
         ["edge.labelMinScreenSize", plan(number, "labelMinScreenSize")],
         ["edge.labelOnTop", plan(flag, "labelOnTop")],
     ]),
@@ -444,9 +451,9 @@ class KindExport {
     run(): { rules: StyleRule[]; ranks: number[]; columns: Map<string, StyleColumn> } {
         const { stack } = this.#input;
         const own = stack.filter((entry) => entry.layer.target === this.#kind);
-        const base = own.filter(
-            (entry) => entry.layer.source.by === "element" && entry.layer.source.reason === "default",
-        );
+        // The floor, the bottom row that selects everything, is the look every element starts from.
+        const floor = floorLayerIds(stack.map((entry) => entry.layer));
+        const base = own.filter((entry) => floor.has(entry.layer.id) && entry.layer.enabled);
         // Each rule's place in the whole stack, so the two kinds' rules interleave as their layers do.
         const ranks: number[] = [];
         const ranked = (rank: number): void => {
@@ -461,8 +468,17 @@ class KindExport {
         ranked(-1);
         own.forEach((entry, at) => {
             const { layer } = entry;
-            if (layer.source.by !== "element" && layer.enabled && !readsViewState(layer.selector)) {
+            if (!layer.enabled || readsViewState(layer.selector)) {
+                return;
+            }
+
+            if (!floor.has(layer.id)) {
                 this.#layer(entry, at);
+                ranked(stack.indexOf(entry));
+            } else if (layer.encode !== undefined) {
+                // The floor's fixed values are the defaults; what it binds to data is a rule like any other.
+                const { set: _defaults, ...bound } = layer;
+                this.#layer({ ...entry, layer: bound }, at);
                 ranked(stack.indexOf(entry));
             }
         });
@@ -1046,10 +1062,6 @@ function unquotePath(quoted: string): string | null {
  * @returns The role.
  */
 function roleOf(kind: string, mapped: boolean): StyleRuleRole {
-    if (kind === "base") {
-        return "defaults";
-    }
-
     if (kind === "encoding") {
         return mapped ? "mapping" : "group";
     }

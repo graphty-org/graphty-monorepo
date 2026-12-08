@@ -1,7 +1,7 @@
-import { EntityChip, MenuCheckItem, TargetTooltip, TooltipShortcut } from "@graphty/compact-mantine";
+import { EntityChip, Popout, PopoutManager, SegmentedControl, TooltipShortcut } from "@graphty/compact-mantine";
 import type { AiPointing } from "@graphty/graphty-element/ai";
-import { ActionIcon, Group, Indicator, Menu, Text, Textarea, Tooltip } from "@mantine/core";
-import React, { useEffect, useId, useRef, useState } from "react";
+import { ActionIcon, Button, Group, Indicator, Input, Stack, Switch, Text, Textarea, Tooltip } from "@mantine/core";
+import React, { useEffect, useRef, useState } from "react";
 
 import {
     type AssistantChoice,
@@ -53,145 +53,136 @@ interface OptionsProps {
 }
 
 /**
- * The cog at the composer's left: what to ask about, the effort level, whether what Talk heard is
- * sent when talking ends, and the model, which opens Settings. A dot on the cog marks a message about the selection.
+ * The cog at the composer's left: a pop-over of what to ask about and the effort level (grouped
+ * buttons), whether what Talk heard is sent when talking ends, and the model, which opens Settings.
+ * A dot on the cog marks a message about the selection.
  * @param props - Component props
  * @param props.choice - the provider and model
  * @param props.scope - what the next message is about
  * @param props.running - whether a message runs
  * @param props.model - the model's name
- * @returns The cog and its menu
+ * @returns The cog and its pop-over
  */
 function Options({ choice, scope, running, model }: Readonly<OptionsProps>): React.JSX.Element {
     const { store, element, run } = useWorkspace();
+    // on reload: fresh: pointer: an open pop-over closes, as a menu does
+    const [opened, setOpened] = useState(false);
     const levels = effortLevels(choice);
     const effort = effortOf(choice);
     const about = scope.kind === "selection";
     const any = scope.nodes + scope.edges > 0;
-    const pick = (assistantScopeSelection: boolean): void => {
-        store.set({ assistantScopeSelection });
+    const pickEffort = (picked: string): void => {
+        const level = levels.find((entry) => entry === picked);
+        if (element === null || level === undefined || effort === level) {
+            return;
+        }
+        const next = { ...choice, effort: level };
+        // The assistant takes a new level by being set up again, as Settings' Save does; the
+        // choice is kept only once it has, so the two never disagree.
+        link(element, store, next).then(
+            () => {
+                writeAssistantChoice(next);
+            },
+            (error: unknown) => {
+                const failed = failureOf(error, "AI_NOT_ENABLED");
+                const words = endWords(failed.code, failed.params, next.provider, false);
+                store.set({ notice: { message: words?.line ?? failed.code, error: true } });
+            },
+        );
     };
-    // Each set of radio rows is a group named by its label, so picking one leaves the other alone.
-    const aboutId = useId();
-    const effortId = useId();
+    const chips = (
+        <Group gap={2} wrap="nowrap" component="span">
+            {scope.nodes > 0 ? <EntityChip kind="node">{formatNumber(scope.nodes)}</EntityChip> : null}
+            {scope.edges > 0 ? <EntityChip kind="edge">{formatNumber(scope.edges)}</EntityChip> : null}
+        </Group>
+    );
     return (
         <Indicator inline size={7} offset={5} withBorder disabled={!about}>
-            <Menu position="top-start">
-                <Menu.Target>
-                    <TargetTooltip
-                        label={about ? optionsSelectionTip(scope.nodes, scope.edges) : WORDS["assistant.options"]}
-                    >
-                        <ActionIcon
-                            variant="subtle"
-                            color="gray"
-                            aria-label={about ? WORDS["assistant.options.selection"] : WORDS["assistant.options"]}
+            <PopoutManager>
+                <Popout opened={opened} onOpenChange={setOpened}>
+                    <Popout.Trigger>
+                        <Tooltip
+                            label={about ? optionsSelectionTip(scope.nodes, scope.edges) : WORDS["assistant.options"]}
                         >
-                            <GLYPHS.settings size={16} aria-hidden />
-                        </ActionIcon>
-                    </TargetTooltip>
-                </Menu.Target>
-                <Menu.Dropdown>
-                    <Menu.Label id={aboutId}>{WORDS["assistant.scope.about"]}</Menu.Label>
-                    <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- a group of menu items; a fieldset is not allowed inside a menu
-                        role="group"
-                        aria-labelledby={aboutId}
-                    >
-                        <MenuCheckItem
-                            radio
-                            checked={!about}
-                            onClick={() => {
-                                pick(false);
-                            }}
-                        >
-                            {WORDS["assistant.scope.graph"]}
-                        </MenuCheckItem>
-                        <MenuCheckItem
-                            radio
-                            checked={about}
-                            disabled={!any}
-                            rightSection={
-                                <Group gap={2} wrap="nowrap">
-                                    {scope.nodes > 0 ? (
-                                        <EntityChip kind="node">{formatNumber(scope.nodes)}</EntityChip>
-                                    ) : null}
-                                    {scope.edges > 0 ? (
-                                        <EntityChip kind="edge">{formatNumber(scope.edges)}</EntityChip>
-                                    ) : null}
-                                </Group>
-                            }
-                            onClick={() => {
-                                pick(true);
-                            }}
-                        >
-                            {WORDS["assistant.scope.selection"]}
-                        </MenuCheckItem>
-                    </div>
-                    {levels.length > 0 ? (
-                        <>
-                            <Menu.Divider />
-                            <Menu.Label id={effortId}>{WORDS["assistant.provider.effort"]}</Menu.Label>
-                            <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- a group of menu items; a fieldset is not allowed inside a menu
-                                role="group"
-                                aria-labelledby={effortId}
+                            <ActionIcon
+                                variant="subtle"
+                                color="gray"
+                                aria-label={about ? WORDS["assistant.options.selection"] : WORDS["assistant.options"]}
                             >
-                                {effortRows(levels).map((row) => (
-                                    <MenuCheckItem
-                                        key={row.value}
-                                        radio
-                                        checked={effort === row.value}
-                                        disabled={running}
-                                        onClick={() => {
-                                            if (element === null || effort === row.value) {
-                                                return;
-                                            }
-                                            const next = { ...choice, effort: row.value };
-                                            // The assistant takes a new level by being set up again, as Settings' Save does;
-                                            // the choice is kept only once it has, so the two never disagree.
-                                            link(element, store, next).then(
-                                                () => {
-                                                    writeAssistantChoice(next);
-                                                },
-                                                (error: unknown) => {
-                                                    const failed = failureOf(error, "AI_NOT_ENABLED");
-                                                    const words = endWords(
-                                                        failed.code,
-                                                        failed.params,
-                                                        next.provider,
-                                                        false,
-                                                    );
-                                                    store.set({
-                                                        notice: { message: words?.line ?? failed.code, error: true },
-                                                    });
-                                                },
-                                            );
+                                <GLYPHS.settings size={16} aria-hidden />
+                            </ActionIcon>
+                        </Tooltip>
+                    </Popout.Trigger>
+                    <Popout.Panel
+                        width={260}
+                        placement="top"
+                        alignment="start"
+                        header={{ variant: "title", title: WORDS["assistant.options"] }}
+                        closeLabel={WORDS["assistant.close"]}
+                    >
+                        <Popout.Content>
+                            <Stack gap="xs">
+                                <Input.Wrapper label={WORDS["assistant.scope.about"]} size="xs">
+                                    <SegmentedControl
+                                        fullWidth
+                                        size="xs"
+                                        value={about ? "selection" : "graph"}
+                                        data={[
+                                            { value: "graph", label: WORDS["assistant.scope.graph"] },
+                                            {
+                                                value: "selection",
+                                                disabled: !any,
+                                                tooltip: WORDS["assistant.scope.selection"],
+                                                label: (
+                                                    <Group gap={4} wrap="nowrap" justify="center" component="span">
+                                                        {WORDS["assistant.scope.selection"]}
+                                                        {chips}
+                                                    </Group>
+                                                ),
+                                            },
+                                        ]}
+                                        onChange={(picked) => {
+                                            store.set({ assistantScopeSelection: picked === "selection" });
                                         }}
-                                    >
-                                        {row.label}
-                                    </MenuCheckItem>
-                                ))}
-                            </div>
-                        </>
-                    ) : null}
-                    <Menu.Divider />
-                    <MenuCheckItem
-                        checked={choice.sendSpoken !== false}
-                        onClick={() => {
-                            // Read at the end of each press, so the next one goes the new way.
-                            writeAssistantChoice({ ...choice, sendSpoken: choice.sendSpoken === false });
-                        }}
-                    >
-                        {WORDS["assistant.talk.send"]}
-                    </MenuCheckItem>
-                    <Menu.Divider />
-                    <Menu.Item
-                        onClick={() => {
-                            run("settings.assistant");
-                        }}
-                    >
-                        {`${model}...`}
-                    </Menu.Item>
-                </Menu.Dropdown>
-            </Menu>
+                                    />
+                                </Input.Wrapper>
+                                {levels.length > 0 ? (
+                                    <Input.Wrapper label={WORDS["assistant.provider.effort"]} size="xs">
+                                        <SegmentedControl
+                                            fullWidth
+                                            size="xs"
+                                            disabled={running}
+                                            value={effort ?? ""}
+                                            data={effortRows(levels)}
+                                            onChange={pickEffort}
+                                        />
+                                    </Input.Wrapper>
+                                ) : null}
+                                <Switch
+                                    size="xs"
+                                    label={WORDS["assistant.talk.send"]}
+                                    checked={choice.sendSpoken !== false}
+                                    onChange={(event) => {
+                                        // Read at the end of each press, so the next one goes the new way.
+                                        writeAssistantChoice({ ...choice, sendSpoken: event.currentTarget.checked });
+                                    }}
+                                />
+                                <Button
+                                    size="compact-xs"
+                                    variant="subtle"
+                                    justify="flex-start"
+                                    onClick={() => {
+                                        setOpened(false);
+                                        run("settings.assistant");
+                                    }}
+                                >
+                                    {`${model}...`}
+                                </Button>
+                            </Stack>
+                        </Popout.Content>
+                    </Popout.Panel>
+                </Popout>
+            </PopoutManager>
         </Indicator>
     );
 }
@@ -219,6 +210,7 @@ export function Composer({ choice, view, model }: Readonly<ComposerProps>): Reac
     const draft = useWorkspaceState((state) => state.assistantDraft);
     const composerCalls = useWorkspaceState((state) => state.composerCalls);
     const spoken = useWorkspaceState((state) => state.assistantSpoken);
+    // on reload: fresh: notice: a line about the last Talk press
     const [voiceLine, setVoiceLine] = useState<string | null>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     const scope = useScope();

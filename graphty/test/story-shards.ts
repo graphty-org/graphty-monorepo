@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { BaseSequencer, type TestSpecification } from "vitest/node";
 
+import { balancedPart } from "../../tools/balanced-shard.mjs";
+
 /**
  * Seconds each slow story file takes with its screenshots on a CI runner (ci.yml run 42341586884,
  * Story tests (graphty-1) and (graphty-2)). Every other file counts as DEFAULT_SECONDS.
@@ -24,33 +26,7 @@ export const STORY_SECONDS: Readonly<Record<string, number>> = {
 /** What a story file not in STORY_SECONDS is taken to cost: about the median of the rest. */
 export const DEFAULT_SECONDS = 40;
 
-/**
- * The files of part `index` (1-based) of `count`, split so the parts' total times come out as even as they can:
- * the slowest file first, each to the part with the least time so far (ties to the lower part). The same files
- * always give the same split, so every leg of one run agrees on it and between them they run each file once.
- * @param files - repository-relative paths, relative to the project root.
- * @param index - the part, 1 to `count`.
- * @param count - how many parts.
- * @param seconds - what a file costs.
- * @returns the part's files.
- */
-export function balancedPart(
-    files: readonly string[],
-    index: number,
-    count: number,
-    seconds: (file: string) => number,
-): string[] {
-    const load = Array.from({ length: count }, () => 0);
-    const part = new Map<string, number>();
-    // slowest first; equal times by path, so the order never depends on the order the files came in
-    const order = [...files].sort((a, b) => seconds(b) - seconds(a) || a.localeCompare(b, "en"));
-    for (const file of order) {
-        const least = load.indexOf(Math.min(...load));
-        load[least] += seconds(file);
-        part.set(file, least + 1);
-    }
-    return files.filter((file) => part.get(file) === index);
-}
+export { balancedPart } from "../../tools/balanced-shard.mjs";
 
 /**
  * Whether a spec's project is the storybook project. A browser project's specs carry its instance's name,
@@ -80,9 +56,16 @@ export const FILE_SECONDS = 15;
 export const TEST_SECONDS = 3.2;
 
 /**
- * Each real-element file's measured seconds on a CI runner, loading included: the median of the graphty-N logs of
- * full runs 43878423145 (all ten parts) and 43861444283 (parts 2, 4 and 6), written by real-element-seconds.mjs
- * (2026-11-16). The table it replaced, from the six-part runs of 2026-11-10 and 11, planned 661 s a part while the
+ * Each real-element file's measured seconds on a CI runner, loading included: the graphty-N logs of full run
+ * 46541554895 (all ten parts, 2026-12-01), written by real-element-seconds.mjs. The table of 2026-11-30 (full run
+ * 46479566811) planned every part at about 1,262 s; most ran 735 to 1,000 s, but BatchedDrawing (then CosmographFlag) went from 83 s to
+ * 198 s and graphty-10 ran 1,244 s and reached its deadline (#10823). The table of
+ * 2026-11-28 (full run 46148647266) planned Timeline at 124 s, and after-frame listeners (#10812) made it 434 s, which
+ * with the other files' rise put graphty-9 past its 1,560 s deadline (#10811). The table of 2026-11-16 before it
+ * lacked 95 of the 296 files and had CustomModelDialog at 108 s for its 25 tests, since grown to 68 tests and
+ * 225 s; the parts it planned at about 910 s each ran 795 to 1,454 s, and graphty-6 reached its 1,560 s deadline
+ * (#10535). The test count below gave ProgramSamples, whose 60 tests come from three it.each, 18 s for a 289 s
+ * file. The table before that, from the six-part runs of 2026-11-10 and 11, planned 661 s a part while the
  * parts ran 401 to 954 s, and lacked ModelFormats (64 tests from one it.each, counted as one: 212 s run) (#6620). The test count below missed by up to 130 s a file (Timeline 26 tests, 98 s counted,
  * 225 s run) and gave one part 1,440 s while another had 1,010 s (issue #6620).
  * ponytail: refreshed by hand; when a graphty-N part drifts more than about 100 s from the others, run
@@ -105,13 +88,56 @@ export function realElementSeconds(source: string): number {
 }
 
 /**
+ * The helpers of src/test/real-pointer.ts that switch Chromium's touch emulation on. Switched off again, the page
+ * does not go back to a mouse: it matches `(hover: none)` and `(pointer: none)` until the browser closes, on this
+ * machine and on a CI runner alike (no CDP call restores it; a new page starts with a mouse). Every real-element
+ * file after one of these in a run shares that page, so a row's controls shown only on hover were drawn at rest and
+ * StyleTree's "eye only while hovered" test waited out the 900 s hang guard (#11046).
+ */
+export const TOUCH_SCREEN_HELPERS = [
+    "onTouchScreen",
+    "pinchFrom",
+    "pinchOver",
+    "swipeAcross",
+    "swipeOver",
+    "tap",
+    "touchDragCanceled",
+    "touchHold",
+] as const;
+
+/**
+ * Whether a test file turns the page into a touch screen for the rest of the run: it imports one of
+ * TOUCH_SCREEN_HELPERS from real-pointer.
+ * @param source - the file's text.
+ * @returns true when it does.
+ */
+export function makesTouchScreen(source: string): boolean {
+    const helpers = new Set<string>(TOUCH_SCREEN_HELPERS);
+    return [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'][^"']*\/real-pointer["']/g)].some((match) =>
+        (match[1] ?? "").split(",").some((name) => helpers.has(name.trim())),
+    );
+}
+
+/**
  * Vitest's sequencer with a --shard split by time where vitest's hash split comes out uneven: a run of the
  * storybook project alone (ci.yml's Story tests (graphty-N) legs) splits its story files by STORY_SECONDS, and a
  * run with the real-element project or its twin (the graphty-N and graphty-features-on-N parts) splits that
  * project's files by REAL_ELEMENT_SECONDS (realElementSeconds for a file it lacks) and every other file as vitest
- * splits it.
+ * splits it. Real-element files that make the page a touch screen (makesTouchScreen) run after the others, since
+ * the page stays one for every file after them.
  */
 export class StoryShardSequencer extends BaseSequencer {
+    override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+        const sorted = await super.sort(files);
+        const touch = new Set(
+            sorted.filter(
+                (spec) =>
+                    isRealElementProject(spec.project.name) && makesTouchScreen(readFileSync(spec.moduleId, "utf8")),
+            ),
+        );
+        return [...sorted.filter((spec) => !touch.has(spec)), ...touch];
+    }
+
     override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
         const { index, count } = this.ctx.config.shard ?? { index: 1, count: 1 };
         const { root } = this.ctx.config;

@@ -34,9 +34,11 @@ import {
     emptyLoad,
     importWhole,
     readerImport,
+    rememberMetaExtra,
     sourceGraph,
     toRecords,
 } from "./graph-io-import.js";
+import { noteNodesAhead } from "./lateRecords.js";
 import { keepFetched, readOrRefuse, type SourceData, type SourceInput, toSourceInput } from "./source-bytes.js";
 
 /** What every reader is configured with, whatever its format. */
@@ -50,7 +52,15 @@ export interface BaseDataSourceConfig {
     file?: File;
     /** A URL to fetch, as bytes. */
     url?: string;
+    /**
+     * How many nodes the reader hands the graph at a time while it loads, so a large file draws
+     * as it arrives. Defaults to {@link DataSource.DEFAULT_CHUNK_SIZE}.
+     */
     chunkSize?: number;
+    /**
+     * How many invalid nodes and edges the reader skips before it stops reading the file.
+     * Defaults to 100.
+     */
     errorLimit?: number;
     /**
      * Which graph to read from a file that holds several, by its 0-based position. The first
@@ -69,9 +79,17 @@ export interface BaseDataSourceConfig {
     /**
      * `"recommended"` chooses a layout for what was loaded, once it is loaded: the `fixed` layout,
      * which draws each node where the file put it, when every node arrived with a position, and a
-     * computed one otherwise. `"keep"` (the default) leaves the layout as it is.
+     * computed one otherwise. `"placed"` chooses the `fixed` layout in the same case, else the layout
+     * the file asks for (a DOT file's Graphviz program), and otherwise leaves the layout as it is.
+     * `"keep"` (the default) leaves the layout as it is.
      */
-    layout?: "recommended" | "keep";
+    layout?: "recommended" | "placed" | "keep";
+    /**
+     * `"data"` also pins every node the file marks fixed (a Graphviz `pos="x,y!"` or `pin=true`, a
+     * Cytoscape.js `"locked": true`), so a layout keeps them where the file put them and lays out
+     * the rest. `"keep"` (the default) pins nothing.
+     */
+    pins?: "data" | "keep";
 }
 
 /**
@@ -128,6 +146,7 @@ const ELEMENT_OWNED_OPTIONS: ReadonlySet<string> = new Set([
     "styles",
     "styleOptions",
     "layout",
+    "pins",
 ]);
 
 /**
@@ -172,7 +191,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.id",
             `the reader registered as "${type}" describes itself as "${String(fields.id)}"; ` +
-                "one format has one name, and the two halves disagreeing is how a catalogue entry " +
+                "one format has one name, and the two halves disagreeing is how a catalog entry " +
                 "comes to name a reader nothing registered",
         );
     }
@@ -180,7 +199,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
     if (!Array.isArray(fields.extensions) || fields.extensions.length === 0) {
         refuseRegistration(
             "descriptor.extensions",
-            `the format "${type}" claims no file extension, so no file could ever be recognised as it`,
+            `the format "${type}" claims no file extension, so no file could ever be recognized as it`,
         );
     }
 
@@ -205,7 +224,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.canExport",
             `the reader "${type}" says its format can be written; a writer is registered with ` +
-                "registerFormatWriter, which marks the catalogue entry, so a reader's descriptor keeps canExport: false",
+                "registerFormatWriter, which marks the catalog entry, so a reader's descriptor keeps canExport: false",
         );
     }
 
@@ -256,9 +275,21 @@ function readGraphLister(type: string, value: unknown): GraphLister | undefined 
     return value as GraphLister;
 }
 
+/**
+ * One batch of a load: the nodes and edges a reader yields together. A custom reader yields these
+ * from {@link DataSource.sourceFetchData}.
+ */
 export interface DataSourceChunk {
+    /** The batch's nodes, one record each. */
     nodes: AdHocData[];
+    /** The batch's edges, one record each. An edge may name a node from an earlier or later batch. */
     edges: AdHocData[];
+    /**
+     * True when the reader yields this batch before it has read the rest of the file, and the next
+     * batch takes a while to come: the load draws this batch before it asks for the next. Leave it
+     * out for a batch the next one follows at once, and on the last batch.
+     */
+    moreToRead?: boolean;
 }
 
 /** How {@link DataSource.fromImporter} runs the importer it wraps. */
@@ -300,6 +331,22 @@ export interface ImporterSourceOptions<Opts> {
 const READER_SIGNALS = new WeakMap<object, AbortSignal>();
 
 /**
+ * The options a reader settled that its load left out (the sheet a workbook load read when it named
+ * none), set once the reader has read. A load records them with its source, so a save reads the
+ * file the same way again. Kept beside the reader, as READER_SIGNALS is.
+ */
+const SETTLED_OPTIONS = new WeakMap<object, Readonly<Record<string, unknown>>>();
+
+/**
+ * The options a reader settled that its load left out (see SETTLED_OPTIONS).
+ * @param reader - the reader
+ * @returns the options, or undefined when it settled none
+ */
+export function settledOptionsOf(reader: unknown): Readonly<Record<string, unknown>> | undefined {
+    return typeof reader === "object" && reader !== null ? SETTLED_OPTIONS.get(reader) : undefined;
+}
+
+/**
  * Sets the cancel signal of the load a reader is read for (see READER_SIGNALS).
  * @param reader - the reader
  * @param signal - the load's cancel signal
@@ -338,7 +385,9 @@ const READER_KEYS: ReadonlySet<string> = new Set(["chunkSize", "errorLimit"]);
 
 /** The registrable reader {@link DataSource.fromImporter} returns. */
 export type ImporterDataSourceClass = (new (config: BaseDataSourceConfig) => DataSource) & {
+    /** The format's id, which a load names it by. */
     readonly type: string;
+    /** What the catalog publishes about the format. See {@link DataSource.descriptor}. */
     readonly descriptor: FormatDescriptor;
 };
 
@@ -467,7 +516,9 @@ function attemptError(error: unknown, timeout: number, last: { timeoutMs?: numbe
  * Provides common functionality for validation, chunking, error handling, and data fetching.
  */
 export abstract class DataSource {
+    /** The format's id, which a load names it by (`"json"`, `"graphml"`). A subclass sets it. */
     static readonly type: string;
+    /** How many nodes a reader hands the graph at a time when the config sets no `chunkSize`. */
     static readonly DEFAULT_CHUNK_SIZE = 1000;
 
     /**
@@ -505,7 +556,15 @@ export abstract class DataSource {
      */
     static listGraphs?: GraphLister;
 
+    /**
+     * A schema every edge must match, or null (the default) to take every edge. An edge that
+     * fails it is skipped and counts toward `errorLimit`.
+     */
     edgeSchema: z.core.$ZodObject | null = null;
+    /**
+     * A schema every node must match, or null (the default) to take every node. A node that
+     * fails it is skipped and counts toward `errorLimit`.
+     */
     nodeSchema: z.core.$ZodObject | null = null;
     protected errorAggregator: ErrorAggregator;
     protected chunkSize: number;
@@ -534,7 +593,12 @@ export abstract class DataSource {
         this.chunkSize = chunkSize;
     }
 
-    // abstract init(): Promise<void>;
+    /**
+     * Reads the source and yields its nodes and edges in batches. A custom reader implements it;
+     * the element validates each batch against {@link nodeSchema} and {@link edgeSchema} and draws
+     * it. A reader holding the whole graph at once can yield `this.chunkData(nodes, edges)`.
+     * @yields the batches, in order
+     */
     abstract sourceFetchData(): AsyncGenerator<DataSourceChunk, void, unknown>;
 
     /**
@@ -817,6 +881,7 @@ export abstract class DataSource {
      * @yields DataSourceChunk objects containing chunked nodes and edges
      */
     protected *chunkData(nodes: AdHocData[], edges: AdHocData[]): Generator<DataSourceChunk, void, unknown> {
+        noteNodesAhead(this, nodes);
         // Yield nodes in chunks
         for (let i = 0; i < nodes.length; i += this.chunkSize) {
             const nodeChunk = nodes.slice(i, i + this.chunkSize);
@@ -979,6 +1044,7 @@ export abstract class DataSource {
         const positions = filePositionsOf(imported);
         const pxPerUnit = positions?.pxPerUnit;
         const padding = positions?.viewerFit?.padding;
+        const frame = positions?.viewerFrame;
         const annotations = imported.importer.annotations?.(imported.snapshot) ?? [];
         return {
             extracted,
@@ -988,6 +1054,7 @@ export abstract class DataSource {
             ...(pxPerUnit === undefined ? {} : { positionPxPerUnit: pxPerUnit }),
             positionsStored: positions?.usable === true,
             ...(padding === undefined ? {} : { framingPadding: padding }),
+            ...(frame === undefined ? {} : { framingBox: frame }),
         };
     }
 
@@ -1006,7 +1073,9 @@ export abstract class DataSource {
 
             // Only yield if we have data (or if we're not filtering)
             if (validNodes.length > 0 || validEdges.length > 0) {
-                yield { nodes: validNodes, edges: validEdges };
+                yield chunk.moreToRead === true
+                    ? { nodes: validNodes, edges: validEdges, moreToRead: true }
+                    : { nodes: validNodes, edges: validEdges };
             }
 
             // Stop if we've hit the error limit
@@ -1221,6 +1290,23 @@ export abstract class DataSource {
                     { firstDeclarationWins: true },
                 );
                 const { snapshot, report } = imported;
+                // A declared option the load left out that the importer reports the value of. A
+                // workbook's sheet chosen by graphIndex or graphName is not left out: recording it
+                // beside them would choose the sheet twice, which the importer refuses.
+                const passed = this.#config as unknown as Record<string, unknown>;
+                const graphChosen = passed.graphIndex !== undefined || passed.graphName !== undefined;
+                const settled = Object.fromEntries(
+                    Object.entries(report.resolved ?? {}).filter(
+                        ([name]) =>
+                            passed[name] === undefined &&
+                            !(name === "sheet" && graphChosen) &&
+                            described.options.some((option) => option.name === name),
+                    ),
+                );
+                if (Object.keys(settled).length > 0) {
+                    SETTLED_OPTIONS.set(this, Object.freeze(settled));
+                }
+
                 const words = statedBy?.(snapshot, report) ?? null;
                 if (words !== null) {
                     this.declareDirection(snapshot.directed, words, report.counts.expandedMixed);
@@ -1287,6 +1373,7 @@ export abstract class DataSource {
                 const { snapshot } = loaded;
                 // ponytail: the whole load is held, then chunked; hand each page to the ingest as it
                 // arrives once a paged source is big enough for that to matter
+                rememberMetaExtra(this, snapshot);
                 const { nodes, edges } = toRecords(sourceGraph(loaded), columnsMapping(snapshot));
                 yield* this.chunkData(nodes, edges);
             }

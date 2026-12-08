@@ -143,12 +143,26 @@ export interface GraphAccelerator {
     /** The hardware, when the backend can describe it. */
     readonly device?: AcceleratorDeviceInfo;
     /**
+     * The package that implements it and its version, read from the package itself. A run or a
+     * layout this accelerator computed lists it among the packages that produced it
+     * (spec/README.md 4.5 rule 6). Absent, none is listed.
+     */
+    readonly package?: {
+        /** The package name, such as `"@graphty/webgpu-graph-algorithms"`. */
+        readonly name: string;
+        /** Its version. */
+        readonly version: string;
+    };
+    /**
      * Resolves when the underlying device is lost and this accelerator stops working.
      *
      * The element awaits it, reports `state: "error"` with `E_DEVICE_LOST`, and attempts to
      * attach a fresh accelerator. A backend with no notion of device loss omits it.
      */
-    readonly lost?: Promise<{ reason: string }>;
+    readonly lost?: Promise<{
+        /** The backend's description of why the device was lost. */
+        reason: string;
+    }>;
     /** The arithmetic this accelerator computes in. Absent means {@link DEFAULT_ACCELERATOR_PRECISION}. */
     readonly precision?: AccelerationPrecision;
     /**
@@ -177,6 +191,27 @@ export interface GraphAccelerator {
      * @returns Resolves when the accelerator is fit to be given work.
      */
     verify?(): Promise<void>;
+    /**
+     * The node count up to which this accelerator's layouts compute every pair of nodes exactly,
+     * and where that number came from. Above it they switch to an approximation that is faster on
+     * large graphs. Read again after {@link GraphAccelerator.calibrate} resolves, because
+     * calibrating can change it. A backend with no such ceiling omits it.
+     */
+    readonly exactMaxNodes?: AcceleratorExactMaxNodes;
+    /**
+     * Measures this device and re-tunes the accelerator to it -- for the WebGPU backend, where its
+     * layouts' exact computation stops being faster than the approximation, which becomes
+     * {@link GraphAccelerator.exactMaxNodes}.
+     *
+     * The element calls it once per attached accelerator whose ceiling is the shipped default,
+     * after the first accelerated work on it has finished, so the measurement never delays the
+     * first frame or the first layout. It does not count as work and does not move the published
+     * state. A failure rejects and leaves the accelerator as it was. A backend with nothing to
+     * measure omits it, and so does the WebGPU backend unless the page asked for a measured
+     * ceiling (`configureWebGpu({ exactMaxNodes: "measured" })` from `@graphty/graphty-element/webgpu`).
+     * @returns Resolves when the measurement is taken and applied.
+     */
+    calibrate?(): Promise<void>;
     /** Releases the hardware resources. Called by the element when it detaches this accelerator. */
     dispose?(): void;
     /**
@@ -188,6 +223,23 @@ export interface GraphAccelerator {
      * member. Both are feature-tested the same way, so neither has to pretend to be the other.
      */
     [algorithmOrLayout: string]: unknown;
+}
+
+/**
+ * Where an accelerator's exact-computation ceiling came from.
+ *
+ * - `"measured"` -- this device was timed by {@link GraphAccelerator.calibrate}.
+ * - `"default"` -- the backend's shipped number, measured on one desktop GPU; not measured here yet.
+ * - `"configured"` -- the factory was given a number ({@link AcceleratorFactoryOptions.exactMaxNodes}).
+ */
+export type ExactMaxNodesBasis = "measured" | "default" | "configured";
+
+/** An accelerator's exact-computation ceiling and where it came from. */
+export interface AcceleratorExactMaxNodes {
+    /** The largest node count its layouts compute exactly. */
+    readonly value: number;
+    /** Where the number came from. */
+    readonly basis: ExactMaxNodesBasis;
 }
 
 /** What the element tells a factory before the factory builds anything. */
@@ -267,6 +319,16 @@ export interface AccelerationStatus {
     readonly architecture?: string;
     /** The device description, when the backend reported one. Absent otherwise, never `""`. */
     readonly device?: string;
+    /**
+     * The attached accelerator's exact-computation ceiling for layouts, when it reports one:
+     * graphs up to this many nodes compute every pair exactly, larger ones approximate.
+     */
+    readonly exactMaxNodes?: number;
+    /**
+     * Where {@link AccelerationStatus.exactMaxNodes} came from: `"default"` until the element has
+     * measured this device, then `"measured"`. Present exactly when `exactMaxNodes` is.
+     */
+    readonly exactMaxNodesBasis?: ExactMaxNodesBasis;
     /** Why acceleration is unavailable or has stopped, in a sentence a person can read. */
     readonly reason?: string;
     /** Why acceleration is unavailable or has stopped, in a string a `switch` can take. */
@@ -280,23 +342,39 @@ export interface AccelerationStatus {
      * @since 3.31.0
      */
     readonly params?: Readonly<Record<string, CodedFactParam>>;
+    /**
+     * Present, and `true`, while the element is attaching a fresh accelerator after a device loss
+     * or a run that got no answer; absent otherwise. A status is published when it ends, whichever
+     * way: `state` then reads `"idle"` or `"active"` when an accelerator came back, or stays
+     * `"error"` when the recovery budget (`maxRecoveryAttempts`) is spent or recovery is off, and
+     * nothing will try again until the policy changes or a backend is registered.
+     * @since 3.61.0
+     */
+    readonly recovering?: true;
 }
 
 /**
  * The numbers that govern how much the element will attempt.
  *
- * They are shipped defaults (`DEFAULT_LIMITS`); `renderCeiling`, `edgesDrawn`, `objectRows` and
- * `objectEdges` can be set through the `limits` option. `session.calibrate()` measures this
- * machine's throughput for the cost estimates and does not change them.
+ * They are shipped defaults (`DEFAULT_LIMITS`); `renderCeiling`, `edgesDrawn`, `objectRows`,
+ * `objectEdges` and `fullDetailTriangleBudget` can be set through the `limits` option.
+ * `session.calibrate()` measures this machine's throughput for the cost estimates and does not
+ * change them.
  */
 export interface Limits {
     /**
-     * Above this node count the element draws less visual detail: a round node shape no style layer
-     * gives a `node.meshDetail` is drawn `"low"`, and `session.recommendLayout()` scatters the graph
-     * at random rather than settling a force simulation. A layer that sets `node.meshDetail`
-     * (`"full"` included) keeps it at any size. Nothing to do with acceleration.
+     * Above this node count `session.recommendLayout()` scatters the graph at random rather than
+     * settling a force simulation. Nothing to do with acceleration.
      */
     largeGraphThreshold: number;
+    /**
+     * How many triangles the nodes may draw at full detail (default 1,000,000, measured; issue
+     * #9548). Each node counts as the default shape's 320; once the graph's nodes pass the budget
+     * (3,125 nodes at the default), a round node shape no style layer gives a `node.meshDetail` is
+     * drawn `"low"`. A layer that sets `node.meshDetail` (`"full"` included) keeps it at any size.
+     * Raise it through the `limits` option for full detail on a larger graph.
+     */
+    fullDetailTriangleBudget: number;
     /** The most nodes this machine will render at an interactive frame rate. */
     renderCeiling: number;
     /** How much memory the element is willing to hold for one graph. */
@@ -308,13 +386,11 @@ export interface Limits {
     /**
      * The most nodes drawn as objects of their own (a look the batches cannot draw, such as a
      * border). Past it, on `render-path="batched"`, later rows draw as plain bodies.
-     * @experimental cosmograph
      */
     objectRows: number;
     /**
      * The most edges drawn as objects of their own (a look no row line draws, such as an arrow
      * head). Past it, on `render-path="batched"`, later edges draw as plain lines.
-     * @experimental cosmograph
      */
     objectEdges: number;
 }
@@ -357,7 +433,12 @@ export interface XrCapability {
     /** Whether an immersive AR session can be entered. */
     readonly ar: boolean;
     /** Why each mode cannot be entered, or null when it can. */
-    readonly reasons: { readonly vr: XrUnavailableReason | null; readonly ar: XrUnavailableReason | null };
+    readonly reasons: {
+        /** Why immersive VR cannot be entered, or null when it can. */
+        readonly vr: XrUnavailableReason | null;
+        /** Why immersive AR cannot be entered, or null when it can. */
+        readonly ar: XrUnavailableReason | null;
+    };
     /** The immersive session the graph is presenting now, or null. */
     readonly active: "vr" | "ar" | null;
 }
@@ -416,8 +497,9 @@ export type AccelerationCapabilities = Pick<Capabilities, "acceleration">;
  * At or above this node count, a run or a layout that has an accelerated implementation uses
  * the accelerator; below it the element takes the CPU path even though an accelerator is
  * attached, and the state reads `"idle"`. It is the only threshold that governs acceleration,
- * and it is a different number from `largeGraphThreshold`, which decides how much visual detail
- * to draw and has nothing to say about where a computation runs.
+ * and it is a different number from `largeGraphThreshold` and `fullDetailTriangleBudget`, which
+ * decide the layout recommendation and how much visual detail to draw and have nothing to say
+ * about where a computation runs.
  */
 export const ACCELERATION_MIN_NODES_KEY = "acceleration.minNodes";
 
@@ -537,13 +619,25 @@ export const ACCELERATION_MIN_NODES_BY_CAPABILITY: Readonly<Partial<Record<Floor
         // Loses at every size the element holds (0.74x at best, at 20,000); 1.4x to 1.6x at
         // 50,000 nodes on ten edges a node, 1.2x to 1.9x above. Was 28,000.
         eigenvectorCentrality: 100_000,
-        // At the render ceiling: 0.25x to 0.74x at 50,000 nodes, 1.0x to 1.6x at 100,000. Was 141,000.
-        breadthFirstSearch: 100_000,
-        // At the render ceiling: 0.74x to 1.47x at 50,000 nodes, 1.8x to 2.7x at 100,000. Was 107,000.
-        sssp: 100_000,
-        // At the render ceiling: 0.29x to 0.55x at 50,000 nodes with 100,000 edges, 1.6x to 3.9x at
-        // 100,000. Was 132,000.
-        connectedComponents: 100_000,
+        // Measured in the element (issue #11598): runs.start on two edges a node, the CPU port in the
+        // element's Worker, the adapter's compute timed. 0.46x drawing every frame and 0.35x on a
+        // resting loop at 100,000 nodes (the CPU port takes 5.5 ms), 0.83x drawing and 1.34x resting
+        // at 300,000, 5.5x drawing at 1,000,000. Was 100,000, set against the CPU port outside an element.
+        breadthFirstSearch: 1_000_000,
+        // Measured in the element, not on an idle device (issue #11593). On an idle device it wins
+        // from 100,000 nodes (1.6x to 2.0x at 100,000 nodes with 200,000 edges, 3x at 200,000),
+        // but a frontier search reads back between its rounds, and in an element that draws every
+        // frame each read waits behind the frames the renderer queued: a shortest path on 100,000
+        // nodes and 200,000 edges took about 130 ms on the device against about 12 ms on the CPU
+        // port, and the whole input 465 ms against 313. The device's wait stays about the same as
+        // the graph grows while the CPU port's cost grows with it (40 ms at 200,000 nodes), so the
+        // floor sits where the CPU port is expected to pass that wait; the crossover above the
+        // render ceiling was not measured in an element. Was 100,000.
+        sssp: 1_000_000,
+        // Measured in the element, as breadthFirstSearch (issue #11598): 0.46x drawing every frame and
+        // 0.57x on a resting loop at 100,000 nodes (the CPU port takes 5 ms), 1.20x drawing and 1.46x
+        // resting at 300,000, 3.5x drawing at 1,000,000. Was 100,000.
+        connectedComponents: 300_000,
         // No node floor: the triangle count is floored on its edges instead, in
         // ACCELERATION_MIN_EDGES_TIMES_DENSITY_BY_CAPABILITY.
         // Wins 1.1x to 2.8x at 5,000 to 20,000 nodes and loses at 50,000 nodes with 100,000 edges

@@ -118,7 +118,9 @@ async function layer(element: Graphty, ids: number[], set: Record<string, unknow
  */
 async function loaded(element: Graphty, view: "2d" | "3d", sized = true): Promise<void> {
     await element.session.data.addNodes(NODES);
-    await element.graph.setLayout("fixed", { dim: 3 });
+    // spacing 0 keeps the nodes as given, some intersecting: a test that adds edges would
+    // otherwise spread them apart once the edges arrive (#9257).
+    await element.graph.setLayout("fixed", { dim: 3, spacing: 0 });
     await element.setViewMode(view);
     if (sized) {
         await layer(
@@ -632,6 +634,11 @@ describe.each(RENDERERS)("node batches on %s", (renderer) => {
         for (const node of graph.getNodes()) {
             node.drawnAnchor.scaling.set(1.5, 0.6, 1);
         }
+
+        // An internal anchor scaled behind the element's back tells nobody, and a scene the element
+        // froze at rest recomputes no world matrix: the objects frame would keep the old scale
+        // whenever the freeze had landed by now (#10234). A consumer's own mesh (`Node.mesh`) thaws it.
+        graph.getUpdateManager().thawActiveMeshes();
 
         const objects = await readFrame(graph);
         await frameOn(graph, "batched");
@@ -1603,7 +1610,7 @@ describe.each(RENDERERS)("node batches on %s", (renderer) => {
 
     // A pointer reaches a row with no Node by its row and builds the Node there; the event must
     // carry the very Node the graph answers for that id, or a consumer holds two of one node.
-    it("hand a hover on a row with no Node the Node graph.getNode answers", async () => {
+    it("hand a hover on a row with no Node its id, building none", async () => {
         const element = await mounted(renderer);
         const { graph } = element;
         graph.setRenderPath("batched");
@@ -1637,7 +1644,7 @@ describe.each(RENDERERS)("node batches on %s", (renderer) => {
         const hovered: unknown[] = [];
         graph.eventManager.addListener("node-hover", (event) => {
             if (event.type === "node-hover") {
-                hovered.push(event.node);
+                hovered.push(event.nodeId);
             }
         });
         await hover(element, { x: 2, y: 2 });
@@ -1645,7 +1652,8 @@ describe.each(RENDERERS)("node batches on %s", (renderer) => {
         await vi.waitFor(() => {
             assert.lengthOf(hovered, 1, "the hover reached the row");
         });
-        assert.strictEqual(hovered[0], graph.getNode(NODES[row].id), "evt.node === graph.getNode(id)");
+        assert.strictEqual(hovered[0], NODES[row].id, "the event names the row's node");
+        assert.equal(dataManagerInternals.nodesBuilt(manager), 0, "the hover built no Node (issue #11213)");
     });
 
     it("keep a filtered row hidden when its Node is built later", async () => {

@@ -9,11 +9,13 @@
 import { CardList, type CardListItem, PanelField } from "@graphty/compact-mantine";
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { CodedFact, GraphSession, Tour, TourStop } from "@graphty/graphty-element/session";
-import { Select, Stack, Text, Tooltip } from "@mantine/core";
-import React, { useRef, useState } from "react";
+import { Group, Input, Select, Stack, Text, Tooltip } from "@mantine/core";
+import React, { useEffect, useRef, useState } from "react";
 
 import { orRefusal } from "../graph-place/actions";
 import type { WorkspaceStore } from "../state/store";
+import { useKeptEntry } from "../state/useKeptEntry";
+import { refusedInThisMode } from "../toolbar/commands";
 import { cameraViewName, stopProblemWords } from "../toolbar/viewWords";
 import { cameraReason } from "./commands";
 import { useDragOrder } from "./useNamedList";
@@ -124,11 +126,14 @@ function cameraChoices(
     element: GraphtyElement | null,
     view: string,
 ): { value: string; label: string; reason: string | null; disabled: boolean }[] {
-    // A camera that cannot be flown now (3D only in 2D) is listed disabled, with its reason.
-    const saved = [...session.views].map(([each, camera]) => {
-        const reason = each === view ? null : cameraReason(element, each, camera);
-        return { value: each, label: each, reason, disabled: reason !== null };
-    });
+    // A camera the drawing mode refuses (3D only in 2D) is not listed, but the stop's own camera
+    // stays so the stop still reads; any other that cannot be flown now is disabled, with its reason.
+    const saved = [...session.views]
+        .filter(([each]) => each === view || !refusedInThisMode(element, each))
+        .map(([each, camera]) => {
+            const reason = each === view ? null : cameraReason(element, each, camera);
+            return { value: each, label: each, reason, disabled: reason !== null };
+        });
     if (session.views.has(view)) {
         return saved;
     }
@@ -184,7 +189,7 @@ function Summary({
 }
 
 /**
- * One labeled time: its word in the label column, with what it means as a tooltip, and a number
+ * One labeled time: its word in the small label above, with what it means as a tooltip, and a number
  * field in seconds that says the same as its description.
  * @param props - Component props
  * @param props.label - the word: Fly in, Stay or Wait
@@ -200,12 +205,16 @@ function TimeRow({
     onChange,
 }: Readonly<{ label: string; meaning: string; ms: number; onChange: (ms: number) => void }>): React.JSX.Element {
     return (
-        <div className="vp-field">
-            <Tooltip label={meaning} multiline w={200}>
-                <Text span size="xs" className="vp-field-label" aria-hidden>
-                    {label}
-                </Text>
-            </Tooltip>
+        <Input.Wrapper
+            size="xs"
+            labelElement="div"
+            label={
+                <Tooltip label={meaning} multiline w={200}>
+                    <span aria-hidden>{label}</span>
+                </Tooltip>
+            }
+            style={{ flex: 1, minWidth: 0 }}
+        >
             <PanelField
                 kind="number"
                 label={label}
@@ -221,7 +230,7 @@ function TimeRow({
                     onChange(Math.round(Number(value) * 1000));
                 }}
             />
-        </div>
+        </Input.Wrapper>
     );
 }
 
@@ -261,6 +270,7 @@ export function TourStops({
     // that moves with its stop: a move or a delete says where the ids go once it is saved, and any
     // other change keeps them by place, numbering stops added at the end. CardList keeps a card's
     // fold, and a key move's focus, by this id.
+    // on reload: fresh: derived: numbered again from the tour's saved stops
     const [ident, setIdent] = useState<StopIds>(() => ({ stops, ids: stops.map(() => newStopId()), pending: null }));
     let { ids } = ident;
     if (ident.stops !== stops) {
@@ -269,6 +279,18 @@ export function TourStops({
         setIdent({ stops, ids, pending: null });
     }
     const index = (id: string): number => ids.indexOf(id);
+
+    // The folded stops, by card id so a fold follows its stop through a move; kept by place in
+    // `textDrafts` (`views:tours:<tour>:folded`, as `words`), so a reload folds the same stops.
+    const [keptFolds, keepFolds] = useKeptEntry("textDrafts", `views:tours:${name}:folded`);
+    // on reload: fresh: derived: rebuilt from the kept folded places
+    const [folded, setFolded] = useState<ReadonlySet<string>>(
+        () => new Set((keptFolds?.words?.split(" ") ?? []).flatMap((at) => ident.ids.at(Number(at)) ?? [])),
+    );
+    const foldedPlaces = ids.flatMap((id, at) => (folded.has(id) ? [String(at)] : [])).join(" ");
+    useEffect(() => {
+        keepFolds(foldedPlaces === "" ? undefined : { words: foldedPlaces });
+    }, [foldedPlaces, keepFolds]);
     const writeIds = (what: string, next: readonly TourStop[], nextIds: readonly string[]): Promise<void> => {
         const before = JSON.stringify(stops);
         setIdent((now) => ({ ...now, pending: nextIds }));
@@ -339,22 +361,24 @@ export function TourStops({
                                     edit(at, { view });
                                 }}
                             />
-                            <TimeRow
-                                label="Fly in"
-                                meaning={shown === 0 ? MEANING.firstFly : MEANING.fly}
-                                ms={stop.duration ?? 0}
-                                onChange={(duration) => {
-                                    edit(at, { duration });
-                                }}
-                            />
-                            <TimeRow
-                                label="Stay"
-                                meaning={MEANING.stay}
-                                ms={stop.hold ?? 0}
-                                onChange={(hold) => {
-                                    edit(at, { hold });
-                                }}
-                            />
+                            <Group gap={8} wrap="nowrap" align="flex-start">
+                                <TimeRow
+                                    label="Fly in"
+                                    meaning={shown === 0 ? MEANING.firstFly : MEANING.fly}
+                                    ms={stop.duration ?? 0}
+                                    onChange={(duration) => {
+                                        edit(at, { duration });
+                                    }}
+                                />
+                                <TimeRow
+                                    label="Stay"
+                                    meaning={MEANING.stay}
+                                    ms={stop.hold ?? 0}
+                                    onChange={(hold) => {
+                                        edit(at, { hold });
+                                    }}
+                                />
+                            </Group>
                         </>
                     )}
                 </div>
@@ -364,7 +388,15 @@ export function TourStops({
 
     return (
         <div className="vp-stops" ref={box} onPointerDownCapture={drag.onPointerDownCapture}>
-            <CardList label={`Stops of ${name}`} items={items} autoFold={false} onRemove={remove} {...drag.listProps} />
+            <CardList
+                label={`Stops of ${name}`}
+                items={items}
+                autoFold={false}
+                folded={folded}
+                onFoldedChange={setFolded}
+                onRemove={remove}
+                {...drag.listProps}
+            />
         </div>
     );
 }
@@ -394,40 +426,34 @@ function StopCamera({
 }>): React.JSX.Element {
     const choices = cameraChoices(session, element, view);
     return (
-        <div className="vp-field">
-            <Text span size="xs" className="vp-field-label" aria-hidden>
-                Camera
-            </Text>
-            <Select
-                className="vp-field-input"
-                size="xs"
-                aria-label="Camera"
-                aria-description={problem ?? undefined}
-                data={choices}
-                renderOption={({ option }) => {
-                    const why = choices.find((each) => each.value === option.value)?.reason;
-                    return why === null || why === undefined ? (
-                        option.label
-                    ) : (
-                        <Stack gap={0}>
-                            <Text size="xs">{option.label}</Text>
-                            <Text size="xs" c="dimmed">
-                                {why}
-                            </Text>
-                        </Stack>
-                    );
-                }}
-                value={view}
-                error={problem ?? undefined}
-                allowDeselect={false}
-                searchable={false}
-                comboboxProps={{ withinPortal: true }}
-                onChange={(next) => {
-                    if (next !== null && next !== view) {
-                        onChange(next);
-                    }
-                }}
-            />
-        </div>
+        <Select
+            size="xs"
+            label="Camera"
+            aria-description={problem ?? undefined}
+            data={choices}
+            renderOption={({ option }) => {
+                const why = choices.find((each) => each.value === option.value)?.reason;
+                return why === null || why === undefined ? (
+                    option.label
+                ) : (
+                    <Stack gap={0}>
+                        <Text size="xs">{option.label}</Text>
+                        <Text size="xs" c="dimmed">
+                            {why}
+                        </Text>
+                    </Stack>
+                );
+            }}
+            value={view}
+            error={problem ?? undefined}
+            allowDeselect={false}
+            searchable={false}
+            comboboxProps={{ withinPortal: true }}
+            onChange={(next) => {
+                if (next !== null && next !== view) {
+                    onChange(next);
+                }
+            }}
+        />
     );
 }

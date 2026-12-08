@@ -14,14 +14,9 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { act, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** Two rings of six joined by one bridge; each node labeled. */
 const NODES = Array.from({ length: 12 }, (_, i) => ({ id: `n${String(i)}`, label: `Node ${String(i)}` }));
@@ -50,26 +45,37 @@ async function openRings(): Promise<{ session: GraphSession; store: WorkspaceSto
     }
     await session.config.set({
         startingRows: true,
-        editableBase: true,
+        hideUnpainted: true,
         data: { knownFields: { nodeLabelPath: "label" } },
     });
     await session.data.addNodes(NODES);
     await session.data.addEdges(EDGES);
     await session.styles.settled();
+    // The tree shows the starting rows: until then it may still show the new project's default
+    // look, the row the starting Everything takes the place of.
+    await screen.findByRole("treeitem", { name: /^Selected, / });
     return { session, store };
 }
 
 /**
- * Fills the Everything layer's Fill: it sets Color already, and a picture here, so Fill's "+" has
- * nothing left to add.
+ * Sets every common property of the Everything layer's Border, so Border's "+" has nothing left
+ * to add.
  * @param session - the element's session.
  */
-async function fillEverything(session: GraphSession): Promise<void> {
+async function borderEverything(session: GraphSession): Promise<void> {
     const everything = session.styles.list().find((layer) => layer.name === "Everything" && layer.target === "node");
     if (everything === undefined) {
         throw new Error("no Everything layer");
     }
-    await session.styles.update(everything.id, { set: { ...everything.set, "node.texture": "asset:not-held" } });
+    await session.styles.update(everything.id, {
+        set: {
+            ...everything.set,
+            "node.borderColor": "#ff0000",
+            "node.borderOpacity": 1,
+            "node.borderWidth": 2,
+            "node.borderStyle": "solid",
+        },
+    });
 }
 
 /**
@@ -144,8 +150,8 @@ describe("focus and Tab order in the workspace, on the real element", () => {
             await session.selection.apply({ nodes: ["n3"] });
         });
         const view = screen.getByRole("button", { name: "Camera" });
-        await userEvent.click(view);
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Fit selection" }));
+        await userEvent.click(page.getByRole("button", { name: "Camera", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Fit selection", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("menu"));
             assert.strictEqual(document.activeElement, view);
@@ -194,8 +200,10 @@ describe("focus and Tab order in the workspace, on the real element", () => {
 
     it("About Degree opens on Enter, not when Tab reaches it", async () => {
         await openRings();
-        const direction = await inspector().findByRole("button", { name: "About Direction" });
-        direction.focus();
+        // The All statistics section sits between the Overview and Degree: its More statistics
+        // button is the Tab stop before About Degree.
+        const more = await inspector().findByRole("button", { name: "More statistics" });
+        more.focus();
         await userEvent.keyboard("{Tab}");
         const degree = inspector().getByRole("button", { name: "About Degree" });
         assert.strictEqual(document.activeElement, degree);
@@ -241,15 +249,15 @@ describe("focus and Tab order in the workspace, on the real element", () => {
 
     it("a section's + with nothing left to add is no Tab stop and says why", async () => {
         const { session } = await openRings();
-        await fillEverything(session);
+        await borderEverything(session);
         await userEvent.click(await treeRow("Everything"));
         await userEvent.click(await inspector().findByRole("tab", { name: "Style" }));
         await userEvent.click(await inspector().findByRole("tab", { name: /^Node/ }));
-        // Fill holds Color and Picture, which Everything sets (Shape's "+" still offers a sprite).
-        const add = await inspector().findByRole("button", { name: "Add to node fill" });
+        // Border's "+" offers color, opacity, width and style, which Everything sets.
+        const add = await inspector().findByRole("button", { name: "Add to node border" });
         assert.strictEqual(add.getAttribute("aria-disabled"), "true");
         assert.strictEqual(add.tabIndex, -1, "a + that adds nothing is a dead stop");
-        assert.strictEqual(add.getAttribute("aria-description"), "Everything in node fill is set");
+        assert.strictEqual(add.getAttribute("aria-description"), "Everything in node border is set");
     });
 
     it("disabled Undo and Redo stay Tab stops; the canvas toolbar is entered at Analyze", async () => {
@@ -278,7 +286,7 @@ describe("focus and Tab order in the workspace, on the real element", () => {
         await inspector().findByRole("heading", { name: /Everything/ });
         const host = document.querySelector("graphty-element");
         assert.exists(host);
-        await userEvent.click(host, { button: "right", position: { x: 6, y: 6 } });
+        await userEvent.click(page.getByCss("graphty-element").first(), { button: "right", position: { x: 6, y: 6 } });
         await userEvent.keyboard("{Escape}");
         assert.exists(inspector().queryByRole("heading", { name: /Everything/ }), "the inspector left the layer");
     });
@@ -300,7 +308,7 @@ describe("focus and Tab order in the workspace, on the real element", () => {
         const { session } = await openRings();
         await session.selection.apply({ nodes: ["n1"] });
         await userEvent.click(await treeRow("Everything"), { button: "right" });
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Select more" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Select more", exact: true }));
         await screen.findByText("1 selected");
         screen.getByRole("button", { name: "Main menu" }).focus();
         await userEvent.keyboard("{Escape}");

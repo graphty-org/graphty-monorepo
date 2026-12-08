@@ -20,6 +20,7 @@ import {
     flattenQuadSpline,
     naturalSplineControls,
     nodeOffsetsToPoints,
+    routeMiddle,
 } from "../../styles/canon/bends.js";
 import { canonColor, colorOpacity, hexChannels } from "../../styles/canon/color.js";
 import { canonEnum, isBoldWeight } from "../../styles/canon/enums.js";
@@ -47,6 +48,7 @@ import type { ExporterStyleInput } from "../../styles/io/writer.js";
 import { StyleNotes } from "../../styles/notes.js";
 import { plainCell } from "../../styles/plan/resolve.js";
 import type {
+    GraphStyle,
     StyleProperty,
     StyleTarget,
     StyleValue,
@@ -291,6 +293,8 @@ export interface YedOutline {
     readonly shape: string;
     /** The polygon's corners as neutral `shapePoints` (`x,y` fractions of the half sizes, y up). */
     readonly points?: string;
+    /** False draws the corners where they say, not stretched to the box's sides (`shapePointsStretch`). */
+    readonly stretch?: false;
     /** Its corners at a node's width, where they do not scale with it. */
     readonly pointsAt?: (width: number) => string;
     /** A rounded box's corner radius; `pill` rounds its short sides into half circles. */
@@ -786,6 +790,33 @@ const YED_TYPES: ReadonlyMap<string, YedOutline> = new Map<string, YedOutline>([
     ["fatarrow2", { shape: "polygon", points: "-0.8,1 1,1 0.8,0 1,-1 -0.8,-1 -1,0" }],
     ["triangle2", { shape: "polygon", points: "-1,1 1,1 0,-1" }],
     ["rectangle3d", { shape: "rectangle", borderWidth: 0, raised: true }],
+    // yEd's stars are inscribed in the ellipse of their box, a point straight down (star5, star6) or at each side and
+    // corner (star8), read off yEd 3.25.1's SVG of graphml-synthetic-nodes; graphty-element's own star has five points,
+    // one up, stretched to the box
+    [
+        "star5",
+        {
+            shape: "polygon",
+            points: "0,-1 0.3527,-0.4854 0.9511,-0.309 0.5706,0.1854 0.5878,0.809 0,0.6 -0.5878,0.809 -0.5706,0.1854 -0.9511,-0.309 -0.3527,-0.4854",
+            stretch: false,
+        },
+    ],
+    [
+        "star6",
+        {
+            shape: "polygon",
+            points: "0,-1 0.3,-0.5196 0.866,-0.5 0.6,0 0.866,0.5 0.3,0.5196 0,1 -0.3,0.5196 -0.866,0.5 -0.6,0 -0.866,-0.5 -0.3,-0.5196",
+            stretch: false,
+        },
+    ],
+    [
+        "star8",
+        {
+            shape: "polygon",
+            points: "0,-1 0.2296,-0.5543 0.7071,-0.7071 0.5543,-0.2296 1,0 0.5543,0.2296 0.7071,0.7071 0.2296,0.5543 0,1 -0.2296,0.5543 -0.7071,0.7071 -0.5543,0.2296 -1,0 -0.5543,-0.2296 -0.7071,-0.7071 -0.2296,-0.5543",
+            stretch: false,
+        },
+    ],
 ]);
 
 /**
@@ -801,6 +832,13 @@ export function typeOutline(type: unknown, unknown: string): YedOutline | null {
 }
 
 /**
+ * What a yEd shape type is read as beside its `shape` (`putOutline`): a type drawn as a polygon (yEd's star5, a fat
+ * arrow) gives its corners, so a file graphty wrote compares these with its block's values too, and a shape written
+ * as the nearest yEd type (graphty's star as star5) reads back as the block's.
+ */
+export const YED_OUTLINE_READS: readonly string[] = ["shapePoints", "shapeLines", "shapePointsStretch"];
+
+/**
  * Writes what an outline draws. Reading the width and the height first lets an outline with proportions of its own
  * replace them.
  * @param outline - the outline
@@ -813,6 +851,7 @@ export function putOutline(outline: YedOutline, width: number | null, height: nu
     put("shape", outline.shape);
     put("shapePoints", (width === null ? undefined : outline.pointsAt?.(width)) ?? outline.points ?? null);
     put("shapeLines", outline.lines ?? null);
+    put("shapePointsStretch", outline.stretch ?? null);
     put("borderWidth", outline.borderWidth ?? null);
     put("fillOpacity", outline.hollow === true ? 0 : null);
     put("cornerRadius", typeof cornerRadius === "number" ? cornerRadius : null);
@@ -943,9 +982,26 @@ function labelShown(label: unknown): boolean {
 }
 
 /**
+ * Whether yEd draws a label as its icon alone: visible, `hasText="false"` and naming an icon the graph holds
+ * (`graphml-stm32-func` n38, n39, n45, n46: a rotated label of a trapezoid icon over a white box).
+ * @param label - the label element
+ * @param icons - the graph's label icons, by resource id
+ * @returns true when only its icon is drawn
+ */
+function iconOnly(label: unknown, icons: ReadonlyMap<string, LabelIcon> | undefined): boolean {
+    const id = treeAttr(label, "iconData");
+    return (
+        treeAttr(label, "visible") !== "false" &&
+        treeAttr(label, "hasText") === "false" &&
+        id !== undefined &&
+        icons?.has(id) === true
+    );
+}
+
+/**
  * Reads an element's label: the first visible label with text (yEd icon nodes put an empty, `hasText="false"`
- * label first). A node's second one is its external label (`xlabel`) when it is drawn in the label's look, centered
- * where yEd stored it (yed-graphml-specimen-labels two-labels, configuration-er-labels); further visible labels are
+ * label first), else a node's first label drawn as its icon alone. A node's second one is its external label (`xlabel`) when it is drawn in the label's size and turn, centered
+ * where yEd drew it (yed-graphml-specimen-labels two-labels, configuration-er-labels); further visible labels are
  * noted for the element.
  * @param labels - the label elements, in file order
  * @param node - whether they are node labels (which have a position)
@@ -962,17 +1018,17 @@ function readLabels(
     at: SiteOf,
     geometry?: unknown,
     uml = false,
-    icons?: ReadonlyMap<string, readonly [number, number]>,
+    icons?: ReadonlyMap<string, LabelIcon>,
 ): void {
     const shown = labels.filter((l) => labelShown(l));
-    const label = shown[0];
+    const label = shown[0] ?? (node ? labels.find((l) => iconOnly(l, icons)) : undefined);
     if (label === undefined) {
         return;
     }
-    const text = labelWords(label);
-    const second = node && geometry !== undefined && shown[1] !== undefined && drawnAsSecond(label, shown[1]);
+    const text = shown.length === 0 ? "" : labelWords(label);
+    const second = node && geometry !== undefined && shown[1] !== undefined && drawnAsSecond(label, shown[1], geometry);
     if (second) {
-        readSecondLabel(shown[1], geometry, put, at);
+        readSecondLabel(label, shown[1], geometry, put, at);
     }
     const extra = shown.length - (second ? 2 : 1);
     if (extra > 0) {
@@ -988,24 +1044,53 @@ function readLabels(
     }
 }
 
-/** What an external label takes from the label: its font, size, color and turn. */
-const SECOND_LABEL_SHARED = ["fontFamily", "fontSize", "fontStyle", "textColor", "rotationAngle"] as const;
+/** What an external label takes from the label: its size and turn (its own color, font and weight are written). */
+const SECOND_LABEL_SHARED = ["fontSize", "rotationAngle"] as const;
 
 /**
- * Whether a node's second label can be drawn as its external label: yEd stored the box it drew, it has the label's
- * font, size, color and turn (an external label is drawn in the label's look), no box of its own drawn, and it is not
- * a table lane's label (a ColumnNodeLabelModel or RowNodeLabelModel label belongs to its lane).
+ * The box yEd draws a node's second label in, from the node's top left corner: the one it stored, or, stored with only
+ * its size, where the internal model puts it (its inset from the sides it names, else centered:
+ * graphml-synthetic-nodes label-corners-sw "second label", internal `b`).
+ * @param label - the label element
+ * @param geometry - the node's `y:Geometry`
+ * @returns its left, top, width and height, or null when the file does not say where it is
+ */
+function secondLabelBox(label: unknown, geometry: unknown): readonly [number, number, number, number] | null {
+    const num = (o: unknown, k: string): number => Number(treeAttr(o, k) ?? Number.NaN);
+    const [x, y, w, h] = ["x", "y", "width", "height"].map((k) => num(label, k));
+    if (!Number.isFinite(w) || !Number.isFinite(h)) {
+        return null;
+    }
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+        return [x, y, w, h];
+    }
+    const inside = INTERNAL_POSITIONS.get((treeAttr(label, "modelPosition") ?? "c").trim().toLowerCase());
+    const [nw, nh] = [num(geometry, "width"), num(geometry, "height")];
+    if (treeAttr(label, "modelName") !== "internal" || inside === undefined || !Number.isFinite(nw + nh)) {
+        return null;
+    }
+    const spot = (low: string, high: string, extent: number, size: number): number => {
+        if (inside.includes(low)) {
+            return YED_INSIDE_INSET;
+        }
+        return inside.includes(high) ? extent - YED_INSIDE_INSET - size : (extent - size) / 2;
+    };
+    return [spot("left", "right", nw, w), spot("top", "bottom", nh, h), w, h];
+}
+
+/**
+ * Whether a node's second label can be drawn as its external label: yEd stored the box it drew or the model places
+ * it, it has the label's size and turn, no box of its own drawn, and it is not a table lane's label (a
+ * ColumnNodeLabelModel or RowNodeLabelModel label belongs to its lane).
  * @param first - the node's label
  * @param label - its second label
+ * @param geometry - the node's `y:Geometry`
  * @returns true when it is drawn as the external label
  */
-function drawnAsSecond(first: unknown, label: unknown): boolean {
+function drawnAsSecond(first: unknown, label: unknown, geometry: unknown): boolean {
     const model = treeChild(label, "LabelModel");
-    const stored = ["x", "y", "width", "height"].every((k) =>
-        Number.isFinite(Number(treeAttr(label, k) ?? Number.NaN)),
-    );
     return (
-        stored &&
+        secondLabelBox(label, geometry) !== null &&
         treeChild(model, "ColumnNodeLabelModel") === undefined &&
         treeChild(model, "RowNodeLabelModel") === undefined &&
         // as readLabelLook draws a box: a color, not switched off
@@ -1016,40 +1101,61 @@ function drawnAsSecond(first: unknown, label: unknown): boolean {
 }
 
 /**
- * Reads a node's second label as its external label: its words, its box's middle from the node's middle (yEd stores
- * the box it drew, from the node's top left corner) and how its lines line up.
+ * Reads a node's second label as its external label: its words, its box's middle from the node's middle, how its
+ * lines line up, and the color, font, weight and slant it has where they are not the label's.
+ * @param first - the node's label
  * @param label - the label element
  * @param geometry - the node's `y:Geometry`
  * @param put - receives the values
  * @param at - the sites
  */
-function readSecondLabel(label: unknown, geometry: unknown, put: PutValue, at: SiteOf): void {
-    const num = (o: unknown, k: string): number => {
-        const n = Number(treeAttr(o, k));
+function readSecondLabel(first: unknown, label: unknown, geometry: unknown, put: PutValue, at: SiteOf): void {
+    const [x, y, w, h] = secondLabelBox(label, geometry) ?? [0, 0, 0, 0];
+    const num = (k: string): number => {
+        const n = Number(treeAttr(geometry, k));
         return Number.isFinite(n) ? n : 0;
     };
-    const middle = (start: string, extent: string): number =>
-        Math.round(1000 * (num(label, start) + num(label, extent) / 2 - num(geometry, extent) / 2)) / 1000;
+    const middle = (start: number, extent: number, of: string): number =>
+        Math.round(1000 * (start + extent / 2 - num(of) / 2)) / 1000;
     put("xlabel", canonText(labelWords(label), at("xlabel")));
-    put("xlabelOffsetX", middle("x", "width"));
-    put("xlabelOffsetY", middle("y", "height"));
+    put("xlabelOffsetX", middle(x, w, "width"));
+    put("xlabelOffsetY", middle(y, h, "height"));
     put("xlabelTextAlign", treeAttr(label, "alignment") ?? null);
+    const own = (k: string): string | undefined =>
+        treeAttr(first, k) === treeAttr(label, k) ? undefined : treeAttr(label, k);
+    readColor(own("textColor"), "xlabelColor", null, put, at);
+    const font = canonText(own("fontFamily"), at("xlabelFont"));
+    put("xlabelFont", font === null ? null : javaFamily(font));
+    const style = own("fontStyle");
+    const known = style === undefined ? undefined : FONT_STYLES.get(style.trim().toLowerCase());
+    if (known !== undefined) {
+        put("xlabelWeight", known[0]);
+        put("xlabelItalic", known[1]);
+    }
 }
 
 /**
  * Where yEd writes a node label's words beside its icon (`iconData`): as Java's JLabel lays out a label, the icon and
  * the words `iconTextGap` apart, the words left or right of the icon (`horizontalTextPosition`) lined up with its top,
  * middle or bottom, or above, over or below it (`verticalTextPosition`), set against its left or right side for
- * `left_aligned` and `right_aligned`, and the two together centered in the label. graphty-element draws no label icon,
- * so the words are moved to where yEd writes them (`yed-graphml-specimen-images-charts` icon-text-*). Read for a label in
- * the middle of its node by the internal model; the words' line is the font's, without the box's padding.
+ * `left_aligned` and `right_aligned`, and the two together centered in the label. The words are moved to where yEd
+ * writes them, and the icon is drawn in the label (`labelImage`) where yEd draws it, from the words' middle
+ * (`yed-graphml-specimen-images-charts` icon-text-*, `graphml-stm32-func`). Read for a label in the middle of its node by
+ * the internal model; the words' line is the font's, without the box's padding.
  * @param label - the label element
- * @param icons - the graph's label icons: each icon resource's id to the size yEd draws it
+ * @param icons - the graph's label icons: each icon resource's id to its picture and the size yEd draws it
  * @param put - receives the values
  */
-function readIconPlace(label: unknown, icons: ReadonlyMap<string, readonly [number, number]>, put: PutValue): void {
+function readIconPlace(label: unknown, icons: ReadonlyMap<string, LabelIcon>, put: PutValue): void {
     const id = treeAttr(label, "iconData");
     const icon = id === undefined ? undefined : icons.get(id);
+    if (icon !== undefined && iconOnly(label, icons)) {
+        // no words: the label is its icon, placed and turned as the label is
+        put("labelImage", icon.picture);
+        put("labelImageWidth", icon.size[0]);
+        put("labelImageHeight", icon.size[1]);
+        return;
+    }
     const middle = (treeAttr(label, "modelPosition") ?? "c") === "c";
     if (icon === undefined || treeAttr(label, "modelName") !== "internal" || !middle) {
         return;
@@ -1057,7 +1163,7 @@ function readIconPlace(label: unknown, icons: ReadonlyMap<string, readonly [numb
     if (sizedLabelPosition(label, "center") !== "center") {
         return;
     }
-    const [iw, ih] = icon;
+    const [iw, ih] = icon.size;
     const num = (k: string, fallback: number): number => {
         const n = Number(treeAttr(label, k) ?? fallback);
         return Number.isFinite(n) ? n : fallback;
@@ -1076,23 +1182,36 @@ function readIconPlace(label: unknown, icons: ReadonlyMap<string, readonly [numb
         }
         return side === "bottom" ? 1 : 0;
     };
+    // the words' middle (x, y) and the icon's (ix, iy), from the label's
     let x = 0;
     let y: number;
+    let ix = 0;
+    let iy: number;
     if (across === "left" || across === "right") {
         x = ((across === "left" ? -1 : 1) * (iw + gap)) / 2;
+        ix = ((across === "left" ? 1 : -1) * (tw + gap)) / 2;
         y = (way(down) * (Math.max(ih, th) - th)) / 2;
+        iy = (way(down) * (Math.max(ih, th) - ih)) / 2;
     } else {
         y = (way(down) * (ih + gap)) / 2;
+        iy = (-way(down) * (th + gap)) / 2;
         const span = Math.max(iw, tw);
         if (across === "left_aligned") {
             x = (tw - span) / 2;
+            ix = (iw - span) / 2;
         } else if (across === "right_aligned") {
             x = (span - tw) / 2;
+            ix = (span - iw) / 2;
         }
     }
     const signed = (value: number): number | null => Math.round(value * 1000) / 1000 || null;
     put("labelOffsetX", signed(x));
     put("labelOffsetY", signed(y));
+    put("labelImage", icon.picture);
+    put("labelImageWidth", iw);
+    put("labelImageHeight", ih);
+    put("labelImageOffsetX", signed(ix - x));
+    put("labelImageOffsetY", signed(iy - y));
 }
 
 /**
@@ -1129,8 +1248,15 @@ function readLabelLook(label: unknown, node: boolean, put: PutValue, at: SiteOf,
             put("labelItalic", known[1]);
         }
     }
+    if (treeAttr(label, "underlinedText") === "true") {
+        put("labelUnderline", true);
+    }
     readRotation(label, put, at);
     if (node) {
+        // yEd turns a label first and places the box it is drawn in (graphml-synthetic-nodes label-corners-ne)
+        if (Number(treeAttr(label, "rotationAngle") ?? 0) % 360 !== 0) {
+            put("labelTurnFirst", true);
+        }
         const position = sizedLabelPosition(label, nodeLabelPosition(label, geometry, at));
         put("labelPosition", position);
         readInsideInset(label, geometry, position, put);
@@ -1260,10 +1386,12 @@ function hasStoredBox(label: unknown): boolean {
  * @param put - receives the values
  */
 function readLabelBoxSize(label: unknown, position: string | null, put: PutValue): void {
-    if (!hasStoredBox(label)) {
+    const policy = treeAttr(label, "autoSizePolicy");
+    // a header band sized to its node's width says so by its policy, stored width or not (graphml-synthetic-nodes "Nested group")
+    if (!hasStoredBox(label) && !yedLabelFillsNodeWidth(policy)) {
         return;
     }
-    put("labelBox", yedLabelBox(treeAttr(label, "autoSizePolicy"), position));
+    put("labelBox", yedLabelBox(policy, position));
     put("labelTextAlign", treeAttr(label, "alignment") ?? null);
 }
 
@@ -1729,18 +1857,21 @@ function yedResources(snapshot: GraphSnapshot): ReadonlyMap<string, string> {
     return out;
 }
 
+/** A yEd label icon: the size yEd draws it and its picture. */
+interface LabelIcon {
+    readonly size: readonly [number, number];
+    readonly picture: string;
+}
+
 /**
  * yEd's label icons: each `<y:Resource>` holding a `yed:ScaledIcon` of a `yed:ImageIcon` to the size yEd draws it, its
  * PNG's own size by the icon's `xScale` and `yScale`.
  * @param snapshot - the graph
  * @param resources - the graph's shared pictures, by id
- * @returns the icons' sizes, by resource id
+ * @returns the icons, by resource id
  */
-function yedIconSizes(
-    snapshot: GraphSnapshot,
-    resources: ReadonlyMap<string, string>,
-): ReadonlyMap<string, readonly [number, number]> {
-    const out = new Map<string, readonly [number, number]>();
+function yedIconSizes(snapshot: GraphSnapshot, resources: ReadonlyMap<string, string>): ReadonlyMap<string, LabelIcon> {
+    const out = new Map<string, LabelIcon>();
     for (const col of snapshot.graph) {
         if (col.dtype !== "json" || col.meta.origin?.namespace !== "yfiles") {
             continue;
@@ -1759,23 +1890,70 @@ function yedIconSizes(
 }
 
 /**
- * The size yEd draws one `<y:Resource>`'s scaled icon: its PNG's own size by the icon's `xScale` and `yScale`.
+ * One `<y:Resource>`'s scaled icon: its PNG, and the size yEd draws it, the PNG's own size by the icon's `xScale` and
+ * `yScale`.
  * @param r - the resource
  * @param resources - the graph's shared pictures, by id
- * @returns the size, or null when it holds no PNG that reads
+ * @returns the icon, or null when it holds no PNG that reads
  */
-function yedIconSize(r: unknown, resources: ReadonlyMap<string, string>): readonly [number, number] | null {
+function yedIconSize(r: unknown, resources: ReadonlyMap<string, string>): LabelIcon | null {
+    const realizer = treeChild(treeChild(r, "NodeRealizerIcon"), "ShapeNode");
+    if (realizer !== undefined) {
+        return realizerIcon(realizer);
+    }
     const scaled = treeChild(r, "ScaledIcon");
     const image = treeAttr(treeChild(scaled, "ImageIcon"), "image");
-    const size = pngSize(image === undefined ? undefined : resources.get(image));
-    if (size === null) {
+    const picture = image === undefined ? undefined : resources.get(image);
+    const size = pngSize(picture);
+    if (size === null || picture === undefined) {
         return null;
     }
     const scale = (k: string): number => {
         const n = Number(treeAttr(scaled, k) ?? 1);
         return Number.isFinite(n) ? n : 1;
     };
-    return [size[0] * scale("xScale"), size[1] * scale("yScale")];
+    return { size: [size[0] * scale("xScale"), size[1] * scale("yScale")], picture };
+}
+
+/** yEd's shape types a node realizer icon is drawn as, each an SVG outline in a box of 1 by 1. */
+const ICON_OUTLINES: ReadonlyMap<string, string> = new Map([
+    ["rectangle", "M0 0 H1 V1 H0 Z"],
+    ["ellipse", "M0 0.5 A0.5 0.5 0 1 0 1 0.5 A0.5 0.5 0 1 0 0 0.5 Z"],
+    // yEd's own SVG of graphml-stm32-func's trapezoid icon: M0 30 L29.1025 0 L87.3075 0 L116.41 30 Z
+    ["trapezoid", "M0 1 L0.25 0 L0.75 0 L1 1 Z"],
+    ["trapezoid2", "M0 0 L1 0 L0.75 1 L0.25 1 Z"],
+    ["diamond", "M0.5 0 L1 0.5 L0.5 1 L0 0.5 Z"],
+    ["triangle", "M0.5 0 L1 1 L0 1 Z"],
+]);
+
+/** A color as yEd writes one, safe to put in an SVG. */
+const ICON_COLOR = /^#[\da-f]{6}(?:[\da-f]{2})?$/i;
+
+/**
+ * A node realizer icon (`yed:NodeRealizerIcon`: a node's look drawn as a label's icon) as a picture: its shape, fill
+ * and border drawn as an SVG the size of its geometry.
+ * @param node - the icon's `y:ShapeNode`
+ * @returns the icon, or null for a shape type it is not drawn as or a geometry with no size
+ */
+function realizerIcon(node: unknown): LabelIcon | null {
+    const geometry = treeChild(node, "Geometry");
+    const [w, h] = ["width", "height"].map((k) => Number(treeAttr(geometry, k)));
+    const outline = ICON_OUTLINES.get(treeAttr(treeChild(node, "Shape"), "type") ?? "rectangle");
+    if (outline === undefined || ![w, h].every((n) => Number.isFinite(n) && n > 0)) {
+        return null;
+    }
+    const color = (el: unknown): string => {
+        const c = treeAttr(el, "color") ?? "";
+        return ICON_COLOR.test(c) && treeAttr(el, "transparent") !== "true" ? c : "none";
+    };
+    const border = treeChild(node, "BorderStyle");
+    const line = Number(treeAttr(border, "width") ?? 1);
+    const stroke = treeAttr(border, "hasColor") === "false" ? "none" : color(border);
+    const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${String(w)}" height="${String(h)}" viewBox="0 0 1 1" ` +
+        `preserveAspectRatio="none"><path d="${outline}" fill="${color(treeChild(node, "Fill"))}" stroke="${stroke}" ` +
+        `stroke-width="${String(Number.isFinite(line) ? line : 1)}" vector-effect="non-scaling-stroke"/></svg>`;
+    return { size: [w, h], picture: `data:image/svg+xml;base64,${btoa(svg)}` };
 }
 
 /**
@@ -2337,7 +2515,7 @@ function readNode(
     put: PutValue,
     at: SiteOf,
     resources?: ReadonlyMap<string, string>,
-    icons?: ReadonlyMap<string, readonly [number, number]>,
+    icons?: ReadonlyMap<string, LabelIcon>,
 ): void {
     const { r } = real;
     const pictured = real.type === "ImageNode" || real.type === "SVGNode";
@@ -2407,13 +2585,14 @@ function umlNameDrop(r: unknown): number {
 
 /**
  * The width yEd draws a line or a node's border of a given width: the whole pixels of it, at least 1. 0.2, 0.5, 1.5
- * and 1.9 draw 1, 2.5 and 2.9 draw 2, 3.5 draws 3, 7.5 draws 7 (yEd 3.25.1's own SVG export of a sheet of each width,
+ * and 1.9 draw 1, 0 draws 1, 2.5 and 2.9 draw 2, 3.5 draws 3, 7.5 draws 7 (yEd 3.25.1's own SVG export of a sheet of each width,
  * lines and borders alike; yed-graphml-specimen-arrows, yed-graphml-specimen-node-fills-borders).
  * @param width - the file's width
  * @returns the drawn width
  */
 export function yedDrawnWidth(width: number | null): number | null {
-    return width !== null && width > 0 ? Math.max(1, Math.floor(width)) : width;
+    // Java draws a stroke of width 0 as its thinnest line, one pixel (gml-specimen-node-fills-borders-p2 outlinewidth-0)
+    return width !== null && width >= 0 ? Math.max(1, Math.floor(width)) : width;
 }
 
 /**
@@ -2446,6 +2625,29 @@ export function yedArrowWidth(arrow: unknown): number | null {
 }
 
 /**
+ * Takes off the heads yEd loses on a polyline: yEd aims a head along the leg from the bend beside it to its port, and
+ * with that bend on the port the leg has no direction, so yEd draws the head somewhere else, not at its end
+ * (gml-synthetic-coverage 7 -> 8: its white_diamond lands on the tip of 2 -> 3's head, across the drawing).
+ * @param ends - the route's source and target ports
+ * @param bends - its bends, from the source
+ * @param put - receives the values
+ */
+export function putLostYedHeads(
+    ends: readonly [BendPoint, BendPoint],
+    bends: readonly BendPoint[],
+    put: (property: string, value: string) => void,
+): void {
+    const on = (bend: BendPoint | undefined, end: BendPoint): boolean =>
+        bend !== undefined && Math.hypot(bend[0] - end[0], bend[1] - end[1]) < 1e-6;
+    if (on(bends[0], ends[0])) {
+        put("sourceArrow", "none");
+    }
+    if (on(bends.at(-1), ends[1])) {
+        put("targetArrow", "none");
+    }
+}
+
+/**
  * Reads a framed edge (GenericEdge `com.yworks.edge.framed`) as yEd draws it: a closed outline 1 wide in the line's
  * color round a band as wide as the line, filled with `FramedEdgePainter.fillColor` (graphml-galaxy-lcms-workflow: a
  * band 3 wide stroked 1 wide over a #ffffff fill of the same outline). The fill is the line, 1 narrower than the band,
@@ -2460,11 +2662,7 @@ export function yedArrowWidth(arrow: unknown): number | null {
  */
 function readFramedEdge(r: unknown, line: unknown, put: PutValue, at: SiteOf): string | null {
     const band = canonNumber(treeAttr(line, "width"), at("width")) ?? 1;
-    const props = treeChildren(treeChild(r, "StyleProperties"), "Property");
-    const fill = treeAttr(
-        props.find((p) => treeAttr(p, "name") === "FramedEdgePainter.fillColor"),
-        "value",
-    );
+    const fill = framedFillColor(r);
     if (fill === undefined || band <= 1) {
         put("width", band + 1);
         return null;
@@ -2477,6 +2675,34 @@ function readFramedEdge(r: unknown, line: unknown, put: PutValue, at: SiteOf): s
     put("width", band - 1);
     put("outlineWidth", 2);
     return fill;
+}
+
+/**
+ * A framed edge's `FramedEdgePainter.fillColor`.
+ * @param r - the realizer element
+ * @returns the color as the file writes it, or undefined where it has none
+ */
+function framedFillColor(r: unknown): string | undefined {
+    const props = treeChildren(treeChild(r, "StyleProperties"), "Property");
+    return treeAttr(
+        props.find((p) => treeAttr(p, "name") === "FramedEdgePainter.fillColor"),
+        "value",
+    );
+}
+
+/**
+ * Reads the arrowheads of a framed edge with no fill color as yEd draws them: its outline runs round each head too, so
+ * a standard head is the vee's outline, its inside empty (graphml-stm32-func n2 -> n1: yEd's one closed path runs from
+ * the band round both notched heads, with fill="none").
+ * @param arrows - the edge's `y:Arrows`
+ * @param put - receives the values
+ */
+function readHollowHeads(arrows: unknown, put: PutValue): void {
+    for (const end of ["source", "target"] as const) {
+        if (treeAttr(arrows, end) === "standard") {
+            put(`${end}Arrow`, "other:hollow-vee");
+        }
+    }
 }
 
 /**
@@ -2511,11 +2737,12 @@ function readEdge(real: Realizer, put: PutValue, at: SiteOf): void {
     const { r } = real;
     const line = treeChild(r, "LineStyle");
     let framedFill: string | null = null;
+    const framed = real.type === "GenericEdge" && treeAttr(r, "configuration") === "com.yworks.edge.framed";
     if (line !== undefined) {
         readColor(treeAttr(line, "color"), "color", "opacity", put, at);
         put("width", yedDrawnWidth(canonNumber(treeAttr(line, "width"), at("width"))));
         put("lineStyle", canonEnum("lineStyle", treeAttr(line, "type"), "yed", at("lineStyle")));
-        if (real.type === "GenericEdge" && treeAttr(r, "configuration") === "com.yworks.edge.framed") {
+        if (framed) {
             framedFill = readFramedEdge(r, line, put, at);
         }
     }
@@ -2529,6 +2756,8 @@ function readEdge(real: Realizer, put: PutValue, at: SiteOf): void {
         put("targetArrowWidth", yedArrowWidth(treeAttr(arrows, "target")));
         if (framedFill !== null) {
             readFramedHeads(arrows, framedFill, put, at);
+        } else if (framed && framedFillColor(r) === undefined) {
+            readHollowHeads(arrows, put);
         }
     }
     if (treeAttr(line, "hasColor") === "false") {
@@ -2626,15 +2855,17 @@ function readEdgeRoute(
         Number(treeAttr(p, "x")),
         Number(treeAttr(p, "y")),
     ]);
+    const inside = (k: number, p: BendPoint): boolean =>
+        Math.abs(p[0] - at(k)[0]) < size(k)[0] / 2 - YED_PORT_SLACK &&
+        Math.abs(p[1] - at(k)[1]) < size(k)[1] / 2 - YED_PORT_SLACK;
     // a polyline from a port inside a box node is drawn from where its first leg leaves the box
     // (graphml-libcitygml-mapping e45, between two UML class boxes); a leg that stays inside is left as it is
     const leaves = (k: number, end: BendPoint, toward: BendPoint): BendPoint => {
-        const [w, h] = size(k);
-        const inside = (p: BendPoint): boolean =>
-            Math.abs(p[0] - at(k)[0]) < w / 2 - YED_PORT_SLACK && Math.abs(p[1] - at(k)[1]) < h / 2 - YED_PORT_SLACK;
         const centered = end[0] === at(k)[0] && end[1] === at(k)[1];
         const clipped = STRAIGHT_FROM_ENDS.has(real.type) && source !== target && boxed.has(k);
-        return clipped && !centered && inside(end) && !inside(toward) ? boxExit([...at(k), w, h], end, toward) : end;
+        return clipped && !centered && inside(k, end) && !inside(k, toward)
+            ? boxExit([...at(k), ...size(k)], end, toward)
+            : end;
     };
     const drawn: readonly [BendPoint, BendPoint] = [
         leaves(source, ends[0], stored[0] ?? ends[1]),
@@ -2644,6 +2875,17 @@ function readEdgeRoute(
         end[0] === at(k)[0] && end[1] === at(k)[1] ? null : canonNodeOffsets(at(k), size(k), [end], true);
     put("sourcePort", port(source, drawn[0]));
     put("targetPort", port(target, drawn[1]));
+    if (real.type === "PolyLineEdge") {
+        // yEd loses a head whose bend sits on its port, as in GML (`putLostYedHeads`), unless the port is inside its
+        // node: yEd clips the route to the outline first and draws the head there (yEd 3.25.1, issue #10881)
+        // ponytail: inside is judged by the node's box, so a port between a diamond's outline and its box keeps its head
+        putLostYedHeads(ends, stored, (property, value) => {
+            const end = property === "sourceArrow" ? 0 : 1;
+            if (!inside(end === 0 ? source : target, ends[end])) {
+                put(property, value);
+            }
+        });
+    }
     let points = treeChildren(path, "Point").map((p): BendPoint => [
         Number(treeAttr(p, "x")),
         Number(treeAttr(p, "y")),
@@ -2736,22 +2978,6 @@ const YED_PORT_SLACK = 1e-6;
 
 /** yEd's quad curve straightness when a file gives none. */
 const YED_STRAIGHTNESS = 0.1;
-
-/**
- * Where graphty-element hangs an edge's label on a route drawn through these points (its centers and bends): the
- * middle of its middle segment, or the joint between its two middle ones; `labelOffsetX` / `labelOffsetY` move it
- * from there.
- * @param points - the route, from the source's center to the target's
- * @returns the point
- */
-export function routeMiddle(points: readonly BendPoint[]): BendPoint {
-    const m = points.length - 1;
-    if (m % 2 === 0) {
-        return points[m / 2];
-    }
-    const [a, b] = [points[(m - 1) / 2], points[(m + 1) / 2]];
-    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-}
 
 /**
  * Where a yEd edge label model's position sits: along the line, and -1 left of it, 0 on it, 1 right of it, or `above`
@@ -2876,6 +3102,9 @@ function edgeLabelCenter(label: YedEdgeLabel, line: readonly BendPoint[]): BendP
         return null;
     }
     const [along, where] = spot;
+    if (label.spot === "centered/center") {
+        return centeredOnSegment(line, label.width);
+    }
     const length = lineLength(line);
     const end = YED_EDGE_LABEL_END + label.width / 2;
     const reach = { source: end, middle: length / 2, target: Math.max(0, length - end) };
@@ -2886,6 +3115,30 @@ function edgeLabelCenter(label: YedEdgeLabel, line: readonly BendPoint[]): BendP
     const side = where === "above" ? upwardSide : where;
     const clear = label.distance + (label.lines * YED_LABEL_LINE * label.fontSize + YED_LABEL_BOX_PADDING) / 2;
     return [at[0] - side * dir[1] * clear, at[1] + side * dir[0] * clear];
+}
+
+/**
+ * The middle of a `centered` label: half way along its line, kept on the segment that point falls on (the earlier one
+ * at a bend) with its half width and `YED_SMART_EDGE_LABEL_END` clear of that segment's ends, so a label whose middle is
+ * a bend slides back along the segment before it (gml-specimen-edge-labels-p2 `configuration-autoflipping`, a
+ * two-segment line yEd labels about a third of the way along).
+ * @param line - the line drawn between the nodes' sides
+ * @param width - the label's width
+ * @returns the point
+ */
+function centeredOnSegment(line: readonly BendPoint[], width: number): BendPoint {
+    let left = lineLength(line) / 2;
+    for (let i = 1; i < line.length; i++) {
+        const [a, b] = [line[i - 1], line[i]];
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (length > 0 && (left <= length || i === line.length - 1)) {
+            const end = Math.min(length / 2, YED_SMART_EDGE_LABEL_END + width / 2);
+            const t = Math.min(length - end, Math.max(end, left)) / length;
+            return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        }
+        left -= length;
+    }
+    return line[0];
 }
 
 /**
@@ -2908,6 +3161,37 @@ function smartEdgeLabelCenter(smart: readonly [number, number], width: number, l
 }
 
 /**
+ * The part of a route outside its nodes' boxes: from where it last leaves the source's box to where it first enters the
+ * target's. A bend inside a box or on its side is passed by, so a route that runs along a node's side starts at that
+ * side's corner, as yEd draws it (gml-synthetic-coverage e65, whose first bend is on its source's top side).
+ * @param boxes - the source's and the target's center x and y, width and height
+ * @param route - the route, from port to port through its bends
+ * @returns the line, at least its two ends
+ */
+function routeOutside(
+    boxes: readonly [readonly number[], readonly number[]],
+    route: readonly BendPoint[],
+): BendPoint[] {
+    const within = (box: readonly number[], p: BendPoint): boolean =>
+        Math.abs(p[0] - box[0]) <= box[2] / 2 + YED_PORT_SLACK &&
+        Math.abs(p[1] - box[1]) <= box[3] / 2 + YED_PORT_SLACK;
+    const last = route.length - 1;
+    let a = 0;
+    while (a < last - 1 && within(boxes[0], route[a + 1])) {
+        a++;
+    }
+    let b = last;
+    while (b > a + 1 && within(boxes[1], route[b - 1])) {
+        b--;
+    }
+    return [
+        boxExit(boxes[0], route[a], route[a + 1]),
+        ...route.slice(a + 1, b),
+        boxExit(boxes[1], route[b], route[b - 1]),
+    ];
+}
+
+/**
  * Puts a place worked out on the line drawn between the nodes' sides as an offset from where graphty-element hangs the
  * edge's label.
  * @param boxes - the source's and the target's center x and y, width and height
@@ -2921,17 +3205,12 @@ export function putEdgeLabelAt(
     centerOn: (line: readonly BendPoint[]) => BendPoint | null,
     put: PutValue,
 ): void {
-    const last = route.length - 1;
-    const line = [
-        boxExit(boxes[0], route[0], route[1]),
-        ...route.slice(1, -1),
-        boxExit(boxes[1], route[last], route[last - 1]),
-    ];
+    const line = routeOutside(boxes, route);
     const center = centerOn(line);
     if (center?.every(Number.isFinite) !== true) {
         return;
     }
-    const hang = routeMiddle(route);
+    const hang = routeMiddle(route.flat());
     put("labelPosition", "center");
     put("labelOffsetX", num6(center[0] - hang[0]) || null);
     put("labelOffsetY", num6(center[1] - hang[1]) || null);
@@ -3035,6 +3314,8 @@ export interface YedRead {
     readonly node: ValueColumns;
     /** Edge values. */
     readonly edge: ValueColumns;
+    /** The graph's own values (its background), when the file sets any. */
+    readonly graph?: GraphStyle;
 }
 
 /**
@@ -3105,12 +3386,13 @@ const YED_NESTED_GROUP_DARKER = 20;
 /**
  * A put that paints an open group's fill as yEd 3.25 does inside another group: each channel 20 darker
  * (yed-graphml-specimen-groups' #CAECFF inner group is drawn #B6D8EB; graphml-galaxy-lcms-workflow's and
- * graphml-magiclantern-architecture's #F5F5F5 groups inside a group #E1E1E1), its border as stored. Only groups one
- * level down are drawn in the oracles; deeper ones are painted the same.
+ * graphml-magiclantern-architecture's #F5F5F5 groups inside a group #E1E1E1; yEd's GML groups the same:
+ * gml-specimen-groups' #E0E0FF inner group is drawn #CCCCEB, gml-synthetic-coverage's #F5F5F5 one #E1E1E1), its border
+ * as stored. Only groups one level down are drawn in the oracles; deeper ones are painted the same.
  * @param put - where the values go
  * @returns the put
  */
-function nestedGroupPut(put: PutValue): PutValue {
+export function yedNestedGroupPut(put: PutValue): PutValue {
     return (property, value) => {
         const darker =
             property === "fill" && typeof value === "string" && HEX_COLOR.test(value)
@@ -3237,7 +3519,7 @@ export function readYedStyles(snapshot: GraphSnapshot, notes: StyleNotes, budget
     const readNodeRow = (i: number, found: Realizer, put: PutValue, at: SiteOf): void => {
         const box = groups.get(i);
         const real = box === undefined ? found : realizerAt(found, box);
-        readNode(real, box !== undefined && nestedRows.has(i) ? nestedGroupPut(put) : put, at, resources, icons);
+        readNode(real, box !== undefined && nestedRows.has(i) ? yedNestedGroupPut(put) : put, at, resources, icons);
         if (boxOutline(real)) {
             boxOutlined.add(i);
         }
@@ -3311,6 +3593,7 @@ export const GRAPHML_STYLE_CAPABILITIES: StyleWriteCapabilities = Object.freeze(
         "labelFont",
         "labelWeight",
         "labelItalic",
+        "labelUnderline",
         "labelPosition",
     ] as const),
     edge: Object.freeze([
@@ -3330,6 +3613,7 @@ export const GRAPHML_STYLE_CAPABILITIES: StyleWriteCapabilities = Object.freeze(
         "labelFont",
         "labelWeight",
         "labelItalic",
+        "labelUnderline",
     ] as const),
     block: "attributes",
 });
@@ -3351,8 +3635,18 @@ export const YED_SHAPES: ReadonlyMap<string, string> = new Map([
     ["octagon", "octagon"],
     ["parallelogram", "parallelogram"],
     ["trapezoid", "trapezoid"],
-    ["star", "star5"],
 ]);
+
+/**
+ * The yEd ShapeNode type written for a shape yEd has no exact type for: graphty-element's star, five points up and
+ * stretched to its box, as yEd's star5, inscribed in its box's ellipse with a point down (`YED_TYPES`); a vee as a
+ * triangle; anything else as a rectangle.
+ * @param shape - the neutral shape
+ * @returns the yEd type
+ */
+export function yedNearestShape(shape: string): string {
+    return ({ star: "star5", vee: "triangle" } as Partial<Record<string, string>>)[shape] ?? "rectangle";
+}
 
 /** yEd's line types, by the neutral line style each draws exactly. */
 export const YED_LINES: ReadonlyMap<string, string> = new Map([
@@ -3378,6 +3672,12 @@ export const YED_ARROWS: ReadonlyMap<string, string> = new Map([
     ["crow", "crows_foot_many"],
     ["other:open-vee", "plain"],
 ]);
+
+/**
+ * The values the reader keeps as `other:` that are not yEd names, by the yEd name drawn nearest to them: a hollow vee
+ * (an unfilled framed edge's standard head) goes back as the standard head, filled.
+ */
+const YED_NEAREST: ReadonlyMap<string, string> = new Map([["other:hollow-vee", "standard"]]);
 
 /** yEd's internal label model positions by neutral position: the center, and against a side or in a corner inside. */
 const INTERNAL_MODEL_POSITIONS: ReadonlyMap<string, string> = new Map(
@@ -3407,6 +3707,10 @@ export function yedValue(table: ReadonlyMap<string, string>, value: string, near
     const exact = table.get(value);
     if (exact !== undefined) {
         return { value: exact, exact: true };
+    }
+    const near = YED_NEAREST.get(value);
+    if (near !== undefined) {
+        return { value: near, exact: false };
     }
     // a value the reader kept as other:<raw> goes back as written
     return value.startsWith("other:") ? { value: value.slice(6), exact: true } : { value: nearest, exact: false };
@@ -3498,6 +3802,9 @@ function labelFontTree(get: GetValue): Tree {
         const style = (isBoldWeight(weight) ? "bold" : "") + (italic === true ? "italic" : "");
         label["@_fontStyle"] = style.length === 0 ? "plain" : style;
     }
+    if (get("labelUnderline") === true) {
+        label["@_underlinedText"] = "true";
+    }
     return label;
 }
 
@@ -3562,8 +3869,8 @@ function shapeNodeTree(get: GetValue, at: readonly [string, string] | null, appr
     const node: Tree = {};
     node["y:Geometry"] = geometryTree(get, at);
     const shape = get("shape");
-    const nearest = shape === "vee" ? "triangle" : "rectangle";
-    const yedShape = typeof shape === "string" ? yedSpelled(YED_SHAPES, shape, nearest, "shape", approximate) : null;
+    const yedShape =
+        typeof shape === "string" ? yedSpelled(YED_SHAPES, shape, yedNearestShape(shape), "shape", approximate) : null;
     const fill = get("fill");
     const fillOpacity = get("fillOpacity");
     if (typeof fill === "string") {
@@ -3747,7 +4054,10 @@ export function exactFromBlock(snapshot: GraphSnapshot, text: string, read: YedR
     const notes = new StyleNotes();
     takeFromBlock(snapshot, text, "graphml", (target) => ({
         values: read[target],
-        properties: GRAPHML_STYLE_CAPABILITIES[target],
+        properties:
+            target === "node"
+                ? [...GRAPHML_STYLE_CAPABILITIES.node, ...YED_OUTLINE_READS]
+                : GRAPHML_STYLE_CAPABILITIES[target],
         writes: GRAPHML_STYLE_CAPABILITIES[target],
         readBack: (_i, want) => {
             const back = writtenAndReadBack(target, want, notes);

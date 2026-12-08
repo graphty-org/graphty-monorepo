@@ -1,11 +1,19 @@
 import { KEYMAP_DESCRIPTORS, type KeymapAction } from "@graphty/graphty-element/catalog";
-import { attachKeymap, type GraphSession, type KeymapReport } from "@graphty/graphty-element/session";
+import {
+    attachKeymap,
+    type GraphSession,
+    isGraphtyError,
+    isGraphtyErrorCode,
+    type KeymapReport,
+} from "@graphty/graphty-element/session";
 import { useEffect } from "react";
 
+import { detail } from "../../lib/analytics";
 import { switchedOff } from "../commands/registry";
-import { historyNotice } from "../frame/historyWords";
+import { historyNotice, undoOrRedo } from "../frame/historyWords";
 import { selectionClearedWords } from "../inspector/words";
 import { errorWords } from "../project/words";
+import { askIfDraftOpen } from "../source-steps/preview";
 import type { WorkspaceStore } from "../state/store";
 import type { WorkspaceValue } from "../state/WorkspaceContext";
 import {
@@ -19,6 +27,12 @@ import {
 } from "./keys";
 
 /**
+ * A native `<dialog>` drawn as a modal (the join workspace): it carries no `role` attribute, so
+ * the role selectors below miss it unless it is named.
+ */
+const NATIVE_MODAL = 'dialog[aria-modal="true"]';
+
+/**
  * An open menu, popover list or dialog keeps its own keys (Esc closes the innermost first). Only
  * a shown one counts: Mantine keeps a closed Select's options and a closed popover mounted with
  * `display: none`, and counting those would switch every single-key shortcut off while any
@@ -26,28 +40,44 @@ import {
  * dialog too, but it opens on hover, never takes focus and holds no keys, so it does not count:
  * otherwise a pointer resting on a circled "i" switched every shortcut off.
  */
-const OVERLAY = '[role="menu"], [role="dialog"]:not(:has(.cm-info-bubble)), [role="listbox"]';
+const OVERLAY = `[role="menu"], [role="dialog"]:not(:has(.cm-info-bubble)), [role="listbox"], ${NATIVE_MODAL}`;
 
 /**
  * The overlays that keep Undo and Redo too: a menu, a list, a modal dialog. A non-modal panel
  * (`aria-modal="false"`, such as a binding's "Color by" panel) edits the page, so Control+Z there
  * takes back the page's last step, as it does in the inspector beside it.
  */
-const HISTORY_OVERLAY = '[role="menu"], [role="dialog"]:not([aria-modal="false"]), [role="listbox"]';
+const HISTORY_OVERLAY = `[role="menu"], [role="dialog"]:not([aria-modal="false"]), [role="listbox"], ${NATIVE_MODAL}`;
 
 /**
  * A modal dialog (Settings, a confirmation): the page behind it is inert, so no command key reaches
  * it -- Mod+I does not take focus out of the dialog to the composer.
  */
-const MODAL = '[role="dialog"][aria-modal="true"]';
+const MODAL = `[role="dialog"][aria-modal="true"], ${NATIVE_MODAL}`;
 
 /**
- * Whether a menu, popover list or dialog is showing.
+ * Whether an overlay is on its way out: Mantine keeps a closed modal, menu or popover on the page
+ * while it fades, its own or a parent's inline opacity set to 0 (the transition's end), so a key
+ * pressed after closing it found it still showing and did nothing.
+ * @param overlay - the overlay.
+ * @returns true when it or a parent is fading out.
+ */
+function leaving(overlay: Element): boolean {
+    for (let at: Element | null = overlay; at !== null; at = at.parentElement) {
+        if (at instanceof HTMLElement && at.style.opacity === "0") {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether a menu, popover list or dialog is showing, and not fading out after closing.
  * @param selector - which overlays count.
  * @returns true when one is.
  */
 function overlayShown(selector = OVERLAY): boolean {
-    return [...document.querySelectorAll(selector)].some((overlay) => overlay.checkVisibility());
+    return [...document.querySelectorAll(selector)].some((overlay) => overlay.checkVisibility() && !leaving(overlay));
 }
 
 /**
@@ -145,10 +175,24 @@ function sayKeymapAction(session: GraphSession, store: WorkspaceStore): (report:
             return;
         }
         const undo = report.action === "undo";
+        // Counted as the Undo and Redo commands are from their buttons: the keymap runs the same
+        // step without going through the workspace's run(id).
+        const command = undo ? "history.undo" : "history.redo";
+        detail("command_run", { command });
         const say = historyNotice(session, undo, store);
-        report.done.then(say, (error: unknown) => {
-            store.set({ notice: { message: errorWords(`${undo ? "Undo" : "Redo"} failed`, error) } });
-        });
+        // Said once the step is on the screen, so the words' re-render never holds back that frame.
+        report.done.then(
+            () => session.afterFrame().then(say),
+            (error: unknown) => {
+                // A source card's draft holds the history: ask Commit / Discard / Cancel, as the buttons do.
+                if (askIfDraftOpen(store, error, () => undoOrRedo(session, undo, store))) {
+                    return;
+                }
+                const code = isGraphtyError(error) && isGraphtyErrorCode(error.code) ? error.code : undefined;
+                detail("command_failed", { command, code });
+                store.set({ notice: { message: errorWords(`${undo ? "Undo" : "Redo"} failed`, error) } });
+            },
+        );
     };
 }
 

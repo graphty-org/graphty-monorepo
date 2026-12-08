@@ -11,10 +11,16 @@ import { ROW_COMMANDS, type RowCommand } from "./commands";
 const GROUPS: readonly RowCommand["group"][] = ["edit", "pin", "view", "remove"];
 
 /**
+ * Commands the row's own toggles carry (the eye and the lock, whose tooltips show their keys), so
+ * the menu does not offer them a second time: one path to each control.
+ */
+const ON_THE_ROW: ReadonlySet<string> = new Set(["row.hide", "row.lock"]);
+
+/**
  * A style row's menu, the same wherever it opens (the tree's right click and Shift+F10, the
- * inspector header's "..."): Rename, Duplicate, Move to folder | the pins | Hide, Lock, Select what
- * it paints | Ungroup, Delete. Every item has its icon and its key; Unpin shows only on a pinned
- * row, and Hide and Lock say what they will do to this row ("Show" on a hidden one).
+ * inspector header's "..."): Rename, Duplicate, Move to folder | the pins | Select what it paints |
+ * Ungroup, Delete. Every item has its icon and its key; Unpin shows only on a pinned row. Hide and
+ * Lock are the row's eye and lock toggles, not menu items.
  * @param props - Component props
  * @param props.tree - the element's tree
  * @param props.row - the row
@@ -36,26 +42,27 @@ export function RowMenuItems({
     const workspace = useWorkspace();
     // The menus draw no sentences: the row stays disabled, and says why on hover.
     const groups = GROUPS.map((group) => {
-        const items = ROW_COMMANDS.filter((command) => command.group === group && command.applies(row)).map(
-            (command) => {
-                const icon = typeof command.icon === "function" ? command.icon(row) : command.icon;
-                const Glyph = GLYPHS[icon];
-                const reason = command.disabled(row, workspace.session);
-                return (
-                    <CommandMenuItem
-                        key={command.id}
-                        label={command.rowLabel?.(row) ?? command.label}
-                        icon={<Glyph size={14} aria-hidden />}
-                        shortcut={command.rowKeys[0]}
-                        reason={reason}
-                        reasonDrawn={false}
-                        onRun={() => {
-                            void command.run(workspace, row); // a deliberately unawaited promise, marked as no-floating-promises asks
-                        }}
-                    />
-                );
-            },
-        );
+        const items = ROW_COMMANDS.filter(
+            (command) => command.group === group && !ON_THE_ROW.has(command.id) && command.applies(row),
+        ).map((command) => {
+            const icon = typeof command.icon === "function" ? command.icon(row) : command.icon;
+            const Glyph = GLYPHS[icon];
+            const reason = command.disabled(row, workspace.session);
+            return (
+                <CommandMenuItem
+                    key={command.id}
+                    label={command.rowLabel?.(row) ?? command.label}
+                    icon={<Glyph size={14} aria-hidden />}
+                    shortcut={command.rowKeys[0]}
+                    reason={reason}
+                    reasonDrawn={false}
+                    control={command.id}
+                    onRun={() => {
+                        void command.run(workspace, row); // a deliberately unawaited promise, marked as no-floating-promises asks
+                    }}
+                />
+            );
+        });
         if (group === "edit") {
             // Move to folder follows Duplicate, as in Figma's layer menu.
             items.push(<MoveToFolder key="row.move" tree={tree} row={row} parent={parent} onMoveTo={onMoveTo} />);

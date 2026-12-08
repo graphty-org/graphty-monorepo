@@ -103,6 +103,12 @@ describe("settled arrows", () => {
         expect(values("edge", "targetArrowOutlineWidth")).toEqual([1]);
         expect(values("edge", "targetArrowExtent")).toEqual([10]);
     });
+
+    it("widens Graphviz's triangle with a pen past 4 points, its length unchanged", async () => {
+        const { values } = await load("digraph { a -> b [penwidth=4]; b -> c [penwidth=7]; }", "dot");
+        expect(values("edge", "targetArrowExtent")).toEqual([10, 10]);
+        expect(values("edge", "targetArrowBreadth")).toEqual([7, 12.25]);
+    });
 });
 
 describe("settled shapes, corners and dashes", () => {
@@ -154,6 +160,40 @@ describe("settled sizes, labels and order", () => {
         expect(values("node", "drawOrder")).toEqual([0, 50, 100]);
     });
 
+    it("stacks Cytoscape's nodes by their stored z, then in file order", async () => {
+        const node = (id: string, z: number): string =>
+            `<node id="${id}" label="${id}"><graphics type="ELLIPSE" x="0" y="0" z="${String(z)}"/></node>`;
+        const xgmml = `<?xml version="1.0"?>
+<graph id="g" label="g" xmlns="http://www.cs.rpi.edu/XGMML" xmlns:cy="http://www.cytoscape.org">
+${node("a", 2)}${node("b", 0)}${node("c", 1)}${node("d", 1)}
+</graph>`;
+        const { values } = await load(xgmml, "xgmml");
+        expect(values("node", "drawOrder")).toEqual([100, 0, 33, 67]);
+    });
+
+    it("stacks Cytoscape.js's nodes by z-index, then in element order", async () => {
+        const doc = JSON.stringify({
+            elements: { nodes: [{ data: { id: "a" } }, { data: { id: "b" } }, { data: { id: "c" } }], edges: [] },
+            style: [{ selector: "#a", style: { "z-index": 5 } }],
+        });
+        expect((await load(doc, "json")).values("node", "drawOrder")).toEqual([100, 0, 50]);
+    });
+
+    it("stacks Cytoscape.js's edges by z-index, then in element order", async () => {
+        const doc = JSON.stringify({
+            elements: {
+                nodes: [{ data: { id: "a" } }, { data: { id: "b" } }],
+                edges: [
+                    { data: { id: "e1", source: "a", target: "b" } },
+                    { data: { id: "e2", source: "b", target: "a" } },
+                    { data: { id: "e3", source: "a", target: "b" } },
+                ],
+            },
+            style: [{ selector: "#e1", style: { "z-index": 5 } }],
+        });
+        expect((await load(doc, "json")).values("edge", "drawOrder")).toEqual([100, 0, 50]);
+    });
+
     it("places Cytoscape.js's outside labels by their words", async () => {
         const doc = JSON.stringify({
             elements: { nodes: [{ data: { id: "a", label: "A" } }], edges: [] },
@@ -185,8 +225,11 @@ describe("settled sizes, labels and order", () => {
         });
         const { values } = await load(doc, "json", { viewport: { width: 800, height: 600 } });
         // fitted 30 px in from the canvas's 600 px side: 5.4 px per unit; a and b share a 100 px cell, b ranked second
-        // shows once its 10 px are drawn 5.4 times as large (54 px); the label sizes are on screen
-        expect(values("node", "labelMinNodeScreenSize")).toEqual([12, 54, 12]);
+        // shows once its 10 px are drawn more than 5.4 times as large (54 px); the label sizes are on screen
+        const [a, b, c] = values("node", "labelMinNodeScreenSize") as number[];
+        expect([a, c]).toEqual([12, 12]);
+        expect(b).toBeGreaterThan(54);
+        expect(b).toBeCloseTo(54, 3);
         expect(values("node", "labelGridCellSize")).toEqual([null, null, null]);
         expect(values("node", "labelScreenSize")).toEqual([12, 12, 12]);
     });
@@ -202,6 +245,34 @@ describe("settled facts in place of the program", () => {
             1000 * Math.sqrt(Math.LN2 / (Math.PI * 4)),
             9,
         );
+    });
+
+    it("spaces a vis-network file out as far as its own forces settle two linked nodes", async () => {
+        const vis = (physics: unknown, nodes = [{ id: 1 }, { id: 2 }]): string =>
+            JSON.stringify({ nodes, edges: [{ from: 1, to: 2 }], options: { physics } });
+        const spacing = async (doc: string): Promise<number | undefined> =>
+            (await load(doc, "json")).styles.styles.lengths?.spacing;
+        // forceAtlas2Based: k (d - L) = g / d; its defaults L 100, k 0.08, g 50
+        const fa2 = (l: number, k: number, g: number): number => (l + Math.sqrt(l * l + (4 * g) / k)) / 2;
+        const lesmis = { solver: "forceAtlas2Based", forceAtlas2Based: { springLength: 230, springConstant: 0.18 } };
+        expect(
+            await spacing(
+                vis({ ...lesmis, forceAtlas2Based: { ...lesmis.forceAtlas2Based, gravitationalConstant: -26 } }),
+            ),
+        ).toBeCloseTo((87 * fa2(230, 0.18, 26)) / fa2(100, 0.08, 50), 9);
+        // barnesHut: k (d - L) = g / d^2; its defaults (L 95, k 0.04, g 2000) settle at 100, a longer spring further
+        const longer = await spacing(vis({ barnesHut: { springLength: 190 } }));
+        expect(longer).toBeGreaterThan(87 * 1.9);
+        expect(longer).toBeLessThan(87 * 1.95);
+        expect(await spacing(vis({ barnesHut: { gravitationalConstant: -30000 } }))).toBeGreaterThan(87);
+        // physics at its defaults, physics off, or every node placed keeps the default spacing
+        expect(await spacing(vis({ stabilization: { iterations: 100 } }))).toBe(87);
+        expect(await spacing(vis({ ...lesmis, enabled: false }))).toBe(87);
+        const placed = [
+            { id: 1, x: 0, y: 0 },
+            { id: 2, x: 50, y: 0 },
+        ];
+        expect(await spacing(vis(lesmis, placed))).toBe(87);
     });
 
     it("gives a file graphty drew in scene units, with its old border color as the outline", async () => {

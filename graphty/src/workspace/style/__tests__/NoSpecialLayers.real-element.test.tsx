@@ -32,13 +32,16 @@ async function openProject(): Promise<GraphSession> {
         assert.isDefined(found);
         return found;
     });
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     await session.data.addNodes(NODES.map((id, at) => ({ id, label: at < 2 ? "first" : "second" })));
     await session.data.addEdges([
         { source: "a", target: "b" },
         { source: "b", target: "c" },
     ]);
     await session.styles.settled();
+    // The panel shows the starting rows: until then it may still show the new project's default
+    // look, the row the starting Everything takes the place of.
+    await treeRow("Selected");
     return session;
 }
 
@@ -75,7 +78,7 @@ async function treeRow(name: string): Promise<HTMLElement> {
 async function fromMenu(name: string, command: string): Promise<void> {
     await userEvent.click(await treeRow(name), { button: "right" });
     const menu = await screen.findByRole("menu");
-    await userEvent.click(within(menu).getByRole("menuitem", { name: new RegExp(`^${command}`) }));
+    await userEvent.click(page.elementLocator(menu).getByRole("menuitem", { name: new RegExp(`^${command}`) }));
 }
 
 /**
@@ -107,7 +110,7 @@ async function addCondition(name: string): Promise<void> {
         return found ?? document.body;
     });
     const add = await waitFor(() => {
-        const [found] = within(editor).queryAllByRole("button", { name: /^(?:Value|And\.\.\.|Keep)$/ });
+        const [found] = within(editor).queryAllByRole("button", { name: /^(?:Value|And\.\.\.|Condition)$/ });
         assert.isDefined(found, "the editor offers a new condition");
         return found;
     });
@@ -115,8 +118,8 @@ async function addCondition(name: string): Promise<void> {
     await screen.findByRole("combobox", { name: "Find attributes, results" });
     await userEvent.keyboard("label");
     await userEvent.keyboard("{Enter}");
-    await userEvent.click(await within(editor).findByRole("checkbox", { name: /^first/ }));
-    await userEvent.click(within(editor).getByRole("button", { name: "Done" }));
+    await userEvent.click(page.elementLocator(editor).getByRole("checkbox", { name: /^first/ }));
+    await userEvent.click(page.elementLocator(editor).getByRole("button", { name: "Done", exact: true }));
 }
 
 describe("the starting layers", () => {
@@ -140,7 +143,9 @@ describe("the starting layers", () => {
         const header = document.querySelector<HTMLElement>(".ws-header");
         assert.isNotNull(header, "the header");
         await userEvent.click(
-            within(header ?? document.body).getByRole("button", { name: "Undo deleting Everything" }),
+            page
+                .elementLocator(header ?? document.body)
+                .getByRole("button", { name: "Undo deleting Everything", exact: true }),
         );
         await waitFor(() => {
             assert.isTrue(hasRow("Everything"));

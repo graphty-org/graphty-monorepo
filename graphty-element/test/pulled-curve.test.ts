@@ -20,7 +20,15 @@ import {
     routeOutside,
     type Xyz,
 } from "../src/meshes/edgeRoute";
-import { bezierSamples, curvePathPoint, curveSpan, loopShape, viaShare } from "../src/meshes/pulledCurve";
+import {
+    bezierSamples,
+    curvePath,
+    curvePathPoint,
+    curveSpan,
+    curveWork,
+    loopShape,
+    viaShare,
+} from "../src/meshes/pulledCurve";
 
 /** A seeded generator, so a failure names a case that comes back. */
 function seeded(seed: number): () => number {
@@ -53,7 +61,7 @@ function bareEnd(centre: Vector3, toward: Vector3, radius: number, gap: number):
 /**
  * The object path's cut curve, as `Edge.placeRoute` lays it; the lone curve between the line's bare ends
  * (the centers, without a gap), uncut, that `Edge.placeCurve` draws in its place when no point of the route
- * is outside both nodes (for a straight line, `straight`, the straight line between them that
+ * (nor the piece between two of its points) is outside both nodes (for a straight line, `straight`, the straight line between them that
  * `Edge.transformEdgeMesh` draws); or null when a center is outside its own node, or the bare ends meet and
  * `createBezierLine` draws a self-loop there, which the object path draws another way.
  */
@@ -66,10 +74,11 @@ function objectPath(
     gSrc = 0,
     gDst = 0,
     straight = false,
+    curve = true,
 ): Xyz[] | null {
     const outSrc = outsideOf(src, rSrc + gSrc);
     const outDst = outsideOf(dst, rDst + gDst);
-    const span = routeOutside(route, outSrc, outDst);
+    const span = routeOutside(route, outSrc, outDst, curve);
     if (span === null) {
         const from = bareEnd(src, dst, rSrc, gSrc);
         const to = bareEnd(dst, src, rDst, gDst);
@@ -157,6 +166,38 @@ describe("a pulled curve's path", () => {
 
         assert.isAtLeast(drawn, 200, "most cases draw a cut curve");
         assert.isAbove(uncut, 0, "some curves clear neither node and are drawn uncut");
+    });
+
+    it("cuts a lone curve from one working-out of its control points, and keeps no points: the shader works them out", () => {
+        let kept = 0;
+        for (const [i, { src, dst, rSrc, rDst }] of cases().entries()) {
+            curveWork.controls = 0;
+            curveWork.samplers = 0;
+            const span = curveSpan(src, dst, outsideOf(src, rSrc), outsideOf(dst, rDst));
+            if (span === null) {
+                continue;
+            }
+
+            assert.strictEqual(
+                curveWork.controls,
+                1,
+                `case ${String(i)}: control points worked out once per placement`,
+            );
+            assert.strictEqual(curveWork.samplers, 0, `case ${String(i)}: sampled straight into the flat samples`);
+            kept += span.points === undefined ? 0 : 1;
+            const want = Array.from({ length: span.pieces + 1 }, (_, j) => curvePathPoint(src, dst, span, j)).flatMap(
+                (p) => [p.x, p.y, p.z],
+            );
+            const got = curvePath(src, dst, span);
+            assert.strictEqual(got.length, want.length);
+            assert.isTrue(
+                got.every((v, k) => Object.is(v, want[k])),
+                `case ${String(i)}: the very points curvePathPoint gives`,
+            );
+        }
+
+        // a lone curve is drawn from its span on both render paths (`curveShape` kind 0, #10046), so no route keeps them
+        assert.strictEqual(kept, 0, "cut curves that kept their points");
     });
 
     it("puts every point of a fanned arc where the object path's cut arc has it, drawn either way round", () => {
@@ -505,7 +546,7 @@ describe("a pulled curve's path", () => {
             const gSrc = i % 3 === 0 ? random() * length * 0.6 : 0;
             const gDst = i % 3 === 0 ? random() * length * 0.6 : 0;
             const route = [src.x, src.y, src.z, ...bendPoints(src, dst, bends), dst.x, dst.y, dst.z];
-            const want = objectPath(src, dst, rSrc, rDst, route, gSrc, gDst);
+            const want = objectPath(src, dst, rSrc, rDst, route, gSrc, gDst, false, false);
             const span = curveSpan(
                 src,
                 dst,

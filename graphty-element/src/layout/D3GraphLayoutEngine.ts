@@ -1,4 +1,4 @@
-import { type GraphSnapshot, INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
+import { INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
 import {
     Edge as D3Edge,
     forceCenter,
@@ -14,7 +14,6 @@ import {
 import { z } from "zod";
 
 import { defineOptions, type OptionsSchema } from "../config";
-import type { ElementPositions } from "../data/positions";
 import type { Edge } from "../Edge";
 import type { Node, NodeIdType } from "../Node";
 import { wholeGraph } from "../session/working/graphs";
@@ -25,7 +24,17 @@ import {
     readBodyCommunities,
     sameCommunities,
 } from "./clusterForce";
-import { EdgePosition, type EdgeRow, heldEdgeProblems, LayoutEngine, Position } from "./LayoutEngine";
+import {
+    type D3RowSource,
+    edgeEndsFollowNodes,
+    EdgePosition,
+    type EdgeRow,
+    heldEdgeProblems,
+    LayoutEngine,
+    Position,
+    type RowBodies,
+    type RowExtent,
+} from "./LayoutEngine";
 import { nodeGapOption } from "./nodeGapOptions";
 
 /**
@@ -79,22 +88,7 @@ const d3LayoutOptionsSchema = defineOptions({
     },
 });
 
-/**
- * How far a node reaches, for `nodeGap`: its radius (`Node.layoutRadius`), and its drawn half extents when it is not
- * round (null for a sphere).
- */
-export interface RowExtent {
-    readonly radius: number;
-    readonly half: Readonly<{ x: number; y: number; z: number }> | null;
-}
-
-/** Where a row drawn with no `Node` finds its row, and the element's array its body publishes into. */
-export interface D3RowSource {
-    getSnapshot(): GraphSnapshot;
-    readonly positions: ElementPositions;
-    /** How far a node's row reaches as the row table measured it; null for no row, or before it is measured. */
-    extentOf?(id: NodeIdType): RowExtent | null;
-}
+export type { D3RowSource, RowExtent } from "./LayoutEngine";
 
 /**
  * The radius of a sphere holding the whole node, as `Node.spacingRadius` answers it.
@@ -199,7 +193,7 @@ function fixAt(d3node: D3Node): void {
 /**
  * D3 force-directed layout engine using d3-force-3d simulation
  */
-export class D3GraphEngine extends LayoutEngine {
+export class D3GraphEngine extends LayoutEngine implements RowBodies {
     static readonly type: string = "d3";
     static readonly maxDimensions: number = 3;
     static readonly zodOptionsSchema: OptionsSchema = d3LayoutOptionsSchema;
@@ -421,6 +415,32 @@ export class D3GraphEngine extends LayoutEngine {
     }
 
     /**
+     * This engine holds a body for each row stored with no `Node`, and a link for each edge row.
+     * @returns The engine itself.
+     */
+    protected override get rowTaker(): RowBodies {
+        return this;
+    }
+
+    /**
+     * A 2D/3D switch starts the simulation from the arrangement it replaces.
+     * @returns True.
+     * @internal
+     */
+    override get startsFromArrangement(): boolean {
+        return true;
+    }
+
+    /**
+     * Step again from where the bodies are: the layout manager lifted them toward 3D.
+     * @returns True: the next refresh reheats the simulation.
+     */
+    override wakeForLift(): boolean {
+        this.reheat = true;
+        return true;
+    }
+
+    /**
      * Start the simulation again because a node's drawn size changed, when `nodeGap` keeps nodes apart by that size.
      * @returns True when the frame loop has to start stepping this layout again.
      */
@@ -590,11 +610,14 @@ export class D3GraphEngine extends LayoutEngine {
     }
 
     /**
-     * Fix each held row body where it is and free the rest, and note each follower row's id.
+     * Fix each held row body where the element's array has it and free the rest, and note each follower row's id.
+     * A held row with no `Node` (renderPath "batched") is placed here, as a scoped layout places a held `Node`
+     * before it holds it (`LayoutManager.applyHold`); a held body already there stays put (issue #10052).
      * @param followers - The follower ids, which this adds to.
      */
     private holdRowBodies(followers: Set<NodeIdType>): void {
         const snapshot = this.rowBodies.size > 0 && this.rowSource ? wholeGraph(this.rowSource) : undefined;
+        const at = { x: 0, y: 0, z: 0 };
         for (const [id, body] of snapshot === undefined ? [] : this.rowBodies) {
             const row = snapshot?.ids.indexOf(id) ?? INVALID_INDEX;
             if (row === INVALID_INDEX) {
@@ -606,6 +629,10 @@ export class D3GraphEngine extends LayoutEngine {
             }
 
             if (this.isHeld(row)) {
+                if (this.readRowPosition(row, at, this.rowSource?.positions) && this.moveBody(body, at)) {
+                    this.reheat = true;
+                }
+
                 fixAt(body as D3Node);
             } else {
                 body.fx = undefined;
@@ -891,13 +918,26 @@ export class D3GraphEngine extends LayoutEngine {
         const snapshot = this.rowBodies.size > 0 && this.rowSource ? wholeGraph(this.rowSource) : undefined;
         const at = { x: 0, y: 0, z: 0 };
         for (const [id, body] of snapshot === undefined ? [] : this.rowBodies) {
-            if (this.readRowPosition(snapshot?.ids.indexOf(id) ?? INVALID_INDEX, at)) {
-                body.x = at.x;
-                body.y = at.y;
-                body.z = this.dim === 2 ? 0 : at.z;
+            if (this.readRowPosition(snapshot?.ids.indexOf(id) ?? INVALID_INDEX, at, this.rowSource?.positions)) {
+                this.moveBody(body, at);
                 this.reheat = true;
             }
         }
+    }
+
+    /**
+     * Move a row body to a position, on the plane in 2D.
+     * @param body - The body.
+     * @param at - Where the element's array has its row.
+     * @returns Whether that moved it.
+     */
+    private moveBody(body: D3InputNode, at: Required<Position>): boolean {
+        const z = this.dim === 2 ? 0 : at.z;
+        const moved = body.x !== at.x || body.y !== at.y || body.z !== z;
+        body.x = at.x;
+        body.y = at.y;
+        body.z = z;
+        return moved;
     }
 
     /**
@@ -1082,3 +1122,5 @@ export class D3GraphEngine extends LayoutEngine {
         return d3edge;
     }
 }
+
+edgeEndsFollowNodes(D3GraphEngine);

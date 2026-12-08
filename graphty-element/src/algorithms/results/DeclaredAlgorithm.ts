@@ -10,6 +10,7 @@
 import { resolveOptionValues } from "../../catalog/options";
 import type { AlgorithmDescriptor, FieldDescriptor, RunId } from "../../catalog/types";
 import { createRunResult, resultPath, type RunResult } from "../../session/results";
+import { snapshotEdgeIds } from "../../session/results/RunResult";
 import { fieldMeasurement } from "../../session/results/types";
 import type { Caveats } from "../../session/runs/types";
 import { Algorithm } from "../Algorithm";
@@ -193,6 +194,7 @@ export abstract class DeclaredAlgorithm<
         declared?: readonly FieldDescriptor[],
     ): Promise<RunResult | undefined> {
         const startedAt = Date.now();
+        this.forgetReachedAccelerator();
         // The weight the run asked its input for, if any: the element states it in the caveats,
         // so a plugin cannot read one weight and report another.
         let weight: Caveats["weight"];
@@ -240,8 +242,16 @@ export abstract class DeclaredAlgorithm<
                 // Read through the snapshot's own id index, rather than a copy, when the nodes match it.
                 snapshotIds: input.graph.ids,
                 edges: output.edges,
+                snapshotEdgeIds: snapshotEdgeIds(input.graph),
                 // An output written without `facts` (an extension's own literal) has none.
-                caveats: { facts: [], ...output.caveats, ...(weight === undefined ? {} : { weight }) },
+                // The hardware is the element's to state, as the weight is: the accelerator the
+                // work reached, else what an extension's own output says, else the CPU.
+                caveats: {
+                    facts: [],
+                    ...output.caveats,
+                    ...(weight === undefined ? {} : { weight }),
+                    accelerator: this.reachedAccelerator?.backend ?? output.caveats.accelerator ?? "cpu",
+                },
                 durationMs: Date.now() - startedAt,
             }),
         );

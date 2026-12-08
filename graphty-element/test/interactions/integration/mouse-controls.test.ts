@@ -27,13 +27,15 @@ function turn(element: Graphty, axis: "x" | "y"): number {
 }
 
 /**
- * Drag across empty canvas from {@link EMPTY} and wait for the camera to come to rest.
+ * Drag across empty canvas and wait for the camera to come to rest. A drag right starts at {@link EMPTY}, near
+ * the left edge; a drag left starts at its mirror near the right edge, so the pointer stays on the test page.
  * @param element - The element.
  * @param dx - How far right, in CSS pixels.
  * @param dy - How far down, in CSS pixels.
  */
 async function dragEmpty(element: Graphty, dx: number, dy: number): Promise<void> {
-    await drag(element, EMPTY, { x: EMPTY.x + dx, y: EMPTY.y + dy });
+    const from = dx < 0 ? { x: WIDTH - EMPTY.x, y: EMPTY.y } : EMPTY;
+    await drag(element, from, { x: from.x + dx, y: from.y + dy });
     await applied(element);
 }
 
@@ -88,9 +90,9 @@ describe("the wheel in 3D", () => {
         const center = { x: WIDTH / 2, y: HEIGHT / 2 };
         const distance = (): number => element.getCameraState().cameraDistance ?? Number.NaN;
         // Whether each real wheel event reaching the page was canceled, read once it is handled.
-        const cancelled: boolean[] = [];
+        const canceled: boolean[] = [];
         const onWheel = (event: WheelEvent): void => {
-            cancelled.push(event.defaultPrevented);
+            canceled.push(event.defaultPrevented);
         };
         globalThis.addEventListener("wheel", onWheel);
         onCleanup(() => {
@@ -104,8 +106,8 @@ describe("the wheel in 3D", () => {
         await wheel(element, center, 100);
         await applied(element);
 
-        assert.lengthOf(cancelled, 2, "the page got both wheel turns");
-        assert.deepEqual(cancelled, [true, true], "the element kept the wheel from scrolling the page");
+        assert.lengthOf(canceled, 2, "the page got both wheel turns");
+        assert.deepEqual(canceled, [true, true], "the element kept the wheel from scrolling the page");
         assert.isBelow(zoomedIn, start * 0.95, "wheel up moved the camera closer");
         assert.isAbove(zoomedIn, start * 0.5, "one notch did not jump the camera");
         assert.isAbove(distance(), zoomedIn, "wheel down moved the camera away");

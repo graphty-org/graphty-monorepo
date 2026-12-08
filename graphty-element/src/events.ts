@@ -52,28 +52,8 @@ export type EdgeEventType = EdgeEvent["type"];
 /** The name of an event the AI assistant emits. OPEN UNION: event names may be added in a minor release. */
 export type AiEventType = AiEvent["type"];
 
-/**
- * Event names graphty-element still emits with no declared event type. Each is forwarded to the
- * DOM as before, as a plain `Event` to a TypeScript listener, and none can be subscribed through
- * `graph.on`. They wait on the next major release (issue #1577), which stops forwarding the six
- * input bookkeeping events and gives `layout-updated` its own name back: today its payload's
- * `type: "incremental"` overwrites the name, so it actually arrives as an event named
- * `incremental`.
- *
- * Listed here only so the element's own emit sites still compile; a new name does not belong here.
- * @internal
- */
-export type UndeclaredEventType =
-    | "layout-updated"
-    | "input-initialized"
-    | "input-config-updated"
-    | "input-pointer-lock-changed"
-    | "input-recording-started"
-    | "input-recording-stopped"
-    | "input-playback-completed";
-
 /** Every name the element's own emitter accepts: see `EventManager.emit`. */
-export type EmittableEventType = GraphEventType | AiEventType | UndeclaredEventType;
+export type EmittableEventType = GraphEventType | AiEventType;
 
 /** Every event about the graph as a whole: its data, layout, camera, rendering and input. */
 export type GraphEvent =
@@ -97,15 +77,17 @@ export type GraphEvent =
     | SelectionChangedEvent
     | GraphStartedEvent
     | LayoutChangedEvent
+    | LayoutUpdatedEvent
     | LayoutWarningEvent
     | LimitsWarningEvent
     | BasemapStatusEvent
     | RenderLostEvent
     | RenderRestoredEvent
+    | RenderWarningEvent
     | OperationCanceledEvent
-    | OperationCancelledEvent
     | StatsUpdateEvent
     | InputEnabledChangedEvent
+    | InputBookkeepingEvent
     | ReducedMotionChangedEvent
     | AnimationProgressEvent
     | TourProgressEvent
@@ -113,6 +95,7 @@ export type GraphEvent =
     | ViewsChangedEvent
     | XRSessionStartedEvent
     | XRSessionEndedEvent
+    | XRMenuSelectEvent
     | InputPointerEvent
     | InputWheelEvent
     | InputTouchEvent
@@ -121,7 +104,8 @@ export type GraphEvent =
     | InputShortcutEvent;
 
 /** A graph event type that stays inside the element: see {@link INTERNAL_EVENT_TYPES}. */
-type InternalEventType = GraphSnapshotReplacedEvent["type"] | GraphSnapshotDroppedEvent["type"];
+type InternalEventType =
+    GraphSnapshotReplacedEvent["type"] | GraphSnapshotDroppedEvent["type"] | InputBookkeepingEvent["type"];
 
 /**
  * The unprefixed events `<graphty-element>` forwards to the DOM, by name: every graph and AI event
@@ -156,6 +140,12 @@ export type GraphtyForwardedEventMap = {
 export const INTERNAL_EVENT_TYPES: ReadonlySet<GraphEventType> = new Set<GraphEventType>([
     "snapshot-replaced",
     "snapshot-dropped",
+    "input-initialized",
+    "input-config-updated",
+    "input-pointer-lock-changed",
+    "input-recording-started",
+    "input-recording-stopped",
+    "input-playback-completed",
 ] satisfies InternalEventType[]);
 
 /**
@@ -362,10 +352,8 @@ export interface GraphGenericEvent {
         // null when the layout cannot say) and an optional `message`, as the layout reported them.
         | "layout-progress"
         | "operation-obsoleted"
-        // A video capture was stopped before it finished. `animation-cancelled` is the same event
-        // under its British name, emitted right after it and removed in the next major.
+        // A video capture was stopped before it finished.
         | "animation-canceled"
-        | "animation-cancelled"
         | "screenshot-enhancing"
         | "screenshot-ready"
         // Emitted when auto-framing has finished moving the camera around the whole graph. It
@@ -592,6 +580,14 @@ export interface LayoutChangedEvent {
     options: Record<string, unknown>;
 }
 
+/** Emitted when the running layout has moved the nodes after nodes were added to the graph. */
+export interface LayoutUpdatedEvent {
+    /** The event's name. */
+    type: "layout-updated";
+    /** How many nodes were added. */
+    nodeCount: number;
+}
+
 /**
  * Emitted when a layout could not do everything it was asked.
  * The data kept it from placing every node (`W_NO_POSITION`), or it ran without options it does
@@ -614,7 +610,6 @@ export interface LayoutWarningEvent {
  * the shipped ceilings stand (`W_LIMITS_IGNORED`, `params.renderPath`); or when more rows ask to be
  * objects than `objectRows` or `objectEdges` allows, so the rest are drawn plain (`W_OBJECT_CAP`,
  * `params.of`, `params.wanted`, `params.cap`). A code and its parameters, never a sentence.
- * @experimental cosmograph
  */
 export interface LimitsWarningEvent {
     /** The event's name. */
@@ -662,6 +657,21 @@ export interface RenderRestoredEvent {
 }
 
 /**
+ * Emitted when the graph is drawn, but not quite as it should be: the installed Babylon.js words a
+ * line of its shaders differently from the one render-path="batched" edits, so batched rows are
+ * shaded or placed by Babylon's own line instead (`W_SHADER_EDIT_MISSED`, `params.renderer`,
+ * `params.patterns`). `rendererStatus.drawing` is unchanged. A code and facts, never a sentence.
+ */
+export interface RenderWarningEvent {
+    /** The event's name. */
+    type: "render-warning";
+    /** What happened: `W_SHADER_EDIT_MISSED`. */
+    code: GraphtyWarningCode;
+    /** The code's parameters, as the code's documentation lists them. */
+    params: Readonly<Record<string, unknown>>;
+}
+
+/**
  * Emitted when the map under the location map layout changes state: drawn, loading, or fallen
  * back to the bundled world image because its tiles failed (`error` then carries
  * `E_BASEMAP_UNREACHABLE` with `{ source, status }`, `status` being the HTTP status when the
@@ -705,24 +715,6 @@ export interface OperationCanceledEvent {
     code: "queue-cleared" | "canceled";
 }
 
-/**
- * The British spelling of `operation-canceled`: emitted right after it for every
- * aborted operation, with `"cancelled"` where that one says `"canceled"`.
- * @deprecated Listen for `operation-canceled` ({@link OperationCanceledEvent}). Removed in the
- * next major.
- */
-export interface OperationCancelledEvent {
-    /** The event's name. */
-    type: "operation-cancelled";
-    /** The operation's id, as `operation-start` carried it. */
-    id: string;
-    /**
-     * Why it was aborted: `"queue-cleared"` when the whole queue was cleared, `"cancelled"` when
-     * this one operation was canceled. Write the reader-facing words from this code.
-     */
-    code: "queue-cleared" | "cancelled";
-}
-
 /** Emitted every 60 graph updates with the counters `getStatsManager().getStats()` returns. */
 export interface StatsUpdateEvent {
     /** The event's name. */
@@ -731,6 +723,24 @@ export interface StatsUpdateEvent {
     totalUpdates: number;
     /** The counters as they stand now. */
     stats: ReturnType<StatsManager["getStats"]>;
+}
+
+/**
+ * The input manager's own bookkeeping, ELEMENT-INTERNAL: listed in `INTERNAL_EVENT_TYPES`,
+ * so it never reaches the DOM. `input-initialized` carries the live input manager, and the
+ * recording and playback events answer calls whose callers already hold the outcome.
+ */
+export interface InputBookkeepingEvent {
+    /** The event's name. */
+    type:
+        | "input-initialized"
+        | "input-config-updated"
+        | "input-pointer-lock-changed"
+        | "input-recording-started"
+        | "input-recording-stopped"
+        | "input-playback-completed";
+    /** What the input manager attached to the event; element-internal, so no shape is promised. */
+    [key: string]: unknown;
 }
 
 /**
@@ -840,6 +850,14 @@ export interface XRSessionEndedEvent {
      * when the headset or browser ended it (the system button, taking the headset off).
      */
     cause: "exit" | "device";
+}
+
+/** Emitted when the reader presses an item of the in-headset menu (`xr.menu`). */
+export interface XRMenuSelectEvent {
+    /** The event's name. */
+    type: "xr-menu-select";
+    /** The pressed item's `id`. */
+    id: string;
 }
 
 // Selection events
@@ -981,8 +999,16 @@ export interface NodeClickEvent {
 export interface NodeHoverEvent {
     /** The event's name. */
     type: "node-hover";
-    /** The node under the pointer. */
-    node: Node;
+    /**
+     * The node under the pointer's render object, when it has one. A row the `"batched"` path draws with no `Node` is
+     * hovered without one, so read {@link NodeHoverEvent.nodeId}.
+     */
+    node?: Node;
+    /**
+     * The id of the node under the pointer.
+     * @since 3.65.0
+     */
+    nodeId: NodeIdType;
     /** The node's record data. */
     data: Record<string, unknown>;
 }
@@ -1110,8 +1136,8 @@ export function nodeEventDetail(event: NodeEvent): NodeEventDetail | null {
                 },
             };
         case "node-hover": {
-            const tooltip = event.node.tooltipText;
-            return { nodeId: event.node.id, data: event.data, ...(tooltip === undefined ? {} : { tooltip }) };
+            const tooltip = event.node?.tooltipText;
+            return { nodeId: event.nodeId, data: event.data, ...(tooltip === undefined ? {} : { tooltip }) };
         }
         case "node-drag-start":
         case "node-drag-end":
@@ -1125,19 +1151,76 @@ export function nodeEventDetail(event: NodeEvent): NodeEventDetail | null {
 }
 
 // edge events
-// There is deliberately no edge-click event. Edge meshes are unpickable in three places, so
-// nothing could emit one, and the type that used to be declared here described a detail carrying a
-// live `Edge` -- a Babylon mesh -- which cannot be structure-cloned and so could never have left
-// the element. A declared event that never fires is a documented lie; it comes back, with a
-// serializable detail, when edge picking lands.
-//
-// The same fact took the edge TOOLTIP with it in 2.0. A tooltip is drawn when the pointer lands
-// on the thing it belongs to, so an unpickable edge can never show one, and `edge.tooltip` was
-// published as something the element draws for the whole of 1.x and drawn by nothing. The
-// channel and the tooltip block on `EdgeStyle` are withdrawn, recorded in
-// `WITHDRAWN_CAPABILITIES` in `src/catalog/unreachable.ts`. Both come back together.
+// Edge hover and click are read from the element's own edge picking, on both render paths, and their
+// details are serializable (an id, the words, the button and keys), never a live `Edge`, so they can
+// leave the element.
 /** Every event about one edge. */
-export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent;
+export type EdgeEvent = EdgeGenericEvent | EdgeAddEvent | EdgeHoverEvent | EdgeClickEvent;
+
+/**
+ * Emitted when an edge is clicked, on both render paths, after the click has selected it. Mirrored
+ * to the DOM as `graphty-edge-click` with an {@link EdgeEventDetail}. A consumer reads the edge's
+ * other data with `session.data.edge(edgeId)`.
+ * @since 3.40.0
+ */
+export interface EdgeClickEvent {
+    /** The event's name. */
+    type: "edge-click";
+    /** The edge clicked. */
+    edgeId: EdgeId;
+    /** The node the edge leaves. */
+    source: NodeId;
+    /** The node the edge enters. */
+    target: NodeId;
+    /** Which pointer button made the click, in the DOM's own numbering. */
+    button: number;
+    /** The modifier keys held during the click. */
+    modifiers: {
+        /** Whether Shift was held. */
+        shift: boolean;
+        /** Whether Ctrl was held. */
+        ctrl: boolean;
+        /** Whether Alt was held. */
+        alt: boolean;
+        /** Whether Meta was held. */
+        meta: boolean;
+    };
+}
+
+/**
+ * Emitted when the pointer moves onto an edge, on both render paths. Mirrored to the DOM as
+ * `graphty-edge-hover` with an {@link EdgeEventDetail}.
+ * @since 3.40.0
+ */
+export interface EdgeHoverEvent {
+    /** The event's name. */
+    type: "edge-hover";
+    /** The edge the pointer is over. */
+    edgeId: EdgeId;
+    /** The words the edge's tooltip draws, when a style layer gave it one (`edge.tooltip`). */
+    tooltip?: string;
+}
+
+/**
+ * What a `graphty-edge-hover` or `graphty-edge-click` DOM event carries: the edge's id; on a hover,
+ * its tooltip's words when a style layer gave it one (a consumer that draws its own tooltip in HTML
+ * reads the words here); on a click, its two ends, the button and the modifier keys.
+ * @since 3.40.0
+ */
+export interface EdgeEventDetail {
+    /** The edge the pointer is over or clicked. */
+    edgeId: EdgeId;
+    /** The words the edge's tooltip draws, only when a style layer gave it one (`edge.tooltip`). */
+    tooltip?: string;
+    /** The node the edge leaves. Present on a click only. */
+    source?: NodeId;
+    /** The node the edge enters. Present on a click only. */
+    target?: NodeId;
+    /** Which pointer button made a click, in the DOM's own numbering. Present on a click only. */
+    button?: number;
+    /** The modifier keys held during a click. Present on a click only. */
+    modifiers?: EdgeClickEvent["modifiers"];
+}
 
 /** Emitted before and after an edge is repainted. */
 export interface EdgeGenericEvent {
@@ -1170,8 +1253,6 @@ export type AiEvent =
     | AiCommandCompleteEvent
     | AiCommandErrorEvent
     | AiCommandCanceledEvent
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- the British alias is still emitted until the next major
-    | AiCommandCancelledEvent
     | AiStreamChunkEvent
     | AiStreamToolCallEvent
     | AiStreamToolResultEvent
@@ -1226,6 +1307,8 @@ export interface AiCommandErrorEvent {
     type: "ai-command-error";
     /** The failure. */
     error: Error;
+    /** Why it failed, as the result the command resolves with carries it (`ExecutionResult.code`). */
+    code: AiResultCode;
     /** The command's text. */
     input: string;
     /** Whether running it again unchanged could succeed. */
@@ -1236,19 +1319,6 @@ export interface AiCommandErrorEvent {
 export interface AiCommandCanceledEvent {
     /** The event's name. */
     type: "ai-command-canceled";
-    /** The command's text. */
-    input: string;
-    /** Whether the reader canceled it or it ran out of time. */
-    reason: "user" | "timeout";
-}
-
-/**
- * The British spelling of `ai-command-canceled`, emitted right after it with the same fields.
- * @deprecated Listen for `ai-command-canceled`. Removed in the next major.
- */
-interface AiCommandCancelledEvent {
-    /** The event's name. */
-    type: "ai-command-cancelled";
     /** The command's text. */
     input: string;
     /** Whether the reader canceled it or it ran out of time. */
@@ -1317,7 +1387,6 @@ export interface AiVoiceTranscriptEvent {
     /**
      * What the reader pointed at during the press, on a press's final transcript under
      * `AiVoiceOptions.review`, to pass on as `aiCommand(transcript, { via: "voice", pointing })`.
-     * @experimental assistant
      */
     pointing?: AiPointing;
 }
@@ -1484,7 +1553,7 @@ export interface AiCapabilityUnavailableEvent {
 /**
  * Something the assistant waited on the reader for ended: an approval was answered, superseded
  * by a new message or a new conversation (`AI_APPROVAL_STALE` with `reason: "superseded"`),
- * canceled (`AI_CANCELLED`) or undone (`AI_UNDONE`). Remove what was drawn for it.
+ * canceled (`AI_CANCELED`) or undone (`AI_UNDONE`). Remove what was drawn for it.
  */
 export interface AiPendingResolvedEvent {
     /** The event's name. */
@@ -1495,7 +1564,7 @@ export interface AiPendingResolvedEvent {
     kind: "approval" | "question" | (string & {}); // the open-union idiom
     /**
      * How it ended: `AI_COMPLETED` (approved), `AI_APPROVAL_DENIED`, `AI_APPROVAL_STALE`,
-     * `AI_CANCELLED` or `AI_UNDONE`.
+     * `AI_CANCELED` or `AI_UNDONE`.
      */
     code: AiResultCode;
     /**
@@ -1550,8 +1619,7 @@ export interface AiApprovalPreview {
     readonly costUsd?: number;
     /**
      * Every element a `large` change would touch, for `session.selection.peek(target)`, where `ids`
-     * stops at ten. Under the generated tools with the `assistant` experiment on.
-     * @experimental assistant
+     * stops at ten. Under the generated tools.
      */
     readonly target?: AiTarget;
 }
@@ -1597,7 +1665,7 @@ export interface AiVoiceEndEvent {
     /** Whether the reader stopped it, it ran out of time, or it failed. */
     reason: "user" | "timeout" | "error";
     /**
-     * How a press of `aiTalk` ended: `AI_COMPLETED`, `AI_CANCELLED`, `AI_VOICE_UNAVAILABLE`,
+     * How a press of `aiTalk` ended: `AI_COMPLETED`, `AI_CANCELED`, `AI_VOICE_UNAVAILABLE`,
      * `AI_NOT_ENABLED`, `AI_FAILED` (the voice code would not load) or a provider's failure code
      * from transcription (`AI_PROVIDER_ERROR`, `AI_KEY_REJECTED`, ...). Absent for `startVoiceInput`.
      */
@@ -1638,7 +1706,7 @@ export interface AiSpeechEndEvent {
     /** The event's name. */
     type: "ai-speech-end";
     /**
-     * Why: `AI_COMPLETED` (it finished), `AI_CANCELLED` (talk or `stopAiSpeech()` cut it off),
+     * Why: `AI_COMPLETED` (it finished), `AI_CANCELED` (talk or `stopAiSpeech()` cut it off),
      * `AI_VOICE_UNAVAILABLE` or a provider's failure code.
      */
     code: AiResultCode;

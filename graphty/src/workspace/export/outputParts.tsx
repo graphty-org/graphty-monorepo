@@ -1,6 +1,6 @@
 import { ModalFooter, SegmentedControl } from "@graphty/compact-mantine";
 import { SCREENSHOT_PRESET_DESCRIPTORS } from "@graphty/graphty-element/catalog";
-import { Alert, Button, Input, Loader, Select, Text } from "@mantine/core";
+import { Alert, Button, Input, Loader, Text } from "@mantine/core";
 import React from "react";
 
 import {
@@ -18,32 +18,34 @@ import { type CaptureStatus, SIZES } from "./outputHooks";
 type ImageBackground = CameraImageChoices["background"];
 
 /**
- * The Preset select: the element's screenshot presets, or Custom.
+ * The Preset line: the element's screenshot presets, or Custom, as grouped buttons.
  * @param props - Component props
- * @param props.preset - the matching preset's id, or undefined for Custom
- * @param props.onPick - called with the preset's choices
- * @returns the select
+ * @param props.preset - the picked preset's id, or null for Custom
+ * @param props.onPick - called with the preset and its choices (only the preset, null, for Custom)
+ * @returns the line
  */
 export function PresetSelect({
     preset,
     onPick,
 }: Readonly<{
-    preset: string | undefined;
-    onPick: (look: ReturnType<typeof presetChoices>) => void;
+    preset: CameraImageChoices["preset"];
+    onPick: (pick: Partial<CameraImageChoices>) => void;
 }>): React.JSX.Element {
     return (
-        <Select
-            label="Preset"
-            data={[...SCREENSHOT_PRESET_DESCRIPTORS.map(({ id }) => ({ value: id, label: PRESET_LABELS[id] })), CUSTOM]}
-            value={preset ?? CUSTOM}
-            allowDeselect={false}
-            onChange={(id) => {
-                const chosen = SCREENSHOT_PRESET_DESCRIPTORS.find((entry) => entry.id === id);
-                if (chosen !== undefined) {
-                    onPick(presetChoices(chosen));
-                }
-            }}
-        />
+        <Input.Wrapper className="ws-export-wide" size="xs" label="Preset">
+            <SegmentedControl
+                fullWidth
+                value={preset ?? CUSTOM}
+                data={[
+                    ...SCREENSHOT_PRESET_DESCRIPTORS.map(({ id }) => ({ value: id, label: PRESET_LABELS[id] })),
+                    CUSTOM,
+                ]}
+                onChange={(id) => {
+                    const chosen = SCREENSHOT_PRESET_DESCRIPTORS.find((entry) => entry.id === id);
+                    onPick(chosen === undefined ? { preset: null } : { preset: chosen.id, ...presetChoices(chosen) });
+                }}
+            />
+        </Input.Wrapper>
     );
 }
 
@@ -136,34 +138,40 @@ export function ImageLookFields({
  * @param props.status - the footer's status
  * @param props.preview - the preview's URL, or null
  * @param props.previewError - why the preview failed, or null
+ * @param props.waiting - what graph work the preview is waiting behind, or null
  * @param props.transparent - whether the image has a transparent background
  * @param props.name - the file name
  * @param props.blocked - whether Copy and Export are disabled
  * @param props.onCancel - closes the dialog
  * @param props.capture - runs a capture
  * @param props.fields - the fields above the callout
+ * @param props.heading - whether the section opens with its "Image" heading, as in the list of outputs
  * @returns the section and the footer
  */
 export function ImageBody({
     status,
     preview,
     previewError,
+    waiting = null,
     transparent,
     name,
     blocked,
     onCancel,
     capture,
     fields,
+    heading = false,
 }: Readonly<{
     status: CaptureStatus;
     preview: string | null;
     previewError: string | null;
+    waiting?: string | null;
     transparent: boolean;
     name: string;
     blocked: boolean;
     onCancel: () => void;
     capture: (destination: "download" | "clipboard", waitForSettle?: boolean) => Promise<void>;
     fields: React.ReactNode;
+    heading?: boolean;
 }>): React.JSX.Element {
     const busy = status.kind === "capturing";
     const callout = (() => {
@@ -186,13 +194,18 @@ export function ImageBody({
     return (
         <>
             <section className="ws-export-main" aria-label="Image">
+                {heading ? (
+                    <Text component="h3" fw={550} size="md" m={0}>
+                        Image
+                    </Text>
+                ) : null}
                 {fields}
                 {callout}
                 <div className="ws-export-preview" data-transparent={transparent}>
                     {preview === null ? (
                         <Text size="sm" c="dimmed">
                             {previewError === null
-                                ? "Drawing the preview..."
+                                ? (waiting ?? "Drawing the preview...")
                                 : `The preview could not be made. ${previewError}`}
                         </Text>
                     ) : (

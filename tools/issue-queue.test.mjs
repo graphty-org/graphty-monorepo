@@ -1,12 +1,25 @@
 // Tests of tools/issue-queue.mjs on GraphQL answers shaped like GitHub's (the fields its queries ask for).
 // Run: node tools/issue-queue.test.mjs
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { claimsCommand, heldBy, heldEntry, main, namedIssues, sweepClaims } from "./issue-queue.mjs";
+import {
+    claimsCommand,
+    fetchLabeled,
+    heldBy,
+    heldEntry,
+    machineFacts,
+    main,
+    namedIssues,
+    sweepClaims,
+} from "./issue-queue.mjs";
+import { isolateGit } from "./isolated-git-env.mjs";
+
+isolateGit();
 
 const NOW = Date.parse("2026-11-02T12:00:00Z");
 const user = (login) => ({ __typename: "User", login });
@@ -170,7 +183,7 @@ describe("list", () => {
         const { run, calls } = runner({ pages });
         const out = main(["list", "--limit", "1"], run, NOW).out.split("\n");
         assert.equal(calls.length, 2);
-        assert.equal(out.length, 2);
+        assert.equal(out.length, 4, "the issue line, the count line, the critical/high line, the owner-rule line");
         assert.match(out[0], /^#1 high other effort:none 32d a$/);
     });
 });
@@ -226,6 +239,32 @@ describe("show", () => {
         assert.equal(shown(null).code, 1);
     });
 
+    it("prints the oldest and newest comments of a long issue and counts the skipped middle (#10564)", () => {
+        const all = Array.from({ length: 150 }, (_, k) => comment(OWNER, `note-${k + 1}.`));
+        all[149] = comment(user("mallory"), "newest from mallory");
+        const one = withComments(all.slice(0, 10), { newest: { nodes: all.slice(60) } });
+        one.comments.totalCount = 150;
+        const r = shown(one);
+        assert.equal(r.code, 0);
+        assert.match(r.out, /note-1\./);
+        assert.match(r.out, /note-10\./);
+        assert.doesNotMatch(r.out, /note-11\.|note-60\./);
+        assert.match(r.out, /\[50 comments in between not shown\]/);
+        assert.match(r.out, /note-61\./);
+        assert.match(r.out, /note-149\./);
+        assert.doesNotMatch(r.out, /newest from mallory/);
+        assert.match(r.out, /\[comment by mallory withheld: untrusted author\]/);
+    });
+
+    it("prints each comment once when the oldest and newest overlap", () => {
+        const all = Array.from({ length: 30 }, (_, k) => comment(OWNER, `note-${k + 1}.`));
+        const one = withComments(all.slice(0, 10), { newest: { nodes: all } });
+        one.comments.totalCount = 30;
+        const r = shown(one);
+        for (let k = 1; k <= 30; k++) assert.equal(r.out.split(`note-${k}.`).length, 2, `note-${k} once`);
+        assert.doesNotMatch(r.out, /not shown/);
+    });
+
     it("refuses a non-number", () => {
         assert.equal(main(["show", "x"], runner().run, NOW).code, 2);
     });
@@ -271,6 +310,46 @@ describe("filter", () => {
     });
 });
 
+describe("critical and high", () => {
+    it("counts open critical/high as queue, alarms and held, and lists owner-gated ones as owner-rule candidates", () => {
+        const pages = [
+            [
+                issue(1, "a", ["bug", "priority:high"]),
+                issue(2, "CI budget: x", ["bug", "ci-budget", "priority:high"]),
+                issue(3, "Nightly held on abc", ["bug", "priority:high"]),
+                issue(4, "b", ["enhancement", "ux-owner", "priority:high"]),
+                issue(5, "c", ["bug", "needs-decision", "priority:critical"]),
+                issue(6, "d", ["bug", "in-progress", "priority:high"]),
+                issue(7, "e", ["bug", "ux-owner", "in-progress", "priority:high"]),
+                issue(8, "f", ["enhancement", "ux-owner", "priority:low"]),
+                issue(9, "g", ["bug", "blocked", "priority:high"]),
+                issue(10, "h", ["enhancement", "ux-owner", "priority:high"], {
+                    comments: { nodes: [{ ...issue(0, ""), body: "issue-round: stays owner's -- Figma-locked" }] },
+                }),
+                issue(11, "i", ["enhancement", "ux-owner", "priority:high"], {
+                    comments: {
+                        nodes: [{ ...issue(0, ""), author: user("mallory"), body: "issue-round: stays owner's -- x" }],
+                    },
+                }),
+            ],
+        ];
+        const r = listJson(pages);
+        assert.deepEqual(r.critHigh, { queue: 1, inProgress: 2, alarms: 2, held: 5 });
+        assert.deepEqual(
+            r.ownerRule.map((i) => [i.number, i.gate]),
+            [
+                [5, "needs-decision"],
+                [4, "ux-owner"],
+                [11, "ux-owner"],
+            ],
+            "blocked is no owner gate; a trusted stays-owner's comment decides one, an untrusted one does not",
+        );
+        const out = main(["list"], runner({ pages }).run, NOW).out;
+        assert.match(out, /critical\/high open 10: in the queue 1, in progress 2, alarms 2, held 5/);
+        assert.match(out, /owner-rule candidates 3 undecided .*\n {2}#5 critical needs-decision/);
+    });
+});
+
 describe("jobs", () => {
     const BUILT = "2026-11-02T11:00:00Z";
     const q = [
@@ -288,6 +367,12 @@ describe("jobs", () => {
         jobs: jobList,
         blocked: [{ issue: 6, prs: [9] }],
         ...extra,
+    });
+
+    it("offers a blocked issue again once its block's due time passed", () => {
+        const due = (t) => cache([], { blocked: [{ issue: 6, prs: [], reason: "re-measure", due: t }] });
+        assert.ok(!JSON.parse(run(due("2026-11-02T13:00:00Z")).out).rescan.includes(6));
+        assert.ok(JSON.parse(run(due("2026-11-02T11:30:00Z")).out).rescan.includes(6));
     });
 
     it("exits stale when the free queue is missing, has no jobs list, or is over 2 hours old", () => {
@@ -344,55 +429,58 @@ describe("jobs", () => {
         assert.deepEqual(r.rescan, []);
     });
 
-    it("keeps a critical issue's job led by it when a lower multi-issue job joins it, at most four issues", () => {
-        const joined = JSON.parse(
+    it("keeps jobs that share only a file apart, the later one waiting on the earlier (#11475)", () => {
+        const r = JSON.parse(
             run(cache([{ issues: [3, 2], files: ["a.ts"] }, { issues: [1], files: ["a.ts"] }, { issues: [4, 5] }])).out,
         );
         assert.deepEqual(
-            joined.jobs.map((j) => [j.lead, j.priority, j.issues]),
+            r.jobs.map((j) => [j.lead, j.priority, j.issues, j.after ?? null, j.shares ?? null]),
             [
-                [1, "critical", [1, 2, 3]],
-                [4, "low", [4, 5]],
+                [1, "critical", [1], null, null],
+                [2, "medium", [2, 3], 1, "a.ts"],
+                [4, "low", [4, 5], null, null],
             ],
         );
-        const tooBig = JSON.parse(
-            run(
-                cache([
-                    { issues: [2, 3, 4, 5], files: ["a.ts"] },
-                    { issues: [1], files: ["a.ts"] },
-                ]),
-            ).out,
-        );
-        assert.deepEqual(
-            tooBig.jobs.map((j) => [j.lead, j.priority, j.issues]),
-            [
-                [1, "critical", [1]],
-                [2, "medium", [2, 3, 4, 5]],
-            ],
+        const out = run(
+            cache([
+                { issues: [1], files: ["a.ts"] },
+                { issues: [2], files: ["a.ts"] },
+            ]),
+            ["jobs"],
+        ).out;
+        assert.match(
+            out.split("\n")[1],
+            /^job #2 medium -- no reason given; files a\.ts; waits on #1 \(shares a\.ts\)$/,
         );
     });
 
-    it("merges jobs that share a file or a family, leader first in queue order, at most four issues", () => {
+    it("merges jobs that share a family, leader first in queue order, at most four issues", () => {
         const r = JSON.parse(
             run(
                 cache([
                     { issues: [3, 99], files: ["a.ts", "pnpm-lock.yaml"], why: "x" },
                     { issues: [1], files: ["a.ts"], why: "y" },
                     { issues: [2], files: ["pnpm-lock.yaml", "b.ts"] },
-                    { issues: [4], files: ["c.ts"] },
-                    { issues: [5, 1], files: ["d.ts"] },
+                    { issues: [4], files: ["c.ts"], why: "z" },
+                    { issues: [5, 1], files: ["d.ts"], why: "w" },
                 ]),
             ).out,
         );
         assert.deepEqual(
-            r.jobs.map((j) => [j.lead, j.priority, j.issues]),
+            r.jobs.map((j) => [j.lead, j.issues, j.after ?? null]),
             [
-                [1, "critical", [1, 3]],
-                [2, "medium", [2]],
-                [4, "low", [4, 5]],
+                [1, [1], null],
+                [2, [2], null],
+                [3, [3], 1],
+                [4, [4, 5], null],
             ],
         );
-        assert.equal(r.jobs[0].why, "y; x");
+        assert.equal(r.jobs[3].why, "z; w");
+        const tooBig = JSON.parse(run(cache([{ issues: [1, 2, 3, 4] }, { issues: [5] }])).out);
+        assert.deepEqual(
+            tooBig.jobs.map((j) => j.issues),
+            [[1, 2, 3, 4], [5]],
+        );
     });
 
     it("prints one line per job and the grouping count", () => {
@@ -509,6 +597,46 @@ describe("sweepClaims", () => {
         assert.equal(judge(issue, facts({ transcriptAt: (s, b) => (b === "fix/1-a" ? NOW - 5 * MIN : 0) })).live, true);
         assert.equal(judge(issue, facts({ openPrBranches: new Set(["fix/1-a"]) })).why, "open pull request");
         assert.equal(judge(issue, facts({ worktreeChangedAt: () => NOW - 10 * MIN })).live, true);
+    });
+
+    it("keeps a claim whose worktree has uncommitted edits newer than the claim, releases a clean idle one", () => {
+        const at = NOW - 89 * MIN;
+        const issue = claimed(1, [marker(1, takenBody("round", "fix/1-a"), at)]);
+        const dirty = (t) => facts({ worktreeDirtyAt: (wt) => (wt === ".worktrees/w7" ? t : 0) });
+        const c = judge(issue, dirty(at + 30 * MIN));
+        assert.equal(c.live, true);
+        assert.equal(c.why, "uncommitted edits since the claim");
+        assert.equal(judge(issue, dirty(at - MIN)).action, "release"); // edits older than the claim are not its work
+        assert.equal(judge(issue).action, "release");
+    });
+
+    it("reads one unstaged edit and an untracked file as uncommitted edits in a real worktree", () => {
+        const dir = mkdtempSync(join(tmpdir(), "claims-dirty-"));
+        const run = (...args) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+        run("init", "-q");
+        writeFileSync(join(dir, "a.ts"), "1\n");
+        run("add", "a.ts");
+        run("commit", "-qm", "init");
+        // machineFacts reads the slot tickets and removes dead ones: its own empty slot directories, never the main
+        // checkout's shared tmp/test-slots, whose dead tickets it deleted and the test guard refused (#11486)
+        const kinds = ["TEST", "GPU", "LINT"].map((k) => `GRAPHTY_${k}_SLOTS_DIR`);
+        const saved = kinds.map((k) => process.env[k]);
+        for (const k of kinds) process.env[k] = mkdtempSync(join(tmpdir(), "claims-slots-"));
+        let f;
+        try {
+            f = machineFacts(dir, new Set());
+        } finally {
+            kinds.forEach((k, i) => (saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i])));
+        }
+        assert.equal(f.worktreeDirtyAt("."), 0);
+        // one unstaged edit: `git status --porcelain` printed ` M a.ts`, whose leading space trim() removed
+        writeFileSync(join(dir, "a.ts"), "2\n");
+        const edited = statSync(join(dir, "a.ts")).mtimeMs;
+        assert.equal(f.worktreeDirtyAt("."), edited);
+        assert.ok(f.worktreeChangedAt(".") >= edited);
+        writeFileSync(join(dir, "b.ts"), "new\n");
+        assert.equal(f.worktreeDirtyAt("."), Math.max(edited, statSync(join(dir, "b.ts")).mtimeMs));
+        assert.equal(f.worktreeDirtyAt("missing"), 0);
     });
 
     it("keeps another live session's claim for 24 h of branch activity, never the round's own", () => {
@@ -694,6 +822,41 @@ describe("claims judged by the work that names them (2026-11-18: 18 live claims 
         for (const n of [8604, 8605, 8606, 8311, 7284]) assert.doesNotMatch(sent, new RegExp(`"I_${n}"`));
     });
 
+    it("strands, never releases, a claim whose only evidence is a pull request red or conflicting for 6 h (#9136)", () => {
+        const head = (age, state) => ({
+            nodes: [{ commit: { committedDate: new Date(NOW - age).toISOString(), statusCheckRollup: { state } } }],
+        });
+        const pr = (n, extra) => ({ number: n, headRefName: `fix/${n - 1000}-x`, title: "t", body: "", ...extra });
+        const prs = [
+            pr(9001, { mergeable: "MERGEABLE", commits: head(7 * HOUR, "FAILURE") }),
+            pr(9002, { mergeable: "CONFLICTING", commits: head(30 * HOUR, "SUCCESS") }),
+            pr(9003, { mergeable: "MERGEABLE", commits: head(5 * HOUR, "FAILURE") }),
+            pr(9004, { mergeable: "MERGEABLE", commits: head(30 * HOUR, "PENDING") }),
+        ];
+        const issues = [8001, 8002, 8003, 8004].map((n) => bare(n, 3 * HOUR));
+        // the red branch also has a commit of its own in 24 h: that is the same stale work, no new evidence
+        const recent = { name: "fix/8001-x", messages: "fix: x\n\nFixes #8001\n" };
+        const facts = {
+            ...deadFacts,
+            openPrBranches: new Set(),
+            recentBranches: () => [recent],
+            commitsAhead: () => 2,
+        };
+        const mutations = [];
+        const r = main(["claims", "--fix"], fakeRun(issues, prs, mutations), NOW, undefined, {
+            claims: { dir: mkdtempSync(join(tmpdir(), "claims-")), facts },
+        });
+        const by = new Map(r.claims.map((c) => [c.n, c]));
+        assert.equal(by.get(8001).live, false, "red, head 7 h old");
+        assert.equal(by.get(8002).live, false, "conflicting, head 30 h old");
+        assert.equal(by.get(8003).live, true, "red, but a commit 5 h ago");
+        assert.equal(by.get(8004).live, true, "pending checks, not red");
+        for (const n of [8001, 8002])
+            assert.equal(by.get(n).action, "stranded", `#${n} kept: its pull request names it`);
+        assert.match(by.get(8002).why, /open pull request #9002 names it, red or conflicting with no commit for 6 h/);
+        assert.deepEqual(mutations, [], "no label removed, no release comment");
+    });
+
     it("never removes a label or posts a release comment on an issue an open pull request names", () => {
         const released = {
             ...bare(7284, 9 * HOUR),
@@ -712,6 +875,20 @@ describe("claims judged by the work that names them (2026-11-18: 18 live claims 
         });
         assert.equal(r.claims[0].action, null);
         assert.deepEqual(mutations, []);
+    });
+
+    it("lets a fresh taken marker hold its branch though other work names the issue, a stale one only the issue (#10777)", () => {
+        const fresh = {
+            ...taken7284,
+            comments: {
+                nodes: [{ ...taken7284.comments.nodes[0], createdAt: new Date(NOW - 5 * 60 * 1000).toISOString() }],
+            },
+        };
+        const facts = { ...deadFacts, namedBy: () => "open pull request #8757 names it" };
+        const [now] = sweepClaims([fresh], facts, NOW).claims;
+        assert.deepEqual([now.live, now.byWork, now.why], [true, undefined, "taken 5 min ago"]);
+        const [later] = sweepClaims([fresh], facts, NOW + 2 * HOUR).claims;
+        assert.deepEqual([later.live, later.byWork], [true, true]);
     });
 
     it("names an issue by Fixes/Refs/Closes lines or a branch number, never by a longer number or a date", () => {
@@ -896,5 +1073,74 @@ describe("held", () => {
                 [3, true],
             ],
         );
+    });
+});
+
+/**
+ * The conflicts GitHub rejects: one response key (alias or field name) selected twice in a selection set with
+ * different arguments (#10851: `comments(last: 10)` beside `comments(last: 30)`).
+ * @param query a GraphQL document
+ * @returns `key: args1 vs args2` lines
+ */
+const fieldConflicts = (query) => {
+    const tokens = query.match(/\.\.\.|[A-Za-z_]\w*|\([^)]*\)|[{}:]/g);
+    const out = [];
+    const scopes = [new Map()];
+    for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+        if (t === "{") scopes.push(new Map());
+        else if (t === "}") scopes.pop();
+        else if (t === "...")
+            i += 2; // `... on Type`: its `{` opens a scope of its own
+        else if (/^[A-Za-z_]/.test(t)) {
+            const key = t;
+            if (tokens[i + 1] === ":") i += 2; // `alias: field`
+            const args = tokens[i + 1]?.startsWith("(") ? tokens[i + 1].replace(/\s+/g, " ") : "";
+            const field = `${tokens[i]}${args}`;
+            if (args) i++;
+            const scope = scopes.at(-1);
+            if (scope.has(key) && scope.get(key) !== field) out.push(`${key}: ${scope.get(key)} vs ${field}`);
+            scope.set(key, field);
+        }
+    }
+    return out;
+};
+
+describe("GraphQL queries", () => {
+    const capture = () => {
+        const queries = [];
+        const empty = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
+        const run = (query, vars) => {
+            queries.push(query);
+            return {
+                repository:
+                    vars.number === undefined
+                        ? { issues: empty }
+                        : {
+                              issue: issue(1, "one", [], {
+                                  comments: { totalCount: 0, nodes: [] },
+                                  newest: { nodes: [] },
+                              }),
+                          },
+            };
+        };
+        return { queries, run };
+    };
+
+    it("the conflict check catches an unaliased field selected twice with different arguments", () => {
+        assert.deepEqual(fieldConflicts("{ a { comments(last: 10) { x } comments(last: 30) { x } } }"), [
+            "comments: comments(last: 10) vs comments(last: 30)",
+        ]);
+        assert.deepEqual(fieldConflicts("{ a { comments(last: 10) { x } newest: comments(last: 30) { x } } }"), []);
+    });
+
+    it("list, list --held, show and the labeled fetch build queries with no conflicting fields", () => {
+        const { queries, run } = capture();
+        main(["list", "--json"], run, NOW);
+        main(["list", "--held", "--json"], run, NOW, undefined, { guard: () => /$^/ });
+        main(["show", "1"], run, NOW);
+        fetchLabeled("blocked", run);
+        assert.equal(queries.length, 4);
+        for (const q of queries) assert.deepEqual(fieldConflicts(q), [], q);
     });
 });

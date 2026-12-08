@@ -11,19 +11,14 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { type Card, cardFields, nodeCards, selectorOf } from "../cards";
 import { tooltipOf } from "./tooltip";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** Layout steps taken before the first frame is drawn, so the layout is at rest when it is. */
 const PRE_STEPS = 1000;
@@ -50,7 +45,7 @@ async function openScene(): Promise<{ session: GraphSession; idOf: (name: string
     // on a busy machine), so the clicks made while it settles wait behind those frames (#4239).
     await session.config.set({ layoutBehavior: { preSteps: PRE_STEPS } });
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const idOf = (name: string): string => String(session.data.nodes().find((n) => n.name === name)?.id);
     return { session, idOf };
 }
@@ -63,13 +58,13 @@ async function openScene(): Promise<{ session: GraphSession; idOf: (name: string
  */
 async function clickRow(name: string, { shift = false }: { shift?: boolean } = {}): Promise<void> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    const row = await within(tree).findByRole("treeitem", { name: new RegExp(`^${name}, `) });
+    const row = (): Locator => page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${name}, `) });
     if (shift) {
         await userEvent.keyboard("{Shift>}");
-        await userEvent.click(row);
+        await userEvent.click(row());
         await userEvent.keyboard("{/Shift}");
     } else {
-        await userEvent.click(row);
+        await userEvent.click(row());
     }
 }
 
@@ -77,7 +72,7 @@ describe("the Style panel", () => {
     it("edits Everything's selection like any layer's", async () => {
         await openScene();
         await clickRow("Everything");
-        await userEvent.click(await screen.findByRole("button", { name: /^Style Nodes\.\.\./ }));
+        await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
         const done = await screen.findByRole("button", { name: "Done" });
         assert.isNotNull(done.closest(".sel-ws"), "it opens in the selection editor");
         assert.isNotNull(screen.queryByRole("button", { name: "Value" }), "a step can be added");
@@ -91,10 +86,10 @@ describe("the Style panel", () => {
         const place = (): number => session.styles.tree().findIndex((row) => row.name === "Everything");
         const from = place();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Everything, / }), {
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Everything, / }), {
             button: "right",
         });
-        await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^Move up/ }));
+        await userEvent.click(page.getByRole("menu").getByRole("menuitem", { name: /^Move up/ }));
         await waitFor(() => {
             assert.strictEqual(place(), from + 1, "one place up its list");
         });
@@ -130,7 +125,9 @@ describe("the Style panel", () => {
             name: /^Which nodes, 3 of 77 nodes, Picked by hand: 3 nodes$/,
         });
         assert.notInclude(row.textContent ?? "", "A rule set elsewhere");
-        await userEvent.click(row);
+        await userEvent.click(
+            page.getByRole("button", { name: /^Which nodes, 3 of 77 nodes, Picked by hand: 3 nodes$/ }),
+        );
         const region = await screen.findByRole("group", { name: "Which nodes" });
         const card = within(region).getByRole("group", { name: "Picked by hand: 3 nodes" });
         // By name, not id (issue #7454), on its Remove button's tooltip, never in the sidebar (#8739).
@@ -179,8 +176,8 @@ describe("the Style panel", () => {
     it("offers Everything's menu as any row's: it moves, unpins and deletes", async () => {
         await openScene();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        const everything = await within(tree).findByRole("treeitem", { name: /^Everything, / });
-        await userEvent.click(everything, { button: "right" });
+        const everything = (): Locator => page.elementLocator(tree).getByRole("treeitem", { name: /^Everything, / });
+        await userEvent.click(everything(), { button: "right" });
         const menu = await screen.findByRole("menu");
         for (const name of ["Delete", "Pin to top", "Unpin", "Move to folder"]) {
             const item = within(menu).getByRole("menuitem", { name: new RegExp(`^${name}`) });

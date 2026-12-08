@@ -8,8 +8,8 @@ Which filter API to use:
 
 - **Conditions** (this page) for filters a reader switches on and off, each with its own count.
 - `visibility.set(rule)` for one filter your code sets. It combines with the conditions by AND.
-- `visibility.steps` and `setSteps` are the older, ordered form: a view of the keep and exclude
-  conditions. Prefer conditions in new code.
+- **Steps** ([Filter Steps](./filter-steps)) to read the keep and exclude conditions in order,
+  each with what it leaves out, and to reorder them.
 
 ## Quick start
 
@@ -74,6 +74,9 @@ A `range`, `categories` or `text` rule on an edge value (such as `data.weight`) 
 | keep    | the matching edges and the nodes at their ends |
 | exclude | the matching edges only; no node is hidden     |
 | select  | the matching edges only                        |
+
+When the nodes carry the value too (a `kind` on both nodes and edges), a keep condition judges each
+node by its own value, as it does for a value only the nodes carry.
 
 A `nodes` reading written in the rule (`"all"`, `"ends"` or `"none"`) wins. Changing a condition's
 effect never needs a rule rewrite.

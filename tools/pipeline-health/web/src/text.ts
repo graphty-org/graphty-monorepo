@@ -533,7 +533,7 @@ export const MEMBER: Record<MemberId, MemberText> = {
     "master.green_time": {
         name: "Green time",
         short: "green time",
-        def: "Share of the last hour master's build was green, in %. A cancelled build counts as red unless a newer push or a person cancelled it.",
+        def: "Share of the last hour master's build was green, in %. A canceled build counts as red unless a newer push or a person canceled it.",
         red: "Master was red for more than a quarter of the last hour. See Red spans below.",
     },
     "master.same_check": {
@@ -781,6 +781,12 @@ export const MEMBER: Record<MemberId, MemberText> = {
         def: "Benchmarks whose last 3 results have a median more than 1.2x that of the 10 runs before, by more than one step of the timer's resolution and by more than 3 times the median scatter of those 10 runs. A benchmark with fewer than 13 runs is not judged, so the count stays 0 until benchmarks have that history.",
         red: "3 or more: performance regressed. See Benchmarks below.",
     },
+    "ci.input_latency": {
+        name: "Slowest input latency",
+        short: "slowest input latency",
+        def: "The slowest input of the newest recorded run of the input latency suite (tools/interaction-latency.mjs): each input's slowest cell, as the 95th percentile from the input to the first drawn frame that shows its result. Each input is a benchmark below. No data until a run is recorded.",
+        red: "Over 300 ms: an input is slower than the suite's limit. Run node tools/interaction-latency.mjs report for the cells.",
+    },
     "flaky.blocked": {
         name: "PRs blocked by a flake",
         short: "PRs blocked by a flake",
@@ -917,11 +923,78 @@ export const MEMBER: Record<MemberId, MemberText> = {
         def: "AWS spend this month so far (Cost Explorer), in USD.",
         red: "Over 10 USD: the dashboard's own AWS budget locks it at that point.",
     },
+    "costs.cloudflare": {
+        name: "Cloudflare",
+        short: "Cloudflare spend",
+        def: "Cloudflare this month: the Workers Paid plan plus the usage past it (priced from Cloudflare's analytics), projected to month-end, in USD.",
+        red: "The money spent this month is already over the 5 USD plan (yellow: only the month-end forecast is over it). The owner accepts it, or agents cut the usage that grew.",
+        when: " projected for month-end",
+    },
+    "costs.usage_cf_requests": {
+        name: "Cloudflare Worker requests",
+        short: "Cloudflare Worker requests",
+        def: "Requests to every Cloudflare Worker yesterday, as a share of the Workers Paid plan's 10 million a month scaled to a day (333,000).",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
+    "costs.usage_cf_d1_rows_read": {
+        name: "D1 rows read",
+        short: "D1 rows read",
+        def: "D1 rows read yesterday, as a share of the plan's 25 billion a month scaled to a day (833 million).",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
+    "costs.usage_cf_d1_rows_written": {
+        name: "D1 rows written",
+        short: "D1 rows written",
+        def: "D1 rows written yesterday, as a share of the plan's 50 million a month scaled to a day (1.67 million).",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
+    "costs.usage_cf_r2_class_a": {
+        name: "R2 Class A operations",
+        short: "R2 Class A operations",
+        def: "R2 writes and lists (Class A) yesterday, as a share of the 1 million a month included, scaled to a day (33,000).",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
+    "costs.usage_cf_r2_class_b": {
+        name: "R2 Class B operations",
+        short: "R2 Class B operations",
+        def: "R2 reads (Class B) yesterday, as a share of the 10 million a month included, scaled to a day (333,000).",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
+    "costs.usage_cf_r2_storage_bytes": {
+        name: "R2 storage",
+        short: "R2 storage",
+        def: "R2 storage yesterday, as a share of the 10 GB included.",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
+    "costs.usage_aws_dynamo_write_units": {
+        name: "DynamoDB write units",
+        short: "DynamoDB write units",
+        def: "The health table's consumed write units yesterday, as a share of 850,000 a day (16 USD a month, the writes' part of the AWS target).",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
+    "costs.usage_aws_dynamo_read_units": {
+        name: "DynamoDB read units",
+        short: "DynamoDB read units",
+        def: "The health table's consumed read units yesterday, as a share of 1 million a day (4 USD a month).",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
+    "costs.usage_aws_lambda_invocations": {
+        name: "Lambda invocations",
+        short: "Lambda invocations",
+        def: "Lambda invocations in the AWS account yesterday, as a share of 100,000 a day.",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
+    "costs.usage_aws_api_requests": {
+        name: "API requests",
+        short: "API requests",
+        def: "Requests to the health API yesterday, as a share of 100,000 a day.",
+        red: "Over 80% of the day's allowance, or more than twice the 4 weeks before: agents find what grew and cut it.",
+    },
     "costs.cloudflare_usage": {
         name: "Cloudflare usage",
         short: "Cloudflare usage",
-        def: "Usage as a share of the plan's allowance, in %.",
-        red: "Over 90%: the plan's allowance is nearly used.",
+        def: "The largest of yesterday's Cloudflare usage shares below (each of the plan's monthly allowance scaled to a day), in %.",
+        red: "Over 80%: at this pace the month passes the plan's allowance and costs more than its 5 USD.",
     },
     "costs.sentry_usage": {
         name: "Sentry usage",
@@ -960,6 +1033,12 @@ export const MEMBER: Record<MemberId, MemberText> = {
         short: "database writes today",
         def: "Rows written today as a share of the daily limit, in %.",
         red: "Over 90%: writes stop.",
+    },
+    "data-sources.read_budget": {
+        name: "Database reads today",
+        short: "database reads today",
+        def: "Read units the public reads (the page, the MCP server, the results reads) spent today as a share of the daily limit, in %.",
+        red: "Over 90%: at 100% the public reads answer 429 until midnight UTC.",
     },
     "data-sources.sources_not_ok": {
         name: "Sources not OK",
@@ -1002,7 +1081,7 @@ export const LABEL: Record<string, string> = {
     "cost.llm": "LLM regression (CI, estimated)",
     "cost.sentry": "Sentry (plan price)",
     "cost.github": "GitHub",
-    "cost.cloudflare": "Cloudflare (plan price)",
+    "cost.cloudflare": "Cloudflare (plan and usage past it)",
     "cost.aws": "AWS",
     "cost.total": "<b>Total</b>",
     "cost.sentry_usage": "Sentry usage (share of the plan's quota)",
@@ -1022,6 +1101,7 @@ export const LABEL: Record<string, string> = {
     "source.stress": "Weekly stress run",
     "source.hosts": "Host matrix",
     "source.billing": "Billing: AWS, T4 rates",
+    "source.aws-usage": "AWS usage (CloudWatch)",
     "source.flaky-feed": "Feed of CI's flaky detections",
     "source.benchmarks": "Benchmark results",
     "source.local": "Local writer",
@@ -1212,7 +1292,7 @@ const S: Record<string, (p: P) => string> = {
     "ep.stress_filing": (p) =>
         `The weekly stress run filed ${fmtN(num(p, "filed"))} issues: ${fmtN(num(p, "failures"))} failures, over its cap of ${fmtN(num(p, "cap"))}`,
     "ep.no_green": (p) =>
-        `No green master build for ${fmtN(num(p, "h"))} h: ${fmtN(num(p, "builds"))} builds cancelled when Build hung in ${str(p, "step")}`,
+        `No green master build for ${fmtN(num(p, "h"))} h: ${fmtN(num(p, "builds"))} builds canceled when Build hung in ${str(p, "step")}`,
     "ep.aggregator_alone": (p) =>
         `${str(p, "check")} crashed alone in ${plural(num(p, "prs"), "pull request")}: "${str(p, "signature")}"`,
 
@@ -1239,6 +1319,7 @@ const S: Record<string, (p: P) => string> = {
     "note.combinable_branches": (p) => `${fmtN(num(p, "n"))} ${num(p, "n") === 1 ? "branch" : "branches"}`,
     "flaky.net_new.note": (p) => `${fmtN(num(p, "added"))} new, ${fmtN(num(p, "resolved"))} resolved`,
     "releases.workflows.note": (p) => `newest run failed: ${str(p, "workflow")}, ${fmtN(num(p, "runs"))} in a row`,
+    "cost.usage_growth.note": (p) => `${fmtN(num(p, "x"))}x the 4 weeks before`,
     "releases.held.note": (p) => `candidate held ${fmtN(num(p, "h"))} h`,
     "releases.review_wait.note": (p) => {
         const of = num(p, "issue") ? ` of ${issueLink(num(p, "issue"))}` : "";
@@ -1314,17 +1395,17 @@ const S: Record<string, (p: P) => string> = {
     "master.span.cleared": (p) =>
         `${fmtN(num(p, "h"))} h, cleared ${typeof p.cleared === "string" ? fmtAgo(p.cleared) : ""}`,
     "master.span.gray": () => "gray, not red",
-    "master.builds.cancelled": (p) => `${fmtN(num(p, "n"))} cancelled`,
+    "master.builds.cancelled": (p) => `${fmtN(num(p, "n"))} canceled`,
     "master.builds.passed": (p) => `${str(p, "sha")} passed ${at(p, "at")}`,
-    "master.builds.by_hand": (p) => `${fmtN(num(p, "n"))} cancelled by hand`,
+    "master.builds.by_hand": (p) => `${fmtN(num(p, "n"))} canceled by hand`,
     "cause.step_hang": (p) =>
-        `${str(p, "job")} hung in <i>${str(p, "step")}</i> in every build from ${at(p, "from")} to ${at(p, "to")}; ${fmtN(num(p, "timeouts"))} jobs ended at their ${fmtN(num(p, "timeout_min"))} min timeout (hangs). None was superseded or cancelled by hand, so all are red.${
+        `${str(p, "job")} hung in <i>${str(p, "step")}</i> in every build from ${at(p, "from")} to ${at(p, "to")}; ${fmtN(num(p, "timeouts"))} jobs ended at their ${fmtN(num(p, "timeout_min"))} min timeout (hangs). None was superseded or canceled by hand, so all are red.${
             p.guard_pr
                 ? ` master-guard raised no alarm until ${prLink(num(p, "guard_pr"))} (${at(p, "guard_at")}).`
                 : ""
         }`,
     "cause.cancelled_by_hand": (p) =>
-        `cancelled together at ${at(p, "at")} to free runners; the run's cancel actor is a person`,
+        `canceled together at ${at(p, "at")} to free runners; the run's cancel actor is a person`,
     "cause.signature": (p) => `"${str(p, "signature")}"`,
     "cause.unknown": () => "cause not recorded",
     "cause.workflow_error": (p) => `workflow error: ${str(p, "detail")}${workflowFix(p)}`,

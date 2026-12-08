@@ -2,8 +2,8 @@
  * After adding a style line or a condition card, on the REAL graphty-element and driven by real
  * clicks and keys, focus is where the next keystroke belongs: a new Color line's text box (not its
  * swatch), so a typed color and Enter repaint at once; a Width line added on a found selection's
- * Style tab in its box, written to the layer last opened; a new Shape line on its select, its value not drawn selected, and a typed
- * shape name opening its list on that shape; a new text card in its text box (not its match menu), so typing straight
+ * Style tab in its box, written to the layer last opened; a new Shape line on its picker, whose list takes a typed
+ * shape name; a new text card in its text box (not its match menu), so typing straight
  * after picking the column narrows the rule.
  */
 
@@ -16,16 +16,11 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Les Miserables in the workspace with the starting rows, and one reader's layer on nodes and edges.
@@ -44,7 +39,7 @@ async function openScene(): Promise<GraphSession> {
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.styles.addRow({ name: "Both", target: "both", selector: { match: "everything" } });
     await session.styles.settled();
     return session;
@@ -56,11 +51,11 @@ async function openScene(): Promise<GraphSession> {
  */
 async function openStyle(name: string): Promise<void> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: new RegExp(`^${name}, `) }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${name}, `) }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     await screen.findByTestId("style-tab");
 }
@@ -76,7 +71,7 @@ async function openStyle(name: string): Promise<void> {
  */
 async function addLine(kind: "node" | "edge", title: string, item: string, channel: Channel): Promise<HTMLElement> {
     const selector = `[data-testid="style-tab"] .ws-row[data-line="${channel}"]`;
-    await userEvent.click(await screen.findByRole("button", { name: `Add to ${kind} ${title}` }));
+    await userEvent.click(page.getByRole("button", { name: `Add to ${kind} ${title}`, exact: true }));
     const menu = await waitFor(() => {
         const found = screen.queryByRole("menuitem", { name: item });
         assert.isTrue(found !== null || document.querySelector(selector) !== null, "a menu or the line");
@@ -110,13 +105,13 @@ function written(session: GraphSession, channel: Channel): unknown[] {
 
 describe("focus after adding a line or a card", () => {
     it.each([
-        ["node", "fill", "node.color"],
-        ["edge", "line", "edge.color"],
-    ] as const)("a new %s Color line takes a typed color in its text box", async (kind, title, channel) => {
+        ["node", "fill", "Solid", "node.color"],
+        ["edge", "line", "Color", "edge.color"],
+    ] as const)("a new %s Color line takes a typed color in its text box", async (kind, title, item, channel) => {
         const session = await openScene();
         await openStyle("Both");
         await showKind(kind);
-        await addLine(kind, title, "Color", channel);
+        await addLine(kind, title, item, channel);
         const focused = document.activeElement as HTMLInputElement;
         assert.strictEqual(focused.tagName, "INPUT", "the color's text box, not its swatch button");
         assert.notMatch(focused.getAttribute("aria-label") ?? "", /^Pick /);
@@ -130,16 +125,16 @@ describe("focus after adding a line or a card", () => {
         });
     });
 
-    it("a new Shape line holds focus on its select, draws nothing selected, and takes a typed shape", async () => {
+    it("a new Shape line holds focus on its picker and takes a typed shape", async () => {
         const session = await openScene();
         await openStyle("Both");
         await showKind("node");
         await addLine("node", "shape", "Shape", "node.shape");
-        const focused = document.activeElement as HTMLInputElement;
-        assert.strictEqual(focused.getAttribute("role"), "combobox");
-        assert.isTrue(focused.readOnly, "a select's box takes no typing");
-        assert.strictEqual(focused.selectionStart, focused.selectionEnd, "so nothing in it is drawn selected");
-        // Typing a shape's name opens its list on that shape, and Enter picks it.
+        const focused = document.activeElement as HTMLElement;
+        assert.strictEqual(focused.dataset.valueListbox, "node.shape", "focus is on the shape picker");
+        // Enter opens its searchable list; typing a shape's name narrows it, and Enter picks it.
+        await userEvent.keyboard("{Enter}");
+        await screen.findByPlaceholderText(/^Search \d+ shapes$/);
         await userEvent.keyboard("Box{Enter}");
         await waitFor(() => {
             assert.include(written(session, "node.shape"), "box", "the typed shape is written");
@@ -151,7 +146,7 @@ describe("focus after adding a line or a card", () => {
         // Both is the row last opened, so the selection's Style tab edits it.
         await openStyle("Both");
         const layers = session.styles.list().length;
-        const find = await screen.findByRole("combobox", { name: "Find" });
+        const find = page.getByRole("combobox", { name: "Find", exact: true });
         await userEvent.click(find);
         await userEvent.keyboard("=shared_chapters >= `5`{Enter}");
         await waitFor(() => {
@@ -160,7 +155,7 @@ describe("focus after adding a line or a card", () => {
         const inspector = screen.getByRole("complementary", { name: "Inspector" });
         const style = await within(inspector).findByRole("tab", { name: "Style" });
         if (style.getAttribute("aria-selected") !== "true") {
-            await userEvent.click(style);
+            await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
         }
         // The tab edits the selected layer, which paints nodes and edges: show its Edge side.
         await showKind("edge");
@@ -192,10 +187,12 @@ describe("focus after adding a line or a card", () => {
         await openStyle("Names");
         // The cards of two selected layers: one alone opens the selection editor.
         await selectWithTwin(session, "Names");
-        await userEvent.click(await screen.findByRole("button", { name: /^Which nodes, / }));
+        await userEvent.click(page.getByRole("button", { name: /^Which nodes, / }));
         const region = await screen.findByRole("group", { name: "Which nodes" });
-        await userEvent.click(within(region).getByRole("button", { name: "Add a condition" }));
-        await userEvent.click(await screen.findByRole("option", { name: /^name(,|$)/ }));
+        await userEvent.click(
+            page.elementLocator(region).getByRole("button", { name: "Add a condition", exact: true }),
+        );
+        await userEvent.click(page.getByRole("option", { name: /^name(,|$)/ }));
         const box = await within(region).findByRole("combobox", { name: "name: text to match" });
         await waitFor(() => {
             assert.strictEqual(document.activeElement, box, "focus is in the card's text box, not its match menu");

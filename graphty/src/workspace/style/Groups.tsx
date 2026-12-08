@@ -14,9 +14,9 @@ import type { GraphSession, Layer, LayerGroup, ValueGroup } from "@graphty/graph
 import { ActionIcon, Box, Button, Group, Menu, Stack, Text, TextInput, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
-import { cosmographOn } from "../features";
 import { GLYPHS } from "../glyphs";
 import { count as countOf } from "../inspector/words";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { ControlLabel } from "./ControlLabel";
 import { offeredChannel } from "./offered";
@@ -55,6 +55,25 @@ const ACTIONS_WIDTH = 56;
 
 /** How the full list is sorted: "given" keeps the source's own order. */
 type GroupSort = "given" | "size" | "name" | "value";
+
+/**
+ * A group list as the reader left it, kept in the workspace store so a reload shows it again; or,
+ * for a group's detail, only the Name being typed.
+ */
+export interface KeptGroupList {
+    /** The groups whose detail is open. */
+    readonly opened?: readonly string[];
+    /** The whole list is shown, not the first few. */
+    readonly all?: true;
+    readonly search?: string;
+    readonly sort?: GroupSort;
+    /** The rows picked. */
+    readonly selected?: readonly string[];
+    /** The group being renamed. */
+    readonly renaming?: string;
+    /** The name being typed, not yet given. */
+    readonly name?: string;
+}
 
 /** The sort choices of a data value's groups, which come largest first. */
 const SORT_WORDS: readonly { value: GroupSort; label: string }[] = [
@@ -273,8 +292,8 @@ interface GroupsProps {
     readonly binding: DataBinding;
     /** What the binding reads, in words. */
     readonly source: string;
-    /** Told when a group's detail opens or closes, so the popover can hide what is the list's. */
-    readonly onDetailChange?: (open: boolean) => void;
+    /** Where the list's state is kept in the workspace store (`groups:<layer ids>:<channel>`). */
+    readonly keptAs: string;
     /**
      * Several layers: the binding is held, written to none of them yet. The groups come from the
      * element's preview of it, and a group's own value or eye changes the held binding.
@@ -328,7 +347,7 @@ interface GroupSource {
  * @param props.layerId - the layer
  * @param props.binding - the binding
  * @param props.source - what it reads, in words
- * @param props.onDetailChange - told when a group's detail opens or closes
+ * @param props.keptAs - where the list's state is kept
  * @param props.onHeld - several layers: keeps a changed held binding
  * @returns The list, or one group's detail
  */
@@ -338,7 +357,7 @@ export function GroupList({
     layerId,
     binding,
     source,
-    onDetailChange,
+    keptAs,
     onHeld,
 }: GroupsProps): React.JSX.Element | null {
     const { store } = useWorkspace();
@@ -350,7 +369,11 @@ export function GroupList({
     const path = binding.by;
     if (onHeld !== undefined) {
         return (
-            <GroupRows descriptor={descriptor} from={heldSource(session, store, descriptor, binding, source, onHeld)} />
+            <GroupRows
+                descriptor={descriptor}
+                from={heldSource(session, store, descriptor, binding, source, onHeld)}
+                keptAs={keptAs}
+            />
         );
     }
     const groups = session.styles.groups(layerId, path);
@@ -394,7 +417,7 @@ export function GroupList({
         },
         detail: detailOf(session, layer, path, source),
     };
-    return <GroupRows descriptor={descriptor} from={from} onDetailChange={onDetailChange} />;
+    return <GroupRows descriptor={descriptor} from={from} keptAs={keptAs} />;
 }
 
 /**
@@ -551,6 +574,7 @@ const LAYER_SORTS: GroupSource["sorts"] = [
  * @param props.layers - the layers
  * @param props.binding - the binding across them
  * @param props.onChange - keeps a changed binding
+ * @param props.keptAs - where the list's state is kept
  * @returns The list
  */
 export function LayerGroupList({
@@ -559,12 +583,14 @@ export function LayerGroupList({
     layers,
     binding,
     onChange,
+    keptAs,
 }: Readonly<{
     session: GraphSession;
     descriptor: ChannelDescriptor;
     layers: readonly LayerId[];
     binding: LayerBinding;
     onChange: (binding: LayerBinding) => void;
+    keptAs: string;
 }>): React.JSX.Element | null {
     const { store } = useWorkspace();
     const { channel } = descriptor;
@@ -618,7 +644,7 @@ export function LayerGroupList({
             }
         },
     };
-    return <GroupRows descriptor={descriptor} from={from} />;
+    return <GroupRows descriptor={descriptor} from={from} keptAs={keptAs} />;
 }
 
 /** Keys that pass on from a row's controls: the arrows move between rows, Escape closes the popout. */
@@ -746,6 +772,8 @@ function GroupFieldCell({ descriptor, from, row }: CellProps): React.JSX.Element
  * @param props.from - where the groups come from
  * @param props.row - the group
  * @param props.renaming - whether the row is being renamed
+ * @param props.draft - the name typed and not yet given, which the field starts with
+ * @param props.onDraft - told the name as it is typed
  * @param props.onRenamed - told when renaming ends
  * @returns The cell
  */
@@ -754,8 +782,15 @@ function GroupNameCell({
     from,
     row,
     renaming,
+    draft,
+    onDraft,
     onRenamed,
-}: CellProps & { readonly renaming: boolean; readonly onRenamed: () => void }): React.JSX.Element {
+}: CellProps & {
+    readonly renaming: boolean;
+    readonly draft: string | undefined;
+    readonly onDraft: (typed: string) => void;
+    readonly onRenamed: () => void;
+}): React.JSX.Element {
     const { channel, target } = descriptor;
     // What it has and whether it is folded into Other: the name's tooltip, never words beside it (#8739).
     const more = [
@@ -768,9 +803,13 @@ function GroupNameCell({
                 <TextInput
                     size="xs"
                     aria-label={`Name of ${from.source} ${row.name}`}
-                    defaultValue={row.name}
+                    // on reload: fresh: derived: the kept name being typed, else the group's name
+                    defaultValue={draft ?? row.name}
                     autoFocus
                     onClick={keepClick}
+                    onChange={(event) => {
+                        onDraft(event.currentTarget.value);
+                    }}
                     onKeyDown={(event) => {
                         event.stopPropagation();
                         if (event.key === "Enter") {
@@ -890,8 +929,11 @@ function GroupActionsCell({
 interface ColumnsContext {
     readonly descriptor: ChannelDescriptor;
     readonly from: GroupSource;
-    readonly renaming: string | null;
-    readonly setRenaming: (key: string | null) => void;
+    readonly renaming: string | undefined;
+    readonly setRenaming: (key: string | undefined) => void;
+    /** The name being typed for the group being renamed. */
+    readonly name: string | undefined;
+    readonly setName: (typed: string) => void;
     readonly menuHost: HTMLDivElement | null;
     readonly open: (keys: readonly string[]) => void;
 }
@@ -902,7 +944,7 @@ interface ColumnsContext {
  * @returns the columns.
  */
 function groupColumns(context: ColumnsContext): DataTableColumn<GroupRow>[] {
-    const { descriptor, from, renaming, setRenaming, menuHost, open } = context;
+    const { descriptor, from, renaming, setRenaming, name, setName, menuHost, open } = context;
     const { channel, target } = descriptor;
     const fieldWidth = FIELD_WIDTH[valueFieldKind(descriptor) ?? "text"] ?? 64;
     return [
@@ -930,8 +972,10 @@ function groupColumns(context: ColumnsContext): DataTableColumn<GroupRow>[] {
                     from={from}
                     row={row}
                     renaming={renaming === row.key}
+                    draft={name}
+                    onDraft={setName}
                     onRenamed={() => {
-                        setRenaming(null);
+                        setRenaming(undefined);
                     }}
                 />
             ),
@@ -1152,33 +1196,35 @@ function clickedGroups(
  * @param props - Component props
  * @param props.descriptor - the property
  * @param props.from - where the groups come from
- * @param props.onDetailChange - told when a group's detail opens or closes
+ * @param props.keptAs - where the list's state is kept in the workspace store, so a reload shows it again
  * @returns The list, or one group's detail
  */
 function GroupRows({
     descriptor,
     from,
-    onDetailChange,
+    keptAs,
 }: Readonly<{
     descriptor: ChannelDescriptor;
     from: GroupSource;
-    onDetailChange?: (open: boolean) => void;
+    keptAs: string;
 }>): React.JSX.Element {
-    const [opened, setOpened] = useState<readonly string[] | null>(null);
-    const [all, setAll] = useState(false);
-    const [search, setSearch] = useState("");
-    const [sort, setSort] = useState<GroupSort>("given");
-    const [selected, setSelected] = useState<string[]>([]);
-    const [renaming, setRenaming] = useState<string | null>(null);
+    const [kept, keep] = useKeptEntry("groupLists", keptAs);
+    const { opened, all = false, search = "", sort = "given", selected = [], renaming, name } = kept ?? {};
+    const change = (next: KeptGroupList): void => {
+        keep((was) => ({ ...was, ...next }));
+    };
+    const setRenaming = (key: string | undefined): void => {
+        change({ renaming: key, name: undefined });
+    };
     const listRef = useRef<HTMLDivElement>(null);
+    // on reload: fresh: read: the list's own box, read from the page once drawn
     const [menuHost, setMenuHost] = useState<HTMLDivElement | null>(null);
     const { source, groups, paints, detail } = from;
 
     const keys = opened?.filter((key) => groups.some((g) => String(g.value) === key)) ?? [];
     if (detail !== undefined && keys.length > 0) {
         return detail(keys, () => {
-            setOpened(null);
-            onDetailChange?.(false);
+            change({ opened: undefined });
             requestAnimationFrame(() => {
                 focusRowOf(listRef.current, keys[0]);
             });
@@ -1187,10 +1233,20 @@ function GroupRows({
 
     const { shown, pinned, more } = shownRows(from, all, search, sort);
     const open = (picked: readonly string[]): void => {
-        setOpened(picked);
-        onDetailChange?.(true);
+        change({ opened: picked });
     };
-    const columns = groupColumns({ descriptor, from, renaming, setRenaming, menuHost, open });
+    const columns = groupColumns({
+        descriptor,
+        from,
+        renaming,
+        setRenaming,
+        name,
+        setName: (typed) => {
+            change({ name: typed });
+        },
+        menuHost,
+        open,
+    });
 
     // The header and the rows on show, each with its 1 px grid line, and the frame's 1 px.
     const height = (Math.max(1, Math.min(shown.length, all ? FULL_ROWS : shown.length)) + 1) * (ROW_HEIGHT + 1) + 4;
@@ -1198,7 +1254,17 @@ function GroupRows({
     return (
         <Stack gap={6} ref={setMenuHost} pos="relative" data-group-list="">
             {all ? (
-                <GroupListTools from={from} search={search} onSearch={setSearch} sort={sort} onSort={setSort} />
+                <GroupListTools
+                    from={from}
+                    search={search}
+                    onSearch={(typed) => {
+                        change({ search: typed === "" ? undefined : typed });
+                    }}
+                    sort={sort}
+                    onSort={(picked) => {
+                        change({ sort: picked === "given" ? undefined : picked });
+                    }}
+                />
             ) : null}
             {selected.length > 1 ? <PickedActions from={from} selected={selected} open={open} /> : null}
             <div
@@ -1232,7 +1298,7 @@ function GroupRows({
                     selectionMode="multiple"
                     selectedIds={selected}
                     onSelectionChange={(ids) => {
-                        setSelected(ids);
+                        change({ selected: ids.length === 0 ? undefined : ids });
                     }}
                     onRowClick={(row, event, meta) => {
                         const picked =
@@ -1251,7 +1317,7 @@ function GroupRows({
                     variant="subtle"
                     style={{ alignSelf: "flex-start" }}
                     onClick={() => {
-                        setAll(!all);
+                        change({ all: all ? undefined : true });
                     }}
                 >
                     {all ? `Show the first ${String(GROUPS_SHOWN)}` : `${String(more)} more`}
@@ -1368,7 +1434,9 @@ export function GroupDetail({
 }: Readonly<GroupDetailProps>): React.JSX.Element {
     const { store } = useWorkspace();
     const box = useRef<HTMLDivElement>(null);
+    // on reload: fresh: pointer: focus moving to a property just added
     const [focusChannel, setFocusChannel] = useState<Channel | null>(null);
+    const [typing, keepTyping] = useKeptEntry("groupLists", `name:${layer.id}:${path}:${keys.join(",")}`);
     const groups = session.styles.groups(layer.id, path).filter((g) => keys.includes(String(g.value)));
     const names = groupNames(session, path, groups);
     const paints = paintsOf(session, layer, path);
@@ -1413,7 +1481,7 @@ export function GroupDetail({
 
     // Every property the Style tab draws that can vary, by section, for "+ Set another property".
     // A picture does not vary by a value yet (node-models design 13.7), so Fill offers no Picture here.
-    const offered = sectionsFor(target, { cosmograph: cosmographOn(session) }).map((section) => ({
+    const offered = sectionsFor(target).map((section) => ({
         title: section.title,
         items: section.channels.flatMap((channel) => {
             if (channel === "node.texture") {
@@ -1476,8 +1544,13 @@ export function GroupDetail({
                     size="xs"
                     label="Name"
                     aria-label={`Name of ${source} ${title}`}
-                    defaultValue={title}
+                    // on reload: fresh: derived: the kept name being typed, else the group's name
+                    defaultValue={typing?.name ?? title}
+                    onChange={(event) => {
+                        keepTyping({ name: event.currentTarget.value });
+                    }}
                     onBlur={(event) => {
+                        keepTyping(undefined);
                         rename(session, store, path, { group: single, name: title }, event.currentTarget.value.trim());
                     }}
                     onKeyDown={(event) => {

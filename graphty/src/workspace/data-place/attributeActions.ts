@@ -1,9 +1,10 @@
 import type { ColumnRef, GraphSession } from "@graphty/graphty-element/session";
 
+import { sourceStepsOn } from "../features";
 import type { WorkspaceStore } from "../state/store";
 import { useCommand, useWorkspace } from "../state/WorkspaceContext";
 import { labelLine } from "../style/commands";
-import { designate, panelsInView } from "../time/timeActions";
+import { designate } from "../time/timeActions";
 import { openFilterDraft } from "./filterCards";
 import { labelRefusalWords } from "./words";
 
@@ -28,7 +29,8 @@ function labelRefusalFor(session: GraphSession, column: ColumnRef): string | nul
 /**
  * The verbs on one attribute, the same wherever it is picked (the Data place's row menu and the
  * attribute inspector's "..."): Add label line on a node attribute, Filter to... on a number or
- * category attribute, Set in Data (the time), and Show in table once the table dock is built.
+ * category attribute, Type by value on a node category column (source-steps), Set in Data (the time),
+ * and Show in table once the table dock is built.
  * @param column - the attribute.
  * @param session - the element's session, or null.
  * @param store - the chrome store.
@@ -73,6 +75,24 @@ function attributeActions(
             },
         });
     }
+    // A node column a source's rows carry can split them into a node type per value (source-steps).
+    if (
+        column.kind === "node" &&
+        session !== null &&
+        sourceStepsOn(session) &&
+        descriptor?.origin === "imported" &&
+        descriptor.measurement === "categorical"
+    ) {
+        actions.push({
+            label: "Type by value",
+            disabledReason: null,
+            run: () => {
+                session.data.typeByValue(column.name).catch(() => {
+                    store.set({ notice: { message: `Could not type nodes by "${column.name}".` } });
+                });
+            },
+        });
+    }
     // Any column can be the time field; the Time section sets its unit and how the window moves.
     if (descriptor !== undefined && descriptor.origin !== "result" && session !== null) {
         const source = { start: descriptor.name };
@@ -85,7 +105,7 @@ function attributeActions(
             run: () => {
                 const side = column.kind === "edge" ? "edges" : "nodes";
                 designate(session, store, { [side]: source });
-                store.set({ page: "panels", place: "data", fieldsEntry: `${side}:time`, ...panelsInView() });
+                store.set({ page: "panels", place: "data", fieldsEntry: `${side}:time` });
             },
         });
     }

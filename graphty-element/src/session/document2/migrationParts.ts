@@ -2,14 +2,24 @@
  * @file The parts of the version 1 migration (spec 9.1) that read a version 1 file's own data:
  * plain JSON helpers, the version 1 column encoding, and the data section with the element
  * references every other migrated section names nodes and edges by. Experimental
- * (`save-files-v2`). Pure: no session.
+ *. Pure: no session.
  */
 
 import { sha256HexSync } from "@graphty/graph-io";
 
 import { GraphtyError } from "../../errors/GraphtyError";
+import { ANNOTATIONS_VALUE, drawnAnnotationsOf } from "../annotations";
+import { withAddedDefaults } from "../project/addedSettings";
+import { isLoadedSource, withHeldChoices } from "../sources/listedLoads";
+import { type LoadFacts, readSourcesMember, type SourcesRead } from "../sources/member";
+import { keylessEdgeKeys } from "../sources/rowKeys";
+import { STEPS_MEMBER_FIELDS } from "../sources/steps/saved";
+import type { SourceLoadRecord } from "../sources/types";
 import { oldLookColumns } from "../styles/fileStyles/oldLooks";
-import { canonicalJson as sharedCanonicalJson } from "./codecs/dataRefs";
+import { DTYPES } from "./basics";
+import { addedColumns, canonicalJson as sharedCanonicalJson, READER } from "./codecs/dataRefs";
+import { ROLE_FIELDS, rolesOf } from "./codecs/roles";
+import { DATA_SETTINGS, VERSION_1, VERSION_1_SOURCES } from "./codecs/settings";
 import type { DocumentProblem, EdgeRef, JsonObject, NodeRef } from "./types";
 
 // ---------------------------------------------------------------------------------------------
@@ -102,14 +112,6 @@ export function keyText(id: unknown): string {
 // The version 1 column encoding (projectFile.ts `encodeColumn`)
 // ---------------------------------------------------------------------------------------------
 
-/** Bytes per value, and the reader, of each version 1 dtype; projectFile.ts's columns share it. */
-export const DTYPES: Readonly<Record<string, readonly [number, (view: DataView, at: number) => number]>> = {
-    f64: [8, (view, at) => view.getFloat64(at, true)],
-    f32: [4, (view, at) => view.getFloat32(at, true)],
-    i32: [4, (view, at) => view.getInt32(at, true)],
-    u8: [1, (view, at) => view.getUint8(at)],
-};
-
 /**
  * A version 1 column as plain values: a JSON list as it is, base64 little-endian numbers decoded,
  * the rows it lists as absent null. The same encoding projectFile.ts's `decodeColumn` reads.
@@ -171,6 +173,36 @@ export interface DataInputs {
     readonly generator: JsonObject;
     /** Collects what could not be carried over. */
     readonly problems: DocumentProblem[];
+    /** What the open read beside the file, when a session opens it; else the file alone. */
+    readonly opened?: Version1Opened;
+}
+
+/** What a session's open of a version 1 file read beside it: its references read again, and its catalogs. */
+export interface Version1Opened {
+    /** The data member's node records, each reference's rows read again. */
+    readonly nodes: readonly JsonObject[];
+    /** Its link records, likewise. */
+    readonly links: readonly JsonObject[];
+    /** Where each of the file's links is among `links`, when a changed reference dropped some. */
+    readonly linkAt?: readonly (number | undefined)[];
+    /** The keys of the references that could not be read, whose entries are kept as the file held them. */
+    readonly unread?: ReadonlySet<string>;
+    /** The sources member's JSON pointer in the file. */
+    readonly pointer?: string;
+    /** Whether a source id is registered in this release. */
+    readonly isRegistered?: (source: string) => boolean;
+    /** Whether a name is one of the catalog's generators. */
+    readonly isGenerator?: (name: string) => boolean;
+    /**
+     * The type of an algorithm's option in the session's catalog (`node-id`, `node-set`, ...), so a
+     * run's options that name nodes are written as element references, as a version 2 save writes them.
+     */
+    readonly optionType?: (algorithm: string, option: string) => string | undefined;
+    /**
+     * Whether the session has the `source-steps` experiment on, so the sources member's sources and
+     * steps are read (and carried in `version1Sources.steps`) as its version 1 open read them.
+     */
+    readonly steps?: boolean;
 }
 
 /** The migrated data: its section, and the references other sections name elements by. */
@@ -189,10 +221,14 @@ export interface MigratedData {
      * by its position among the edges between those ends (`ordinal`).
      */
     edgeBetween(source: unknown, target: unknown, id?: unknown, ordinal?: number): EdgeRef | undefined;
+    /**
+     * The reference of the edge a version 1 session edge id names (a layer's `ids` selector): the
+     * edge a version 1 open gave that id, counting the file's links in order from 0 as a fresh
+     * session numbers them, whether or not a link carries an id of its own.
+     */
+    edgeOfId(id: unknown): EdgeRef | undefined;
     /** Whether the graph is directed. */
     readonly directed: boolean;
-    /** The migrated source's id. */
-    readonly source: string;
     /** The version 1 `data.knownFields` names the mapping carries as roles (`edgeIdPath`, ...). */
     readonly carried: ReadonlySet<string>;
     /** Each path an older layer read a load's look at, and the `data.` path of the column holding it now. */
@@ -206,11 +242,11 @@ interface Row {
     readonly at: number;
 }
 
-/** The copy column holding each row's version 1 `_source.loads` (data-store-options.md 4.8). */
-const LOADS_COLUMN = "version-1-loads";
-
-/** The members of a version 1 node or link that are not columns of the copy. */
+/** The column a version 1 row names the loads that supplied it in. */
 const PROVENANCE = "_source.loads";
+
+/** The node space every migrated row is keyed in, so rows two loads supplied are one node. */
+const V1_SPACE = "source:reader";
 
 /** The names of the loads' options and mappings that say the loads used kinds. */
 const KIND_CHOICES = new Set(["kindIds", "kindName", "kind", "sourceKind", "targetKind"]);
@@ -236,16 +272,6 @@ function namesKinds(value: unknown): boolean {
     }
 
     return isObject(value) && Object.entries(value).some(([key, entry]) => KIND_CHOICES.has(key) || namesKinds(entry));
-}
-
-/**
- * A row of a version 1 node or link: its members but provenance, which goes to its own column.
- * @param record - The node or link.
- * @returns The row's values.
- */
-function rowOf(record: JsonObject): Record<string, unknown> {
-    const { [PROVENANCE]: loads, ...values } = record;
-    return { ...values, ...(Array.isArray(loads) ? { [LOADS_COLUMN]: loads } : {}) };
 }
 
 /**
@@ -332,13 +358,13 @@ function endsKey(from: string, to: string, directed: boolean): string {
  * measurement, unit and order the session declared for the columns its nodes carry. A declaration
  * on a column no type carries has nowhere to go, and is reported.
  * @param rows - The node rows.
- * @param source - The source id.
+ * @param sourceOf - The id of the source holding each row, by its place in `rows`.
  * @param inputs - The version 1 members, for the declarations and the report.
  * @returns The types, and each row's types.
  */
 function typesOf(
     rows: readonly Row[],
-    source: string,
+    sourceOf: (at: number) => string,
     inputs: DataInputs,
 ): { types: JsonObject[]; rowTypes: string[][] } {
     const { session } = inputs;
@@ -357,19 +383,19 @@ function typesOf(
         return [kind];
     });
 
-    const declarations = isObject(session?.declarations) ? objectsOf(session.declarations.columns) : [];
+    const declarations = memberOf(session, "declarations", inputs.problems)
+        ? objectsOf(session?.declarations.columns)
+        : [];
     const carried = (name: string): Set<string> =>
         new Set(rows.flatMap((row, at) => (rowTypes[at].includes(name) ? Object.keys(row.values) : [])));
     const typed = new Set(names.flatMap((name) => [...carried(name)]));
     const declared = new Map<string, JsonObject>();
-    declarations.forEach((column, at) => {
+    declarations.forEach((column) => {
         const { measurement, unit, order } = column;
         const name = String(column.name);
+        // Every declaration is carried as the version 1 open declares it (`version1Sources`); one
+        // on a column a type carries is in its schema too.
         if (column.kind !== "node" || !typed.has(name)) {
-            inputs.problems.push({
-                code: "W_MEMBER_LEFT_OUT",
-                params: { kind: "graphty-session", pointer: `/declarations/columns/${String(at)}` },
-            });
             return;
         }
 
@@ -386,20 +412,58 @@ function typesOf(
         return {
             name,
             kind: "node",
-            rules: [{ source, column: "kind", values: [name] }],
+            // One rule per source holding rows of the kind, in source order.
+            rules: [...new Set(rows.flatMap((_, at) => (rowTypes[at].includes(name) ? [sourceOf(at)] : [])))].map(
+                (source) => ({ source, column: "kind", values: [name] }),
+            ),
             schema: { type: "object", ...(Object.keys(properties).length === 0 ? {} : { properties }) },
         };
     });
     return { types, rowTypes };
 }
 
+/** The version of the session member's `columns`, `declarations` and `issues` that a version 1 open reads. */
+const SESSION_FIELD_VERSION = 1;
+
+/**
+ * Whether a version 1 open reads a session member's field: present, and of the version it reads. A
+ * field of another version is not read, and is reported.
+ * @param session - The session member.
+ * @param field - The field.
+ * @param problems - Collects the report.
+ * @returns True when it is read.
+ */
+function memberOf(
+    session: JsonObject | undefined,
+    field: "columns" | "declarations" | "issues",
+    problems: DocumentProblem[],
+): session is JsonObject & Record<typeof field, JsonObject> {
+    const value = session?.[field];
+    if (!isObject(value)) {
+        return false;
+    }
+
+    if (value.version !== SESSION_FIELD_VERSION) {
+        // Reported as a version 1 open reports it.
+        problems.push({
+            code: "E_UNSUPPORTED_VERSION",
+            params: { slice: field === "issues" ? "graph" : "attributes", found: value.version as number },
+        });
+        return false;
+    }
+
+    return true;
+}
+
 /**
  * The conversions (spec 4.1.6) of a session member's `columns.types`.
  * @param session - The session member.
+ * @param problems - Collects a field of a version not read.
  * @returns The conversions.
  */
-function conversionsOf(session: JsonObject | undefined): JsonObject[] {
-    const types = isObject(session?.columns) && isObject(session.columns.types) ? session.columns.types : {};
+function conversionsOf(session: JsonObject | undefined, problems: DocumentProblem[]): JsonObject[] {
+    const types =
+        memberOf(session, "columns", problems) && isObject(session.columns.types) ? session.columns.types : {};
     return Object.entries(types).flatMap(([column, type]) => {
         const at = column.indexOf(":");
         const kind = column.slice(0, at);
@@ -411,17 +475,69 @@ function conversionsOf(session: JsonObject | undefined): JsonObject[] {
 }
 
 /**
- * The data issues (spec 4.1.7) of a session member's `issues`: the ignored issues by the parts of
- * their ids, the kept pairs as node references. Fixes have no member and are reported.
- * @param inputs - The version 1 members.
- * @param nodeRef - A version 1 node id's reference.
- * @returns The issues, or undefined when the file recorded none.
+ * A version 1 fixed issue as `issues.fixed` holds it (spec 4.1.7): its known members only, and the
+ * load it names, if any, as the source that load became.
+ * @param entry - The version 1 entry.
+ * @param idOfKey - The id of the source a version 1 load key became.
+ * @returns The entry, or undefined when it is not a whole record of a fixed issue.
  */
-function issuesOf(inputs: DataInputs, nodeRef: (id: unknown) => NodeRef | undefined): JsonObject | undefined {
-    const issues = inputs.session?.issues;
-    if (!isObject(issues)) {
+function fixedOf(entry: unknown, idOfKey: (key: string) => string | undefined): JsonObject | undefined {
+    if (
+        !isObject(entry) ||
+        typeof entry.id !== "string" ||
+        entry.id === "" ||
+        typeof entry.code !== "string" ||
+        entry.code === "" ||
+        typeof entry.fixedBy !== "string" ||
+        entry.fixedBy === "" ||
+        !Number.isSafeInteger(entry.count) ||
+        Number(entry.count) < 1 ||
+        !isObject(entry.params)
+    ) {
         return undefined;
     }
+
+    const { column } = entry;
+    const columnOk =
+        isObject(column) &&
+        (column.kind === "node" || column.kind === "edge") &&
+        typeof column.name === "string" &&
+        column.name !== "";
+    if (column !== undefined && !columnOk) {
+        return undefined;
+    }
+
+    return {
+        id: entry.id,
+        code: entry.code,
+        ...(columnOk ? { column: { kind: column.kind, name: column.name } } : {}),
+        ...(typeof entry.source === "string" && entry.source !== ""
+            ? { source: idOfKey(entry.source) ?? entry.source }
+            : {}),
+        count: entry.count,
+        params: entry.params,
+        fixedBy: entry.fixedBy,
+    };
+}
+
+/**
+ * The data issues (spec 4.1.7) of a session member's `issues`: the ignored issues by the parts of
+ * their ids, the kept pairs as node references, the fixed issues as written.
+ * @param inputs - The version 1 members.
+ * @param nodeRef - A version 1 node id's reference.
+ * @param idOfKey - The id of the source a version 1 load key became, which a fix naming the load names now.
+ * @returns The issues, or undefined when the file recorded none.
+ */
+function issuesOf(
+    inputs: DataInputs,
+    nodeRef: (id: unknown) => NodeRef | undefined,
+    idOfKey: (key: string) => string | undefined,
+): JsonObject | undefined {
+    if (!memberOf(inputs.session, "issues", [])) {
+        return undefined;
+    }
+
+    const { issues } = inputs.session;
 
     const ignored = (Array.isArray(issues.ignored) ? (issues.ignored as unknown[]) : []).flatMap((id) => {
         const [code, kind, ...rest] = typeof id === "string" ? id.split(":") : [];
@@ -442,14 +558,24 @@ function issuesOf(inputs: DataInputs, nodeRef: (id: unknown) => NodeRef | undefi
         const [from, to] = [nodeRef(ends[0]), nodeRef(ends[1])];
         return from === undefined || to === undefined ? [] : [{ from, to }];
     });
-    if (objectsOf(issues.fixed).length > 0) {
-        inputs.problems.push({
-            code: "W_MEMBER_LEFT_OUT",
-            params: { kind: "graphty-session", pointer: "/issues/fixed" },
-        });
-    }
+    // A fix is a record of what was done (the rows already show it), carried member by member: a
+    // load it names is the migrated source now. One that is not a whole record is reported.
+    const fixedList = Array.isArray(issues.fixed) ? (issues.fixed as unknown[]) : [];
+    const fixed = fixedList.flatMap((entry, at): JsonObject[] => {
+        const fix = fixedOf(entry, idOfKey);
+        if (fix === undefined) {
+            inputs.problems.push({
+                code: "W_MEMBER_LEFT_OUT",
+                params: { kind: "graphty-session", pointer: `/issues/fixed/${String(at)}` },
+            });
+            return [];
+        }
 
-    return ignored.length + kept.length === 0 ? undefined : { ignored, kept };
+        return [fix];
+    });
+    return ignored.length + kept.length + fixed.length === 0
+        ? undefined
+        : { ignored, kept, ...(fixed.length === 0 ? {} : { fixed }) };
 }
 
 /**
@@ -459,7 +585,9 @@ function issuesOf(inputs: DataInputs, nodeRef: (id: unknown) => NodeRef | undefi
  * @param tables.nodes - The node rows.
  * @param tables.edges - The edge rows.
  * @param tables.space - The node space.
- * @param tables.source - The source id.
+ * @param tables.holders - The id of the source holding each node row and each edge row.
+ * @param tables.holders.nodes - Node rows.
+ * @param tables.holders.edges - Edge rows.
  * @param tables.rowTypes - Each node row's types.
  * @param tables.edgeKeys - Each edge row's key.
  * @param tables.directed - Whether the graph is directed.
@@ -470,13 +598,13 @@ function mergedGraph(tables: {
     nodes: readonly Row[];
     edges: readonly Row[];
     space: string;
-    source: string;
+    holders: { readonly nodes: readonly string[]; readonly edges: readonly string[] };
     rowTypes: readonly string[][];
     edgeKeys: readonly string[];
     directed: boolean;
     attributes: JsonObject;
 }): JsonObject {
-    const { nodes, edges, space, source, rowTypes, edgeKeys, directed } = tables;
+    const { nodes, edges, space, holders, rowTypes, edgeKeys, directed } = tables;
     const handle = new Map(nodes.map((row, at) => [keyText(row.values.id), at]));
     const columns = (row: Row, leaveOut: readonly (string | undefined)[]): JsonObject =>
         Object.fromEntries(
@@ -494,11 +622,11 @@ function mergedGraph(tables: {
         return {
             source: handle.get(from) ?? from,
             target: handle.get(to) ?? to,
-            "graphty.load": source,
+            "graphty.load": holders.edges[at],
             "graphty.key": edgeKeys[at],
             "graphty.types": [],
-            "_source.loads": [source],
-            ...columns(row, ["source", "target", "key", "id"]),
+            ...columns(row, ["source", "target", "key", "id", PROVENANCE]),
+            "_source.loads": [holders.edges[at]],
         };
     });
     return {
@@ -510,8 +638,8 @@ function mergedGraph(tables: {
             "graphty.space": space,
             "graphty.key": keyText(row.values.id),
             "graphty.types": rowTypes[at],
-            "_source.loads": [source],
-            ...columns(row, ["id"]),
+            ...columns(row, ["id", PROVENANCE]),
+            "_source.loads": [holders.nodes[at]],
         })),
         links,
     };
@@ -545,39 +673,164 @@ function mappingOf(
     space: string,
 ): { mapping: { nodes: JsonObject; edges: JsonObject }; edgeId: string | undefined } {
     const edgeId = knownColumn(fields, "edgeIdPath", tables.edges);
-    const edgeWeight = knownColumn(fields, "edgeWeightPath", tables.edges);
-    const nodeTime = knownColumn(fields, "timePath", tables.nodes);
-    const edgeTime = knownColumn(fields, "timePath", tables.edges);
+    const roles = rolesOf(fields, (table, column) => column in tables[table]);
     return {
         mapping: {
-            nodes: { key: "id", space, ...(nodeTime === undefined ? {} : { time: nodeTime }) },
+            nodes: { key: "id", space, ...roles.nodes },
             edges: {
                 ...(edgeId === undefined ? {} : { edgeId }),
                 source: "source",
                 sourceSpace: space,
                 target: "target",
                 targetSpace: space,
-                ...(edgeWeight === undefined ? {} : { weight: edgeWeight }),
-                ...(edgeTime === undefined ? {} : { time: edgeTime }),
+                ...roles.edges,
             },
         },
         edgeId,
     };
 }
 
+/** What a version 1 open reads of a file's loads. */
+interface LoadsRead {
+    /** The rows as the open puts them in: a row keeps only the `_source.loads` of loads that can run. */
+    readonly nodes: readonly unknown[];
+    readonly links: readonly unknown[];
+    /** The graph's source, when the file names one. */
+    readonly source?: JsonObject;
+    /** The loads `data.sources()` lists, when every entry is shaped like one. */
+    readonly loads?: readonly JsonObject[];
+    /** What each listed load supplied: node ids and link positions. */
+    readonly provenance?: Readonly<Record<string, JsonObject>>;
+    /** The sources member as read: each network load's record, each load's facts, what waits. */
+    readonly read: SourcesRead;
+    /** Each load's facts, those of a reference that could not be read kept as the file held them. */
+    readonly facts: ReadonlyMap<string, unknown>;
+}
+
 /**
- * The version 1 load records a migrated source keeps verbatim in its `metadata`.
+ * Read a version 1 file's loads as its version 1 open read them: the sources member joined to the
+ * data member's `sources` and `provenance`, the rows' `_source.loads` read (sources.md, "Reading
+ * version 1"), each reference's facts kept as the file held them when it could not be read.
  * @param inputs - The version 1 members.
- * @returns The records.
+ * @param rows - The data member's rows, each reference's read again.
+ * @param rows.nodes - Its node records.
+ * @param rows.links - Its link records.
+ * @returns What the open read.
  */
-function versionOneLoadsOf(inputs: DataInputs): JsonObject {
-    const { data, session, sources } = inputs;
+function loadsReadOf(
+    inputs: DataInputs,
+    rows: { nodes: readonly JsonObject[]; links: readonly JsonObject[] },
+): LoadsRead {
+    const { data, sources: member, opened } = inputs;
+    const read = readSourcesMember(member, {
+        pointer: opened?.pointer ?? "",
+        data,
+        nodes: rows.nodes,
+        links: rows.links,
+        isRegistered: opened?.isRegistered ?? (() => false),
+        isGenerator: opened?.isGenerator ?? (() => false),
+        now: new Date().toISOString(),
+        steps: opened?.steps === true,
+    });
+    inputs.problems.push(...(read.problems as unknown as DocumentProblem[]));
+    const unread = opened?.unread ?? new Set<string>();
+    const entries = new Map(objectsOf(member?.loads).map((entry) => [String(entry.id), entry]));
+    const facts = new Map(
+        [...read.facts].map(([key, each]): [string, unknown] => {
+            const entry = entries.get(key);
+            return [key, unread.has(key) && entry !== undefined ? { ...each, kept: structuredClone(entry) } : each];
+        }),
+    );
+    const { graph } = read;
+    const listed = graph === undefined ? data.sources : withHeldChoices(graph.sources, data.sources);
+    // Sources and steps name every source, so the graph's own source is the one the file saved.
+    const source = graph === undefined || read.steps !== undefined ? data.source : graph.source;
+    const loads =
+        isObject(source) && Array.isArray(listed) && listed.every((each) => isLoadedSource(each))
+            ? (listed as unknown[]).filter(isObject)
+            : undefined;
+    const provenance = graph === undefined ? data.provenance : graph.provenance;
+    const supplied =
+        loads !== undefined &&
+        isObject(provenance) &&
+        Object.values(provenance).every(
+            (each) => isObject(each) && Array.isArray(each.nodes) && Array.isArray(each.edges),
+        )
+            ? (provenance as Readonly<Record<string, JsonObject>>)
+            : undefined;
     return {
-        ...(data.source === undefined ? {} : { source: data.source }),
-        ...(data.sources === undefined ? {} : { sources: data.sources }),
-        ...(sources === undefined ? {} : { loads: sources }),
-        ...(isObject(session?.issues) && session.issues.facts !== undefined ? { facts: session.issues.facts } : {}),
+        nodes: graph?.nodes ?? rows.nodes,
+        links: graph?.links ?? rows.links,
+        ...(isObject(source) ? { source } : {}),
+        ...(loads === undefined ? {} : { loads }),
+        ...(supplied === undefined ? {} : { provenance: supplied }),
+        read,
+        facts,
     };
+}
+
+/**
+ * The version 1 load keys a migrated file keeps a source for, in load order: every listed load,
+ * every load provenance names, and every load the sources member or the issues kept facts for.
+ * @param loadsRead - The loads as read.
+ * @param issueFacts - The session member's issue facts, by load key.
+ * @returns The keys.
+ */
+function loadKeysOf(loadsRead: LoadsRead, issueFacts: JsonObject): string[] {
+    const keys: unknown[] = [
+        ...(loadsRead.loads ?? []).map((load) => load.key),
+        ...Object.keys(loadsRead.provenance ?? {}),
+        ...loadsRead.read.records.map((record) => record.key),
+        ...loadsRead.facts.keys(),
+        ...Object.keys(issueFacts),
+    ];
+    return [...new Set(keys.filter((key): key is string => typeof key === "string" && key !== ""))];
+}
+
+/**
+ * Which load's source holds each row: the first load, in load order, whose provenance names it or
+ * whose key the row's own `_source.loads` names; none (the reader) for a row no load supplied.
+ * @param keys - The load keys, in load order.
+ * @param provenance - What each load supplied, if the file says.
+ * @param rows - The rows as the file holds them.
+ * @param rows.nodes - Node rows.
+ * @param rows.links - Link rows, by position.
+ * @returns Each node row's and each link row's load key, or undefined.
+ */
+function holdersOf(
+    keys: readonly string[],
+    provenance: Readonly<Record<string, JsonObject>> | undefined,
+    rows: { nodes: readonly (JsonObject | undefined)[]; links: readonly (JsonObject | undefined)[] },
+): { nodes: (string | undefined)[]; links: (string | undefined)[] } {
+    const supplied = new Map(
+        keys.map((key) => {
+            const each = provenance?.[key];
+            const nodes = new Set((Array.isArray(each?.nodes) ? each.nodes : []).map((id) => keyText(id)));
+            const edges = new Set(Array.isArray(each?.edges) ? (each.edges as unknown[]) : []);
+            return [key, { nodes, edges }];
+        }),
+    );
+    const own = (row: JsonObject | undefined): unknown[] =>
+        Array.isArray(row?.[PROVENANCE]) ? (row[PROVENANCE] as unknown[]) : [];
+    return {
+        nodes: rows.nodes.map((row) =>
+            keys.find((key) => supplied.get(key)?.nodes.has(keyText(row?.id)) === true || own(row).includes(key)),
+        ),
+        links: rows.links.map((row, at) =>
+            keys.find((key) => supplied.get(key)?.edges.has(at) === true || own(row).includes(key)),
+        ),
+    };
+}
+
+/**
+ * The version 1 file's own data settings (`config.data`), as its version 1 open sets them, a
+ * setting an older file left out at its default read as that default's value then.
+ * @param session - The `graphty-session` member, if any.
+ * @returns The settings, or undefined when the file saved none.
+ */
+function dataSettingsOf(session: JsonObject | undefined): JsonObject | undefined {
+    const config = withAddedDefaults(session?.config);
+    return isObject(config.data) ? config.data : undefined;
 }
 
 /**
@@ -614,76 +867,269 @@ function edgeFinderOf(
 }
 
 /**
- * The version 1 data, its loads and its column settings, as one embedded `derived` source
- * (data-store-options.md 4.8): its copy is the version 1 merged graph as tables, rows in version 1
- * order, its node ids the key column in its own `source:<id>` space, its `metadata` the version 1
- * load records verbatim, and an empty reader source beside it. The ids it mints are derived from
- * the copy, so migrating the same file twice writes the same ids.
+ * The version 1 file's `knownFields`, or none.
+ * @param session - The `graphty-session` member, if any.
+ * @returns The fields.
+ */
+function knownFieldsOf(session: JsonObject | undefined): JsonObject {
+    const config = isObject(session?.config) && isObject(session.config.data) ? session.config.data : {};
+    return isObject(config.knownFields) ? config.knownFields : {};
+}
+
+/**
+ * What a version 1 open restores beside the loads (spec 4.1.12): the graph's source, whether it
+ * listed every load and said what each supplied, its sources member and what of it was skipped,
+ * whether it named the edges' direction, and its column settings and declarations as the open
+ * restores them (the rows already hold the converted values and the new names), and the annotations
+ * drawn beside the graph.
+ * @param inputs - The version 1 members.
+ * @param loadsRead - The loads as read.
+ * @returns The `version1Sources` member.
+ */
+function version1SourcesOf(inputs: DataInputs, loadsRead: LoadsRead): JsonObject {
+    const { session } = inputs;
+    const graph = isObject(inputs.data.graph) ? inputs.data.graph : {};
+    const columns = memberOf(session, "columns", []) ? session.columns : undefined;
+    const declared = memberOf(session, "declarations", []) ? objectsOf(session.declarations.columns) : undefined;
+    const { skipped } = loadsRead.read;
+    // The sources and steps the member carries (the `source-steps` experiment), as the file held
+    // them, read again and put back over the graph on open as a version 1 open puts them back.
+    const steps =
+        loadsRead.read.steps === undefined || inputs.sources === undefined
+            ? undefined
+            : Object.fromEntries(
+                  [...STEPS_MEMBER_FIELDS, "loads"].flatMap((name) =>
+                      inputs.sources?.[name] === undefined ? [] : [[name, inputs.sources[name]]],
+                  ),
+              );
+    const annotations = drawnAnnotationsOf(session?.[ANNOTATIONS_VALUE]);
+    return {
+        ...(loadsRead.source === undefined ? {} : { source: loadsRead.source }),
+        ...(loadsRead.loads === undefined ? {} : { loads: true }),
+        ...(loadsRead.provenance === undefined ? {} : { provenance: true }),
+        ...(inputs.sources === undefined ? {} : { member: true }),
+        ...(skipped === undefined ? {} : { skipped }),
+        // A version 1 open leaves the edges' direction to the session when the file names none.
+        ...(typeof graph.directed === "boolean" ? {} : { directed: null }),
+        ...(columns === undefined
+            ? {}
+            : {
+                  columns: {
+                      hidden: columns.hidden ?? [],
+                      types: columns.types ?? {},
+                      renamed: columns.renamed ?? {},
+                  },
+              }),
+        ...(declared === undefined ? {} : { declarations: declared }),
+        ...(steps === undefined ? {} : { steps }),
+        ...(annotations === null || annotations.annotations.length === 0
+            ? {}
+            : { annotations: { scale: annotations.scale, annotations: annotations.annotations } }),
+    };
+}
+
+/**
+ * What a version 1 open restores of one load, kept in its source's `metadata` (spec 4.1.12): its
+ * key, its listed record, what it supplied (edges as references), its facts, its network record,
+ * whether it waits, and what it saw for its issues.
+ * @param key - The load's version 1 key.
+ * @param loadsRead - The loads as read.
+ * @param issueFacts - The session member's issue facts, by load key.
+ * @param edgeAt - The reference of the edge at a position of the file's links.
+ * @returns What it restores.
+ */
+function restoresOf(
+    key: string,
+    loadsRead: LoadsRead,
+    issueFacts: JsonObject,
+    edgeAt: (position: number) => EdgeRef | undefined,
+): JsonObject {
+    const supplied = loadsRead.provenance?.[key];
+    const load = loadsRead.loads?.find((each) => each.key === key);
+    const record = loadsRead.read.records.find((each) => each.key === key);
+    const { waiting } = loadsRead.read;
+    const edges = Array.isArray(supplied?.edges) ? (supplied.edges as unknown[]) : [];
+    const provenance =
+        supplied === undefined
+            ? undefined
+            : {
+                  nodes: supplied.nodes,
+                  edges: edges.flatMap((at) => (typeof at === "number" ? (edgeAt(at) ?? []) : [])),
+                  ...(Array.isArray(supplied.held) ? { held: supplied.held } : {}),
+              };
+    // A member with no `waiting` list was written before the list existed: everything waits.
+    const waits = record !== undefined && (waiting === undefined || waiting.includes(key));
+    return {
+        key,
+        ...(load === undefined ? {} : { load }),
+        ...(provenance === undefined ? {} : { provenance }),
+        ...(loadsRead.facts.has(key) ? { facts: loadsRead.facts.get(key) } : {}),
+        ...(record === undefined ? {} : { record }),
+        ...(waits ? { waiting: true } : {}),
+        ...(issueFacts[key] === undefined ? {} : { issueFacts: issueFacts[key] }),
+    };
+}
+
+/**
+ * The reader's `add` operations: every row no load supplied, as the version 2 writer writes them.
+ * @param rows - The rows and what names them.
+ * @param rows.nodeRows - The node rows.
+ * @param rows.edgeRows - The edge rows.
+ * @param rows.held - The source holding each node row and each edge row.
+ * @param rows.held.nodes - Node rows.
+ * @param rows.held.edges - Edge rows.
+ * @param rows.nodeRef - A node id's reference.
+ * @param rows.refs - Each edge row's reference.
+ * @param rows.ends - The edge mapping, naming the end columns.
+ * @returns The operations, nodes first.
+ */
+function readerAdds(rows: {
+    nodeRows: readonly Row[];
+    edgeRows: readonly Row[];
+    held: { readonly nodes: readonly string[]; readonly edges: readonly string[] };
+    nodeRef: (id: unknown) => NodeRef | undefined;
+    refs: readonly EdgeRef[];
+    ends: JsonObject;
+}): JsonObject[] {
+    const { nodeRows, edgeRows, held, nodeRef, refs, ends } = rows;
+    const [source, target] = [String(ends.source), String(ends.target)];
+    return [
+        ...nodeRows.flatMap((row, at) =>
+            held.nodes[at] === READER ? [{ op: "add", node: nodeRef(row.values.id), ...addedColumns(row.values) }] : [],
+        ),
+        ...edgeRows.flatMap((row, at) =>
+            held.edges[at] === READER
+                ? [
+                      {
+                          op: "add",
+                          edge: refs[at],
+                          from: nodeRef(row.values[source]),
+                          to: nodeRef(row.values[target]),
+                          ...addedColumns(row.values),
+                      },
+                  ]
+                : [],
+        ),
+    ] as JsonObject[];
+}
+
+/**
+ * The version 1 data, as its version 1 open reads it: each load its own embedded `derived` source
+ * (its rows those whose first supplier it is, in version 1 order, its `metadata` keeping its
+ * version 1 key, its listed record, what it supplied and its facts), the rows no load supplied the
+ * reader's `add` operations, and what the open restores beside the loads in `version1Sources`
+ * (spec 4.1.12). Every row is keyed by its id in one space, so a row two loads supplied is one
+ * node. The ids it mints are derived from the file, so migrating the same file twice writes the
+ * same ids.
  * @param inputs - The version 1 members.
  * @returns The data section and the references into it.
  */
 export function migrateData(inputs: DataInputs): MigratedData {
-    const { data, session } = inputs;
+    const { data, session, opened } = inputs;
     const graph = isObject(data.graph) ? data.graph : {};
     const directed = graph.directed !== false;
-    const sourceUlid = ulidOf(`source\u0000${canonicalJson(graph)}`);
-    const source = `src_${sourceUlid}`;
-    const v1Nodes = Array.isArray(graph.nodes) ? (graph.nodes as unknown[]) : [];
-    const v1Links = Array.isArray(graph.links) ? (graph.links as unknown[]) : [];
-    const nodeRows = v1Nodes.flatMap((node, at): Row[] => (isObject(node) ? [{ values: rowOf(node), at }] : []));
-    const edgeRows = v1Links.flatMap((link, at): Row[] => (isObject(link) ? [{ values: rowOf(link), at }] : []));
+    const fileNodes = opened?.nodes ?? objectsOf(graph.nodes);
+    const fileLinks = opened?.links ?? objectsOf(graph.links);
+    const loadsRead = loadsReadOf(inputs, { nodes: fileNodes, links: fileLinks });
+    const issues = memberOf(session, "issues", inputs.problems) ? session.issues : {};
+    const issueFacts = isObject(issues.facts) ? issues.facts : {};
+    const keys = loadKeysOf(loadsRead, issueFacts);
+    const graphSeed = canonicalJson(graph);
+    const idOf = new Map(keys.map((key) => [key, `src_${ulidOf(["source", key, graphSeed].join("\u0000"))}`]));
+    const holders = holdersOf(keys, loadsRead.provenance, { nodes: fileNodes, links: fileLinks });
+    const holderOf = (key: string | undefined): string => idOf.get(key ?? "") ?? READER;
+    const nodeRows = loadsRead.nodes.flatMap((node, at): Row[] =>
+        isObject(node) ? [{ values: { ...node }, at }] : [],
+    );
+    const edgeRows = loadsRead.links.flatMap((link, at): Row[] =>
+        isObject(link) ? [{ values: { ...link }, at }] : [],
+    );
+    const held = {
+        nodes: nodeRows.map((row) => holderOf(holders.nodes[row.at])),
+        edges: edgeRows.map((row) => holderOf(holders.links[row.at])),
+    };
     const lookPaths = carryLooks(session, nodeRows, edgeRows, inputs.problems);
 
-    const nodeTable = tableOf(nodeRows);
-    const edgeTable = tableOf(edgeRows);
-    const copy = { nodes: nodeTable.table, ...(edgeRows.length === 0 ? {} : { edges: edgeTable.table }) };
-    const seed = canonicalJson(copy);
-    const copyId = ulidOf(`copy\u0000${seed}`);
-    const readerCopy = ulidOf(`reader\u0000${seed}`);
-    const build = ulidOf(`build\u0000${seed}`);
-    const dataId = `data_v1_${sha256HexSync(seed).slice(0, 32)}`;
-    const space = `source:${source}`;
-
-    const config = isObject(session?.config) && isObject(session.config.data) ? session.config.data : {};
-    const fields = isObject(config.knownFields) ? config.knownFields : {};
-    const { mapping, edgeId } = mappingOf(fields, { nodes: nodeTable.table, edges: edgeTable.table }, space);
-    // A keyless row's key is `<copy id>#<row>`; rows are in version 1 order, so row is position.
-    const edgeKeys = edgeRows.map((row, at) => {
-        const id = edgeId === undefined ? undefined : row.values[edgeId];
-        return id === null || id === undefined || id === "" ? `${copyId}#${String(at)}` : keyText(id);
-    });
-    const refs: EdgeRef[] = edgeKeys.map((key) => ({ load: source, key }));
-    const { types, rowTypes } = typesOf(nodeRows, source, inputs);
+    const { mapping, edgeId } = mappingOf(
+        knownFieldsOf(session),
+        { nodes: tableOf(nodeRows).table, edges: tableOf(edgeRows).table },
+        V1_SPACE,
+    );
+    // A keyless row's key is `<from>|<to>#<n>`, counted over each source's rows in order (spec 6.1),
+    // as the version 2 open counts them when it builds that source.
+    const ends = { source: String(mapping.edges.source), target: String(mapping.edges.target), edgeId };
+    const keyless: (string | undefined)[] = [];
+    for (const holder of new Set(held.edges)) {
+        const ats = edgeRows.flatMap((_, at) => (held.edges[at] === holder ? [at] : []));
+        const keys = keylessEdgeKeys(
+            ats.map((at) => edgeRows[at].values),
+            ends,
+        );
+        ats.forEach((at, n) => {
+            keyless[at] = keys[n];
+        });
+    }
+    const edgeKeys = edgeRows.map(
+        (row, at) => keyless[at] ?? keyText(edgeId === undefined ? undefined : row.values[edgeId]),
+    );
+    const refs: EdgeRef[] = edgeKeys.map((key, at) => ({ load: held.edges[at], key }));
+    const { types, rowTypes } = typesOf(nodeRows, (at) => held.nodes[at], inputs);
 
     // A node the data does not hold keeps its reference all the same: it binds nowhere, and is kept
     // (spec 6.3).
     const nodeRef = (id: unknown): NodeRef | undefined =>
         typeof id === "string" || typeof id === "number" || typeof id === "boolean"
-            ? { space, key: keyText(id) }
+            ? { space: V1_SPACE, key: keyText(id) }
             : undefined;
     const byPosition = new Map(edgeRows.map((row, at) => [row.at, refs[at]]));
+    // A changed reference that dropped rows moves the file's links: each position names the row
+    // that took its place.
+    const edgeAt = (position: number): EdgeRef | undefined =>
+        byPosition.get(opened?.linkAt === undefined ? position : (opened.linkAt[position] ?? -1));
     const edgeBetween = edgeFinderOf(edgeRows, refs, edgeId, directed);
 
-    const held = { "version-1": versionOneLoadsOf(inputs) };
-    const record = {
-        id: source,
-        label: "Version 1 data",
-        kind: "derived",
-        origin: { copy: copyId },
-        mapping,
-        settings: { duplicateIds: "first", unmatched: "add" },
-        ...(Object.keys(held["version-1"]).length === 0 ? {} : { metadata: held }),
-        copy,
-        columns: { nodes: nodeTable.columns, ...(edgeRows.length === 0 ? {} : { edges: edgeTable.columns }) },
-    };
+    const operations = readerAdds({ nodeRows, edgeRows, held, nodeRef, refs, ends: mapping.edges });
+    const records = keys.map((key) => {
+        const id = idOf.get(key) as string;
+        const nodes = tableOf(nodeRows.filter((_, at) => held.nodes[at] === id));
+        const edges = tableOf(edgeRows.filter((_, at) => held.edges[at] === id));
+        const hasEdges = Object.keys(edges.table).length > 0;
+        const copy = { nodes: nodes.table, ...(hasEdges ? { edges: edges.table } : {}) };
+        // Provenance read from the rows (the sources member read them) names the rows' positions,
+        // which a changed reference moved already; the data member's names the file's.
+        const restores = restoresOf(
+            key,
+            loadsRead,
+            issueFacts,
+            loadsRead.read.graph === undefined ? edgeAt : (position) => byPosition.get(position),
+        );
+        const { load } = restores;
+        const copySeed = `copy\u0000${key}\u0000${canonicalJson(copy)}`;
+        return {
+            id,
+            label: isObject(load) && typeof load.name === "string" && load.name !== "" ? load.name : key,
+            kind: "derived",
+            origin: { copy: ulidOf(copySeed) },
+            mapping,
+            settings: { duplicateIds: "first", unmatched: "add" },
+            metadata: { [VERSION_1]: restores },
+            copy,
+            columns: { nodes: nodes.columns, ...(hasEdges ? { edges: edges.columns } : {}) },
+        };
+    });
+    const seed = canonicalJson({ records: records.map((record) => record.copy), operations });
+    const readerCopy = ulidOf(`reader\u0000${seed}`);
+    const build = ulidOf(`build\u0000${seed}`);
+    const dataId = `data_v1_${sha256HexSync(seed).slice(0, 32)}`;
     const reader = {
-        id: "reader",
+        id: READER,
         kind: "reader",
         origin: { copy: readerCopy },
-        copy: { operations: [] },
+        copy: { operations },
     };
-    const conversions = conversionsOf(session);
-    const issues = issuesOf(inputs, nodeRef);
+    const conversions = conversionsOf(session, inputs.problems);
+    const issuesSection = issuesOf(inputs, nodeRef, (key) => idOf.get(key));
+    const dataSettings = dataSettingsOf(session);
     const section: JsonObject = {
         $schema: "https://graphty.app/schema/documents/graphty-data/v2.json",
         kind: "graphty-data",
@@ -692,16 +1138,18 @@ export function migrateData(inputs: DataInputs): MigratedData {
         generator: inputs.generator,
         build,
         directed,
-        sources: [reader, record],
+        sources: [reader, ...records],
         types,
         ...(conversions.length === 0 ? {} : { conversions }),
-        ...(issues === undefined ? {} : { issues }),
-        joins: [{ op: "join.add", source }],
+        ...(issuesSection === undefined ? {} : { issues: issuesSection }),
+        joins: records.map((record) => ({ op: "join.add", source: record.id })),
+        ...(dataSettings === undefined ? {} : { [DATA_SETTINGS]: dataSettings }),
+        [VERSION_1_SOURCES]: version1SourcesOf(inputs, loadsRead),
         graph: mergedGraph({
             nodes: nodeRows,
             edges: edgeRows,
-            space,
-            source,
+            space: V1_SPACE,
+            holders: held,
             rowTypes,
             edgeKeys,
             directed,
@@ -711,19 +1159,28 @@ export function migrateData(inputs: DataInputs): MigratedData {
     return {
         section,
         dataId,
-        source,
-        binding: { build, sources: { reader: readerCopy, [source]: copyId } },
+        binding: {
+            build,
+            sources: {
+                [READER]: readerCopy,
+                ...Object.fromEntries(records.map((record) => [record.id, record.origin.copy])),
+            },
+        },
         nodeRef,
-        edgeAt: (position) => byPosition.get(position),
+        edgeAt,
         edgeBetween,
+        // A session edge id is the edge's counter, never the link's own id: an open numbers every
+        // link in order from 0, those with an id of their own too, so the id names a position.
+        edgeOfId: (id) => {
+            const text = keyText(id);
+            return text !== undefined && /^(?:0|[1-9]\d*)$/u.test(text) ? edgeAt(Number(text)) : undefined;
+        },
         directed,
-        carried: new Set(
-            [
-                ["edgeIdPath", edgeId],
-                ["edgeWeightPath", mapping.edges.weight],
-                ["timePath", mapping.nodes.time ?? mapping.edges.time],
-            ].flatMap(([name, column]) => (column === undefined ? [] : [String(name)])),
-        ),
+        // The known fields written as the edge-id column or a role, each by its own name.
+        carried: new Set([
+            ...(edgeId === undefined ? [] : ["edgeIdPath"]),
+            ...ROLE_FIELDS.filter(({ table, role }) => mapping[table][role] !== undefined).map(({ field }) => field),
+        ]),
         lookPaths,
     };
 }
@@ -760,8 +1217,42 @@ function carryLooks(
     }
 
     for (const pointer of looks.leftOut) {
-        problems.push({ code: "W_MEMBER_LEFT_OUT", params: { kind: "graphty-session", pointer } });
+        // Reported as a version 1 open reports it: a part of the graph that did not come back.
+        problems.push({ code: "W_MEMBER_LEFT_OUT", params: { slice: "graph", pointer } });
     }
 
     return looks.paths;
+}
+
+/**
+ * What a migrated version 1 file's sources member held, as a version 1 open hands it to the session
+ * once the graph is in: each network load's record, each load's facts, the loads still waiting,
+ * and the member as the file held it when it was skipped.
+ * @param document - The migrated file.
+ * @returns What the member held, or undefined when the file held none (or no migration wrote it).
+ */
+export function version1SourcesRead(document: JsonObject): SourcesRead | undefined {
+    const sections = isObject(document.sections) ? document.sections : {};
+    const data = isObject(sections.data) ? sections.data : {};
+    const own = data[VERSION_1_SOURCES];
+    if (!isObject(own) || own.member !== true) {
+        return undefined;
+    }
+
+    const loads = objectsOf(data.sources).flatMap((source) => {
+        const restores = isObject(source.metadata) ? source.metadata[VERSION_1] : undefined;
+        return isObject(restores) && typeof restores.key === "string" ? [restores] : [];
+    });
+    const key = (load: JsonObject): string => String(load.key);
+    return {
+        problems: [],
+        records: loads.flatMap((load) => (isObject(load.record) ? [load.record as unknown as SourceLoadRecord] : [])),
+        facts: new Map(
+            loads.flatMap((load) =>
+                isObject(load.facts) ? [[key(load), load.facts as unknown as LoadFacts] as const] : [],
+            ),
+        ),
+        waiting: loads.filter((load) => load.waiting === true).map((load) => key(load)),
+        ...(isObject(own.skipped) ? { skipped: own.skipped } : {}),
+    };
 }

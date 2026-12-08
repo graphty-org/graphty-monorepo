@@ -15,13 +15,16 @@
  *     --workers <n>        scenarios at once, each in its own browser context (default 3)
  *     --out <dir>          where a failed scenario's screenshot goes (default tmp/selection-workspace-uat)
  *     --list               print the matrix and run nothing
+ *     --features <a,b>     open the app with these experiments on (?features=...), e.g.
+ *                          file-styles
+ *     --report <file>      also write every scenario's result as JSON (compare-reports.mjs diffs two)
  *
  * What a selection should hold is worked out here from the graph and the runs' results, not read from
  * the editor: each step's own set, then the verbs folded in order (Add is a union, Keep an intersection,
  * Except a difference), then the cards unioned. Exit 0 when every scenario passed, 1 when one failed.
  * See README.md beside this file.
  */
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
@@ -40,6 +43,8 @@ const { values: args } = parseArgs({
         out: { type: "string", default: "tmp/selection-workspace-uat" },
         list: { type: "boolean", default: false },
         browser: { type: "string", default: "all" },
+        features: { type: "string", default: "" },
+        report: { type: "string" },
     },
 });
 
@@ -49,6 +54,9 @@ const fail = (message) => {
     throw new Error(message);
 };
 const sample = (set, n = 6) => [...set].slice(0, n).join(",");
+// The box a reader types an option into: a ranged option's label also names its group and its
+// slider, and typing there changes nothing.
+const optionBox = (scope, label) => scope.getByLabel(label, { exact: true }).and(scope.page().locator("input"));
 
 // Runs in the page: the session of the page's one element.
 const inPage = (page, fn, arg) => page.evaluate(fn, arg);
@@ -84,8 +92,13 @@ class Visit {
     async open(url = args.url) {
         // Paper citations is a timed sample, offered only with the timeline experiment on.
         const page = new URL(url);
+        const features = [page.searchParams.get("features"), args.features];
         if (this.dataset === "papers") {
-            page.searchParams.set("features", `${page.searchParams.get("features") ?? ""},timeline`);
+            features.push("timeline");
+        }
+        const on = features.filter(Boolean).join(",");
+        if (on !== "") {
+            page.searchParams.set("features", on);
         }
         await this.page.goto(page.href);
         await this.page.getByRole("button", { name: `Open the ${SAMPLES[this.dataset]} sample` }).click();
@@ -94,9 +107,18 @@ class Visit {
             () => document.querySelector("graphty-element")?.session?.data.nodes().length > 0,
         );
         const graph = await inPage(this.page, () => {
-            const s = document.querySelector("graphty-element").session;
-            return { nodes: s.data.nodes().map((r) => ({ ...r })), edges: s.data.edges().map((r) => ({ ...r })) };
+            const el = document.querySelector("graphty-element");
+            const s = el.session;
+            return {
+                renderPath: el.renderPath,
+                nodes: s.data.nodes().map((r) => ({ ...r })),
+                edges: s.data.edges().map((r) => ({ ...r })),
+            };
         });
+        // The app draws every graph with the batched render path.
+        if (graph.renderPath !== "batched") {
+            throw new Error(`the app drew with the ${graph.renderPath} render path, not batched`);
+        }
         this.nodes = graph.nodes;
         this.edges = graph.edges;
         this.all = new Set((this.side === "node" ? graph.nodes : graph.edges).map((r) => String(r.id)));
@@ -216,8 +238,9 @@ class Visit {
     // Flips a card's All / No start.
     async flipStart(at) {
         await this.unfold(at);
-        await this.card(at).locator(".sel-card-start").click();
-        this.cards[at].start = this.cards[at].start === "all" ? "none" : "all";
+        const next = this.cards[at].start === "all" ? "none" : "all";
+        await this.card(at).locator(`.sel-card-start label[for$="-${next}"]`).click();
+        this.cards[at].start = next;
     }
 
     // Gives a card its first step, or a new card to hold it.
@@ -242,8 +265,13 @@ class Visit {
 
     async addStep(at, verb, kind, params = {}) {
         await this.unfold(at);
-        await this.card(at).locator(`[data-verb="${verb}"]`).click();
+        // One "+ Condition" opens the picker; the new step's verb is its own grouped buttons.
+        await this.card(at).locator(".sel-card-actions [data-add]").click();
         await this.pickFirst(at, kind.label(this));
+        const index = this.cards[at].steps.length;
+        if (verb !== "keep") {
+            await this.step(at, index).locator(`.sel-step-verb [data-verb="${verb}"]`).click();
+        }
         return this.fillStep(at, kind, verb, params);
     }
 
@@ -569,7 +597,7 @@ class Visit {
     // Opens a card step's settings and sets one option.
     async setting(step, label, value) {
         await step.getByRole("button", { name: /^Settings for / }).click();
-        const box = this.page.locator("[data-portal]").getByLabel(label, { exact: true }).first();
+        const box = optionBox(this.page.locator("[data-portal]"), label).first();
         await this.type(box, value);
         await this.closeSettings();
     }
@@ -1048,6 +1076,31 @@ const visit = async (page, dataset, entry) => {
     return v;
 };
 
+// Safari ends a background tab and loads it again with its session storage emptied (issue #9655):
+// a real reload, in a new page, of the workspace left open with a step picked and not Done. The
+// workspace comes back on that step, and nothing was written: a filter card's pick is still a draft.
+const reloadKeeps = (entry) => async (page) => {
+    const v = await visit(page, "karate", entry);
+    await v.pickFirst(0, "Degree");
+    const step = v.card(0).locator(".sel-card-step[data-row]", { hasText: "Degree" });
+    await step.waitFor();
+    await page.waitForFunction(() => {
+        const status = document.querySelector("graphty-element:not([data-start-page])")?.autosaver?.status;
+        return status?.state === "saved" && status.entry !== null;
+    });
+    const held = await v.held();
+    await inPage(page, () => {
+        sessionStorage.clear();
+    });
+    await page.reload();
+    await v.ws.waitFor();
+    await step.waitFor();
+    const after = await v.held();
+    if (JSON.stringify(after) !== JSON.stringify(held)) {
+        fail(`the reload wrote the unfinished edit: ${JSON.stringify(held)} became ${JSON.stringify(after)}`);
+    }
+};
+
 // A slider dragged past both ends reaches them exactly; the last node can be picked alone.
 const sliderEnds = (dataset, entry, kind, algorithm) => async (page) => {
     const v = await visit(page, dataset, entry);
@@ -1333,21 +1386,10 @@ const cardKeys = async (page) => {
     const v = await visit(page, "karate", "style-nodes");
     await v.firstStep(KINDS.reference);
     await v.addCard(KINDS.touching);
-    await v
-        .card(0)
-        .getByRole("button", { name: /^More for / })
-        .click();
     // The app names Cmd and listens for it wherever the browser says it is on Apple's systems, as
     // Playwright's WebKit does on Linux too; Playwright's ControlOrMeta follows the host instead.
     const mac = await inPage(v.page, () => /Mac|iPhone|iPad/.test(navigator.userAgent));
-    const [said, mod] = mac ? ["Cmd", "Meta"] : ["Ctrl", "Control"];
-    for (const key of ["F2", `${said}+D`, `${said}+]`, `${said}+[`, "Del"]) {
-        const shown = await v.page.getByRole("menu").innerText();
-        if (!shown.includes(key)) {
-            fail(`the card's menu shows no ${key}: ${shown.replaceAll("\n", " ")}`);
-        }
-    }
-    await v.page.keyboard.press("Escape");
+    const mod = mac ? "Meta" : "Control";
     const grip = (at) => v.card(at).locator(".cm-card-grip");
     await grip(1).focus();
     await v.page.keyboard.press(`${mod}+]`);
@@ -1370,6 +1412,30 @@ const cardKeys = async (page) => {
     await v.page.keyboard.press("Delete");
     await v.ws.locator(".cm-card-list > .cm-list-card").nth(2).waitFor({ state: "detached" });
     await v.check("after the keys");
+    // The menu comes last: closing it hands focus back to its button late (Mantine's 10 ms timer, and
+    // its focus trap's own), and a grip focused before that runs loses its key to the button (#11678).
+    // Opened from the keyboard, as WebKit does not focus a clicked button.
+    await v
+        .card(0)
+        .getByRole("button", { name: /^More for / })
+        .focus();
+    await v.page.keyboard.press("Enter");
+    await v.page.getByRole("menu").waitFor();
+    // A menu draws no key (owner, #10394); each item names its key to a screen reader (aria-keyshortcuts)
+    // and in its tooltip.
+    const named = await v.page
+        .getByRole("menu")
+        .getByRole("menuitem")
+        .evaluateAll((items) => items.map((item) => item.getAttribute("aria-keyshortcuts")));
+    for (const key of ["F2", `${mod}+D`, `${mod}+]`, `${mod}+[`, "Delete"]) {
+        if (!named.includes(key)) {
+            fail(`no item of the card's menu names ${key} to a screen reader: ${named.join(", ")}`);
+        }
+    }
+    // Escape closes the menu even when it comes before the menu's focus trap has moved focus into it,
+    // as it can in WebKit on a busy page.
+    await v.page.keyboard.press("Escape");
+    await v.page.getByRole("menu").waitFor({ state: "detached" });
 };
 
 // A click on the Export dialog's backdrop with its settings open closes only the settings.
@@ -1384,6 +1450,12 @@ const exportBackdrop = async (page) => {
     await dialog.getByRole("combobox", { name: "Format" }).click();
     await page.getByRole("option", { name: /CSV/ }).first().click();
     await dialog.getByRole("button", { name: /^Format settings/ }).click();
+    // CSV's settings come in groups: "..." lists them, and a group opens its own pop-over.
+    await page
+        .getByRole("menu", { name: /^Format settings/ })
+        .getByRole("menuitem")
+        .first()
+        .click();
     const panel = page.locator("[data-popout-id]");
     await panel.first().waitFor();
     await page.mouse.click(8, 450);
@@ -1405,7 +1477,13 @@ const analyzeList = async (page) => {
     await page.getByRole("button", { name: "Settings for Leiden" }).click();
     const panel = page.locator('[data-settings="leiden"]');
     await panel.waitFor();
-    await v.type(panel.getByLabel("Seed", { exact: true }), "7");
+    // Seed is not a key option, so it sits behind the pop-over's "..." (More settings).
+    await page
+        .locator("[data-popout-id]")
+        .filter({ has: panel })
+        .getByRole("button", { name: "More settings", exact: true })
+        .click();
+    await v.type(page.locator('[data-settings-more="leiden"]').getByLabel("Seed", { exact: true }), "7");
     await page.getByRole("button", { name: "Run Leiden" }).click();
     // Waits for the run to end however it ends, so a run that fails says why instead of waiting forever.
     const ended = await page.waitForFunction(() => {
@@ -1486,7 +1564,7 @@ const escapeLevels = async (page) => {
     await step.getByRole("button", { name: /^Settings for / }).click();
     const panel = v.page.locator("[data-portal] [data-testid=panel-field]").first();
     await panel.waitFor();
-    await v.page.locator("[data-portal]").getByLabel("Resolution").first().click();
+    await optionBox(v.page.locator("[data-portal]"), "Resolution").first().click();
     await v.page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
     if (!(await v.ws.isVisible())) {
@@ -1574,8 +1652,8 @@ const degreeColumn = async (page) => {
         fail(`the table has no Degree column: ${table.slice(0, 120)}`);
     }
     await v.addCard(KINDS.louvain, { pick: [] });
-    if ((await v.card(1).locator("[data-verb]").count()) !== 0) {
-        fail("Add, Keep and Except show on a card with nothing ticked");
+    if ((await v.card(1).locator(".sel-card-actions [data-add]").count()) !== 0) {
+        fail("Condition shows on a card with nothing ticked");
     }
     await v.leave("cancel");
 };
@@ -1714,7 +1792,7 @@ const analyzePopover = async (page) => {
     if (!inPopover) {
         fail("Louvain's settings are drawn in the list, not in the settings popover");
     }
-    await v.type(panel.getByLabel("Resolution", { exact: true }), "1.3");
+    await v.type(optionBox(panel, "Resolution"), "1.3");
     await panel.click({ position: { x: 4, y: 4 } });
     const analyze = page.getByRole("dialog", { name: "Analyze" }).or(page.locator('[aria-label="Analyze"]'));
     if (!(await analyze.first().isVisible())) {
@@ -1831,6 +1909,8 @@ const groupSwatches = async (page) => {
 };
 
 const SCENARIOS = [
+    ["reload: Safari ends the tab, a style layer's workspace open", reloadKeeps("style-nodes")],
+    ["reload: Safari ends the tab, a new Data filter not yet Done", reloadKeeps("filter-nodes")],
     [
         "slider: Betweenness, Karate Club, both exact ends",
         sliderEnds("karate", "style-nodes", "Betweenness", "betweenness"),
@@ -1896,7 +1976,7 @@ const SCENARIOS = [
     ["drag: by the grip, up then down", dragBothWays],
     ["fold: adding a card folds the others and keeps ticks", addFolds],
     ["table: a Degree column, and no actions before a test", degreeColumn],
-    ["cancel: a cancelled visit leaves nothing, the next one works", cancelThenDone],
+    ["cancel: a canceled visit leaves nothing, the next one works", cancelThenDone],
     ["columns: category and number, Add", dataColumns("add")],
     ["columns: category and number, Keep", dataColumns("keep")],
     ["columns: category and number, Except", dataColumns("except")],
@@ -1984,8 +2064,14 @@ if (args.url === undefined) {
 
 // WebKit is here because a slider defect only Safari showed passed every Chromium run (#8309).
 const ENGINES = {
-    chromium: () => chromium.launch({ args: ["--ignore-certificate-errors", "--use-gl=angle"] }),
-    webkit: () => webkit.launch(),
+    // The run handles the stop signals itself (above), so the browser stays up for the screenshots.
+    chromium: () =>
+        chromium.launch({
+            args: ["--ignore-certificate-errors", "--use-gl=angle"],
+            handleSIGINT: false,
+            handleSIGTERM: false,
+        }),
+    webkit: () => webkit.launch({ handleSIGINT: false, handleSIGTERM: false }),
 };
 const engines = args.browser === "all" ? Object.keys(ENGINES) : [args.browser];
 if (!engines.every((name) => name in ENGINES)) {
@@ -1999,6 +2085,30 @@ const chosen = scenarios.filter(
 );
 mkdirSync(args.out, { recursive: true });
 const results = [];
+
+// The scenarios on screen now. A wait that never ends runs past the CI step's own limit (ci.yml's
+// timeout-minutes on this step, below the job's), where reaching the job's limit cancels the job and
+// GitHub keeps no log (#11678). The step's limit stops this run with a signal instead: each running
+// scenario keeps its screenshot, then its context closes, so the call it was waiting in fails and the
+// scenario reports FAIL with that call's line like any other failure.
+const running = new Map();
+const shotOf = (engine, scenario) => join(args.out, `${engine}-${scenario.id}.png`);
+let stopping = false;
+const stopped = async (signal) => {
+    if (stopping) {
+        return;
+    }
+    stopping = true;
+    console.log(`\nstopped by ${signal} with ${String(running.size)} scenario(s) still running`);
+    // GitHub follows SIGINT with SIGTERM and then SIGKILL within seconds: everything at once.
+    const left = [...running.values()];
+    await Promise.all(left.map((each) => each.page.screenshot({ path: each.shot }).catch(() => undefined)));
+    await Promise.all(left.map((each) => each.context.close().catch(() => undefined)));
+    await Promise.all(left.map((each) => each.finished));
+    process.exit(1);
+};
+process.on("SIGINT", stopped);
+process.on("SIGTERM", stopped);
 
 async function runOne(browser, engine, scenario) {
     // A matrix row runs as a reader who prefers less motion, so the graph is drawn once its layout
@@ -2016,21 +2126,31 @@ async function runOne(browser, engine, scenario) {
     page.setDefaultTimeout(WAIT_GUARD_MS);
     const began = Date.now();
     const result = { id: scenario.id, engine, words: scenario.words, status: "pass", message: "" };
+    let reported;
+    const finished = new Promise((resolve) => {
+        reported = resolve;
+    });
+    running.set(scenario, { context, page, shot: shotOf(engine, scenario), finished });
     try {
         await scenario.run(page);
     } catch (error) {
         result.status = "FAIL";
         const where = /selection-workspace-uat\.mjs:(\d+)/.exec(String(error.stack).split("\n").slice(1).join("\n"));
-        result.message = `${String(error.message).split("\n").slice(0, 2).join(" ").slice(0, 400)} (line ${where?.[1] ?? "?"})`;
-        result.shot = join(args.out, `${engine}-${scenario.id}.png`);
-        await page.screenshot({ path: result.shot }).catch(() => undefined);
+        const why = stopping ? "stopped while waiting: " : "";
+        result.message = `${why}${String(error.message).split("\n").slice(0, 2).join(" ").slice(0, 400)} (line ${where?.[1] ?? "?"})`;
+        result.shot = shotOf(engine, scenario);
+        if (!stopping) {
+            await page.screenshot({ path: result.shot }).catch(() => undefined);
+        }
     }
+    running.delete(scenario);
     result.seconds = Math.round((Date.now() - began) / 1000);
     results.push(result);
     console.log(`${result.status}  ${engine}  ${result.id}  ${String(result.seconds).padStart(3)}s  ${result.words}`);
     if (result.message !== "") {
         console.log(`      ${result.message}`);
     }
+    reported();
     await context.close();
 }
 
@@ -2048,6 +2168,9 @@ for (const engine of engines) {
 }
 
 const failed = results.filter((each) => each.status === "FAIL");
+if (args.report !== undefined) {
+    writeFileSync(args.report, JSON.stringify({ features: args.features, results }, null, 1) + "\n");
+}
 console.log(`\n${"browser".padEnd(10)}${"id".padEnd(6)}${"result".padEnd(8)}${"secs".padEnd(6)}scenario`);
 for (const each of [...results].sort((a, b) => a.engine.localeCompare(b.engine) || a.id.localeCompare(b.id))) {
     console.log(

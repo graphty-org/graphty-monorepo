@@ -22,7 +22,7 @@
 
 import type { EdgeId } from "../catalog/types";
 import type { Node, NodeIdType } from "../Node";
-import type { SelectionCause, SelectionOwner } from "../session/selection";
+import type { SelectionCause, SelectionOwner, SelectionVia } from "../session/selection";
 import type { HoverDrawn } from "../session/types";
 import type { DataManager } from "./DataManager";
 import type { EventManager } from "./EventManager";
@@ -165,6 +165,15 @@ export class SelectionManager implements Manager {
     }
 
     /**
+     * The selected nodes' ids, in selection order, building no `Node`.
+     * @returns The ids, or null while no session selection is bound (then {@link getSelectedNodes} is the selection).
+     * @internal
+     */
+    getSelectedNodeIds(): readonly NodeIdType[] | null {
+        return this.selection?.nodes ?? null;
+    }
+
+    /**
      * The selected nodes that are drawn, in selection order.
      * @returns The nodes.
      */
@@ -180,10 +189,29 @@ export class SelectionManager implements Manager {
 
     /**
      * Add a node to the selection, or take it out if it is in: what a shift-click on it means.
+     * Only that node's membership changes; selected edges and other nodes stay selected.
      * @param node - The node.
      */
     toggle(node: Node): void {
         const previousNode = this.getSelectedNode();
+        const { selection } = this;
+        if (selection !== null) {
+            // A node-only toggle on the session's sets. A replace built from the selected nodes
+            // would drop every selected edge (issue #10020).
+            selection.applyNow({ nodes: [node.id] }, "toggle", "user");
+            // Past the selection cap the masks may refuse the node, so ring it only if they took it.
+            const on = selection.has(node.id);
+            if (on) {
+                this.selectedNodes.set(node.id, node);
+            } else {
+                this.selectedNodes.delete(node.id);
+            }
+
+            node.setSelected(on);
+            this.eventManager.emitSelectionChanged(previousNode, this.getSelectedNode());
+            return;
+        }
+
         const selected = this.getSelectedNodes();
         const others = selected.filter((other) => other.id !== node.id);
         const nodes = others.length < selected.length ? others : [...others, node];
@@ -241,6 +269,21 @@ export class SelectionManager implements Manager {
         this.selectedNodes.set(node.id, node);
         node.setSelected(true);
         this.selection?.applyNow({ nodes: [node.id] }, "add", "user");
+    }
+
+    /**
+     * Run `fn` as the handling of one canvas input, so the selection changes it makes as the
+     * reader's carry `via` (see `SelectionOwner.byInput`).
+     * @param via - How the input was made.
+     * @param fn - The input's handling.
+     * @internal
+     */
+    byInput(via: SelectionVia, fn: () => void): void {
+        if (this.selection === null) {
+            fn();
+        } else {
+            this.selection.byInput(via, fn);
+        }
     }
 
     /**

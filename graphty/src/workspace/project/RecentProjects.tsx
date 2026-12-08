@@ -11,19 +11,14 @@ import { type RecentProject, useRecentProjects } from "./recent";
 import { sizeWords, whenWords } from "./words";
 
 /**
- * A Recent projects row's menu: Open, and Remove from this browser (a browser-kept project) or
- * Remove from list (a remembered file).
+ * A Recent projects row's menu: Remove from this browser (a browser-kept project) or Remove from
+ * list (a remembered file). Opening is the row's own click, so it is not here too.
  * @param props - Component props
  * @param props.entry - The entry
- * @param props.onOpen - Opens it, as a tap on the row does
  * @param props.onRemove - Removes it; a browser-kept project asks first
  * @returns The menu
  */
-function RowMenu({
-    entry,
-    onOpen,
-    onRemove,
-}: Readonly<{ entry: RecentProject; onOpen: () => void; onRemove: () => void }>): React.JSX.Element {
+function RowMenu({ entry, onRemove }: Readonly<{ entry: RecentProject; onRemove: () => void }>): React.JSX.Element {
     return (
         <Menu position="bottom-end" withinPortal>
             <Menu.Target>
@@ -32,7 +27,6 @@ function RowMenu({
                 </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
-                <Menu.Item onClick={onOpen}>Open</Menu.Item>
                 <Menu.Item onClick={onRemove}>
                     {entry.stored === true ? "Remove from this browser" : "Remove from list"}
                 </Menu.Item>
@@ -88,6 +82,7 @@ function RemoveDialog({
  * @returns true when the browser has not promised to keep them.
  */
 function useMayBeCleared(asking: boolean): boolean {
+    // on reload: fresh: read: whether the browser may clear kept projects is asked again at start
     const [mayBeCleared, setMayBeCleared] = useState(false);
     useEffect(() => {
         if (!asking) {
@@ -153,7 +148,9 @@ export function RecentProjects({
         removed.current = true;
         void removeRecent(entry);
     };
+    // on reload: fresh: notice: a file found missing is found missing again on the next open, which offers to locate it
     const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
+    // on reload: fresh: request: the Remove question ends unanswered, so the project stays listed and Remove asks again
     const [removing, setRemoving] = useState<RecentProject | null>(null);
     const mayBeCleared = useMayBeCleared(entries.some((entry) => entry.stored === true));
     if (entries.length === 0) {
@@ -172,7 +169,7 @@ export function RecentProjects({
                 : openRecent(workspace, entry);
         void go.then((outcome) => {
             const now = new Set(missing);
-            if (outcome === "missing" || (outcome === "cancelled" && wasMissing)) {
+            if (outcome === "missing" || (outcome === "canceled" && wasMissing)) {
                 now.add(entry.id);
             } else {
                 now.delete(entry.id);
@@ -197,9 +194,6 @@ export function RecentProjects({
                         menu: (
                             <RowMenu
                                 entry={entry}
-                                onOpen={() => {
-                                    open(entry);
-                                }}
                                 onRemove={() => {
                                     if (entry.stored === true) {
                                         setRemoving(entry);

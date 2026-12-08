@@ -1,7 +1,8 @@
 import { ModalFooter } from "@graphty/compact-mantine";
-import { Badge, Button, Group, Text } from "@mantine/core";
+import { Button, Group, Text } from "@mantine/core";
 import React, { useState } from "react";
 
+import { count } from "../../lib/analytics";
 import { askAssetChoices } from "../project/actions";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { fileName, saveBlob, slug } from "./choices";
@@ -41,6 +42,7 @@ interface Contents {
 export function DocumentOutput({ kind, onCancel, onDone }: Readonly<DocumentOutputProps>): React.JSX.Element {
     const { element, session, store } = useWorkspace();
     const project = useWorkspaceState((state) => state.project?.name ?? "untitled");
+    // on reload: fresh: read: read from graphty-element's session again as the output opens
     const [contents] = useState((): Contents | null => {
         if (session === null) {
             return null;
@@ -82,9 +84,16 @@ export function DocumentOutput({ kind, onCancel, onDone }: Readonly<DocumentOutp
             if (assets === null) {
                 return;
             }
-            await element?.downloadProject({ fileName: name, ...(Object.keys(assets).length === 0 ? {} : { assets }) });
+            if (element !== null) {
+                await element.downloadProject({
+                    fileName: name,
+                    ...(Object.keys(assets).length === 0 ? {} : { assets }),
+                });
+                count("export_done", { kind, destination: "download" });
+            }
         } else if (contents?.text !== undefined) {
             saveBlob(new Blob([contents.text], { type: "application/json" }), name);
+            count("export_done", { kind, destination: "download" });
         }
         onDone(`Exported ${name}`, name);
     };
@@ -95,11 +104,12 @@ export function DocumentOutput({ kind, onCancel, onDone }: Readonly<DocumentOutp
                 <Text fw={550} size="md" role="heading" aria-level={3}>
                     {TITLES[kind]}
                 </Text>
-                <Group gap={6}>
+                <Group gap={12}>
                     {contents?.rows.map((row) => (
-                        <Badge key={row.label} size="sm" variant="light" color={row.warn === true ? "orange" : "gray"}>
+                        // Plain counts, never text pills (owner, 2026-11-07).
+                        <Text key={row.label} size="xs" c={row.warn === true ? "orange" : "dimmed"} span>
                             {`${row.label} ${String(row.value)}`}
-                        </Badge>
+                        </Text>
                     ))}
                 </Group>
                 {contents?.text === undefined ? null : (

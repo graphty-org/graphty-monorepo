@@ -4,9 +4,8 @@
  * In 1.x a consumer restyled the selection: `SelectionManager` published
  * `getSelectionStyleLayer` and `setSelectionStyleLayer`, and a host that wanted its own
  * highlight color handed one over. 2.0 draws a gold halo from three constants at the top of
- * `src/Node.ts` and keeps it deliberately OUT of the style stack, so it cannot be reached by
- * adding a layer either -- the element's own layers answer `E_PROTECTED`. Between those two
- * decisions the capability disappeared: there was no door at all.
+ * `src/Node.ts` and keeps it deliberately OUT of the style stack. Between those two decisions
+ * the capability disappeared: there was no door at all.
  *
  * The halo belongs outside the layer stack; a selection is not a property of the data and a
  * layer that painted it would be reordered, persisted and lost at a dataset boundary along with
@@ -26,8 +25,8 @@ const NODES = [{ id: "alpha" }, { id: "omega" }];
 /** The one edge between them. */
 const EDGES = [{ src: "alpha", dst: "omega" }];
 
-/** The default halo: the selected edge's blue, solid, 3:1 or better on light and dark canvases (#811). */
-const DEFAULT_HALO = "#0077BB";
+/** The default halo: a dark gold, solid, 3:1 or better on light and dark canvases (#811). */
+const DEFAULT_HALO = "#A67C00";
 
 describe("what a selected node looks like", () => {
     let container: HTMLElement;
@@ -119,7 +118,7 @@ describe("what a selected node looks like", () => {
         }
     }
 
-    it("is solid blue when nobody has said otherwise", async () => {
+    it("is solid gold when nobody has said otherwise", async () => {
         await graph.select({ nodes: ["alpha"] });
         await frames();
 

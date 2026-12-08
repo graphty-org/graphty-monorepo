@@ -145,6 +145,30 @@ export function deferLabelRelease(resources: LabelResources): boolean {
     return true;
 }
 
+/** Each scene's textures let go by labels the label atlas draws, released together; see {@link parkTexture}. */
+const parkedTextures = new Map<Scene, DynamicTexture[]>();
+
+/**
+ * Release a label's texture that the label atlas holds a copy of, together with every other let go in the same task:
+ * a texture's own dispose searches the scene's and the engine's texture lists, so 100,000 labels letting go one at a
+ * time searched lists 100,000 long each (issue #11648).
+ * @param scene - The label's scene.
+ * @param texture - The texture.
+ */
+export function parkTexture(scene: Scene, texture: DynamicTexture): void {
+    let queue = parkedTextures.get(scene);
+    if (queue === undefined) {
+        queue = [];
+        parkedTextures.set(scene, queue);
+        queueMicrotask(() => {
+            const textures = parkedTextures.get(scene) ?? [];
+            parkedTextures.delete(scene);
+            releaseTogether(textures.map((owned) => ({ mesh: null, material: null, texture: owned })));
+        });
+    }
+    queue.push(texture);
+}
+
 /**
  * Run some work that disposes many labels -- a repaint that takes a label off every node, or
  * rebuilds every labeled node -- and release everything those labels owned once it ends, in one
@@ -191,6 +215,8 @@ function releaseTogether(batch: readonly LabelResources[]): void {
 
         if (texture !== null) {
             textures.add(texture);
+            // A label the label atlas draws has no material, and its plane may be gone with its node's mesh.
+            scene ??= texture.getScene() ?? undefined;
         }
     }
 

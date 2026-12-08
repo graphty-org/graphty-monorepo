@@ -198,6 +198,7 @@ const WORDS: Readonly<Record<HistoryCode, (params: Params, session: GraphSession
     "data.declare": (p) => `changing the column ${text(p, "column", "")}`.trimEnd(),
     "data.set-source": () => "renaming the source",
     "data.import-source": (p) => `importing ${text(p, "name", "data from a network source")}`,
+    "data.steps-set": (p) => (p.kind === "add" ? `adding ${text(p, "name", "a source")}` : "changing the sources"),
     "data.source-expand": (p) => `expanding ${counted(p, "node", "nodes")} from a network source`,
     "data.collapse": (p) => `collapsing ${text(p, "node", "a node")}`,
     "groups.collapse": (p) => `collapsing group ${String(p.group)}`,
@@ -240,7 +241,10 @@ const WORDS: Readonly<Record<HistoryCode, (params: Params, session: GraphSession
     "style.lock-row": (p) => `${p.locked === true ? "locking" : "unlocking"} ${text(p, "row", "a layer")}`,
     "style.hide-row": (p) => `${p.hidden === true ? "hiding" : "showing"} ${text(p, "row", "a layer")}`,
     "style.delete-row": (p) => `deleting ${text(p, "row", "a layer")}`,
+    "style.duplicate-row": (p) => `duplicating ${text(p, "row", "a layer")}`,
     "style.add-default-rows": () => "adding the default rows",
+    "style.save-palette": (p) => `saving the palette ${text(p, "palette", "")}`.trimEnd(),
+    "style.remove-palette": (p) => `removing the palette ${text(p, "palette", "")}`.trimEnd(),
     "shader.add": (p, s) => `adding ${shaderName(s, p.id)}`,
     "shader.replace": (p, s) => `changing ${shaderName(s, p.id)}`,
     "shader.remove": (p, s) => `removing ${shaderName(s, p.id)}`,
@@ -283,6 +287,7 @@ const WORDS: Readonly<Record<HistoryCode, (params: Params, session: GraphSession
     "view.move": (p) => `moving ${one(p, "name", "camera")}`,
     "view.key": (p) => keyWords(p),
     "view.starting": () => "adding the starting cameras",
+    "view.open": (p) => `opening ${one(p, "name", "camera")}`,
     "tour.save": (p) => `saving ${named(p, "tour")}`,
     "tour.remove": (p) => `deleting ${named(p, "tour")}`,
     "tour.rename": (p) => `renaming ${one(p, "from", "tour")} to ${text(p, "to", "a new name")}`,
@@ -444,5 +449,7 @@ export function historyNotice(session: GraphSession, undo: boolean, store: Works
 export async function undoOrRedo(session: GraphSession, undo: boolean, store: WorkspaceStore): Promise<string | null> {
     const say = historyNotice(session, undo, store);
     await (undo ? session.undo() : session.redo());
+    // Said once the step is on the screen, so the words' re-render never holds back that frame.
+    await session.afterFrame();
     return say();
 }

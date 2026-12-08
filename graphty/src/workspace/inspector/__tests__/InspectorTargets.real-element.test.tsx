@@ -14,6 +14,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { emptyPoint } from "../../../test/empty-point";
 import { act, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -49,7 +50,7 @@ async function openRings(): Promise<{ session: GraphSession; store: WorkspaceSto
     // The starting rows the app gives every project it opens: Everything, Selected, Hovered.
     await session.config.set({
         startingRows: true,
-        editableBase: true,
+        hideUnpainted: true,
         runPlacement: "top",
         data: { knownFields: { nodeLabelPath: "label" } },
     });
@@ -137,28 +138,6 @@ async function settledElement(): Promise<HTMLElementTagNameMap["graphty-element"
 }
 
 /**
- * A point on the canvas that is no node, no edge and no outline, as the element would pick it.
- * @param element - the element.
- * @returns the point, in the element's own pixels.
- */
-async function emptyPoint(element: HTMLElementTagNameMap["graphty-element"]): Promise<{ x: number; y: number }> {
-    return waitFor(() => {
-        const { width, height } = element.getBoundingClientRect();
-        for (const point of [
-            { x: 12, y: height - 12 },
-            { x: width - 12, y: height - 12 },
-            { x: width / 2, y: height - 12 },
-            { x: 12, y: height / 2 },
-        ]) {
-            if (element.elementAt(point) === null && element.groupOutlineAt(point) === null) {
-                return point;
-            }
-        }
-        throw new Error("no empty point on the canvas");
-    });
-}
-
-/**
  * A point on a layer's group outline, around a node and off every node and edge.
  * @param element - the element.
  * @param layer - the layer that draws the outline.
@@ -223,7 +202,7 @@ describe("what the inspector opens, on the real element", () => {
             throw new Error("no line names Louvain's group");
         }
         assert.include(color.textContent, "Color");
-        await userEvent.click(within(color).getByRole("button"));
+        await userEvent.click(page.elementLocator(color).getByRole("button"));
         assert.deepEqual(store.get().inspected, { kind: "layer-row", id: row, tab: "style" });
         // Focus lands on the Color line the link explained, not on the opened row's heading.
         await waitFor(() => {
@@ -259,7 +238,7 @@ describe("what the inspector opens, on the real element", () => {
             throw new Error(lines.map((line) => line.textContent).join(" | "));
         }
         assert.include(everything.textContent, "Color");
-        await userEvent.click(within(everything).getByRole("button"));
+        await userEvent.click(page.elementLocator(everything).getByRole("button"));
         await waitFor(() => {
             assert.equal(store.get().inspected?.tab, "style");
             const focused = document.activeElement;
@@ -328,7 +307,7 @@ describe("what the inspector opens, on the real element", () => {
             point = at?.visible === true ? { x: at.x, y: at.y } : undefined;
             assert.equal(point === undefined ? undefined : element.elementAt(point)?.id, "n3");
         });
-        await userEvent.click(element, { position: point });
+        await userEvent.click(page.getByCss("graphty-element").first(), { position: point });
         await waitFor(() => {
             assert.equal(drawn(), "node");
         });
@@ -399,13 +378,13 @@ describe("what the inspector opens, on the real element", () => {
         });
         await session.styles.settled();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Framed, / }));
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Framed, / }));
         const framed = await waitFor(() => {
             const open = store.get().inspected;
             assert.equal(open?.kind, "layer-row");
             return open;
         });
-        await userEvent.click(await screen.findByRole("button", { name: /^Style Nodes\.\.\./ }));
+        await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
         const ws = await waitFor(() => {
             const found = document.querySelector<HTMLElement>(".sel-ws");
             assert.isNotNull(found, "the workspace is open");
@@ -414,7 +393,7 @@ describe("what the inspector opens, on the real element", () => {
         });
         // Styled draws the layers' own look in the preview, the outline among it; Card colors would
         // paint the rule's groups instead.
-        await userEvent.click(within(ws).getByText("Styled"));
+        await userEvent.click(page.elementLocator(ws).getByText("Styled", { exact: true }));
         const element = await settledElement();
         await waitFor(() => {
             assert.isDefined(element.drawnShaders().groupOutlines.find((each) => each.layer === outlined.id));
@@ -436,7 +415,7 @@ describe("what the inspector opens, on the real element", () => {
         assert.deepEqual(store.get().inspected, framed);
         assert.isNotNull(document.querySelector(".sel-ws"), "the workspace stays open");
 
-        await userEvent.click(within(ws).getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"));
             assert.isNull(store.get().inspected);

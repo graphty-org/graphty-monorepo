@@ -302,17 +302,14 @@ describe("moving a run's layers", () => {
         session.dispose();
     });
 
-    it("refuses an unknown run, an unknown layer and an element-owned layer, recording nothing", async () => {
+    it("refuses an unknown run, an unknown layer and a layer of its own block, recording nothing", async () => {
         const { session, before } = await twoRuns();
         const steps = session.history.steps.length;
-        const locked = session.styles.list().find((layer) => layer.locked);
-        assert.isDefined(locked, "the stack has an element-owned layer");
 
         const codes = await Promise.all(
             [
                 session.runs.move("no-such-run", null),
                 session.runs.move("a", "no-such-layer"),
-                session.runs.move("a", locked?.id ?? ""),
                 session.runs.move("a", layersOf(session, "a")[1] ?? ""),
             ].map((move) =>
                 move.then(
@@ -322,7 +319,7 @@ describe("moving a run's layers", () => {
             ),
         );
 
-        assert.deepEqual(codes, ["E_UNKNOWN_RUN", "E_UNKNOWN_LAYER", "E_PROTECTED", "E_BAD_COMMAND"]);
+        assert.deepEqual(codes, ["E_UNKNOWN_RUN", "E_UNKNOWN_LAYER", "E_BAD_COMMAND"]);
         assert.lengthOf(session.history.steps, steps);
         assert.deepEqual(
             session.styles.list().map((layer) => layer.id),
@@ -341,7 +338,7 @@ describe("undo while a run is still going", () => {
 
         const outcome = await session.undo();
 
-        assert.strictEqual(outcome.kind, "cancelled");
+        assert.strictEqual(outcome.kind, "canceled");
         assert.strictEqual(run.status, "canceled");
         open();
         await idle(session);
@@ -352,7 +349,7 @@ describe("undo while a run is still going", () => {
         session.dispose();
     });
 
-    it("leaves a style edit made while the run computed alone when the run is cancelled", async () => {
+    it("leaves a style edit made while the run computed alone when the run is canceled", async () => {
         const { session, open } = await gated();
         const run = session.runs.start("betweenness", {}, { as: "bet" });
         await idle(session);
@@ -424,7 +421,7 @@ describe("undo while a run is still going", () => {
         session.dispose();
     });
 
-    it("writes nothing when a cancelled run's work finishes late", async () => {
+    it("writes nothing when a canceled run's work finishes late", async () => {
         const { session, open } = await gated();
         const run = session.runs.start("betweenness", {}, { as: "bet" });
         await idle(session);
@@ -521,7 +518,7 @@ describe("history.clear while a run is pending", () => {
             () => undefined,
             (reason: unknown) => reason,
         );
-        assert.isDefined(error, "the run was cancelled");
+        assert.isDefined(error, "the run was canceled");
         assert.lengthOf(session.history.steps, 0);
         assert.isUndefined(entryOf(session, "bet"));
         session.dispose();

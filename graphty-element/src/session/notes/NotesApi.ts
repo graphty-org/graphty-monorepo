@@ -7,7 +7,10 @@
  * published once per touched note after each change of it, as `set:changed` is for the sets.
  */
 
+import type { GraphSnapshot } from "@graphty/graph-format";
+
 import type { EdgeId, EdgeMember, ResultId } from "../../catalog/types";
+import { edgeRowOf } from "../../data/edgeIdentity";
 import { GraphtyError } from "../../errors/GraphtyError";
 import type { NoteCommand } from "../commands/notes";
 import type { Dispatcher } from "../project/Dispatcher";
@@ -15,7 +18,7 @@ import type { NoteEntry } from "../project/state";
 import { canonicalize } from "../runs/runId";
 import { newestFirst, noteRowsOf } from "./countIndex";
 import { supportedTarget, writeMember } from "./document";
-import { savedForms, statusOf, type StatusSources } from "./status";
+import { bindable, edgeRowsOf, savedForms, statusOf, type StatusSources } from "./status";
 import type { Note, NoteChange, NoteId, NoteInput, NotePatch, NotesApi, NotesReport, NoteTarget } from "./types";
 import { refuseNote, targetKey } from "./validate";
 
@@ -44,12 +47,23 @@ function kindOf(target: NoteTarget): string {
 }
 
 /**
- * The keys a `list` filter target matches: its own, and for an item with no run, any run of it.
+ * The key of the edge a row holds, which a `list` filter and a note's edge target both match by.
+ * @param row - The edge row.
+ * @returns The key.
+ */
+function edgeRowKey(row: number): string {
+    return `edge-row:${String(row)}`;
+}
+
+/**
+ * The keys a `list` filter target matches: its own, for an item with no run any run of it, and for
+ * an edge the row it names, so it finds every note whose edge target binds that edge however the
+ * target names it (as `notes.status` binds it).
  * @param raw - The filter target.
- * @param edgeMember - Reads a session edge id.
+ * @param snapshot - Reads the resident snapshot, for an edge filter.
  * @returns The key, or undefined for a filter that names nothing.
  */
-function filterKey(raw: unknown, edgeMember: (id: EdgeId) => EdgeMember | undefined): string | undefined {
+function filterKey(raw: unknown, snapshot: () => GraphSnapshot): string | undefined {
     if (typeof raw !== "object" || raw === null) {
         return undefined;
     }
@@ -57,8 +71,14 @@ function filterKey(raw: unknown, edgeMember: (id: EdgeId) => EdgeMember | undefi
     const target = raw as Record<string, unknown>;
     try {
         if (typeof target.edge === "string") {
-            const member = edgeMember(target.edge);
-            return member === undefined ? undefined : targetKey({ edge: member });
+            const row = edgeRowOf(snapshot(), target.edge);
+            return row < 0 ? undefined : edgeRowKey(row);
+        }
+
+        if (typeof target.edge === "object" && target.edge !== null && supportedTarget(target)) {
+            // An edge by its stable form: the edge it binds, else the form itself.
+            const [row] = edgeRowsOf(snapshot(), [target.edge as EdgeMember]);
+            return row < 0 ? targetKey(target as NoteTarget) : edgeRowKey(row);
         }
 
         if (typeof target.item === "object" && target.item !== null && !Object.hasOwn(target.item, "run")) {
@@ -80,6 +100,38 @@ function filterKey(raw: unknown, edgeMember: (id: EdgeId) => EdgeMember | undefi
 function runlessKey(target: NoteTarget): string {
     const { item } = target as { readonly item: { readonly result: string; readonly key: unknown } };
     return `item:${canonicalize({ result: item.result, key: item.key })}`;
+}
+
+/**
+ * The row key of every edge target of the notes that binds an edge, bound in one pass as
+ * `notes.status` binds them.
+ * @param notes - The notes.
+ * @param snapshot - The snapshot.
+ * @returns Target to its key.
+ */
+function edgeTargetKeys(notes: readonly Note[], snapshot: GraphSnapshot): Map<object, string> {
+    const targets: Extract<NoteTarget, { edge: unknown }>[] = [];
+    for (const note of notes) {
+        const binds = bindable(note);
+        note.targets.forEach((target, at) => {
+            if (binds[at] && "edge" in target) {
+                targets.push(target);
+            }
+        });
+    }
+
+    const rows = edgeRowsOf(
+        snapshot,
+        targets.map((target) => target.edge),
+    );
+    const keys = new Map<object, string>();
+    targets.forEach((target, k) => {
+        if (rows[k] >= 0) {
+            keys.set(target, edgeRowKey(rows[k]));
+        }
+    });
+
+    return keys;
 }
 
 /**
@@ -220,17 +272,25 @@ export function createNotesApi(dependencies: NotesDependencies): NotesApi {
         list(options = {}) {
             let found = notes();
             if (options.target !== undefined) {
+                const snapshot = (): GraphSnapshot => dependencies.status.snapshot();
                 const wanted = new Set(
                     (Array.isArray(options.target) ? options.target : [options.target]).map((target: unknown) =>
-                        filterKey(target, (edge) => dependencies.edgeMember(edge)),
+                        filterKey(target, snapshot),
                     ),
                 );
+                const edgeKeys = [...wanted].some((key) => key?.startsWith("edge-row:") === true)
+                    ? edgeTargetKeys(found, snapshot())
+                    : new Map<object, string>();
                 found = found.filter((note) =>
-                    note.targets.some(
-                        (target) =>
-                            supportedTarget(target) &&
-                            (wanted.has(targetKey(target)) || ("item" in target && wanted.has(runlessKey(target)))),
-                    ),
+                    note.targets.some((target) => {
+                        if (!supportedTarget(target)) {
+                            return false;
+                        }
+
+                        // An edge target matches by the edge it binds; one that binds none, by its form.
+                        const key = ("edge" in target ? edgeKeys.get(target) : undefined) ?? targetKey(target);
+                        return wanted.has(key) || ("item" in target && wanted.has(runlessKey(target)));
+                    }),
                 );
             }
 
@@ -292,6 +352,15 @@ export function createNotesApi(dependencies: NotesDependencies): NotesApi {
             }
 
             return Object.freeze([...authors]);
+        },
+
+        savedTarget(target) {
+            if ("edge" in target && typeof target.edge === "string") {
+                const member = dependencies.edgeMember(target.edge);
+                return member === undefined ? undefined : Object.freeze({ edge: Object.freeze({ ...member }) });
+            }
+
+            return target as NoteTarget;
         },
 
         tags() {

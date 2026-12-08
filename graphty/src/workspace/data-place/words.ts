@@ -13,19 +13,18 @@ import {
     type Endpoint,
     type GraphSession,
     type JoinShape,
-    type LeftOutEdge,
     type LoadedSource,
     type LocationKind,
     type LocationUnused,
     type LocationUsing,
     pathParts,
+    type PositionAxis,
     type Run,
-    type TableMapping,
     type TableMappingRead,
 } from "@graphty/graphty-element/session";
 
 import { count, formatNumber, valueText } from "../inspector/words";
-import { kindName } from "../server/words";
+import { codeWords, kindName } from "../server/words";
 import { failureWords } from "../style/words";
 
 /** What an Attributes row's glyph shows: what the column measures, or the run that made it. */
@@ -48,60 +47,42 @@ export interface AttributeRow {
     readonly description: string;
 }
 
-/**
- * The nodes an edge row names that are in no node row: "a node", or "2 nodes".
- * @param values - how many distinct such names.
- * @returns the words.
- */
-export function missingNodes(values: number): string {
-    return `${values === 1 ? "a node" : count(values, "node")} missing from the node rows`;
-}
-
-/**
- * The sentence that says why a load left rows out, for the inspector.
- * @param leftOut - `LoadedSource.leftOut`.
- * @returns such as "1 edge row was left out: it names a node missing from the node rows."
- */
-export function leftOutSentence(leftOut: NonNullable<LoadedSource["leftOut"]>): string {
-    const one = leftOut.rows === 1;
-    return `${count(leftOut.rows, "edge row")} ${one ? "was" : "were"} left out: ${one ? "it names" : "they name"} ${missingNodes(leftOut.values)}.`;
-}
-
 /** The words after an unmatched row's end that names no node, in the import grid. */
 export const NO_NODE_ROW = "(no node row)";
 
-/**
- * Says which names have no node row: an unmatched row on the import page, a left-out row in the inspector.
- * @param names - the missing names, in row order, repeats allowed.
- * @returns such as "s11 has no node row" or "s11, p13 and 2 more have no node rows".
- */
-export function noNodeRow(names: readonly string[]): string {
-    const unique = [...new Set(names)];
-    const shown = unique.length > 3 ? [...unique.slice(0, 2), `${String(unique.length - 2)} more`] : unique;
-    const list = shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`;
-    return unique.length === 1 ? `${list} has no node row` : `${list} have no node rows`;
+/** One left-out row in the inspector: where it was, and each of its values as a stat row. */
+export interface LeftOutRowFacts {
+    /** The row's section name, such as "Line 24", or "Row 1" for a project saved before lines were kept. */
+    readonly label: string;
+    /** Its ends under their column names, then its other values under theirs. */
+    readonly facts: readonly SourceFact[];
 }
 
 /**
- * One left-out row as a line: where it was in the file, which of its values has no node row (first,
- * so a narrow inspector still shows it), then its two ends under their column names and its other
- * values under theirs.
- * @param edge - the row, as its load kept it.
- * @param ends - the columns the ends were read from, `LoadedSource.leftOut.endColumns`.
- * @returns such as "Line 24: p13 has no node row; from p11, to p13, emails 6".
+ * What a load left out, as stat rows rather than a sentence (the owner, 2026-10-19: "why are we doing
+ * sentences to describe data loading?"): the names no node row held, then each left-out row.
+ * @param leftOut - `LoadedSource.leftOut`.
+ * @returns the missing names (or their count, for a project saved before ends were kept) and the rows.
  */
-export function leftOutRow(edge: LeftOutEdge, ends?: NonNullable<LoadedSource["leftOut"]>["endColumns"]): string {
+export function leftOutFacts(leftOut: NonNullable<LoadedSource["leftOut"]>): {
+    missing: SourceFact;
+    rows: LeftOutRowFacts[];
+} {
     const text = (value: unknown): string => (value === null || value === undefined ? "" : valueText(value));
-    const named = (name: string | undefined, value: unknown): string =>
-        name === undefined ? text(value) : `${name} ${text(value)}`;
-    const values = [
-        named(ends?.source, edge.source),
-        named(ends?.target, edge.target),
-        ...Object.entries(edge.values).map(([name, value]) => named(name, value)),
-    ].join(", ");
-    const missing = (edge.missingEnds ?? []).map((end) => text(edge[end]));
-    const line = missing.length === 0 ? values : `${noNodeRow(missing)}; ${values}`;
-    return edge.line === undefined ? line : `Line ${String(edge.line)}: ${line}`;
+    const edges = leftOut.edges ?? [];
+    const names = [...new Set(edges.flatMap((edge) => (edge.missingEnds ?? []).map((end) => text(edge[end]))))];
+    const ends = leftOut.endColumns;
+    return {
+        missing: { name: "Missing nodes", value: names.length === 0 ? leftOut.values : names.join(", ") },
+        rows: edges.map((edge, index) => ({
+            label: edge.line === undefined ? `Row ${String(index + 1)}` : `Line ${String(edge.line)}`,
+            facts: [
+                { name: ends?.source ?? "Source", value: text(edge.source) },
+                { name: ends?.target ?? "Target", value: text(edge.target) },
+                ...Object.entries(edge.values).map(([name, value]) => ({ name, value: text(value) })),
+            ],
+        })),
+    };
 }
 
 /**
@@ -294,6 +275,10 @@ export function sourceName(source: LoadedSource): string {
  */
 export function sourceKindWord(source: LoadedSource): string {
     const id = source.type?.replace(/^source:/, "");
+    // A file at a web address is one kind of thing, whichever form read it.
+    if (id === "url") {
+        return KIND_NAMES.url;
+    }
     const entry = source.kind === "server" ? sourceDescriptors().find((each) => each.id === id) : undefined;
     return entry === undefined ? KIND_NAMES[source.kind] : kindName(entry);
 }
@@ -375,6 +360,8 @@ interface SourceExtras {
     readonly issues: number;
     /** It is an opened project's network load that has not run. */
     readonly waiting: boolean;
+    /** What reading a staged source recorded, until a save: its size, when it was read, and its rows. */
+    readonly read?: { readonly size?: number; readonly loadedAt?: string; readonly rows: number };
     /** A network load's Start, params, Limit and Expand, drawn after its Address. */
     readonly settings?: readonly SourceFact[];
 }
@@ -426,25 +413,37 @@ export function sourceFacts(
 ): { source: SourceFact[]; statistics: SourceFact[]; join: SourceFact[] } {
     const local = source.kind === "file" || source.kind === "join";
     const server = source.kind === "server";
+    const size = source.size ?? extras.read?.size;
+    const loadedAt = source.loadedAt ?? extras.read?.loadedAt;
     const facts: readonly (SourceFact | false)[] = [
         { name: "Type", value: sourceKindWord(source) },
         local && source.fileName !== undefined && { name: "File", value: source.fileName },
-        !local && source.url !== undefined && { name: "Address", value: source.url },
-        ...(extras.settings ?? []),
+        // A network load's settings say its address themselves, by the same word.
+        !local &&
+            source.url !== undefined &&
+            extras.settings?.some((each) => each.value === source.url) !== true && {
+                name: "Address",
+                value: source.url,
+            },
+        ...(extras.settings ?? []).map((each) => (each.value === source.url ? { ...each, name: "Address" } : each)),
         !server && source.type !== undefined && { name: "Format", value: formatWord(source) },
-        local && source.size !== undefined && { name: "Size", value: sizeWords(source.size) },
-        source.loadedAt !== undefined && {
+        size !== undefined && !server && { name: "Size", value: sizeWords(size) },
+        loadedAt !== undefined && {
             name: "Retrieved",
-            value: new Date(source.loadedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
+            value: new Date(loadedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
         },
         extras.waiting && { name: "Status", value: "Not fetched yet" },
     ];
     const values = source.join?.shape === "node-values" || source.join?.shape === "edge-values";
     const { nodes, edges } = source.counts;
     const statistics: readonly (SourceFact | false)[] = [
-        !values && { name: "Nodes", value: server ? serverCount(nodes, source.total) : nodes },
-        !values && { name: "Edges", value: server ? serverCount(edges, source.totalEdges) : edges },
+        source.state === "staged" && extras.read !== undefined && { name: "Rows", value: extras.read.rows },
+        source.state !== "staged" &&
+            !values && { name: "Nodes", value: server ? serverCount(nodes, source.total) : nodes },
+        source.state !== "staged" &&
+            !values && { name: "Edges", value: server ? serverCount(edges, source.totalEdges) : edges },
         source.leftOut !== undefined && { name: "Rows left out", value: source.leftOut.rows },
+        source.capped !== undefined && { name: "Capped expansions", value: source.capped },
         extras.issues > 0 && { name: "Open issues", value: extras.issues },
     ];
     return {
@@ -458,52 +457,38 @@ export function sourceFacts(
  * A server load's count beside its name: how many nodes it brought of how many the source holds.
  * @param loaded - the nodes the load brought.
  * @param total - the nodes the source holds, when it says.
- * @returns such as "500 of 40,000", or "500" when the source does not say.
+ * @returns such as "500 of 40,000", or "500" when the source does not say or holds no more.
  */
 export function serverCount(loaded: number, total: number | undefined): string {
-    return total === undefined ? formatNumber(loaded) : `${formatNumber(loaded)} of ${formatNumber(total)}`;
+    return total === undefined || total === loaded
+        ? formatNumber(loaded)
+        : `${formatNumber(loaded)} of ${formatNumber(total)}`;
 }
 
 /**
- * A joined table's match: "52/70", matched rows of all its rows, drawn only when some rows did not
- * join.
- * @param source - the joined load.
- * @returns the words, or null when the load is not a join or every row joined.
- */
-export function joinMatch(source: LoadedSource): string | null {
-    return source.join === undefined || source.join.matched >= source.join.rows
-        ? null
-        : `${formatNumber(source.join.matched)}/${formatNumber(source.join.rows)}`;
-}
-
-/**
- * The join match's name and tooltip, with its unit.
- * @param source - the joined load.
- * @returns such as "17 of 19 rows joined" or "52 nodes matched, 70 table rows", or null when
- * {@link joinMatch} draws nothing.
- */
-export function joinWords(source: LoadedSource): string | null {
-    if (joinMatch(source) === null || source.join === undefined) {
-        return null;
-    }
-    const { matched, rows, shape } = source.join;
-    const unit = matchedUnit(shape);
-    return unit === "row"
-        ? `${formatNumber(matched)} of ${formatNumber(rows)} rows joined`
-        : `${count(matched, unit)} matched, ${formatNumber(rows)} table rows`;
-}
-
-/**
- * A Sources row's count chips in words, their name and tooltip; a count of 0 has no chip, so no words.
+ * A source's node and edge counts in words, 0 among them.
  * @param source - the load.
- * @returns such as "13 nodes, 18 edges", or "4 of 12 nodes" for a server load that says its total.
+ * @returns such as "13 nodes, 18 edges", "4 of 12 nodes, 0 edges" for a server load that brought part,
+ *     or "23 nodes, 22 edges, capped" for one with an expansion its limit cut short.
  */
 export function countWords(source: LoadedSource): string {
     const { nodes, edges } = source.counts;
-    const plural = source.total === 1 ? "" : "s";
-    const nodeWords =
-        source.total === undefined ? count(nodes, "node") : `${serverCount(nodes, source.total)} node${plural}`;
-    return [...(nodes > 0 ? [nodeWords] : []), ...(edges > 0 ? [count(edges, "edge")] : [])].join(", ");
+    const words = (loaded: number, total: number | undefined, noun: string): string =>
+        // a join can make more than its source holds
+        total === undefined || total <= loaded
+            ? count(loaded, noun)
+            : `${serverCount(loaded, total)} ${noun}${total === 1 ? "" : "s"}`;
+    const capped = source.capped === undefined ? "" : `, ${codeWords({ code: "W_SOURCE_LIMIT", params: {} })}`;
+    return `${words(nodes, source.total, "node")}, ${words(edges, source.totalEdges, "edge")}${capped}`;
+}
+
+/**
+ * What a source's entry says of one that waits: its rows, which are no nodes or edges until it is joined.
+ * @param rows - its rows.
+ * @returns such as "6 rows".
+ */
+export function stagedCountWords(rows: number): string {
+    return count(rows, "row");
 }
 
 /** Which table of a load a Fields row reads its column from. */
@@ -540,7 +525,16 @@ export const FIELD_ROWS: readonly FieldRow[] = [
 
 /** What a Fields "+" entry is. */
 export type EntryId =
-    "label" | "kind" | "kindName" | "weight" | "time" | LocationKind | "edgeId" | "sourceKind" | "targetKind";
+    | "label"
+    | "kind"
+    | "kindName"
+    | "weight"
+    | "time"
+    | LocationKind
+    | PositionAxis
+    | "edgeId"
+    | "sourceKind"
+    | "targetKind";
 
 /** One kind of Fields "+" entry. */
 export interface FieldEntry {
@@ -572,6 +566,9 @@ export const FIELD_ENTRIES: Readonly<Record<FieldSide, readonly FieldEntry[]>> =
         { id: "weight", name: "Weight", role: "weight" },
         { id: "time", name: "Time", role: "time" },
         ...LOCATION_ENTRIES,
+        { id: "x", name: "X", role: "x" },
+        { id: "y", name: "Y", role: "y" },
+        { id: "z", name: "Z", role: "z" },
     ],
     edges: [
         { id: "edgeId", name: "Id", load: "edgeId" },
@@ -735,24 +732,6 @@ export function fileKindChoices(source: LoadedSource | undefined, current: strin
 }
 
 /**
- * A load-time mapping that changes one role, in the shape the load's table is named by: a bare
- * mapping for a load of one table, the table by id otherwise.
- * @param source - the load.
- * @param side - which table.
- * @param roles - the roles to change.
- * @returns the mapping.
- */
-export function remap(
-    source: LoadedSource,
-    side: FieldSide,
-    roles: TableMapping,
-): TableMapping | { tables: Record<string, TableMapping> } {
-    const tables = Object.entries(source.mapping?.tables ?? {});
-    const id = tables.find(([, table]) => table.rowsAre === side)?.[0];
-    return tables.length <= 1 || id === undefined ? roles : { tables: { [id]: roles } };
-}
-
-/**
  * The glyph the Data place's row draws for a column: free text as text, not as groups.
  * @param session - the session.
  * @param column - the column.
@@ -798,7 +777,9 @@ export function methodsWords(session: GraphSession, run: Run): string {
     const withSettings = settings.length === 0 ? "" : `, with ${settings.join(", ")}`;
     const lines = [
         `${name} was computed over ${over}${withSettings}.`,
-        `Computed by graphty-element ${run.engine.element} with @graphty/algorithms ${run.engine.algorithms}.`,
+        `Computed by ${Object.entries(run.engine.packages)
+            .map(([name, version]) => `${name} ${version}`)
+            .join(", ")}.`,
     ];
     if (run.record.seed !== null) {
         lines.push(`Seed: ${String(run.record.seed)}.`);

@@ -184,6 +184,8 @@ export interface GpuLayoutSimulation<Options, Stats extends LayoutStatsBase> ext
     setDrawnSkip?(mask: NodeMask): void;
     /** Writes one node's drawn row into every slot of the ring. */
     writeDrawn?(index: number, x: number, y: number, z: number, w: number): void;
+    /** Writes consecutive nodes' drawn rows (x, y, z, w each) into every slot of the ring, from node `first`. */
+    writeDrawnRows?(first: number, rows: Float32Array): void;
 }
 
 /**
@@ -214,6 +216,14 @@ export interface DrawnTransform {
     readonly scale: number;
     /** Where `center` is drawn. */
     readonly target: readonly [number, number, number];
+    /**
+     * Draw each batch fitted to its own landing instead of at `center` and `scale`: the mean of its finite rows at
+     * `target`, and its row furthest from that mean `fit` drawn units out (scale 1 when the rows measure as a point).
+     * A batch otherwise draws with the transform set before it was sent, measured over an earlier landing, and an
+     * arrangement that grows quickly between the two is drawn larger than it measures. Ignored unless positive.
+     * `landedDrawnTransform` reports the center and scale such a batch drew with.
+     */
+    readonly fit?: number;
 }
 
 /**
@@ -249,7 +259,7 @@ export interface GpuLayoutTuning {
     readonly repulsion?: "exact" | "grid" | "auto" | undefined;
     /** The largest graph `"auto"` runs on the exact tier. Default `EXACT_MAX_NODES` (32768); `calibrateLayout` measures one for the device. */
     readonly exactMaxNodes?: number | undefined;
-    /** The grid tier's near-field neighbour cap. Default 64. */
+    /** The grid tier's near-field neighbor cap. Default 64. */
     readonly nearMax?: number | undefined;
     /** Sum in a fixed order, so the same input gives the same layout. Default true. */
     readonly deterministic?: boolean | undefined;

@@ -95,16 +95,37 @@ export function shapeClassOf(shape: unknown): ShapeClass {
 
 /**
  * The shape class a node's style asks for: a polygon of three corners (`node.shapePoints`) asks for a triangle, as
- * vis-network's triangles are drawn; any other polygon stays "other", the class the references give the free-form
+ * vis-network's triangles are drawn, and a star-shaped one (`isStar`) for a star; any other polygon stays "other", the class the references give the free-form
  * polygons of DOT, GML and yEd.
  * @param shape - its `node.shape`
  * @param points - its `node.shapePoints`
  * @returns the class
  */
 export function askedShapeClass(shape: unknown, points: unknown): ShapeClass {
-    const triangle =
-        shape === "polygon" && polygonPoints(typeof points === "string" ? points : undefined)?.length === 3;
-    return triangle ? "triangle" : shapeClassOf(shape);
+    const corners = shape === "polygon" ? polygonPoints(typeof points === "string" ? points : undefined) : null;
+    if (corners?.length === 3) {
+        return "triangle";
+    }
+    return corners !== null && isStar(corners) ? "star" : shapeClassOf(shape);
+}
+
+/**
+ * Whether a polygon is a star: five or more points, its corners alternately far from and near its middle, the near
+ * ones under 0.8 of the far ones' reach (yEd's star5, star6 and star8, read as polygons). A rounded or wavy outline
+ * (a cloud) has many more corners, or no such steady alternation.
+ * @param corners - its corners
+ * @returns whether it is
+ */
+function isStar(corners: readonly (readonly number[])[]): boolean {
+    const n = corners.length;
+    if (n < 10 || n > 24 || n % 2 !== 0) {
+        return false;
+    }
+    const [cx, cy] = [0, 1].map((k) => corners.reduce((sum, p) => sum + p[k], 0) / n);
+    const reach = corners.map(([x, y]) => Math.hypot(x - cx, y - cy));
+    const [even, odd] = [0, 1].map((k) => reach.filter((_, i) => i % 2 === k));
+    const under = (near: number[], far: number[]): boolean => Math.max(...near) < 0.8 * Math.min(...far);
+    return under(odd, even) || under(even, odd);
 }
 
 /**
@@ -150,6 +171,9 @@ export function polygonClassOf(
     if (corners.length > 8 && fillsBoxRounded(corners)) {
         return "roundrect";
     }
+    if (isStar(corners)) {
+        return "star";
+    }
     return (
         ({ 3: "triangle", 6: "hexagon", 8: "octagon" } as Partial<Record<number, ShapeClass>>)[corners.length] ??
         "other"
@@ -182,6 +206,7 @@ const ARROWS: Readonly<Record<string, ArrowClass | "none">> = {
     inverted: "filled-triangle",
     vee: "filled-triangle",
     "open-normal": "open-triangle",
+    "hollow-vee": "open-triangle",
     diamond: "diamond",
     "open-diamond": "diamond",
     dot: "circle",
@@ -209,6 +234,7 @@ const ARROW_MESHES: Readonly<Record<string, ArrowClass>> = {
     "filled-triangle-arrow": "filled-triangle",
     "filled-vee-arrow": "filled-triangle",
     "filled-open-normal-arrow": "open-triangle",
+    "filled-hollow-vee-arrow": "open-triangle",
     "filled-diamond-arrow": "diamond",
     "filled-circle-arrow": "circle",
     "filled-open-circle-arrow": "circle",
@@ -449,13 +475,14 @@ export function groupsOf(
             // and a group's members sit inside its size, not inside that fill
             const drawn = nodes.get(g.id);
             const grow = drawn ? borderInset(drawn) : 0;
+            const growUp = drawn ? (drawn.insetYPx ?? grow) : 0;
             const box = drawn
                 ? {
                       ...drawn.box,
                       x0: drawn.box.x0 - grow,
-                      y0: drawn.box.y0 - grow,
+                      y0: drawn.box.y0 - growUp,
                       x1: drawn.box.x1 + grow,
-                      y1: drawn.box.y1 + grow,
+                      y1: drawn.box.y1 + growUp,
                   }
                 : undefined;
             const held = box
@@ -553,6 +580,7 @@ export function sceneNode(
     const h = d.box.y1 - d.box.y0;
     // the node's size: its fill, out by as far as its border drew the fill in from its size
     const size = 2 * borderInset(d);
+    const sizeUp = 2 * (d.insetYPx ?? borderInset(d));
     const { ring } = d;
     // The highlight layer's stroke and the glow layer's bloom both draw over the rim of the mesh
     // as far as they reach; reaching across the whole node, they cover the fill.
@@ -561,7 +589,11 @@ export function sceneNode(
     const visible = d.visible && hiddenBy === null;
     // a table's words are its label, as the source program's scene records them
     const label = d.label ?? d.tableLabel ?? null;
-    const place = label ? labelPlace(label.box, d) : "other";
+    // inside the node's size, not only its fill: a polygon's fill drawn in from its outline is far smaller than its box
+    const across = size / 2;
+    const up = sizeUp / 2;
+    const sized = { ...d.box, x0: d.box.x0 - across, x1: d.box.x1 + across, y0: d.box.y0 - up, y1: d.box.y1 + up };
+    const place = label ? labelPlace(label.box, { ...d, box: sized }) : "other";
     const occluded =
         label !== null && place === "inside" && !label.onTop && (label.box.near + label.box.far) / 2 > d.box.near;
     // a label a reader could see, whether or not it is enabled now, at any size: how small it is drawn is `fontSize`'s
@@ -576,7 +608,7 @@ export function sceneNode(
         x: d.x,
         y: d.y,
         w: w + size,
-        h: h + size,
+        h: h + sizeUp,
         shape: drawnShapeClass(d),
         fill: visible && !covered && !subPixel && d.fillOpacity > 0 ? d.fillDrawn : null,
         fillOpacity: d.fillOpacity,
@@ -802,6 +834,7 @@ export function extractScene(element: Graphty, drawn: DrawnGraph, provenance: Gr
             bbox: { x: a.box.x0, y: a.box.y0, w: a.box.x1 - a.box.x0, h: a.box.y1 - a.box.y0 },
             ...(a.text === undefined ? {} : { text: a.text }),
             ...(a.fill === undefined ? {} : { fill: a.fill }),
+            ...(a.label === true ? { label: true as const } : {}),
             ...(a.heads === undefined
                 ? {}
                 : { heads: a.heads.map((h) => ({ x: h.x0, y: h.y0, w: h.x1 - h.x0, h: h.y1 - h.y0 })) }),

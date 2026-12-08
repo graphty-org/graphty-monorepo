@@ -304,6 +304,140 @@ describe("styles.agreement, how several elements look in one read", () => {
         harness.session.dispose();
     });
 
+    it("walks a label read from data per element, and every other channel once per look (issue #11462)", async () => {
+        const harness = makeSession({});
+        const count = 40;
+        harness.add(
+            Array.from({ length: count }, (_, index) => ({
+                id: `v${String(index)}`,
+                name: `name ${String(index % 7)}`,
+            })),
+            [],
+        );
+        const { styles } = harness.session;
+        const ids = Array.from({ length: count }, (_, index) => `v${String(index)}`);
+        await styles.add(on("Big", ids.slice(0, 25), { "node.size": 3, "node.color": "#ff0000" }));
+        await styles.add(on("Blue", ids.slice(10), { "node.color": "#0000ff" }));
+        await styles.add({
+            name: "Label",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.label": { by: "data.name" } },
+        });
+        await styles.add(on("Fixed label", ids.slice(30), { "node.label": "fixed" }));
+
+        const before = agreementCounters.walks;
+        const actual = styles.agreement({ nodes: ids }).channels;
+        assert.isAtMost(agreementCounters.walks - before, 8, "the stack is walked once per look, not per node");
+
+        for (const channel of ["node.color", "node.size", "node.label"] as const) {
+            const shares: ChannelShare[] = [];
+            let unpainted = 0;
+            for (const id of ids) {
+                const why = styles.explain({ node: id });
+                const won = why.channels.find((entry) => entry.channel === channel);
+                if (won === undefined) {
+                    unpainted++;
+                    continue;
+                }
+                const value = why.merged[channel];
+                const held = shares.find((share) => share.layerId === won.layerId && share.value === value);
+                if (held === undefined) {
+                    shares.push({ value, layerId: won.layerId, count: 1 });
+                } else {
+                    (held as { count: number }).count++;
+                }
+            }
+            const entry = find(actual, channel);
+            assert.strictEqual(entry?.unpainted, unpainted, channel);
+            const got: ChannelShare[] =
+                entry?.state === "mixed"
+                    ? [...entry.breakdown]
+                    : [{ value: entry?.value, layerId: entry?.layerId ?? "", count: ids.length - unpainted }];
+            assert.sameDeepMembers(got, shares, channel);
+        }
+        const label = find(actual, "node.label");
+        assert.strictEqual(label?.state === "mixed" ? label.breakdown.length : 0, 8, "seven names and one fixed label");
+        harness.session.dispose();
+    });
+
+    it("folds a label read from every node's own name without spelling a key per node (issue #11695)", async () => {
+        const keysAt = async (count: number): Promise<number> => {
+            const harness = makeSession({});
+            harness.add(
+                Array.from({ length: count }, (_, index) => ({
+                    id: `v${String(index)}`,
+                    name: `name ${String(index)}`,
+                })),
+                [],
+            );
+            const { styles } = harness.session;
+            await styles.add({
+                name: "Label",
+                target: "node",
+                selector: { match: "everything" },
+                encode: { "node.label": { by: "data.name" } },
+            });
+            const before = agreementCounters.keys;
+            const label = find(styles.agreement("graph", "node.label").channels, "node.label");
+            const keys = agreementCounters.keys - before;
+            assert.strictEqual(label?.state, "mixed");
+            const breakdown = label?.state === "mixed" ? label.breakdown : [];
+            assert.strictEqual(breakdown.length, count, "one share per name");
+            assert.isTrue(
+                breakdown.every((share) => share.count === 1),
+                "each name painted on one node",
+            );
+            assert.strictEqual(breakdown[0]?.value, "name 0", "shares of equal counts keep the order met");
+            harness.session.dispose();
+            return keys;
+        };
+
+        const small = await keysAt(1000);
+        const large = await keysAt(4000);
+        assert.strictEqual(large, small, "the keys spelled do not grow with the node count");
+        assert.isAtMost(large, 1, "a plain value is its own key");
+    });
+
+    it("spells a label's binding once for every reading a panel takes, however many nodes it names (issue #11695)", async () => {
+        const spelledAt = async (count: number): Promise<number> => {
+            const harness = makeSession({});
+            harness.add(
+                Array.from({ length: count }, (_, index) => ({
+                    id: `v${String(index)}`,
+                    name: `name ${String(index)}`,
+                })),
+                [],
+            );
+            const { styles } = harness.session;
+            const label = await styles.add({
+                name: "Label",
+                target: "node",
+                selector: { match: "everything" },
+                encode: { "node.label": { by: "data.name" } },
+            });
+            await styles.add(on("Fixed label", ["v0"], { "node.label": "fixed" }));
+            const before = agreementCounters.bindingsSpelled;
+            for (let round = 0; round < 3; round++) {
+                styles.agreement("graph");
+                styles.agreement("graph", "node.label");
+                styles.agreement("graph", undefined, { over: label.id });
+                styles.agreement("graph", undefined, { below: label.id, over: label.id });
+                styles.counts(label.id);
+            }
+            const over = find(styles.agreement("graph", undefined, { over: label.id }).channels, "node.label");
+            assert.strictEqual(over?.state, "mixed");
+            assert.strictEqual(over?.overridden, 1, "the fixed label paints over one of the row's nodes");
+            harness.session.dispose();
+            return agreementCounters.bindingsSpelled - before;
+        };
+
+        const small = await spelledAt(100);
+        const large = await spelledAt(2000);
+        assert.strictEqual(large, small, "the spellings do not grow with the node count");
+        assert.isAtMost(large, 1, "the one bound binding is spelled once, not once per reading");
+    });
+
     it("walks the stack once per set of layers that apply, not once per element", async () => {
         const styles = stylesOver(1000);
         const ids = Array.from({ length: 1000 }, (_, index) => `n${String(index)}`);

@@ -13,15 +13,10 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Les Miserables in the workspace, with a layer "Picked" holding a name condition and a color,
@@ -41,7 +36,7 @@ async function openPicked(cards = false): Promise<GraphSession> {
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.styles.add({
         name: "Picked",
         target: "node",
@@ -55,7 +50,7 @@ async function openPicked(cards = false): Promise<GraphSession> {
         return session;
     }
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Picked, / }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Picked, / }));
     return session;
 }
 
@@ -92,7 +87,7 @@ describe("focus in the condition cards and property lines, on the real element",
         await openPicked(true);
         await userEvent.click(await whichRow());
         const region = await screen.findByRole("group", { name: "Which nodes" });
-        await userEvent.click(within(region).getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(region).getByRole("button", { name: "Done", exact: true }));
         await waitFor(async () => {
             assert.strictEqual(document.activeElement, await whichRow());
         });
@@ -103,7 +98,7 @@ describe("focus in the condition cards and property lines, on the real element",
         const remove = await screen.findByRole("button", { name: "Remove node color" });
         const section = remove.closest<HTMLElement>("[data-section]")?.dataset.section;
         assert.isDefined(section);
-        await userEvent.click(remove);
+        await userEvent.click(page.getByRole("button", { name: "Remove node color", exact: true }));
         await waitFor(() => {
             const active = document.activeElement as HTMLElement | null;
             assert.isTrue(active?.hasAttribute("data-plus") === true, "focus is not on a section's +");

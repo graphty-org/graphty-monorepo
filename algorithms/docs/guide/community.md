@@ -97,7 +97,7 @@ const graph = builder.freeze();
 const result = labelPropagation(graph, {
     maxIterations: 100, // work cap, in full-sweep equivalents
     seed: 42, // visit order and tie draws; one seed gives one result
-    weighted: true, // false: each distinct neighbour votes once
+    weighted: true, // false: each distinct neighbor votes once
 });
 
 console.log(result.count); // 2

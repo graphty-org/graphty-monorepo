@@ -55,6 +55,7 @@ import { ClusterStage } from "./clusters.js";
 import { CollisionStage, type CollisionUpdate } from "./collision.js";
 import { type DrawnRecord, DrawnStage, ENVELOPE_BYTES } from "./drawn.js";
 import { type ResolvedWeights } from "./inputs.js";
+import { attractionTierSpecs } from "./model-common.js";
 import { seedPositions } from "./seed.js";
 
 // ============================================================ the model hook interface
@@ -580,6 +581,22 @@ function envelopeOf(bytes: ArrayBuffer, offset: number): LandedEnvelope {
         box: [f[4], f[5], f[6], f[8], f[9], f[10]],
         furthestSquared: f[12],
     };
+}
+
+/**
+ * The transform a batch drew with: the one it was sent with, or for a fitted one the center and scale `to-drawn`
+ * took from the batch's own envelope, as the device wrote them.
+ * @param sent - the transform the batch was sent with
+ * @param bytes - the batch's readback
+ * @param offset - where the envelope sits in it
+ * @returns the transform
+ */
+function drewWith(sent: DrawnTransform, bytes: ArrayBuffer, offset: number): DrawnTransform {
+    if (sent.fit === undefined || sent.fit <= 0) {
+        return sent;
+    }
+    const f = new Float32Array(bytes, offset + 80, 4);
+    return { center: [f[0], f[1], f[2]], scale: f[3], target: sent.target };
 }
 
 /**
@@ -1648,7 +1665,15 @@ export class ForceSimulation<
         if (!Number.isFinite(transform.scale)) {
             throw invalidArgument("scale", transform.scale, "a finite number", "setDrawnTransform: scale");
         }
-        this.drawnTransform = { center: [...transform.center], scale: transform.scale, target: [...transform.target] };
+        if (transform.fit !== undefined && !Number.isFinite(transform.fit)) {
+            throw invalidArgument("fit", transform.fit, "a finite number", "setDrawnTransform: fit");
+        }
+        this.drawnTransform = {
+            center: [...transform.center],
+            scale: transform.scale,
+            target: [...transform.target],
+            ...(transform.fit === undefined ? {} : { fit: transform.fit }),
+        };
         this.drawnStage?.transform(this.drawnTransform);
     }
 
@@ -1676,6 +1701,33 @@ export class ForceSimulation<
         }
         output.rows.set([x, y, z, w], 4 * index);
         this.drawnStage?.write(index, output.rows.subarray(4 * index, 4 * index + 4));
+    }
+
+    /**
+     * Writes consecutive nodes' drawn rows into every slot of the ring, one queue write a slot (queue-ordered before
+     * the next submit): what {@link ForceSimulation.writeDrawn} does a row, for many rows at once.
+     * @param first - the first node index
+     * @param rows - x, y, z and w per node, for nodes `first` onward (`first + rows.length / 4 <= n`)
+     */
+    writeDrawnRows(first: number, rows: Float32Array): void {
+        const output = this.drawnRows;
+        const count = rows.length / 4;
+        if (
+            output === null ||
+            !Number.isInteger(first) ||
+            first < 0 ||
+            !Number.isInteger(count) ||
+            first + count > this.n
+        ) {
+            throw invalidArgument(
+                "first",
+                first,
+                `rows of four floats within [0, ${this.n}) with a drawn ring`,
+                "writeDrawnRows",
+            );
+        }
+        output.rows.set(rows, 4 * first);
+        this.drawnStage?.write(first, output.rows.subarray(4 * first, 4 * (first + count)));
     }
 
     // ---------------------------------------------------------------- dispose and device loss
@@ -1839,7 +1891,8 @@ export class ForceSimulation<
             this.copyScene(owner, bytes, record);
             this.landedEnvelopeValue = measured ? envelopeOf(bytes, record.envelopeOffset) : null;
             this.landedDrawnValue = record.drawn?.buffer ?? null;
-            this.landedDrawnTransformValue = record.drawn?.transform ?? null;
+            this.landedDrawnTransformValue =
+                record.drawn === null ? null : drewWith(record.drawn.transform, bytes, record.envelopeOffset);
             this.landedDrawnRowsValue =
                 record.drawnOffset < 0 ? null : new Float32Array(bytes, record.drawnOffset, 4 * n);
             const keep = this.landedDrawnRowsValue === null ? null : bytes;
@@ -2584,7 +2637,12 @@ export class ForceSimulation<
     ): Promise<void> {
         await assertDeviceComputes(this.ctx);
         const subgroups = this.ctx.caps.features.has("subgroups");
-        await this.ctx.pipelines.warm(this.model.specs(overrides, subgroups));
+        // One compile round for every pipeline the first batch needs: the K2 tiers of this graph and the drawn ring
+        // compile with the model's specs instead of one round each after them (issue #10909).
+        const specs = this.model.specs(overrides, subgroups);
+        const output = this.drawnRows;
+        const drawn = output !== null && output.rows.length === 4 * resources.n ? DrawnStage.specs() : [];
+        await this.ctx.pipelines.warm([...specs, ...attractionTierSpecs(resources, specs), ...drawn]);
         if (this.stateValue !== "loaded" || generation !== this.generationValue) {
             return;
         }
@@ -2695,7 +2753,7 @@ export class ForceSimulation<
             return;
         }
         this.drawnStage = stage;
-        stage.write(0, output.rows);
+        stage.write(0, output.rows, false);
         if (this.drawnTransform !== null) {
             stage.transform(this.drawnTransform);
         }

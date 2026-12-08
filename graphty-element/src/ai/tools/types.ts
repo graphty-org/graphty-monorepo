@@ -295,13 +295,20 @@ export interface MessageState {
      */
     readonly undo: { calls: number };
     /**
+     * The style layers the assistant added in this message, each with the batch (its transaction)
+     * that added it: one holder, shared by every copy of the state, so an add in a later batch with
+     * the same values changes the message's earlier attempt instead of stacking a look-alike
+     * layer, while two adds in one batch stay two targets. Absent, every add is a layer of its own.
+     */
+    readonly layers?: Map<string, object>;
+    /**
      * How often each tool the provider runs (a web search) was used in this message: shared by
      * every copy of the state, so a `maxUses` is the message's. Absent, each run counts its own.
      */
     readonly hostedUses?: Record<string, number>;
     /** The running totals of what the message's writes did since its last approved batch. */
     readonly totals: { removeNodes: number; removeEdges: number; changedValues: number };
-    /** Record what calls did (`AiEffect`) and what a held batch names (the assistant experiment). */
+    /** Record what calls did (`AiEffect`) and what a held batch names, under the generated tools. */
     readonly evidence?: boolean;
     /**
      * The selection every target of this message is limited to, when it was sent with one, until

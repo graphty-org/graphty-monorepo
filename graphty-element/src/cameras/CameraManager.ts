@@ -1,10 +1,13 @@
 // CameraManager.ts
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
 import type { ViewInsets } from "../camera/types";
+import type { CanvasKeyAction } from "../catalog/canvasKeys";
 import type { FitBounds, FitInsets } from "../config/GraphBehavior";
+import type { GraphSceneMetadata } from "../types/sceneMetadata";
+import type { CameraGestureKind, GestureEndHooks } from "./gestureEnd";
 import type { FramingSpot } from "./OrbitCameraController";
 import type { XRPivotCameraController } from "./XRPivotCameraController";
 
@@ -40,7 +43,13 @@ export function glideTowards(from: Vector3, to: Vector3, frames = 1): boolean {
 
 export interface CameraController {
     camera: Camera;
-    zoomToBoundingBox(min: Vector3, max: Vector3, spots?: readonly FramingSpot[]): void;
+    zoomToBoundingBox(
+        min: Vector3,
+        max: Vector3,
+        spots?: readonly FramingSpot[],
+        moving?: boolean,
+        points?: ArrayLike<number>,
+    ): void;
     /** Margins of the canvas something else covers, in CSS pixels, that every fit keeps clear. */
     viewInsets?: ViewInsets;
     /**
@@ -63,20 +72,36 @@ export interface CameraController {
     fitBounds?: FitBounds;
     /** CSS pixels a fit keeps clear at each end of the free area's shorter side; see `ProjectConfig.framing`. */
     fitPadding?: number;
+    /** The largest zoom a fit may use, in CSS pixels per world unit; see `ProjectConfig.framing`. */
+    fitMaxZoom?: number;
     /** Turn the view on its own by an angle, for `camera.autoRotate`; a camera that never turns has none. */
     autoTurn?(radians: number): void;
     /** Stand where a camera of the same kind on another scene stands. */
     takeView?(from: this): void;
+    /** The way the view faces, in world space: what a 2D/3D switch turns from and to. */
+    viewTurn?(): Quaternion;
+    /**
+     * Face the view a given way about its center, or, given null, its own way again. Returns false,
+     * and faces where it stands, when something else turned the view since the last call.
+     */
+    holdTurn?(turn: Quaternion | null): boolean;
 }
 
-interface InputHandler {
+interface InputHandler extends GestureEndHooks {
     enable(): void;
     disable(): void;
-    update(): void;
+    /** One frame's input; `frameMs` is the frame's time, 0 when unknown. */
+    update(frameMs?: number): void;
     /** Whether the wheel zooms toward the point under the pointer; absent, the input has no wheel. */
     zoomToPointer?: boolean;
     /** Whether the reader is moving the camera, or the input is switched off for a node drag. */
     readonly busy?: boolean;
+    /** Whether the camera keys are still moving the camera: held, owing a tap's frames, or coasting. */
+    readonly moving?: boolean;
+    /** Told at each press of the reader's, the moment it happens, however soon it is let go. */
+    onPress?: (() => void) | null;
+    /** One step of a camera action, as one tap of its canvas key gives; absent, the input has no keys. */
+    tap?(action: CanvasKeyAction): void;
 }
 
 export type CameraKey = "orbit" | "2d" | "xr";
@@ -109,6 +134,12 @@ export class CameraManager {
     /** Told each time the reader's own input -- a wheel, a drag, a pinch, a key -- moves a camera. */
     public onReaderMove: (() => void) | null = null;
 
+    /** Told once when a reader's camera gesture ends, on whichever camera; see `camera:gesture-end`. */
+    public onGestureEnd: ((kind: CameraGestureKind) => void) | null = null;
+
+    /** The turn from the camera left by a 2D/3D switch to the one activated, while it is under way. */
+    #turn: { readonly from: Quaternion; readonly to: Quaternion; readonly controller: CameraController } | null = null;
+
     /** Frame time since the reader last moved the camera, for `camera.autoRotateResume`; null, not since it turned. */
     #idleMs: number | null = null;
 
@@ -129,6 +160,14 @@ export class CameraManager {
     public registerCamera(key: CameraKey, controller: CameraController, inputHandler: InputHandler): void {
         this.controllers.set(key, controller);
         this.inputs.set(key, inputHandler);
+        inputHandler.onGestureEnd = (kind) => {
+            this.onGestureEnd?.(kind);
+        };
+        // A press stops autoRotate as a held one does, even pressed and let go between two frames,
+        // which `busy`, read once a frame, never sees.
+        inputHandler.onPress = () => {
+            this.#idleMs = 0;
+        };
         controller.onReaderMove = () => {
             this.#idleMs = 0;
             this.onReaderMove?.();
@@ -150,8 +189,12 @@ export class CameraManager {
         }
 
         // Detach previous inputs & camera
+        const previous = this.activeCameraController;
         this.activeInputHandler?.disable();
-        this.activeCameraController?.camera.detachControl();
+        previous?.camera.detachControl();
+        if (previous !== controller) {
+            this.#endTurn();
+        }
 
         // Activate new camera & inputs
         this.scene.activeCamera = controller.camera;
@@ -160,6 +203,42 @@ export class CameraManager {
 
         this.activeCameraController = controller;
         this.activeInputHandler = inputHandler;
+
+        // The new camera starts facing the way the old one faced, and turns its own way under
+        // `stepTurn`: a 2D/3D switch no longer swaps the view in one frame (issue #11228).
+        const from = previous === controller ? undefined : previous?.viewTurn?.();
+        if (from !== undefined && controller.viewTurn !== undefined && controller.holdTurn !== undefined) {
+            this.#turn = { from, to: controller.viewTurn(), controller };
+            controller.holdTurn(from);
+        }
+    }
+
+    /**
+     * Turn the camera a 2D/3D switch activated from the way the old one faced toward its own way,
+     * called each frame with how far the switch's move has come.
+     * @param progress - 0 faces the old way, 1 (or more) ends the turn on the camera's own way.
+     * @returns Whether a turn was under way.
+     */
+    public stepTurn(progress: number): boolean {
+        const turn = this.#turn;
+        if (turn === null) {
+            return false;
+        }
+
+        if (progress >= 1) {
+            this.#endTurn();
+        } else if (turn.controller.holdTurn?.(Quaternion.Slerp(turn.from, turn.to, Math.max(0, progress))) !== true) {
+            // Turned by the reader or a placement mid-turn: theirs wins.
+            this.#turn = null;
+        }
+
+        return true;
+    }
+
+    /** End a turn under way: its camera faces its own way again. */
+    #endTurn(): void {
+        this.#turn?.controller.holdTurn?.(null);
+        this.#turn = null;
     }
 
     /**
@@ -167,10 +246,18 @@ export class CameraManager {
      * @param min - The minimum corner of the bounding box
      * @param max - The maximum corner of the bounding box
      * @param spots - What the box holds, for a fit that frames the nodes rather than the box.
+     * @param moving - Whether the graph is still moving and will be framed again next frame.
+     * @param points - More of what the box holds, half 0 each, as flat x, y, z: the curves' points.
      */
-    public zoomToBoundingBox(min: Vector3, max: Vector3, spots?: readonly FramingSpot[]): void {
+    public zoomToBoundingBox(
+        min: Vector3,
+        max: Vector3,
+        spots?: readonly FramingSpot[],
+        moving?: boolean,
+        points?: ArrayLike<number>,
+    ): void {
         if (this.activeCameraController) {
-            this.activeCameraController.zoomToBoundingBox(min, max, spots);
+            this.activeCameraController.zoomToBoundingBox(min, max, spots, moving, points);
         }
     }
 
@@ -200,7 +287,8 @@ export class CameraManager {
      * @returns Whether the camera moved, so the picture is not final yet.
      */
     public followPoint(point: Vector3, frames = 1, instant = this.#instantGlides): boolean {
-        const xr = this.scene.metadata?.xrCameraController as XRPivotCameraController | null | undefined;
+        const xr = (this.scene.metadata as GraphSceneMetadata | null)?.xrCameraController as
+            XRPivotCameraController | null | undefined;
         if (xr) {
             xr.pivotController.center = point;
             return false;
@@ -267,6 +355,16 @@ export class CameraManager {
     }
 
     /**
+     * Hand every camera the largest zoom a fit may use.
+     * @param zoom - CSS pixels per world unit, or undefined for no limit.
+     */
+    public setFitMaxZoom(zoom: number | undefined): void {
+        for (const controller of this.controllers.values()) {
+            controller.fitMaxZoom = zoom;
+        }
+    }
+
+    /**
      * Tell every camera what a 3D fit fits into view.
      * @param bounds - The nodes' box, or the ball around them.
      */
@@ -274,6 +372,14 @@ export class CameraManager {
         for (const controller of this.controllers.values()) {
             controller.fitBounds = bounds;
         }
+    }
+
+    /**
+     * Whether the active camera's keys are still moving it, so the frames they owe are still to be drawn.
+     * @returns True while they are.
+     */
+    public get inputMoving(): boolean {
+        return this.activeInputHandler?.moving === true;
     }
 
     /**
@@ -286,7 +392,9 @@ export class CameraManager {
      */
     public autoTurn(radians: number, frameMs = 0, resumeAfter: number | "never" = 0): boolean {
         const controller = this.activeCameraController;
-        if (radians <= 0 || controller?.autoTurn === undefined) {
+        // A 2D/3D switch's turn holds the view until it ends: a turn of its own would end it short
+        // of the camera's own way.
+        if (radians <= 0 || controller?.autoTurn === undefined || this.#turn !== null) {
             return false;
         }
 
@@ -314,11 +422,21 @@ export class CameraManager {
     }
 
     /**
+     * One step of a camera action on the active camera, as one tap of its canvas key gives. An
+     * action the active camera has no key for (a turn in 2D, a pan in 3D) does nothing.
+     * @param action - The action.
+     */
+    public tap(action: CanvasKeyAction): void {
+        this.activeInputHandler?.tap?.(action);
+    }
+
+    /**
      * Updates the active input handler.
      * Should be called each frame in the render loop.
+     * @param frameMs - The frame's time, 0 when unknown.
      */
-    public update(): void {
-        this.activeInputHandler?.update();
+    public update(frameMs = 0): void {
+        this.activeInputHandler?.update(frameMs);
     }
 
     /**
@@ -392,6 +510,7 @@ export class CameraManager {
         this.activeCameraController?.camera.detachControl();
 
         // Clear references
+        this.#turn = null;
         this.activeCameraController = null;
         this.activeInputHandler = null;
         this.controllers.clear();

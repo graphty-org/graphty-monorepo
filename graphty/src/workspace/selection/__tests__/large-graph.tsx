@@ -54,7 +54,7 @@ export async function openGenerated(nodes = NODES): Promise<GraphSession> {
         seed: 1,
     });
     await session.data.setType({ kind: "node", name: "community" }, "category");
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     // A drawing that settles: the force layout on 50,000 nodes runs for minutes at seconds a frame
     // on software rendering, which starves every input, and "Drawing" ends only once painted.
     await session.layout.set("random");

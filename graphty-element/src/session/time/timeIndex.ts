@@ -15,12 +15,12 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
+import { nextTask } from "../nextTask";
 import type { CodedFact } from "../shared";
 import type { TimeInstants, TimeSpans } from "../visibility/filter";
 import {
     type InstantReading,
     isDateShaped,
-    isNumericText,
     newUnitTally,
     readInstant,
     spanEnd,
@@ -30,6 +30,7 @@ import {
     unitOfTally,
     type UnitTally,
 } from "./parse";
+import { isNumericText } from "./plainDate";
 import type { TimeCounts, TimeNoticeCode } from "./TimeApi";
 
 /** Above this many rows a build gives the thread back as it goes; below, it runs at once. */
@@ -205,9 +206,7 @@ export async function inSlices<T>(work: IndexWork<T>, dropped: () => boolean): P
         }
 
         if (performance.now() >= deadline) {
-            await new Promise<void>((resume) => {
-                setTimeout(resume, 0);
-            });
+            await nextTask();
             if (dropped()) {
                 return null;
             }

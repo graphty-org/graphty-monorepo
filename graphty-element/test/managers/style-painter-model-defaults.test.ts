@@ -37,7 +37,7 @@ async function painted(set: Record<string, unknown>, defaults: () => ModelDefaul
         elements,
         measured: () => undefined,
     });
-    const styles = createStylesApi({ elements, base: [], repaint: engine.repaint });
+    const styles = createStylesApi({ elements, repaint: engine.repaint });
     const painter = new StylePainter(undefined, undefined, (model) => (model === "asset:m" ? defaults() : undefined));
     painter.bind(engine);
     await styles.add({

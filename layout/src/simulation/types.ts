@@ -73,6 +73,11 @@ export interface ForceAtlas2Options extends CommonLayoutOptions, SimulationOptio
      * is closer to every pair and slower; Gephi uses 1.2 too. Read only with `barnesHutOptimize`. Default 1.2.
      */
     readonly barnesHutTheta?: number | undefined;
+    /**
+     * The nodes that stay where they are: a node mask (the bool-column bit layout) or the name of a bool node column.
+     * null or absent: the snapshot's role-`fixed` bool column when it has one, else none. Read at load().
+     */
+    readonly fixed?: NodeMask | string | null | undefined;
 }
 
 /** Design 9.3 FruchtermanReingoldOptions. */
@@ -108,6 +113,12 @@ export interface SpringElectricalOptions extends CommonLayoutOptions, Simulation
     readonly dragCoefficient?: number | undefined;
     /** Integration step; larger moves faster and less stably. Default 0.5. */
     readonly timeStep?: number | undefined;
+    /**
+     * Cools the step as cosmos.gl's alpha does: the step falls from `timeStep` to a thousandth of it over this many
+     * iterations, so a large `timeStep` spreads a big graph quickly and still comes to rest. A reheat (a drag, an
+     * unpin, setParams) resumes it 70% of the way through. Null or absent: no cooling, the step stays `timeStep`.
+     */
+    readonly coolingIterations?: number | null | undefined;
 }
 
 /** What `LayoutSimulation.setClusters` pulls together. */

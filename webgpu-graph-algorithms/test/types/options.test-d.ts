@@ -153,6 +153,8 @@ expectTypeOf<keyof ForceAtlas2Options>().toEqualTypeOf<
     // the CPU simulation's Barnes-Hut repulsion; the GPU simulation computes every pair and ignores them
     | "barnesHutOptimize"
     | "barnesHutTheta"
+    // the pinned nodes, as Fruchterman-Reingold takes them
+    | "fixed"
 >();
 expectTypeOf<keyof FruchtermanReingoldOptions>().toEqualTypeOf<
     keyof CommonLayoutOptions | keyof SimulationOptions | "k" | "iterations" | "fixed" | "cooling"
@@ -166,6 +168,7 @@ expectTypeOf<keyof SpringElectricalOptions>().toEqualTypeOf<
     | "gravity"
     | "dragCoefficient"
     | "timeStep"
+    | "coolingIterations"
 >();
 expectTypeOf<keyof GpuLayoutTuning>().toEqualTypeOf<
     "repulsion" | "exactMaxNodes" | "nearMax" | "deterministic" | "gridMax2D" | "gridMax3D" | "extentFactor" | "compat"

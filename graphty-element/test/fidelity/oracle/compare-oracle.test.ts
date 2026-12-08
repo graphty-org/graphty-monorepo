@@ -818,6 +818,27 @@ describe("oracle comparison", () => {
         assert.strictEqual(r.properties["node.position"].pass, 3);
     });
 
+    it("judges a raster oracle's label size where its record says how tall it drew the label (#10932)", () => {
+        // graphty draws "A" and "B" 24 px tall at twice the oracle's scale (12 px in its frame); sigma's record says it
+        // drew them `labelSize` px tall
+        const drawn = (labelSize: number): RasterDrawing => ({
+            nodes: [
+                { id: "a", x: 100, y: 100, r: 20, label: "A", labelSize },
+                { id: "b", x: 300, y: 100, r: 20, label: "B", labelSize },
+                { id: "c", x: 200, y: 250, r: 20, label: null },
+            ],
+        });
+        const judged = (labelSize: number): { n: number; pass: number } =>
+            compareOracle(
+                "t",
+                rasterScene(drawn(labelSize), 400, 300, () => "#ff0000"),
+                graphtyScene(),
+            ).properties["label.size"];
+        assert.deepInclude(judged(12), { n: 2, pass: 2 });
+        // drawn twice as tall as the program drew them: the sigma labels too large (json-sigma-lesmis)
+        assert.deepInclude(judged(6), { n: 2, pass: 0 });
+    });
+
     it("leaves out of a raster oracle a node a later one paints over, and keeps one a see-through one covers", () => {
         const drawing = {
             nodes: [
@@ -2156,14 +2177,16 @@ describe("what the fit, the averages and the stray match must not hide", () => {
         assert.strictEqual(r.properties["edge.arrowToSpacing"].passRate, 0);
         // a file with no positions, which each side lays out by its own algorithm: where a node sits and how far
         // apart the nodes are is each program's layout, not the file's, and is not judged; its sizes still are, and a
-        // node's size beside the spacing in a wider band, as the size-fitted scale absorbs any size the whole drawing
-        // is drawn at (cx-radiation-bibliography: Cytoscape desktop's labeled boxes drawn as dots)
+        // node's size beside the spacing and beside the whole drawing, as the size-fitted scale absorbs any size the
+        // whole drawing is drawn at (cx-radiation-bibliography: Cytoscape desktop's labeled boxes drawn as dots, and
+        // a drawing spread too wide to read them, #11110)
         const own = compareOracle("t", o, g, null, { ownLayouts: true });
         assert.isTrue(own.transform?.unrelatedLayout);
-        for (const p of ["node.position", "node.sizeToExtent", "edge.arrowToSpacing"] as const) {
+        for (const p of ["node.position", "edge.arrowToSpacing"] as const) {
             assert.isNull(own.properties[p].passRate, p);
         }
         assert.isNotNull(own.properties["node.sizeToSpacing"].passRate);
+        assert.isNotNull(own.properties["node.sizeToExtent"].passRate);
         assert.strictEqual(own.properties["node.width"].passRate, 1);
         assert.isNotNull(own.properties["edge.arrowLength"].passRate);
         // between related layouts a file with no positions is judged as any other: its program's layout is graphty's
@@ -2323,6 +2346,21 @@ describe("what the fit, the averages and the stray match must not hide", () => {
 });
 
 describe("shape classes of a curved outline", () => {
+    it("tells a circle flattened into 80 straight segments as an ellipse, and a star as no class", () => {
+        // Cytoscape Web's SVG export of an ellipse node: a closed polyline of 80 points on the circle
+        const flat = Array.from({ length: 80 }, (_, i): Pt => [
+            50 + 20 * Math.cos((i * Math.PI) / 40),
+            50 + 20 * Math.sin((i * Math.PI) / 40),
+        ]);
+        assert.strictEqual(shapeOf(prim({ points: [...flat, flat[0]], corners: 80 })), "ellipse");
+        const star = Array.from({ length: 20 }, (_, k): Pt => {
+            const r = k % 2 === 0 ? 30 : 12;
+            const t = (k * Math.PI) / 10;
+            return [50 + r * Math.cos(t), 50 + r * Math.sin(t)];
+        });
+        assert.strictEqual(shapeOf(prim({ points: [...star, star[0]], corners: 20 })), "other");
+    });
+
     it("tells an ellipse, a rounded rectangle and another curved shape apart", () => {
         const ellipse = circle(50, 50, 30).map(([x, y]): Pt => [x, 50 + (y - 50) / 2]);
         assert.strictEqual(shapeOf(prim({ points: [...ellipse, ellipse[0]] })), "ellipse");

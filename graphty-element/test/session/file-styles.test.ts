@@ -22,10 +22,7 @@ import {
 } from "../../session";
 import { DataSource } from "../../src/data/DataSource";
 import { FILE_STYLE_LAYER_CAP } from "../../src/session/styles/fileStyles/fold";
-import { fileStylesOn } from "../helpers/file-styles-on";
 import { loadedLayers } from "../helpers/loaded-layers";
-
-fileStylesOn();
 
 const CORPUS = join(__dirname, "..", "..", "..", "graph-io", "test", "corpus", "styles");
 const MISERABLES = readFileSync(join(CORPUS, "gexf", "gexfjs-miserables.gexf"), "utf8");
@@ -362,24 +359,32 @@ describe("a file's styles drawn by the load", () => {
         session.dispose();
     });
 
-    it("leaves a load without the choice exactly as it was", async () => {
+    it('draws the file\'s styles for a load without the choice, as styles: "file" does', async () => {
         const plain = createGraphSession();
         const asked = createGraphSession();
         await plain.data.import({ type: "gexf", config: { data: MISERABLES } });
-        await asked.data.import({ type: "gexf", config: { data: MISERABLES } }, { styles: "none" });
-        for (const session of [plain, asked]) {
-            assert.lengthOf(fileLayers(session), 0);
-            assert.deepEqual(namespaces(session), []);
-            assert.notProperty(session.data.lastImport() ?? {}, "styles");
-            assert.deepEqual(
-                session.styles.list().map((layer) => layer.name),
-                ["Node defaults", "Edge defaults"],
-            );
-        }
-
+        await asked.data.import({ type: "gexf", config: { data: MISERABLES } }, { styles: "file" });
+        assert.isAbove(fileLayers(plain).length, 0);
+        assert.deepEqual(
+            plain.styles.list().map((layer) => layer.name),
+            asked.styles.list().map((layer) => layer.name),
+        );
         assert.deepEqual(plain.data.nodes(), asked.data.nodes());
         plain.dispose();
         asked.dispose();
+    });
+
+    it('leaves a load with styles: "none" without the file\'s styles', async () => {
+        const session = createGraphSession();
+        await session.data.import({ type: "gexf", config: { data: MISERABLES } }, { styles: "none" });
+        assert.lengthOf(fileLayers(session), 0);
+        assert.deepEqual(namespaces(session), []);
+        assert.notProperty(session.data.lastImport() ?? {}, "styles");
+        assert.deepEqual(
+            session.styles.list().map((layer) => layer.name),
+            ["Everything", "Everything"],
+        );
+        session.dispose();
     });
 
     it("undoes the layers and the values with the load, in one step, and redoes them without reading again", async () => {
@@ -436,7 +441,7 @@ describe("a file's styles drawn by the load", () => {
         session.dispose();
     });
 
-    it("hides what the file hides through the visibility filter, and takes the file's background", async () => {
+    it("draws what the file hides hidden, keeps it in the graph, and takes the file's background", async () => {
         const doc = JSON.stringify({
             elements: [
                 ...["a", "b", "c"].map((id) => ({ data: { id } })),
@@ -446,8 +451,11 @@ describe("a file's styles drawn by the load", () => {
         });
         const session = createGraphSession();
         await session.data.import({ type: "json", config: { data: doc } }, { styles: "file" });
-        assert.isTrue(session.visibility.isVisible("a"));
-        assert.isFalse(session.visibility.isVisible("b"));
+        // A look, not a filter: `b` stays in the graph (issue #9949) and is drawn hidden.
+        assert.isTrue(session.visibility.isVisible("b"));
+        assert.strictEqual(session.data.nodes().length, 3);
+        assert.notStrictEqual(drawn(session, { node: "a" }, "node.visible"), false);
+        assert.strictEqual(drawn(session, { node: "b" }, "node.visible"), false);
 
         await session.undo();
         await session.data.import(
@@ -514,6 +522,26 @@ describe("a file's styles drawn by the load", () => {
         // one undo takes a load and its framing back together
         await session.undo();
         assert.deepEqual(session.config.framing, { extent: "centers", padding: 30 });
+        session.dispose();
+    });
+
+    it('frames the 0..1 square Pajek fits to its Draw window with framing: "file", in the unit its vertices are drawn in (#8193)', async () => {
+        const pajek = {
+            type: "pajek",
+            config: { data: '*Vertices 2\n1 "a" 0.2 0.3 0.5\n2 "b" 0.6 0.4 0.5\n*Edges\n1 2\n' },
+        };
+        const session = createGraphSession();
+        await session.data.import(pajek, { styles: "file", styleOptions: { framing: "file" } });
+        const { framing } = session.config;
+        assert.isDefined(framing?.box, "the file's square is framed, not its vertices");
+        assert.strictEqual(framing?.padding, 0, "edge to edge, as Pajek draws its window");
+        const [x0, y0] = framing?.box?.min ?? [0, 0];
+        const [x1, y1] = framing?.box?.max ?? [0, 0];
+        // y down in the file is y up in the drawing: the square runs from y = -side to 0
+        assert.strictEqual(x0, 0);
+        assert.strictEqual(y1, 0);
+        assert.isAbove(x1, 0);
+        assert.closeTo(x1 - x0, y1 - y0, 1e-9, "a square");
         session.dispose();
     });
 
@@ -712,7 +740,7 @@ describe("a file's groups (compound nodes)", () => {
         assert.isUndefined(zIndex(styled, "n2::n0"));
 
         const plain = createGraphSession();
-        await plain.data.import({ type: "graphml", config: { data: voctomix } });
+        await plain.data.import({ type: "graphml", config: { data: voctomix } }, { styles: "none" });
         assert.isUndefined(zIndex(plain, "n2"));
         styled.dispose();
         plain.dispose();
@@ -1002,7 +1030,7 @@ describe("a file's drawing order", () => {
 
     it("orders nothing when the file's styles are not drawn", async () => {
         const session = createGraphSession();
-        await session.data.import({ type: "json", config: { data: doc } });
+        await session.data.import({ type: "json", config: { data: doc } }, { styles: "none" });
 
         for (const id of ["first", "second", "third"]) {
             assert.isUndefined(order(session, id), id);

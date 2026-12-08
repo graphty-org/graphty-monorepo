@@ -14,6 +14,7 @@
 
 import type { EdgeId, NodeId, Path } from "../catalog/types";
 import { GraphtyError } from "../errors/GraphtyError";
+import { pushAll } from "../utils/pushAll";
 import type { SessionCommand } from "./planning";
 import type { RunRef } from "./results/types";
 import type { CodedFact } from "./shared";
@@ -32,7 +33,18 @@ export type GroupValue = string | number | boolean;
  * @beta
  */
 export type GroupRef =
-    { readonly run: RunRef; readonly group: GroupValue } | { readonly groupBy: Path; readonly group: GroupValue };
+    | {
+          /** The run whose primary field holds the group. */
+          readonly run: RunRef;
+          /** The group's value in that field. */
+          readonly group: GroupValue;
+      }
+    | {
+          /** The node path the nodes are grouped by. */
+          readonly groupBy: Path;
+          /** The value the group's nodes hold at that path. */
+          readonly group: GroupValue;
+      };
 
 /**
  * A group that is collapsed now.
@@ -640,7 +652,7 @@ export function expandedGraph(session: GraphSession): ExpandedGraph | null {
             unfold(
                 restore.nodes.map((member) => ({ node: member, at: where.get(member.id), pin: pins.has(member.id) })),
             );
-            kept.push(...restore.edges);
+            pushAll(kept, restore.edges);
         }
     };
 

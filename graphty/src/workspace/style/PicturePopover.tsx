@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { fileStem, pictureName } from "../canvas/models";
 import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
+import { closedBy } from "./closedBy";
 import { SectionHeading } from "./ModelsPopover";
 import { chipLine } from "./modelWords";
 import { roveTiles, tileStop } from "./tileRoving";
@@ -31,6 +32,7 @@ const WIDTH = 240;
  * @returns the object URL, or undefined.
  */
 function useThumbnail(session: GraphSession | null, ref: string): string | undefined {
+    // on reload: fresh: read: made again from the picture graphty-element holds
     const [url, setUrl] = useState<string | undefined>(undefined);
     useEffect(() => {
         const record = session?.assets.find(ref);
@@ -184,9 +186,13 @@ export function PicturePopover({
     onClose,
 }: Readonly<PicturePopoverProps>): React.JSX.Element | null {
     const { session, store } = useWorkspace();
+    // on reload: fresh: in flight: a picture being loaded, which a reload ends
     const [busy, setBusy] = useState(false);
+    // on reload: fresh: notice: why the last picture given was refused
     const [problem, setProblem] = useState<CodedFact | null>(null);
+    // on reload: fresh: notice: a model given where a picture goes, let go when the pop-over closes
     const [model, setModel] = useState<ArrivedModel | null>(null);
+    // on reload: fresh: pointer: the tile Tab reaches, moved by focus
     const [focused, setFocused] = useState<string | undefined>(undefined);
     const clearModel = useCallback(() => {
         setModel(null);
@@ -270,18 +276,9 @@ export function PicturePopover({
     }
 
     return (
-        <Popout
-            opened={opened}
-            onOpenChange={(next) => {
-                if (!next) {
-                    onClose();
-                }
-            }}
-        >
+        <Popout opened={opened} onOpenChange={closedBy(onClose)}>
             <Popout.Panel
                 width={WIDTH}
-                placement="left"
-                alignment="start"
                 anchorY={anchor}
                 header={{ variant: "title", title: "Picture" }}
                 closeLabel="Close Picture"

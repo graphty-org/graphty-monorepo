@@ -19,7 +19,6 @@ import { type CommandContext, defineRegistration } from "../commands/registry";
 import { sourceName } from "../data-place/words";
 import { type Incoming, incomingFiles, pickFiles } from "../start/open";
 import type { WorkspaceStore } from "../state/store";
-import { panelsInView } from "../time/timeActions";
 import { ReplaceReceipt } from "./ReplaceReceipt";
 import { countWords, unboundWords } from "./words";
 
@@ -31,11 +30,11 @@ import { countWords, unboundWords } from "./words";
 export function showUnbound(workspace: WorkspaceStore, fact: CodedFact<ReplaceUnboundCode>): void {
     const { layer, join } = fact.params as { layer?: unknown; join?: unknown };
     if (fact.code === "style-layer" && typeof layer === "string") {
-        workspace.set({ place: "graph", inspected: { kind: "layer-row", id: layer }, notice: null, ...panelsInView() });
+        workspace.set({ place: "graph", inspected: { kind: "layer-row", id: layer }, notice: null });
     } else if (fact.code === "join" && typeof join === "string") {
         workspace.set({ editingJoin: join, joining: null, notice: null });
     } else {
-        workspace.set({ place: "data", notice: null, ...panelsInView() });
+        workspace.set({ place: "data", notice: null });
     }
 }
 
@@ -75,7 +74,11 @@ export async function replaceWith(
 ): Promise<void> {
     const replaced = session.data.sources().find((each) => each.key === key);
     const before = replaced === undefined ? key : sourceName(replaced);
-    const report = await session.data.replaceSource(key, incoming.source, choices);
+    const report = await session.data.replaceSource(
+        key,
+        incoming.source,
+        incoming.callerKey === undefined ? choices : { ...choices, callerKey: incoming.callerKey },
+    );
     const first = report.unbound.at(0);
     workspace.set({
         notice: {

@@ -7,6 +7,7 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { loadSiteConfig, resetSiteConfig } from "../../siteConfig";
 import { freshStore } from "../../stories/freshStore";
+import { paintSettled } from "../../stories/paintSettled";
 import { fixWallClock } from "../../test/fixedWallClock";
 import { sampleTile } from "../../test/sample-tile";
 import { siteFeatures } from "../../test/siteFeatures";
@@ -74,19 +75,65 @@ async function openScene(canvasElement: HTMLElement): Promise<BareScene> {
         return found as GraphtyElement;
     });
     const { session } = element;
-    // The app loads the sample once the project's element is up, then starts the graph's history
-    // (Workspace.tsx); that clear would cancel the switch to 2D below, so the open has to be over.
+    // The app loads the sample once the project's element is up, as one undo step that its name
+    // joins last (open.ts, issue #796); a switch to 2D before that would land inside the opening,
+    // so the open has to be over.
     await waitFor(() => {
         expect(session.data.statistics().nodeCount).toBe(77);
-        expect(session.history.pending.length + session.history.steps.length).toBe(0);
+        expect(session.history.pending.length).toBe(0);
+        expect(session.history.steps.length).toBe(1);
+        expect(session.config.name).toBe("Les Miserables");
     });
     expect(session.config.startingRows).toBe(true);
-    expect(session.config.editableBase).toBe(true);
+    expect(session.config.hideUnpainted).toBe(true);
     await session.layout.setDimension("2d");
     await session.layout.set("circular");
     // A layout change frames the camera on later frames: wait for the framing to land.
     await element.waitForStableFrame();
     return { element, session };
+}
+
+/**
+ * The id of a Les Miserables character.
+ * @param session - the element's session.
+ * @param name - the character's name.
+ * @returns the node's id.
+ */
+function idOf(session: GraphSession, name: string): string {
+    const node = session.data.nodes().find((n) => n.name === name);
+    if (node === undefined) {
+        throw new Error(`Les Miserables has no ${name}`);
+    }
+    return String(node.id);
+}
+
+/**
+ * Adds an Annotations folder holding Key people, the layer that paints KEY_PEOPLE.
+ * @param session - the element's session.
+ */
+async function addKeyPeople(session: GraphSession): Promise<void> {
+    const folder = await session.styles.addFolder("Annotations");
+    const key = await session.styles.add({
+        name: "Key people",
+        target: "node",
+        selector: { match: "ids", nodes: KEY_PEOPLE.map((name) => idOf(session, name)) },
+        set: { "node.color": "#E8590C", "node.size": 2 },
+    });
+    await session.styles.moveRow(key.id, { parent: folder.id, index: 0 });
+}
+
+/**
+ * Opens the scene (openScene) with only Key people added (addKeyPeople): for a story that looks at
+ * Key people alone and never at the runs, so the render skips them.
+ * @param canvasElement - the story's root.
+ * @returns the scene.
+ */
+async function keyPeopleScene(canvasElement: HTMLElement): Promise<BareScene> {
+    const scene = await openScene(canvasElement);
+    await addKeyPeople(scene.session);
+    await scene.session.styles.settled();
+    await scene.element.waitForStableFrame();
+    return scene;
 }
 
 /**
@@ -99,22 +146,7 @@ async function openScene(canvasElement: HTMLElement): Promise<BareScene> {
  */
 async function loadScene(canvasElement: HTMLElement): Promise<Scene> {
     const { element, session } = await openScene(canvasElement);
-    const idOf = (name: string): string => {
-        const node = session.data.nodes().find((n) => n.name === name);
-        if (node === undefined) {
-            throw new Error(`Les Miserables has no ${name}`);
-        }
-        return String(node.id);
-    };
-
-    const folder = await session.styles.addFolder("Annotations");
-    const key = await session.styles.add({
-        name: "Key people",
-        target: "node",
-        selector: { match: "ids", nodes: KEY_PEOPLE.map(idOf) },
-        set: { "node.color": "#E8590C", "node.size": 2 },
-    });
-    await session.styles.moveRow(key.id, { parent: folder.id, index: 0 });
+    await addKeyPeople(session);
 
     // Each run starts as the app starts it (analyze/run.ts): Analyze's Run for the measures and
     // Louvain, whose groups become a folder of layers, and the Path form's start for the route.
@@ -147,7 +179,7 @@ async function loadScene(canvasElement: HTMLElement): Promise<Scene> {
     const degree = await run("degree");
     const betweenness = await run("edge-betweenness");
     const louvain = await run("louvain");
-    const route = await run("shortest-path", { source: idOf("Myriel"), target: idOf("Marius") });
+    const route = await run("shortest-path", { source: idOf(session, "Myriel"), target: idOf(session, "Marius") });
     await session.styles.settled();
     await element.waitForStableFrame();
     return {
@@ -237,11 +269,14 @@ type Story = StoryObj<typeof meta>;
  * A story on a fresh store, opening on the start screen, with a Les Miserables scene loaded.
  * @param load - builds the scene: loadScene, or openScene for a story that needs only the starting rows.
  * @param play - what the reader does once the scene is built.
+ * @param repaint - whether to draw the page afresh at the end (paintSettled), for a story whose
+ *     parts arrive a frame early or late from one capture to the next.
  * @returns the story.
  */
 function storyOn<S extends BareScene>(
     load: (canvasElement: HTMLElement) => Promise<S>,
     play: (scene: S) => Promise<void>,
+    repaint = false,
 ): Story {
     return {
         ...freshStore(),
@@ -253,6 +288,12 @@ function storyOn<S extends BareScene>(
                 expect(canvasElement.ownerDocument.querySelector("[data-node-picture-pending]")).toBeNull();
             });
             await scene.element.waitForStableFrame();
+            if (repaint) {
+                // The status bar's WebGPU chip is one of the parts that arrive late.
+                await page().findByTestId("webgpu-chip");
+                await paintSettled();
+                await scene.element.waitForStableFrame();
+            }
         },
     };
 }
@@ -351,44 +392,22 @@ export const TwoRows: Story = sceneStory(async ({ runs }) => {
 });
 
 /**
- * Runs Leiden from Analyze, as a reader does, and selects the folder of group layers it makes: the
- * Style panel then acts on every group layer, under the folder's name, with Fill showing each one's color.
+ * Runs Leiden as the app's Analyze starts it (analyze/run.ts), and selects the folder of group
+ * layers it makes by a click on its row: the Style panel then acts on every group layer, under the
+ * folder's name, with Fill showing each one's color. Analyze's own input is left to its stories:
+ * these look only at the folder, and typing through Analyze put Bulk Receipt's render at the
+ * capture's 30 s limit on a loaded runner (issue #11472).
+ * @param session - the element's session.
  * @returns the Style tab.
  */
-async function openLeidenFolder(): Promise<HTMLElement> {
-    const toolbar = page().getByRole("toolbar", { name: "Canvas tools" });
-    await userEvent.click(within(toolbar).getByRole("button", { name: "Analyze" }));
-    await userEvent.type(await page().findByRole("combobox", { name: "Filter analyses" }), "Leiden");
-    await userEvent.click(await page().findByRole("option", { name: /^Leiden/ }));
-    // Leiden is unseeded by default: a fixed seed gives every render the same groups and colors. With
-    // the selection workspace experiment on, the settings sit behind the chosen row's settings button
-    // and the box is named "Seed" (OptionsForm.tsx, ONE_NAME).
-    const settings = page().queryByRole("button", { name: /^Settings for Leiden/ });
-    if (settings !== null) {
-        await userEvent.click(settings);
+async function openLeidenFolder(session: GraphSession): Promise<HTMLElement> {
+    const leiden = session.catalog.algorithms().find((d) => d.key === "leiden");
+    if (leiden === undefined) {
+        throw new Error("graphty-element has no leiden");
     }
-    const seed = await page().findByRole("textbox", { name: /^(Random seed|Seed)(,|$)/ });
-    if (settings !== null) {
-        // The pop-out takes focus a task after it opens (PopoutPanel's open effect); typing before
-        // that lands sends the keys after it to the panel, so Leiden would run on a different seed.
-        await waitFor(() => {
-            expect(seed.closest("[data-popout-id]")?.contains(document.activeElement)).toBe(true);
-        });
-    }
-    // A number box applies what is typed only on Enter, Tab or blur, and Escape takes typing back:
-    // Enter commits 42 first, or the Escape below would discard it and Leiden would run unseeded.
-    await userEvent.type(seed, "42{Enter}");
-    expect(seed).toHaveValue("42");
-    if (settings !== null) {
-        // Escape closes only the settings popover; Analyze stays open on Leiden.
-        await userEvent.keyboard("{Escape}");
-    }
-    await userEvent.click(await page().findByRole("button", { name: /^Run\b/ }));
-    // The run must carry the seed, or every capture draws its own groups.
-    const element = document.querySelector("graphty-element");
-    expect(element?.session.runs.list().find((r) => r.algorithm === "leiden")?.params).toMatchObject({
-        randomSeed: 42,
-    });
+    // Leiden is unseeded by default: a fixed seed gives every render the same groups and colors.
+    await startAlgorithm(session, leiden, { randomSeed: 42 });
+    await session.styles.settled();
     const tree = await page().findByRole("tree", { name: "Style layers" });
     const folder = await within(tree).findByRole("treeitem", { name: /^Leiden, folder, / });
     await userEvent.click(folder);
@@ -410,15 +429,15 @@ async function fillRow(tab: HTMLElement): Promise<HTMLElement> {
 }
 
 /** Leiden's folder of group layers selected: Fill showing each group layer's own color in list order. */
-export const BulkFolder: Story = bareSceneStory(async () => {
-    const tab = await openLeidenFolder();
+export const BulkFolder: Story = bareSceneStory(async ({ session }) => {
+    const tab = await openLeidenFolder(session);
     const fill = await fillRow(tab);
     await within(fill).findByRole("button", { name: /^Node color: / });
 });
 
 /** "One value for all", then a color typed into the Fill of Leiden's folder: every group layer takes it, and the receipt says so. */
-export const BulkReceipt: Story = bareSceneStory(async () => {
-    const tab = await openLeidenFolder();
+export const BulkReceipt: Story = bareSceneStory(async ({ session }) => {
+    const tab = await openLeidenFolder(session);
     const fill = await fillRow(tab);
     await userEvent.hover(fill);
     await userEvent.click(within(fill).getByRole("button", { name: /^Give all \d+ layers one node color$/ }));
@@ -432,8 +451,8 @@ export const BulkReceipt: Story = bareSceneStory(async () => {
 });
 
 /** Fill > Change source > the run's group on Leiden's folder: the binding popover one layer gets for that value, held until it closes and copies the rule into each layer. */
-export const BulkVaryByData: Story = bareSceneStory(async () => {
-    const tab = await openLeidenFolder();
+export const BulkVaryByData: Story = bareSceneStory(async ({ session }) => {
+    const tab = await openLeidenFolder(session);
     const fill = await fillRow(tab);
     // Each layer on its own color: the pill opens the popover by Layer, and Change source picks the value.
     await userEvent.click(within(fill).getByRole("button", { name: /^Node color: from each layer, / }));
@@ -448,13 +467,17 @@ export const BulkVaryByData: Story = bareSceneStory(async () => {
 });
 
 /** Fill from each layer on Leiden's folder: the pill opens the binding popover with Layer as its source, Leiden's group rows with one row per layer in list order, each starting on its layer's own color, before it closes and writes. */
-export const BulkVaryByLayer: Story = bareSceneStory(async () => {
-    const tab = await openLeidenFolder();
-    const fill = await fillRow(tab);
-    await userEvent.click(within(fill).getByRole("button", { name: /^Node color: from each layer, / }));
-    const popover = await page().findByRole("dialog", { name: "Color from each layer" });
-    await within(popover).findByRole("grid", { name: "Layer groups" });
-});
+export const BulkVaryByLayer: Story = storyOn(
+    openScene,
+    async ({ session }) => {
+        const tab = await openLeidenFolder(session);
+        const fill = await fillRow(tab);
+        await userEvent.click(within(fill).getByRole("button", { name: /^Node color: from each layer, / }));
+        const popover = await page().findByRole("dialog", { name: "Color from each layer" });
+        await within(popover).findByRole("grid", { name: "Layer groups" });
+    },
+    true,
+);
 
 /** "+" > Layer: a real "Layer 1" on nodes and edges, its name ready to type, writing nothing yet. */
 export const NewLayer: Story = sceneStory(async () => {
@@ -653,7 +676,7 @@ async function openModels(): Promise<{ tab: HTMLElement; models: HTMLElement }> 
     const tab = await openStyle("Key people");
     await userEvent.click(within(tab).getByRole("button", { name: "Add to node shape" }));
     await userEvent.click(await page().findByRole("menuitem", { name: "Shape" }));
-    await userEvent.click(await within(tab).findByRole("combobox", { name: /^Node shape/ }));
+    await userEvent.click(await within(tab).findByRole("button", { name: /^Node shape(,|$)/ }));
     await userEvent.click(await page().findByRole("option", { name: "Model..." }));
     return { tab, models: await page().findByRole("dialog", { name: "Models" }) };
 }
@@ -831,7 +854,7 @@ export const CustomModelMoreOptions: Story = nodeModelsStory(
 
 /** The dialog with police loaded: the model's facts as a table under the preview, in a list that scrolls on its own. */
 export const CustomModelDetails: Story = nodeModelsStory(
-    sceneStory(async () => {
+    storyOn(keyPeopleScene, async () => {
         const dialog = await openCustomModel();
         await chooseInDialog(dialog, await carKit("colormap.png"));
         await within(dialog).findByRole("img", { name: /^police preview/ });
@@ -961,14 +984,15 @@ export const CustomModelProjectTile: Story = nodeModelsStory(
 );
 
 /**
- * A picture on Key people (node-models design 13.7) by real input: Fill's "+" adds Picture and opens
+ * A picture on Key people (node-models design 13.7) by real input: Fill's "+" then Picture opens
  * the Picture pop-over, and the car kit's colormap.png chosen there draws on the layer's nodes.
  */
 export const Picture: Story = nodeModelsStory(
     sceneStory(async ({ session }) => {
         const tab = await openStyle("Key people");
-        // Key people sets its color: Fill's "+" has only Picture left, and adds it at once.
+        // Fill's "+" lists its paints; Picture adds the line and opens its pop-over at once.
         await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
+        await userEvent.click(await page().findByRole("menuitem", { name: "Picture" }));
         const picture: HTMLElement = await page().findByRole("dialog", { name: "Picture" });
         const colormap = new Uint8Array(await (await fetch(colormapUrl)).arrayBuffer());
         dropFiles(within(picture).getByRole("button", { name: "Choose picture" }), [
@@ -1028,12 +1052,14 @@ async function loadFootball(canvasElement: HTMLElement): Promise<GraphtyElement>
         expect(found).not.toBeNull();
         return found as GraphtyElement;
     });
-    // The open is finished when the workspace has started the graph's history (Workspace.tsx clears
-    // it once the sample is read): before that, the clear would cancel the switch to 2D below.
+    // The open is finished when the sample's one undo step holds the project's name too (open.ts
+    // names it last, issue #796): before that, the switch to 2D below would land inside the opening.
     await waitFor(() => {
         const { history } = element.session;
         expect(element.session.data.statistics().nodeCount).toBe(115);
-        expect(history.pending.length + history.steps.length).toBe(0);
+        expect(history.pending.length).toBe(0);
+        expect(history.steps.length).toBe(1);
+        expect(element.session.config.name).toBe("College football");
     });
     await element.session.layout.setDimension("2d");
     await element.session.layout.set("circular");
@@ -1062,8 +1088,8 @@ export const FootballConference: Story = {
         await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
         const colorLine = (): HTMLElement | null =>
             (page().getByTestId("style-tab") as HTMLElement).querySelector('.ws-row[data-line="node.color"]');
-        // Fill's "+" offers Color and Picture in a menu.
-        await userEvent.click(await page().findByRole("menuitem", { name: "Color" }));
+        // Fill's "+" lists its paints in a menu: Solid is the color.
+        await userEvent.click(await page().findByRole("menuitem", { name: "Solid" }));
         const box: HTMLElement = await waitFor(() => {
             const found = colorLine();
             expect(found).not.toBeNull();

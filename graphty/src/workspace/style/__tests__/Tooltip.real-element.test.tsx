@@ -11,14 +11,9 @@ import "@graphty/graphty-element";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** What the element's hover event carries. */
 type NodeEventDetail = HTMLElementEventMap["graphty-node-hover"]["detail"];
@@ -61,13 +56,15 @@ describe("a tooltip from an attribute on the real element", () => {
         if (nodes === null) {
             throw new Error("the Style tab draws no Nodes group");
         }
-        await userEvent.click(within(nodes).getByRole("button", { name: "Add to node text" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: /^Tooltip/ }));
+        await userEvent.click(
+            page.elementLocator(nodes).getByRole("button", { name: "Add to node text", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: /^Tooltip/ }));
         // An empty tooltip says nothing, so a new Tooltip asks at once what it reads.
         const list = await findValuePicker();
         assert.isNotNull(within(list).queryByRole("option", { name: "Fixed text" }), "fixed text is still a choice");
         assert.isNotNull(within(list).queryByRole("option", { name: /^Node id(,|$)/ }), "the node id can be picked");
-        await userEvent.click(within(list).getByRole("option", { name: /^name(,|$)/ }));
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^name(,|$)/ }));
         // The entry says which attribute the tooltip reads.
         // The first write adds the Everything layer and redraws the tab, so look in the page.
         await screen.findByRole("button", { name: "Tooltip source: name" });

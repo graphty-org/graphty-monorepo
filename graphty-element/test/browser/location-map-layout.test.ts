@@ -324,6 +324,15 @@ describe("the location map layout", () => {
     it("draws the 2D map mapScale times larger under nodes and edges that keep their size, framed whole", async () => {
         await graph.setViewMode("2d");
         const ids = [String(FLIGHTS.ids.idOf(0)), String(FLIGHTS.ids.idOf(57))];
+        /**
+         * A node's size in the drawing's plane: in 2D its depth is only a draw order, not scaled with the view.
+         * @param mesh - The node's mesh.
+         * @returns The half-diagonal of its box across x and y, in the world.
+         */
+        const across = (mesh: AbstractMesh): number => {
+            const { x, y } = mesh.getBoundingInfo().boundingBox.extendSizeWorld;
+            return Math.hypot(x, y);
+        };
         /** What the map and the drawing measure at one mapScale, at the default view. */
         async function measure(
             mapScale: number,
@@ -340,7 +349,7 @@ describe("the location map layout", () => {
             assert.isDefined(mesh);
             return {
                 apart: Math.hypot(a.x - b.x, a.y - b.y),
-                nodeWorld: mesh.getBoundingInfo().boundingBox.extendSizeWorld.length(),
+                nodeWorld: across(mesh),
                 viewHeight: (camera?.orthoTop ?? Number.NaN) - (camera?.orthoBottom ?? Number.NaN),
                 mapHeight: frame.mapFrame.height,
                 widths: [...graph.getDataManager().edges.values()].map((e) => e.drawnLine?.width ?? Number.NaN),
@@ -374,12 +383,7 @@ describe("the location map layout", () => {
         await drawnFrames(graph.getScene(), 2);
         const mesh = graph.getNode(ids[0])?.mesh;
         assert.isDefined(mesh);
-        assert.closeTo(
-            mesh.getBoundingInfo().boundingBox.extendSizeWorld.length() / screenSix.nodeWorld,
-            2,
-            0.02,
-            "a node is drawn twice the size",
-        );
+        assert.closeTo(across(mesh) / screenSix.nodeWorld, 2, 0.02, "a node is drawn twice the size");
     });
 
     it("still builds from a saved nodeScale, which node.sizeSpace replaced, and drops it", async () => {
@@ -475,6 +479,53 @@ describe("the location map layout", () => {
         assert.isBelow(at("lost").y, lowestPlaced);
         assert.isBelow(at("blank").y, lowestPlaced);
         assert.isFalse(at("lost").x === 0 && at("lost").y === 0, "never at latitude 0, longitude 0");
+    });
+
+    it("keeps nodes with no usable location off the canvas with unplaced: hide, still reporting them", async () => {
+        await graph.addNodes([
+            { id: "JFK", where: "40.64, -73.78" },
+            { id: "LHR", where: "51.47, -0.45" },
+            { id: "lost", where: "somewhere" },
+        ]);
+        await graph.addEdges([
+            { src: "JFK", dst: "LHR" },
+            { src: "JFK", dst: "lost" },
+        ]);
+        /** Whether the node and the edge to it are drawn, and the reported unplaced nodes. */
+        const seen = async (): Promise<{ node: boolean; edge: boolean; kept: boolean; unplaced: unknown }> => {
+            await settled();
+            await operationQueueOf(graph).waitForCompletion();
+            await drawnFrames(graph.getScene(), 1);
+            const edges = [...graph.getDataManager().edges.values()];
+            const toLost = edges.find((e) => e.dstId === "lost");
+            const kept = edges.find((e) => e.dstId === "LHR");
+            assert.isDefined(toLost);
+            assert.isDefined(kept);
+            return {
+                node: graph.getNode("lost")?.getRenderState() === "visible" && graph.getNode("lost")?.isDrawn === true,
+                edge: toLost.isRenderVisible(),
+                kept: kept.isRenderVisible() && graph.getNode("JFK")?.getRenderState() === "visible",
+                unplaced: graph.mapFrame?.unplaced,
+            };
+        };
+
+        // In the tray first, so the node has a place it would still be drawn at.
+        await graph.setLayout("location-map", { location: "where", unplaced: "tray" });
+        assert.deepEqual(await seen(), { node: true, edge: true, kept: true, unplaced: ["lost"] });
+        assert.isBelow(at("lost").y, Math.min(at("JFK").y, at("LHR").y));
+
+        warnings.length = 0;
+        await graph.setLayout("location-map", { location: "where", unplaced: "hide" });
+        assert.deepEqual(await seen(), { node: false, edge: false, kept: true, unplaced: ["lost"] });
+        const unparsed = warnings.find((w) => w.code === "W_LOCATION_UNPARSED");
+        assert.deepInclude(unparsed?.params, { unparsed: 1, unplaced: 1, total: 3 });
+
+        // Another layout draws it again.
+        await graph.setLayout("circular");
+        await settled();
+        await operationQueueOf(graph).waitForCompletion();
+        await drawnFrames(graph.getScene(), 1);
+        assert.strictEqual(graph.getNode("lost")?.getRenderState(), "visible");
     });
 
     it("saves the map with the layout, and an undo brings back the map it replaced", async () => {

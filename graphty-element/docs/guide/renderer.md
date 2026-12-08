@@ -241,11 +241,11 @@ changes, as `layoutBehavior.rendering.onDemand` does. A screenshot is always the
 ```
 
 `antialias="shader"` builds the canvas without multisampling, as `false` does, and smooths the
-edges of lines in the line shader instead, still or moving, at close to `false`'s cost. It
-smooths plain straight solid lines on `render-path="batched"`. Everything else is drawn as `false`
-draws it, with hard edges: nodes, curved lines, self-loops, lines through bends, arcs, animated,
-dashed and dotted lines, lines with arrows or other caps, and lines with `blending` off. On
-`render-path="objects"` it draws as `false` does.
+edges of lines in the line shader instead, still or moving, at close to `false`'s cost. The line
+shader smooths plain straight solid lines, on either render path, which draw the same picture.
+Everything else -- nodes, curved lines, self-loops, lines through bends, arcs, animated, dashed and
+dotted lines, lines with arrows or other caps, and lines with `blending` off -- is smoothed after the
+frame is drawn, by one full-canvas FXAA pass whose cost does not grow with the graph.
 
 ```html
 <graphty-element render-path="batched" antialias="shader"></graphty-element>

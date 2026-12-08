@@ -39,7 +39,6 @@ export const NodeModelCenters = z.enum(["bounds", "origin"]);
  * How a node grows to hold its label, when `shape.labelFit` is set: "inside" fits the label's
  * padded box inside the node's outline, so an ellipse or a diamond reaches past the box's corners;
  * "bounds" makes the padded box the node's width and height, whatever its shape.
- * @experimental file-styles
  */
 export const NodeLabelFits = z.enum(["inside", "bounds"]);
 
@@ -199,7 +198,6 @@ export const FLAT_NODE_SHAPES: readonly z.infer<typeof NodeShapes>[] = [
  * running round the node, short strokes across the ring (leaning either way or straight), a ring of small
  * arrows chasing each other round it, or a bar of arrows joined head to tail (Cytoscape desktop's border line
  * types). @public
- * @experimental file-styles
  */
 export const NodeBorderStyles = z.enum([
     "solid",
@@ -220,7 +218,6 @@ export const NodeBorderStyles = z.enum([
  * Where a node border sits against the node's size: wholly outside it (the default), centered on
  * it, half in and half out (an SVG or canvas stroke), or wholly inside it, so the node is no larger
  * than its size (Cytoscape desktop). @public
- * @experimental file-styles
  */
 export const NodeBorderPositions = z.enum(["outside", "center", "inside"]);
 
@@ -303,6 +300,12 @@ export const NodeStyle = z.strictObject({
              * Set, a node is drawn in front of every edge and every node without one. 3D ignores it.
              */
             drawOrder: z.number().min(0).max(100).optional(),
+            /**
+             * Draw the node after the rest of the graph, in front of every edge and every node
+             * without it, in 2D and 3D views alike; nodes with it are drawn among themselves by
+             * depth. Unset or false, the node is drawn by depth with the rest.
+             */
+            onTop: z.boolean().optional(),
             /**
              * A round-rectangle's largest corner radius, in the units of `size`. Unset, the
              * corners are a quarter of the shorter side; set, they are never larger than that.
@@ -430,10 +433,14 @@ export const NodeStyle = z.strictObject({
             modelTurn: z.number().min(-360).max(360).optional(),
             /**
              * true multiplies the model's base color by the node color; "replace" paints it flat;
-             * "untextured" paints flat only the parts with no picture and no vertex colors. A part
-             * the file gives no material takes the node color whatever this says.
+             * "untextured" paints flat only the parts with no picture and no vertex colors; false keeps
+             * the model's own colors, even a model of plain grays; "auto" (as unset) keeps them except
+             * that a model with no look of its own (only plain grays, or every picture gone) draws in
+             * the node color. A part the file gives no material takes the node color whatever this says.
              */
-            modelTint: z.union([z.boolean(), z.literal("replace"), z.literal("untextured")]).optional(),
+            modelTint: z
+                .union([z.boolean(), z.literal("replace"), z.literal("untextured"), z.literal("auto")])
+                .optional(),
             /** The clip the model plays, by its name in the file; "" (or unset) draws it still. */
             modelAnimation: z.string().optional(),
             /** How fast the clip plays: 1 is the file's speed, 0 holds the frame at modelAnimationOffset. */
@@ -808,6 +815,12 @@ export const NodeStyle = z.strictObject({
         .strictObject({
             /** The chart drawn: "bar" (the default), "stacked-bar", "line", "box" or "cells". */
             kind: z.enum(["bar", "stacked-bar", "line", "box", "cells"]).optional(),
+            /**
+             * "over" (the default) draws the chart over the node's shape; "replace" draws it in place of the shape:
+             * the node's body becomes a rectangle the chart's box in size, at the node's center, which its border,
+             * halo and edge ends follow, filled in the node's color under the chart.
+             */
+            place: z.enum(["over", "replace"]).optional(),
             /** The values, as numbers separated by spaces; a box chart's are its five whisker and quartile values. */
             values: z.string().optional(),
             /** CSS colors separated by spaces: item i in color i, and the last color for the rest. */

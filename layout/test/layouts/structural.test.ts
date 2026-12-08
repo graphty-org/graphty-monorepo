@@ -135,6 +135,37 @@ describe("multipartite", () => {
         assert.notEqual(row(r, 0)[1], row(r, 3)[1]);
     });
 
+    it("aspectRatio spreads the layers until the drawing has that shape, either alignment", () => {
+        // 17 layers: one of 30 nodes, the rest of 2, so unit spacing would draw a band 16 wide and 29 high
+        const layers = Array.from({ length: 17 }, (_, k) => (k === 0 ? 30 : 2));
+        const starts = layers.map((_, k) => layers.slice(0, k).reduce((a, b) => a + b, 0));
+        const g = graph(layers.reduce((a, b) => a + b, 0));
+        const subsets = layers.map((size, k) => Array.from({ length: size }, (_, j) => starts[k] + j));
+        const extent = (r: LayoutResult, axis: number): number => {
+            const values = Array.from({ length: r.positions.length / r.dim }, (_, i) => row(r, i)[axis]);
+            return Math.max(...values) - Math.min(...values);
+        };
+        for (const align of ["vertical", "horizontal"] as const) {
+            const r = layout.multipartite(g, { subsets, align, aspectRatio: 16 / 9 });
+            const ratio = extent(r, 0) / extent(r, 1);
+            assert.ok(Math.abs(ratio - 16 / 9) < 1e-6, `${align}: ${String(ratio)}`);
+        }
+        // many short layers: the nodes spread instead, and the layers keep unit spacing before rescaling
+        const wide = layout.multipartite(graph(34), {
+            subsets: Array.from({ length: 17 }, (_, k) => [2 * k, 2 * k + 1]),
+            aspectRatio: 2,
+        });
+        const wideRatio = extent(wide, 0) / extent(wide, 1);
+        assert.ok(Math.abs(wideRatio - 2) < 1e-6, String(wideRatio));
+    });
+
+    it("aspectRatio must be a positive number", () => {
+        assert.throws(
+            () => layout.multipartite(s, { subsets: [[0], [1]], aspectRatio: 0 }),
+            (e: unknown) => (e as { code?: string }).code === "E_BAD_OPTION",
+        );
+    });
+
     it("a u32 column puts equal values on one layer, in ascending value order", () => {
         assert.deepEqual(
             layout.multipartite(s, { subsets: "level" }).positions,
@@ -311,23 +342,17 @@ describe("bfs", () => {
         assert.ok(row(r, 0)[1] !== row(r, 1)[1]);
     });
 
-    it("throws for a disconnected graph and a start outside the graph", () => {
-        assert.throws(() => layout.bfs(graph(4, [[0, 1]])), /disconnected/);
+    it("throws for a start outside the graph", () => {
         assert.throws(() => layout.bfs(path(3), { start: 3 }), /not in the graph/);
     });
 
-    it("refuses a disconnected graph with the code E_NOT_CONNECTED and how far it reached", () => {
-        const error = (() => {
-            try {
-                layout.bfs(graph(4, [[0, 1]]));
-            } catch (thrown) {
-                return thrown as Error & { code?: unknown; params?: unknown };
-            }
-            return null;
-        })();
-        assert.ok(error instanceof Error);
-        assert.equal(error.code, "E_NOT_CONNECTED");
-        assert.deepEqual(error.params, { nodeCount: 4, reached: 2 });
+    it("puts the nodes the start cannot reach on one extra layer after the last (#11482)", () => {
+        // 0 - 1 reached from 0; 2 and 3 unreached: three columns, 2 and 3 sharing the last
+        const r = layout.bfs(graph(4, [[0, 1]]));
+        const x = [0, 1, 2, 3].map((i) => row(r, i)[0]);
+        assert.ok(x[0] < x[1] && x[1] < x[2], x.join(","));
+        assert.equal(x[2], x[3]);
+        assert.notEqual(row(r, 2)[1], row(r, 3)[1]);
     });
 });
 

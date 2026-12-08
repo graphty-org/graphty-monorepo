@@ -1,7 +1,9 @@
 import { ModalFooter, PageList, SegmentedControl } from "@graphty/compact-mantine";
 import type { AccelerationStatus } from "@graphty/graphty-element/session";
 import {
+    Anchor,
     Button,
+    Group,
     Input,
     type MantineColorScheme,
     Modal,
@@ -14,16 +16,16 @@ import {
 } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
-import { siteFileStyles } from "../../siteConfig";
 import { AiProviderPage, type PageCommit } from "../assistant-door/AssistantPlace";
-import { AI_PROVIDER_SECTION, assistantOn } from "../assistant-door/commands";
+import { AI_PROVIDER_SECTION } from "../assistant-door/commands";
 import { providerDisclosure } from "../assistant-door/provider";
-import { fileStylesOn } from "../features";
 import { useAccelerationStatus } from "../frame/useAccelerationStatus";
-import { answerUsageData, useUsageAnswer } from "../privacy/usageData";
+import { ANONYMOUS_COUNTS, answerUsageData, useAnalyticsSends, useUsageAnswer } from "../privacy/usageData";
 import { UsageDataText } from "../privacy/UsageDataText";
 import { useAssistantSendsTo } from "../privacy/useAssistantSendsTo";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
+import { keepProjectStyle, readDefaultStyle, writeDefaultStyle } from "./defaultStyle";
 import { setNumberFormat, useNumberFormats } from "./numberFormat";
 import {
     ACCELERATION,
@@ -44,9 +46,10 @@ const SECTIONS = [
     { id: "privacy", name: "Privacy" },
     { id: "accessibility", name: "Accessibility and input" },
     { id: "performance", name: "Performance" },
+    AI_PROVIDER_SECTION,
 ] as const;
 
-type SectionId = (typeof SECTIONS)[number]["id"] | typeof AI_PROVIDER_SECTION.id;
+type SectionId = (typeof SECTIONS)[number]["id"];
 
 /**
  * Your name: kept in this browser and written on the open project's author setting, which
@@ -55,7 +58,12 @@ type SectionId = (typeof SECTIONS)[number]["id"] | typeof AI_PROVIDER_SECTION.id
  */
 function YourName(): React.JSX.Element {
     const { session } = useWorkspace();
-    const [name, setName] = useState(readAuthor);
+    // Kept while the field is shown, so a reload puts back a name typed and not yet taken.
+    const [kept, keep] = useKeptEntry("textDrafts", "settings:name");
+    const name = kept?.words ?? readAuthor();
+    const setName = (words: string): void => {
+        keep({ words });
+    };
     const take = (): void => {
         writeAuthor(name);
         const next = name.trim() === "" ? undefined : name.trim();
@@ -83,18 +91,89 @@ function YourName(): React.JSX.Element {
 }
 
 /**
- * General: Your name, Theme (the app's chrome only), Number format, Default timeline style, Import
- * styles from files and the map layout's node size rule.
+ * Default style: the open project's style kept in this browser and added to every new project
+ * before its data, or none.
+ * @returns The field
+ */
+function DefaultStyleField(): React.JSX.Element {
+    const { session } = useWorkspace();
+    const projectName = useWorkspaceState((state) => state.project?.name ?? null);
+    // on reload: fresh: read: the kept style's name is read again from the browser's storage
+    const [kept, setKept] = useState(() => readDefaultStyle()?.name ?? null);
+    // on reload: fresh: read: the choice is read again from the browser's storage
+    const [onSaved, setOnSaved] = useState(() => readDefaultStyle()?.saved === true);
+    // on reload: fresh: notice: the browser's refusal to keep it is said again on the next try
+    const [refused, setRefused] = useState(false);
+    const keepThis = async (): Promise<void> => {
+        if (session === null || projectName === null) {
+            return;
+        }
+        const ok = await keepProjectStyle(session, projectName);
+        setRefused(!ok);
+        setKept(ok ? projectName : (readDefaultStyle()?.name ?? null));
+    };
+    let description = "Added to every new graph you open.";
+    if (refused) {
+        description = "This browser would not keep it.";
+    } else if (kept !== null) {
+        description = `From ${kept}. Added to every new graph you open.`;
+    }
+    return (
+        <Input.Wrapper label="Default style" description={description}>
+            <Group gap="xs" mt={4}>
+                <Button
+                    size="compact-xs"
+                    variant="default"
+                    disabled={session === null || projectName === null}
+                    onClick={() => {
+                        void keepThis();
+                    }}
+                >
+                    Use this project's style
+                </Button>
+                <Button
+                    size="compact-xs"
+                    variant="default"
+                    disabled={kept === null}
+                    onClick={() => {
+                        writeDefaultStyle(null);
+                        setKept(null);
+                        setOnSaved(false);
+                        setRefused(false);
+                    }}
+                >
+                    Clear
+                </Button>
+            </Group>
+            <Switch
+                mt="xs"
+                label="Also on saved projects"
+                checked={onSaved}
+                disabled={kept === null}
+                onChange={(event) => {
+                    const next = event.currentTarget.checked;
+                    const style = readDefaultStyle();
+                    if (style !== null && writeDefaultStyle({ ...style, saved: next })) {
+                        setOnSaved(next);
+                    }
+                }}
+            />
+        </Input.Wrapper>
+    );
+}
+
+/**
+ * General: Your name, Theme (the app's chrome only), Number format, Default timeline style, Default
+ * style, Import styles from files and the map layout's node size rule.
  * @returns The section
  */
 function General(): React.JSX.Element {
     const { colorScheme, setColorScheme } = useMantineColorScheme();
     const numberFormat = useNumberFormats().choice;
+    // on reload: fresh: read: the choice is read again from the browser's storage
     const [importStyles, setImportStyles] = useState(() => fileStylesChoice() === "file");
-    // The switch belongs to the element's file styles experiment; the stored preference is kept. The
-    // start screen has no session yet, so there the site's feature list decides, as the element will.
     const { session, store } = useWorkspace();
-    const styled = session ? fileStylesOn(session) : siteFileStyles();
+    // on reload: fresh: read: the choice is read again from the browser's storage
     const [timelineStyle, setTimelineStyle] = useState(() => readPreference(TIMELINE_STYLE));
     const mapAuto = useWorkspaceState((state) => state.mapDepthIndependentSize);
     return (
@@ -153,18 +232,17 @@ function General(): React.JSX.Element {
                     ]}
                 />
             </Input.Wrapper>
-            {styled ? (
-                <Switch
-                    label="Import styles from files"
-                    description="When a file gives its nodes and edges colors, sizes or shapes, draw them as style layers."
-                    checked={importStyles}
-                    onChange={(event) => {
-                        const next = event.currentTarget.checked;
-                        setImportStyles(next);
-                        writeFileStylesChoice(next);
-                    }}
-                />
-            ) : null}
+            <DefaultStyleField />
+            <Switch
+                label="Import styles from files"
+                description="When a file gives its nodes and edges colors, sizes or shapes, draw them as style layers."
+                checked={importStyles}
+                onChange={(event) => {
+                    const next = event.currentTarget.checked;
+                    setImportStyles(next);
+                    writeFileStylesChoice(next);
+                }}
+            />
             <Switch
                 label="Map layout automatically enables depth-independent size"
                 description="While the map layout is drawn, nodes keep their size on screen at any depth and zoom."
@@ -181,13 +259,20 @@ function General(): React.JSX.Element {
 
 /**
  * Privacy: the usage data switch with the owner's words, and where the reader's data goes. With
- * the assistant experiment on and a provider saved, the provider is named and no line says otherwise.
+ * a provider saved, the provider is named and no line says otherwise.
  * @returns The section
  */
 function Privacy(): React.JSX.Element {
     const on = useUsageAnswer() === "share";
     const sendsTo = useAssistantSendsTo();
-    const usageOff = sendsTo === null ? "Usage data: off. Nothing is sent." : "Usage data: off.";
+    const analytics = useAnalyticsSends();
+    let usageOff = sendsTo === null ? "Usage data: off. Nothing is sent." : "Usage data: off.";
+    if (analytics) {
+        usageOff =
+            sendsTo === null
+                ? `Usage data: off. Anonymous counts are still sent: ${ANONYMOUS_COUNTS}.`
+                : "Usage data: off. Anonymous counts are still sent.";
+    }
     return (
         <Stack gap="md">
             <Stack gap={6}>
@@ -214,6 +299,16 @@ function Privacy(): React.JSX.Element {
                 <Text size="xs">
                     {on ? "Usage data: sent with content masked, only while Share usage data is on." : usageOff}
                 </Text>
+                {analytics && !on ? (
+                    <Text size="xs">
+                        Anonymous counts: while Share is off, with no cookies or stored id (PostHog, US).
+                    </Text>
+                ) : null}
+                {analytics ? (
+                    <Anchor href="/privacy.html" target="_blank" rel="noopener noreferrer" size="xs">
+                        Privacy details
+                    </Anchor>
+                ) : null}
             </Stack>
         </Stack>
     );
@@ -267,6 +362,7 @@ function accelerationLine(status: AccelerationStatus | null): string {
  */
 function Performance(): React.JSX.Element {
     const { element } = useWorkspace();
+    // on reload: fresh: read: the policy is read again from the browser's storage
     const [policy, setPolicy] = useState(() => readPreference(ACCELERATION));
     const status = useAccelerationStatus();
     return (
@@ -303,12 +399,11 @@ function Performance(): React.JSX.Element {
  * @returns The dialog
  */
 export function SettingsDialog(): React.JSX.Element {
-    const { store, element } = useWorkspace();
+    const { store } = useWorkspace();
     const dialog = useWorkspaceState((state) => state.dialog);
     const opened = dialog === "settings" || (dialog?.startsWith("settings:") ?? false);
     const asked = dialog?.split(":")[1];
-    const sections = assistantOn(element) === true ? [...SECTIONS, AI_PROVIDER_SECTION] : SECTIONS;
-    const section: SectionId = sections.find((s) => s.id === asked)?.id ?? "general";
+    const section: SectionId = SECTIONS.find((s) => s.id === asked)?.id ?? "general";
     const close = (): void => {
         store.set({ dialog: null });
     };
@@ -321,8 +416,10 @@ export function SettingsDialog(): React.JSX.Element {
         }
     };
     // Mantine's modal sees Escape before anything inside it: a pop-out on a page closes alone.
+    // on reload: fresh: derived: reported again by the page whose pop-out is open
     const [popoutOpen, setPopoutOpen] = useState(false);
     // Saving a provider sends focus to the composer, not back to what opened Settings.
+    // on reload: fresh: request: a one-time ask to send focus to the composer on close
     const [toComposer, setToComposer] = useState(false);
     useEffect(() => {
         if (opened) {
@@ -340,7 +437,7 @@ export function SettingsDialog(): React.JSX.Element {
 
     // Opened from the start page (no project open), it takes the page's look: start.css.
     const onStart = useWorkspaceState((state) => state.project === null);
-    const title = sections.find((s) => s.id === section)?.name ?? "";
+    const title = SECTIONS.find((s) => s.id === section)?.name ?? "";
     return (
         <Modal
             opened={opened}
@@ -357,7 +454,7 @@ export function SettingsDialog(): React.JSX.Element {
             <div className="ws-dialog-columns">
                 <PageList
                     label="Settings sections"
-                    items={sections}
+                    items={SECTIONS}
                     current={section}
                     onCurrentChange={(id) => {
                         store.set({ dialog: `settings:${id}` });

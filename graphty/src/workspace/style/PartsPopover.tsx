@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { modelName } from "../canvas/models";
 import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
+import { closedBy } from "./closedBy";
 import { chipLine, middleCut, modelChip, roleWord } from "./modelWords";
 import { CUSTOM_MODEL, logUnexpected } from "./words";
 
@@ -134,21 +135,24 @@ function WhichFile({ part, name, label, first, answer }: Readonly<PartControlsPr
     const candidates = (part.params.candidates ?? []) as readonly string[];
     const more = typeof part.params.more === "number" ? part.params.more : 0;
     return (
-        <Group gap={4} wrap="nowrap">
-            <PanelField
-                label={main ? "Which file is the model" : `Which file is ${label}`}
-                kind="select"
-                width="fill"
-                value={null}
-                placeholder="Choose"
-                data={candidates.map((c) => ({ value: c, label: c }))}
-                data-autofocus={first ? true : undefined}
-                onChange={(next) => {
-                    answer(main ? { main: String(next) } : { name, use: String(next) });
-                }}
-            />
-            {more > 0 ? <Text size="xs">{`+${String(more)} more`}</Text> : null}
-        </Group>
+        <>
+            <Group gap={4} wrap="nowrap">
+                <PanelField
+                    label={main ? "Which file is the model" : `Which file is ${label}`}
+                    kind="select"
+                    width="fill"
+                    value={null}
+                    placeholder="Choose"
+                    data={candidates.map((c) => ({ value: c, label: c }))}
+                    data-autofocus={first ? true : undefined}
+                    onChange={(next) => {
+                        answer(main ? { main: String(next) } : { name, use: String(next) });
+                    }}
+                />
+                {more > 0 ? <Text size="xs">{`+${String(more)} more`}</Text> : null}
+            </Group>
+            <LoadWithout part={part} name={name} label={label} answer={answer} />
+        </>
     );
 }
 
@@ -203,6 +207,7 @@ function SupplyPart({
                 placeholder={CUSTOM_MODEL.partAddressOrDrop(label)}
                 urlLabel={CUSTOM_MODEL.partAddress(label)}
                 dropLabel={CUSTOM_MODEL.dropPart(label)}
+                // on reload: fresh: derived: the address graphty-element names for the part, or the one an error suggested
                 defaultValue={url}
                 onDiscard={onDiscard}
                 onFiles={([file]) => {
@@ -212,23 +217,44 @@ function SupplyPart({
                     answer({ name, url: address });
                 }}
             />
-            {part.params.optional === true ? (
-                <Group gap={4}>
-                    <Tooltip label={`Load without ${label}`}>
-                        <Button
-                            size="compact-xs"
-                            variant="default"
-                            aria-label={`Load without ${label}`}
-                            onClick={() => {
-                                answer({ name, skip: true });
-                            }}
-                        >
-                            Load without it
-                        </Button>
-                    </Tooltip>
-                </Group>
-            ) : null}
+            <LoadWithout part={part} name={name} label={label} answer={answer} />
         </>
+    );
+}
+
+/**
+ * Load without it, for a part the model may be drawn without (a picture or a material).
+ * @param props - Component props
+ * @param props.part - the part
+ * @param props.name - its name, as the model names it
+ * @param props.label - the name the reader reads and hears
+ * @param props.answer - hands the skip over
+ * @returns The button, or nothing for a part the model needs
+ */
+function LoadWithout({
+    part,
+    name,
+    label,
+    answer,
+}: Readonly<Pick<PartControlsProps, "part" | "name" | "label" | "answer">>): React.JSX.Element | null {
+    if (part.params.optional !== true) {
+        return null;
+    }
+    return (
+        <Group gap={4}>
+            <Tooltip label={`Load without ${label}`}>
+                <Button
+                    size="compact-xs"
+                    variant="default"
+                    aria-label={`Load without ${label}`}
+                    onClick={() => {
+                        answer({ name, skip: true });
+                    }}
+                >
+                    Load without it
+                </Button>
+            </Tooltip>
+        </Group>
     );
 }
 
@@ -293,11 +319,15 @@ function PartErrors({
  * @returns The row
  */
 export function PartRow({ part, first, supply, onDiscard, unused = [] }: Readonly<PartRowProps>): React.JSX.Element {
-    // A part the model names by an address graphty-element did not fetch by itself (another site,
-    // or local files) comes with it filled in, so loading it from there is one click.
+    // A part the model names by an address graphty-element did not fetch (another site the reader
+    // declined, or local files) comes with it filled in, so loading it from there is one click.
+    // on reload: fresh: derived: the address graphty-element names for the part, or the one an error suggested
     const [url, setUrl] = useState(typeof part.params.url === "string" ? part.params.url : "");
+    // on reload: fresh: in flight: a part being handed to graphty-element, which a reload ends
     const [busy, setBusy] = useState(false);
+    // on reload: fresh: notice: why the last part given was refused
     const [errors, setErrors] = useState<readonly CodedFact[]>([]);
+    // on reload: fresh: in flight: the last part given, for Retry beside its refusal
     const [last, setLast] = useState<PartAnswer | null>(null);
     const main = part.code === "E_MODEL_AMBIGUOUS";
     const name = main ? "Model" : String(part.params.name);
@@ -379,8 +409,10 @@ export function PartsPopover({
     onClose,
 }: Readonly<PartsPopoverProps>): React.JSX.Element | null {
     const { session, store } = useWorkspace();
+    // on reload: fresh: notice: the files dropped that no part takes
     const [unused, setUnused] = useState<readonly CodedFact[]>([]);
     // Its content mounts only while open, in a portal: the drop target is the element itself.
+    // on reload: fresh: read: the pop-over's own box, handed up as it mounts
     const [node, setNode] = useState<HTMLDivElement | null>(null);
     const target = useMemo(() => ({ current: node }), [node]);
     useNewParts(parts, opened);
@@ -429,21 +461,8 @@ export function PartsPopover({
     };
 
     return (
-        <Popout
-            opened={opened}
-            onOpenChange={(next) => {
-                if (!next) {
-                    onClose();
-                }
-            }}
-        >
-            <Popout.Panel
-                width={WIDTH}
-                placement="left"
-                alignment="start"
-                anchorY={anchor}
-                header={{ variant: "title", title }}
-            >
+        <Popout opened={opened} onOpenChange={closedBy(onClose)}>
+            <Popout.Panel width={WIDTH} anchorY={anchor} header={{ variant: "title", title }}>
                 <Popout.Content>
                     <Stack
                         gap={8}

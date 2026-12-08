@@ -2,7 +2,8 @@
  * Each kind of filter card on the REAL graphty-element: a card says what stays (All, then Keep its
  * value); a category step holds several values; a text step writes what is typed once it is
  * committed and lists the column's values in the order a reader counts them; and a new card and a
- * match picked hand focus to the value.
+ * match picked hand focus to the value; a letter typed on a new card's Value field searches for it;
+ * and a name typed in the workspace's title names the card.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -10,7 +11,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
@@ -68,6 +69,11 @@ async function openPeople(): Promise<{ session: GraphSession; store: WorkspaceSt
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "json", name: "people.json", config: { data: PEOPLE } });
+    // The load's own section holds its Filters once the Data place has drawn it: the "+" found
+    // before then is the no-load one, gone at the next render.
+    await waitFor(() => {
+        assert.isNotNull(document.querySelector(".dp-source-sections [data-filters-plus]"), "the load's Filters");
+    });
     return { session, store };
 }
 
@@ -76,10 +82,10 @@ async function openPeople(): Promise<{ session: GraphSession; store: WorkspaceSt
  * @param name - the field's name.
  */
 async function newCardOn(name: string): Promise<void> {
-    await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+    await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
     // The new card opens in the selection workspace: its Value field lists the fields.
-    await userEvent.click(await screen.findByRole("button", { name: "Value" }));
-    await userEvent.click(await screen.findByRole("option", { name: new RegExp(`^${name}(,|$)`) }));
+    await userEvent.click(page.getByRole("button", { name: "Value", exact: true }));
+    await userEvent.click(page.getByRole("option", { name: new RegExp(`^${name}(,|$)`) }));
 }
 
 /**
@@ -106,6 +112,25 @@ function stepRule(session: GraphSession): unknown {
     return rule.branches[0]?.steps[0]?.rule;
 }
 
+/**
+ * The open selection workspace, found by its role each time it is used. Never
+ * `page.elementLocator(element)`: that turns the element into a selector once, and for the
+ * workspace it chose the head's text ("Filters /Board0 of"), whose count changes when the
+ * card's step applies, so the click waited for text that was gone (issue #10547).
+ * @returns the workspace's locator.
+ */
+function workspace(): Locator {
+    return page.getByRole("dialog");
+}
+
+/**
+ * The role card's values, by their group's name.
+ * @returns the group's locator.
+ */
+function roleValues(): Locator {
+    return page.getByRole("group", { name: "role values", exact: true });
+}
+
 describe("Each kind of filter card", () => {
     beforeAll(async () => {
         await page.viewport(1366, 768);
@@ -118,14 +143,11 @@ describe("Each kind of filter card", () => {
         // A value row reads box, name, then its count dimmed at the right; named as the Style card names it.
         const board = within(values).getByRole("checkbox", { name: "board, 3 nodes" });
         assert.equal(board.closest(".mantine-Checkbox-root")?.textContent, "board3");
-        await userEvent.click(board);
-        await userEvent.click(
-            within(await screen.findByRole("group", { name: "role values" })).getByRole("checkbox", { name: /^staff/ }),
-        );
+        await userEvent.click(roleValues().getByRole("checkbox", { name: "board, 3 nodes", exact: true }));
+        await userEvent.click(roleValues().getByRole("checkbox", { name: /^staff/ }));
         // The card is a draft until Done writes it as one step.
         assert.lengthOf(session.visibility.conditions, 0, "a draft writes nothing before Done");
-        const open = document.querySelector<HTMLElement>(".sel-ws");
-        await userEvent.click(within(open ?? document.body).getByRole("button", { name: "Done" }));
+        await userEvent.click(workspace().getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.lengthOf(session.visibility.conditions, 1);
         });
@@ -140,5 +162,50 @@ describe("Each kind of filter card", () => {
         assert.equal(session.visibility.summary.visibleNodes, 8);
         assert.deepEqual(session.selection.nodes, [], "a card never selects");
         assert.equal(cardsDrawn(), 1);
+    });
+});
+
+describe("a new filter card's value field and name", () => {
+    beforeAll(async () => {
+        await page.viewport(1366, 768);
+    });
+
+    it("a letter typed on the empty card's Value field opens its list searching for it", async () => {
+        await openPeople();
+        await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
+        const field = await screen.findByRole("button", { name: "Value" });
+        await waitFor(() => {
+            assert.strictEqual(document.activeElement, field, "the new card's Value field has focus");
+        });
+        await userEvent.keyboard("r");
+        const search = await screen.findByRole<HTMLInputElement>("combobox", { name: "Find attributes, results" });
+        assert.strictEqual(search.value, "r", "the letter starts the search");
+        await userEvent.click(page.getByRole("option", { name: /^role(,|$)/ }));
+        await screen.findByRole("group", { name: "role values" });
+    });
+
+    it("a name typed in the workspace's title is the card's name on Done, and Escape in the box keeps it", async () => {
+        const { session } = await openPeople();
+        await newCardOn("role");
+        await screen.findByRole("group", { name: "role values" });
+        await userEvent.click(roleValues().getByRole("checkbox", { name: "board, 3 nodes", exact: true }));
+        const head = (): HTMLElement => {
+            const found = document.querySelector<HTMLElement>(".sel-ws .sel-ws-head");
+            assert.isNotNull(found, "the workspace is open");
+            return found;
+        };
+        await userEvent.click(workspace().getByRole("button", { name: /, rename$/ }));
+        await userEvent.keyboard("{Control>}a{/Control}Board{Enter}");
+        await within(head()).findByRole("button", { name: "Board, rename" });
+
+        await userEvent.click(workspace().getByRole("button", { name: "Board, rename", exact: true }));
+        await userEvent.keyboard("{Control>}a{/Control}Nope{Escape}");
+        await within(head()).findByRole("button", { name: "Board, rename" });
+        assert.isNotNull(document.querySelector(".sel-ws"), "Escape in the box leaves the workspace open");
+
+        await userEvent.click(workspace().getByRole("button", { name: "Done", exact: true }));
+        await waitFor(() => {
+            assert.strictEqual(session.visibility.conditions[0]?.name, "Board");
+        });
     });
 });

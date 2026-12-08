@@ -3,6 +3,7 @@ import type { NodeId } from "@graphty/graphty-element/session";
 import { Button } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { EXPAND_DEFAULTS, EXPAND_DIALOG, type ServerFormState, splitList } from "./commands";
 import { ExpandFields } from "./ServerForm";
@@ -16,16 +17,23 @@ interface Opened {
 }
 
 /**
- * Expand's rows for a node a server load brought (spec section 3.9): depth, direction, edge types
- * and limit, beside the node. The node's Expand... (the canvas menu, the inspector's "..." and
- * Quick actions, command `node.expand`) opens them for the selected node; Collapse is a command too.
+ * Expand's rows for a node a server load brought (spec section 3.9): depth, direction, edge types,
+ * limit and whether the layout runs again, beside the node. The node's Expand... (the canvas menu,
+ * the inspector's "..." and Quick actions, command `node.expand`) opens them for the selected node;
+ * Collapse is a command too.
  * @returns the rows, drawn only while open.
  */
 export function NodeMenu(): React.JSX.Element | null {
     const { element, session, store } = useWorkspace();
     const dialog = useWorkspaceState((state) => state.dialog);
+    // on reload: fresh: request: the Expand rows close with the reload, and the node's Expand... opens them again
     const [opened, setOpened] = useState<Opened | null>(null);
-    const [expandWith, setExpandWith] = useState<ServerFormState["expandWith"]>(EXPAND_DEFAULTS);
+    // What an expansion fetches, as the reader last set it, kept in the workspace store.
+    const [work, setWork] = useKeptEntry("serverWork", "expand");
+    const expandWith = work?.expandWith ?? EXPAND_DEFAULTS;
+    const setExpandWith = (next: ServerFormState["expandWith"]): void => {
+        setWork((was) => ({ ...was, expandWith: next }));
+    };
     const point = useRef<HTMLSpanElement>(null);
 
     // Quick actions' Expand...: the selected node's rows, beside the node.
@@ -86,6 +94,7 @@ export function NodeMenu(): React.JSX.Element | null {
                                             depth: expandWith.depth,
                                             direction: expandWith.direction,
                                             limit: expandWith.limit,
+                                            layout: expandWith.layout,
                                             ...(types.length === 0 ? {} : { relationshipTypes: types }),
                                         })
                                         .catch((error: unknown) => {

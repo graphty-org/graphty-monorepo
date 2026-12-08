@@ -1,5 +1,5 @@
 /**
- * One kind's Style sections by part of the drawing (the file-styles experiment): Shape, Fill,
+ * One kind's Style sections by part of the drawing: Shape, Fill,
  * Border, Text, Effects, Order and groups, Visibility and Shaders on nodes; Line, Ends, Text,
  * Route, Effects, Visibility and Shaders on edges. Find a setting sits above them, and "/" with
  * focus in the panel (not in a text field) moves to it. Each part is one
@@ -11,20 +11,20 @@
 
 import type { Channel } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import React, { useRef, useState } from "react";
+import React, { useRef } from "react";
 
-import { cosmographOn } from "../../features";
 import { findTreeRow } from "../../graph-place/rows";
 import { isTypingTarget } from "../../keys/keys";
+import { useKeptEntry } from "../../state/useKeptEntry";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { LabelSection } from "../LabelSection";
 import type { RowContext } from "../PropertyRow";
 import { Section } from "../Section";
-import { experimentChannelsOff, type SectionSpec } from "../words";
+import { optionTileWord, type SectionSpec } from "../words";
 import { itemWord, partWord } from "./find";
 import { FindSettingBox, FindSettingResults } from "./FindSetting";
 import { PartPage } from "./PartPage";
-import { itemChannels, partChannels, partsFor, type PartSpec } from "./parts";
+import { itemChannels, partChannels, PARTS, type PartSpec } from "./parts";
 
 /**
  * Every channel the row's layers write, a label style's fields counted as their own channels.
@@ -45,9 +45,10 @@ function writesOf(session: GraphSession, ctx: RowContext): ReadonlySet<Channel> 
  * One part as a section of the Style tab.
  * @param part - the part.
  * @param writes - whether the row writes a channel.
+ * @param parts - every part of the kind, which the Shaders gallery's option tiles name.
  * @returns the section.
  */
-function sectionOf(part: PartSpec, writes: (channel: Channel) => boolean): SectionSpec {
+function sectionOf(part: PartSpec, writes: (channel: Channel) => boolean, parts: readonly PartSpec[]): SectionSpec {
     const channels = part.items.flatMap((item) => [...(item.main ?? []), ...(item.tail ?? [])]);
     // A part with no common property (Order and groups) offers its others from "+", so its "+" is never dead.
     const main = part.items.flatMap((item) => item.main ?? []);
@@ -67,7 +68,17 @@ function sectionOf(part: PartSpec, writes: (channel: Channel) => boolean): Secti
             ),
         ),
         ...(part.together === true ? { together: part.items.flatMap((item) => item.main ?? []) } : {}),
-        ...(part.id === "shaders" ? { shaders: true } : {}),
+        // The gallery's option tiles (Glow) say the part they are added in: "Effects option".
+        ...(part.id === "shaders"
+            ? {
+                  shaders: true,
+                  optionWords: Object.fromEntries(
+                      parts.flatMap((each) =>
+                          partChannels(each).map((channel) => [channel, optionTileWord(each.title)]),
+                      ),
+                  ),
+              }
+            : {}),
         ...(part.list === true
             ? {
                   items: part.items.map((item) => ({
@@ -88,10 +99,15 @@ function sectionOf(part: PartSpec, writes: (channel: Channel) => boolean): Secti
  */
 export function PartsPanel({ ctx: row }: Readonly<{ ctx: RowContext }>): React.JSX.Element {
     const { store } = useWorkspace();
-    const [query, setQuery] = useState("");
+    // Find a setting's words, kept in the workspace store so a reload finds the same settings.
+    const [found, keepFound] = useKeptEntry("textDrafts", `${row.side}:${row.row.join(",")}:find`);
+    const query = found?.words ?? "";
+    const setQuery = (words: string): void => {
+        keepFound(words === "" ? undefined : { words });
+    };
     const box = useRef<HTMLInputElement>(null);
     const ctx: RowContext = { ...row, pickers: "listbox" };
-    const parts = partsFor(ctx.side, experimentChannelsOff({ cosmograph: cosmographOn(ctx.session) }));
+    const parts = PARTS[ctx.side];
     const writes = writesOf(ctx.session, ctx);
     const written = (channel: Channel): boolean => writes.has(channel) || (ctx.many?.count(channel) ?? 0) > 0;
     // "/" in the panel, outside a text field, is Find a setting's: the graph's Find keeps it elsewhere.
@@ -125,7 +141,15 @@ export function PartsPanel({ ctx: row }: Readonly<{ ctx: RowContext }>): React.J
                 );
             }
             const listed = part.list === true ? { itemActions: (id: string) => itemPage(part, id) } : {};
-            return <Section key={part.id} ctx={ctx} spec={sectionOf(part, written)} actions={page(part)} {...listed} />;
+            return (
+                <Section
+                    key={part.id}
+                    ctx={ctx}
+                    spec={sectionOf(part, written, parts)}
+                    actions={page(part)}
+                    {...listed}
+                />
+            );
         });
     }
     return (

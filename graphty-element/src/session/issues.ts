@@ -14,10 +14,12 @@
 import type { AttributeDescriptor, EdgeId, NodeId, SourceKey } from "../catalog/types";
 import type { ImportTally } from "../data/report";
 import { GraphtyError } from "../errors/GraphtyError";
+import { pushAll } from "../utils/pushAll";
 import { serviceOf } from "./commands/data";
 import type { SessionCommand } from "./planning";
 import type { UndoableDefinition } from "./project/Dispatcher";
 import type { ColumnRef } from "./shared";
+import { canonicalJson } from "./sources/rowKeys";
 import type { EdgeRecord, NodeRecord } from "./types";
 
 /**
@@ -37,16 +39,21 @@ export type IssueId = string; // eslint-disable-line sonarjs/redundant-type-alia
  *   edges, `params.nodes` the nodes, `params.examples` a few of their ids, `params.ends` which
  *   end of those edges names an unknown node (`"source"`, `"target"` or `"both"`).
  * - `repeated-edge`: edges join a pair an earlier edge already joins; `count` is the repeats,
- *   `params.pairs` the pairs.
+ *   `params.pairs` the pairs, `params.exact` the repeats whose every value equals an earlier edge's
+ *   between the same pair (an exact repeat, as against a parallel edge with values of its own).
  * - `repeated-id`: node rows repeat an id an earlier row gave, and were left out;
  *   `params.ids` the ids.
- * - `padded-space`: text values begin or end with spaces.
+ * - `padded-space`: text values begin or end with spaces. In a column of node ids or edge ends it
+ *   is node ids with spaces; `count` is the nodes trim merges into (or renames to) the trimmed id.
  * - `case-variant`: one value spelled in more than one case (`"Acme"`, `"ACME"`); `count` is the
- *   values not in the commonest spelling.
+ *   values not in the commonest spelling. In a column of node ids or edge ends it is node ids
+ *   that differ only in case; `count` is the nodes merge-case merges away.
  * - `blank-id`: rows with no id, or an edge with no end, which the graph refused;
  *   `params.rowsAre`, `params.examples` (the rows).
  * - `refused-row`: rows the reader could not read (a CSV row with too many fields);
  *   `params.lines`, `params.issues` (the reader's codes).
+ * - `rows-as-nodes`: a table's header names neither an edge's ends nor an id, so each row was read as
+ *   a node and the table gave no edge; `count` is the rows, `params.columns` its columns.
  * - `mixed-type`: a column holds values of several types and is not a number column;
  *   `params.types` counts each.
  * - `could-be-yes-no`: a text column holds only yes and no (or true and false); `count` is the
@@ -56,6 +63,9 @@ export type IssueId = string; // eslint-disable-line sonarjs/redundant-type-alia
  *   Read once the location map has loaded the gazetteer.
  * - `location-ambiguous`: place names more than one place matches even after narrowing, so the
  *   most populous was taken; `count` is the rows, `params.examples` a few names.
+ * - `location-unplaced`: nodes whose coordinates are blank, unreadable or out of range, so they
+ *   have no place on the map; `count` is the nodes, `params.ids` their ids, `params.columns` the
+ *   location column or the latitude and longitude columns. `column` is set for one location column.
  *
  * OPEN UNION: codes may be added in a minor release; handle unknown codes.
  * @since 3.30.0
@@ -70,10 +80,12 @@ export type IssueCode =
     | "case-variant"
     | "blank-id"
     | "refused-row"
+    | "rows-as-nodes"
     | "mixed-type"
     | "could-be-yes-no"
     | "location-unmatched"
-    | "location-ambiguous";
+    | "location-ambiguous"
+    | "location-unplaced";
 
 /**
  * A fix `data.fix` can apply to an issue that lists it.
@@ -83,11 +95,14 @@ export type IssueCode =
  * - `add-nodes`: keep the nodes the edges made, as nodes of their own.
  * - `leave-out`: remove the nodes the edges made, and those edges.
  * - `merge`: remove the repeated edges, keeping the first edge of each pair.
+ * - `remove-exact`: remove only the exact repeats, keeping every parallel edge with values of its own.
  * - `keep`: keep the repeated edges as edges of their own.
  * - `keep-first`: keep each node as its first row gave it.
  * - `merge-rows`: write each later row's values onto the node, later rows winning.
- * - `trim`: take the spaces off both ends.
- * - `merge-case`: rewrite every spelling to the commonest one.
+ * - `trim`: take the spaces off both ends; in a column of node ids or edge ends, merge each padded
+ *   node into the node of its trimmed id, with its edges, or rename it when there is none.
+ * - `merge-case`: rewrite every spelling to the commonest one; in a column of node ids or edge
+ *   ends, merge each spelling's node into the commonest one's node, with its edges.
  * - `read-yes-no`: yes and true become `true`, no and false become `false`.
  *
  * OPEN UNION: fixes may be added in a minor release.
@@ -99,6 +114,7 @@ export type FixCode =
     | "add-nodes"
     | "leave-out"
     | "merge"
+    | "remove-exact"
     | "keep"
     | "keep-first"
     | "merge-rows"
@@ -185,6 +201,8 @@ export interface LoadFacts {
     };
     /** Rows the reader could not read: the line and the reader's code. */
     readonly refusedRows: readonly { readonly line: number; readonly issue: string }[];
+    /** A table whose header named nothing, its rows read as nodes: how many, and its columns. */
+    readonly rowsAsNodes?: { readonly rows: number; readonly columns: readonly string[] };
 }
 
 /** An issue as it stood when a fix settled it. */
@@ -218,10 +236,18 @@ const DECIMAL_COMMA = /^[+-]?\d+(?:\.\d{3})*,\d+$/;
  * The facts a load leaves for its issues, or null when it saw nothing wrong.
  * @param tally - The load's tally.
  * @param leftOut - Whether the load left unmatched edges out, so it made no node for them.
+ * @param held - The rows read, and the columns of a table whose header named nothing.
+ * @param held.nodes - The node rows.
+ * @param held.unnamed - The columns.
  * @returns The facts.
  */
-export function loadFactsOf(tally: ImportTally, leftOut: boolean): LoadFacts | null {
+export function loadFactsOf(
+    tally: ImportTally,
+    leftOut: boolean,
+    held?: { readonly nodes: readonly unknown[]; readonly unnamed?: readonly string[] },
+): LoadFacts | null {
     const blank = tally.refusedRows;
+    const rowsAsNodes = held?.unnamed === undefined ? undefined : { rows: held.nodes.length, columns: held.unnamed };
     const facts: LoadFacts = {
         unknownEnds: leftOut ? [] : ([...tally.unmatchedValues] as NodeId[]),
         repeatedIds: [...tally.droppedRows],
@@ -240,8 +266,10 @@ export function loadFactsOf(tally: ImportTally, leftOut: boolean): LoadFacts | n
                   ]
                 : [],
         ),
+        ...(rowsAsNodes === undefined ? {} : { rowsAsNodes }),
     };
     const empty =
+        rowsAsNodes === undefined &&
         facts.unknownEnds.length === 0 &&
         facts.repeatedIds.length === 0 &&
         blank.length === 0 &&
@@ -283,22 +311,31 @@ export interface IssueInput {
     readonly edges: readonly EdgeRecord[];
     readonly directed: boolean;
     readonly state: IssueState;
-    /** The node location column of place names, and its rows the gazetteer could not place. */
+    /** The node location columns, and their rows with no place on the map. */
     readonly places?: PlaceRows | null;
+    /**
+     * The steps merging each node into another, read from the graph when the fix runs, the other
+     * made from the first's record when the graph holds none: the merge-case and trim fixes of an
+     * id or end column. Without it those issues offer no fix.
+     */
+    readonly mergeNodes?: (into: ReadonlyMap<NodeId, NodeId>) => readonly SessionCommand[];
 }
 
-/** A node column of place names read through the gazetteer: its unmatched and ambiguous rows. */
-interface PlaceRows {
-    readonly column: string;
+/** The node location columns and the rows of `nodes` with no place on the map. */
+export interface PlaceRows {
+    /** The location column, or the latitude and longitude columns. */
+    readonly columns: readonly string[];
     /** Rows of `nodes` whose name no place matches. */
     readonly unmatched: readonly number[];
     /** Rows of `nodes` whose name several places match. */
     readonly ambiguous: readonly number[];
+    /** Rows of `nodes` whose coordinates are blank, unreadable or out of range. */
+    readonly unplaced: readonly number[];
 }
 
 /**
- * The issues of the location column of place names: names nothing matched, and names several
- * places matched. Neither has a fix; the reader edits the names or narrows them.
+ * The issues of the location columns: place names nothing matched, place names several places
+ * matched, and coordinates that give no point. None has a fix; the reader edits the values.
  * @param input - The records and the place rows.
  * @returns The issues found.
  */
@@ -308,17 +345,18 @@ function placeIssues(input: IssueInput): FoundIssue[] {
         return [];
     }
 
-    const ref = Object.freeze({ kind: "node" as const, name: places.column });
+    const [column] = places.columns;
+    const ref = Object.freeze({ kind: "node" as const, name: column });
     const found: FoundIssue[] = [];
     const add = (code: IssueCode, rows: readonly number[]): void => {
         if (rows.length === 0) {
             return;
         }
 
-        const examples = [...new Set(rows.map((row) => nodes[row]?.[places.column]))].slice(0, EXAMPLES);
+        const examples = [...new Set(rows.map((row) => nodes[row]?.[column]))].slice(0, EXAMPLES);
         found.push({
             issue: {
-                id: `${code}:node:${places.column}`,
+                id: `${code}:node:${column}`,
                 code,
                 column: ref,
                 count: rows.length,
@@ -330,6 +368,22 @@ function placeIssues(input: IssueInput): FoundIssue[] {
     };
     add("location-unmatched", places.unmatched);
     add("location-ambiguous", places.ambiguous);
+    if (places.unplaced.length > 0) {
+        const ids = places.unplaced.map((row) => nodes[row].id);
+        found.push({
+            issue: {
+                id: `location-unplaced:node:${places.columns.join("+")}`,
+                code: "location-unplaced",
+                ...(places.columns.length === 1 ? { column: ref } : {}),
+                count: ids.length,
+                params: { ids, columns: places.columns },
+                fixes: [],
+            },
+            affected: { kind: "node", ids },
+            plan: () => ({ steps: [], state, result: { nodes: 0, edges: 0 } }),
+        });
+    }
+
     return found;
 }
 
@@ -469,20 +523,167 @@ function isIdColumn(kind: "node" | "edge", name: string, rows: readonly (NodeRec
 }
 
 /**
+ * The spelling a column holds most often; a tie goes to the one first in the list.
+ * @param spellings - The spellings.
+ * @param inColumn - The column's cells by value.
+ * @returns The spelling.
+ */
+function commonestIn(spellings: readonly string[], inColumn: ReadonlyMap<string, readonly Cell[]>): string {
+    const uses = (spelling: string): number => inColumn.get(spelling)?.length ?? 0;
+    return spellings.reduce((best, each) => (uses(each) > uses(best) ? each : best), spellings[0]);
+}
+
+/**
+ * The case-variant issue of an id or end column: node ids that differ only in case (`"John
+ * Smith"`, `"john smith"`), one of them in this column. Its values are node ids, so merge-case
+ * merges the nodes rather than rewriting the values: each spelling's node merges into the node of
+ * the spelling commonest in this column (a tie goes to the node met first), taking its edges.
+ * `count` is the nodes merged away, `params.examples` their ids.
+ * @param column - The column.
+ * @param rows - The records of its kind.
+ * @param input - The records and the state.
+ * @returns The issue, or nothing.
+ */
+function idCaseVariants(
+    column: AttributeDescriptor,
+    rows: readonly (NodeRecord | EdgeRecord)[],
+    input: IssueInput,
+): FoundIssue[] {
+    const { kind, name } = column;
+    const inColumn = new Map<string, Cell[]>();
+    for (const row of rows) {
+        const value = row[name];
+        if (typeof value === "string") {
+            listIn(inColumn, value).push({ id: row.id, value });
+        }
+    }
+
+    const groups = new Map<string, string[]>();
+    for (const { id } of input.nodes) {
+        listIn(groups, String(id).toLowerCase()).push(String(id));
+    }
+
+    const into = new Map<NodeId, NodeId>();
+    const affected: Cell[] = [];
+    for (const spellings of groups.values()) {
+        if (spellings.length > 1 && spellings.some((each) => inColumn.has(each))) {
+            const kept = commonestIn(spellings, inColumn);
+            for (const spelling of spellings.filter((each) => each !== kept)) {
+                into.set(spelling, kept);
+                pushAll(affected, inColumn.get(spelling) ?? []);
+            }
+        }
+    }
+
+    if (into.size === 0) {
+        return [];
+    }
+
+    const { state, mergeNodes } = input;
+    const merged = [...into.keys()];
+    return [
+        {
+            issue: {
+                id: `case-variant:${kind}:${name}`,
+                code: "case-variant",
+                column: Object.freeze({ kind, name }),
+                ...(column.sources?.length === 1 ? { source: column.sources[0] } : {}),
+                count: merged.length,
+                params: { examples: merged.slice(0, EXAMPLES) },
+                fixes: mergeNodes === undefined ? [] : ["merge-case"],
+            },
+            affected: { kind, ids: affected.map((cell) => cell.id) },
+            plan: () => ({
+                steps: mergeNodes?.(into) ?? [],
+                state,
+                result: {
+                    nodes: merged.length,
+                    edges: input.edges.filter((edge) => into.has(edge.source) || into.has(edge.target)).length,
+                },
+            }),
+        },
+    ];
+}
+
+/**
+ * The padded-space issue of an id or end column: node ids with spaces at either end (`"Ava "`),
+ * one of them in this column. Its values are node ids, so trim merges each padded node into the
+ * node of its trimmed id, taking its edges; when the graph holds no such node, the padded node
+ * becomes it. `count` is the padded nodes, `params.examples` their ids.
+ * @param column - The column.
+ * @param rows - The records of its kind.
+ * @param input - The records and the state.
+ * @returns The issue, or nothing.
+ */
+function idPaddedSpace(
+    column: AttributeDescriptor,
+    rows: readonly (NodeRecord | EdgeRecord)[],
+    input: IssueInput,
+): FoundIssue[] {
+    const { kind, name } = column;
+    const inColumn = new Set<string>();
+    const affected: (NodeId | EdgeId)[] = [];
+    for (const row of rows) {
+        const value = row[name];
+        if (typeof value === "string" && value !== value.trim() && value.trim() !== "") {
+            inColumn.add(value);
+            affected.push(row.id);
+        }
+    }
+
+    const into = new Map<NodeId, NodeId>();
+    for (const { id } of input.nodes) {
+        if (typeof id === "string" && inColumn.has(id)) {
+            into.set(id, id.trim());
+        }
+    }
+
+    if (into.size === 0) {
+        return [];
+    }
+
+    const { state, mergeNodes } = input;
+    const trimmed = [...into.keys()];
+    return [
+        {
+            issue: {
+                id: `padded-space:${kind}:${name}`,
+                code: "padded-space",
+                column: Object.freeze({ kind, name }),
+                ...(column.sources?.length === 1 ? { source: column.sources[0] } : {}),
+                count: trimmed.length,
+                params: { examples: trimmed.slice(0, EXAMPLES) },
+                fixes: mergeNodes === undefined ? [] : ["trim"],
+            },
+            affected: { kind, ids: affected },
+            plan: () => ({
+                steps: mergeNodes?.(into) ?? [],
+                state,
+                result: {
+                    nodes: trimmed.length,
+                    edges: input.edges.filter((edge) => into.has(edge.source) || into.has(edge.target)).length,
+                },
+            }),
+        },
+    ];
+}
+
+/**
  * The issues of one column.
  * @param column - The column.
  * @param rows - The records of its kind.
- * @param state - The issue state, passed through to the plans.
+ * @param input - The records and the issue state, passed through to the plans.
  * @returns The issues found.
  */
 function columnIssues(
     column: AttributeDescriptor,
     rows: readonly (NodeRecord | EdgeRecord)[],
-    state: IssueState,
+    input: IssueInput,
 ): FoundIssue[] {
+    const { state } = input;
     const { kind, name } = column;
     if (isIdColumn(kind, name, rows)) {
-        return [];
+        return [...idCaseVariants(column, rows, input), ...idPaddedSpace(column, rows, input)];
     }
 
     const byKind = new Map<ValueKind, Cell[]>();
@@ -771,6 +972,22 @@ function loadIssues(input: IssueInput): FoundIssue[] {
         }
     }
 
+    for (const [key, { rowsAsNodes }] of loads) {
+        if (rowsAsNodes !== undefined) {
+            found.push({
+                issue: {
+                    id: `rows-as-nodes:${key}`,
+                    code: "rows-as-nodes",
+                    source: key,
+                    count: rowsAsNodes.rows,
+                    params: { columns: rowsAsNodes.columns },
+                    fixes: [],
+                },
+                plan: noFix,
+            });
+        }
+    }
+
     const refused = loads.filter(([, facts]) => facts.refusedRows.length > 0);
     const rows = refused.flatMap(([, facts]) => facts.refusedRows);
     if (rows.length > 0) {
@@ -791,7 +1008,23 @@ function loadIssues(input: IssueInput): FoundIssue[] {
 }
 
 /**
- * The repeated-edge issue: edges after the first between a pair, unless the pair was kept.
+ * An edge's values without its id and ends, as text: two edges with the same text between one pair
+ * are an exact repeat.
+ * @param edge - The edge.
+ * @returns The canonical text of its other values.
+ */
+function edgeValuesText(edge: EdgeRecord): string {
+    const values: Record<string, unknown> = { ...edge };
+    delete values.id;
+    delete values.source;
+    delete values.target;
+    return canonicalJson(values);
+}
+
+/**
+ * The repeated-edge issue: edges after the first between a pair, unless the pair was kept. An edge
+ * whose every value equals an earlier edge's between the pair is an exact repeat, which
+ * `remove-exact` removes while keeping the parallel edges that carry values of their own.
  * @param input - The records and the state.
  * @returns The issue, or nothing.
  */
@@ -799,16 +1032,27 @@ function repeatedEdges(input: IssueInput): FoundIssue[] {
     const { edges, directed, state } = input;
     const kept = new Set(state.kept);
     const seen = new Set<string>();
+    const seenValues = new Set<string>();
     const repeats: EdgeRecord[] = [];
+    const exact: EdgeRecord[] = [];
     const pairs = new Set<string>();
     for (const edge of edges) {
         const key = pairKey(edge.source, edge.target, directed);
-        if (seen.has(key) && !kept.has(key)) {
+        if (kept.has(key)) {
+            continue;
+        }
+
+        const valuesKey = `${key}\u0000${edgeValuesText(edge)}`;
+        if (seen.has(key)) {
             repeats.push(edge);
             pairs.add(key);
+            if (seenValues.has(valuesKey)) {
+                exact.push(edge);
+            }
         }
 
         seen.add(key);
+        seenValues.add(valuesKey);
     }
 
     if (repeats.length === 0) {
@@ -821,28 +1065,32 @@ function repeatedEdges(input: IssueInput): FoundIssue[] {
                 id: "repeated-edge:edge",
                 code: "repeated-edge",
                 count: repeats.length,
-                params: { pairs: pairs.size },
-                fixes: ["merge"],
+                params: { pairs: pairs.size, exact: exact.length },
+                fixes: exact.length > 0 ? ["remove-exact", "merge"] : ["merge"],
                 current: "keep",
             },
             affected: { kind: "edge", ids: repeats.map((edge) => edge.id) },
-            plan: (fix) =>
-                fix === "keep"
-                    ? {
-                          steps: [],
-                          state: { ...state, kept: [...state.kept, ...pairs] },
-                          result: { nodes: 0, edges: repeats.length },
-                      }
-                    : {
-                          steps: [
-                              {
-                                  op: "data.apply",
-                                  mutation: { kind: "remove-edges", ids: repeats.map((edge) => edge.id) },
-                              },
-                          ],
-                          state,
-                          result: { nodes: 0, edges: repeats.length },
-                      },
+            plan: (fix) => {
+                if (fix === "keep") {
+                    return {
+                        steps: [],
+                        state: { ...state, kept: [...state.kept, ...pairs] },
+                        result: { nodes: 0, edges: repeats.length },
+                    };
+                }
+
+                const removed = fix === "remove-exact" ? exact : repeats;
+                return {
+                    steps: [
+                        {
+                            op: "data.apply",
+                            mutation: { kind: "remove-edges", ids: removed.map((edge) => edge.id) },
+                        },
+                    ],
+                    state,
+                    result: { nodes: 0, edges: removed.length },
+                };
+            },
         },
     ];
 }
@@ -860,7 +1108,7 @@ export function findIssues(input: IssueInput): FoundIssue[] {
         ...placeIssues(input),
         ...input.columns.flatMap((column) =>
             column.origin === "imported" || column.origin === "joined"
-                ? columnIssues(column, rows[column.kind], input.state)
+                ? columnIssues(column, rows[column.kind], input)
                 : [],
         ),
     ];

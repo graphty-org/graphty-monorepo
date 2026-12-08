@@ -17,11 +17,12 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Logger } from "@babylonjs/core/Misc/logger.js";
 import { Tools } from "@babylonjs/core/Misc/tools.js";
+import { FxaaPostProcess } from "@babylonjs/core/PostProcesses/fxaaPostProcess.js";
 import { PassPostProcess } from "@babylonjs/core/PostProcesses/passPostProcess.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { WebXRState } from "@babylonjs/core/XR/webXRTypes.js";
 
-import { FLAT_HALF_WIDTH_AT_ZOOM_ONE } from "../camera/builtins";
+import { FLAT_HALF_WIDTH_AT_ZOOM_ONE } from "../camera/orbit";
 import { CameraManager } from "../cameras/CameraManager";
 import { OrbitCameraController } from "../cameras/OrbitCameraController";
 import { OrbitInputController } from "../cameras/OrbitInputController";
@@ -36,6 +37,7 @@ import { GraphtyLogger } from "../logging";
 import type { BackgroundPass } from "../meshes/BackgroundPass";
 import type { BloomPass } from "../meshes/BloomPass";
 import { useBundledStandardShaders } from "../meshes/bundledStandardShaders";
+import { FlatBackdrop } from "../meshes/FlatBackdrop";
 import { batchUploadFrames } from "../meshes/FrameRoster";
 import type { GroupOutlinePass, GroupOutlinePick, OutlineMember } from "../meshes/GroupOutlinePass";
 import { isNodeMaterial, lightNodeMaterial, outlineNodeMesh } from "../meshes/NodeLighting";
@@ -48,6 +50,7 @@ import { placeOfUse } from "../session/styles/channels";
 import { groupOutlinesOf } from "../session/styles/StylesApi";
 import type { GraphSession, SessionEventMap } from "../session/types";
 import { type LazyShaderHost, lendSceneShaders } from "../shaders/chunk";
+import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import type { EventManager } from "./EventManager";
 import { everyFrameAnimationsOn } from "./everyFrameAnimations";
 import type { Manager } from "./interfaces";
@@ -101,14 +104,6 @@ interface RenderManagerConfig {
      * Left out, it never flushes.
      */
     flushesFrameFence?: () => boolean;
-    /**
-     * Whether a WebGPU loop keeps one frame in flight: it skips a tick while the last frame's
-     * `queue.onSubmittedWorkDone()` is unresolved, as a WebGL loop does on its frame fence. Without
-     * it the loop queues a frame every tick however long the GPU takes, a backlog builds, and every
-     * GPU readback (hover, the GPU layout's positions) waits behind it. Asked each frame; the
-     * element answers true under renderPath "batched". Left out, WebGPU frames are unpaced.
-     */
-    pacesWebGpuFrames?: () => boolean;
     /** See {@link RenderManager.setPixelRatio}. Left out, 1. */
     pixelRatio?: PixelRatio;
     /** Whether the WebGL engine built when no `engine` is passed multisamples. Left out, true. */
@@ -120,6 +115,12 @@ interface RenderManagerConfig {
      * which is what holds the frame. Left out, never.
      */
     antialiasAtRest?: () => boolean;
+    /**
+     * Whether every frame is smoothed after it is drawn, by an FXAA pass on the camera
+     * (`antialias: "shader"`): the canvas has no multisampling and the line shader smooths only
+     * plain straight lines, so this smooths the rest, nodes above all. Left out, never.
+     */
+    smoothsAfterDrawing?: boolean;
     /**
      * Whether the WebGL engine built when no `engine` is passed keeps each drawn frame's buffer
      * (WebGL's `preserveDrawingBuffer`). Left out, true.
@@ -159,16 +160,19 @@ export interface RendererStatus {
     /**
      * Whether anything is drawn. False when the browser gave the page no working WebGL context:
      * the graph's data, its session and autosave still work, and the canvas stays empty. The log
-     * records it as `E_NO_WEBGL`. Also false once a shader cannot be built for WebGPU, which can lose
-     * every frame it is part of; that is reported as a `graph-error` with `E_SHADER_REFUSED`.
+     * records it as `E_NO_WEBGL`. Also false once a shader cannot be built, under WebGPU or WebGL,
+     * which can lose every frame it is part of; that is reported as a `graph-error` with
+     * `E_SHADER_REFUSED`.
      * @since 3.29.0
      */
     readonly drawing: boolean;
     /**
-     * Where an accelerated layout runs, decided when the renderer opens and never changed by a run:
-     * `"shared"` on the WebGPU device the graph is drawn with, `"separate"` on a device of its own (under
-     * WebGL, and on a software adapter, which never shares), null when no accelerator is offered
-     * (acceleration is off, or `@graphty/graphty-element/webgpu` was not imported before the renderer opened).
+     * Where an accelerated layout runs: `"shared"` on the WebGPU device the graph is drawn with, so a loss of
+     * that device reaches the layout too, `"separate"` on a device of its own (under WebGL, on a software
+     * adapter, which never shares, and for an accelerator attached before the renderer was on its way). Once an
+     * accelerator is attached this names the device it was built on; before then, the one the renderer offers
+     * it. Null when no accelerator is offered or attached (acceleration is off, or
+     * `@graphty/graphty-element/webgpu` was not imported before the renderer opened).
      * @since 3.47.0
      */
     readonly layoutDevice: LayoutDevice | null;
@@ -368,6 +372,16 @@ const RELEASE_POLL_MS = 16;
  * two 16.7 ms ticks per frame on an otherwise idle RTX 4070 SUPER (issue #7945).
  */
 const WEBGL_FRAMES_IN_FLIGHT = 2;
+/**
+ * The WebGPU twin of {@link WEBGL_FRAMES_IN_FLIGHT}, counted on `queue.onSubmittedWorkDone()`.
+ * Three, not one: a skipped tick draws nothing, so Chromium sends the next tick only at its next
+ * refresh (about 18 ms), and each frame that found the last one unanswered lost a whole refresh.
+ * With one frame allowed, a 10,000-node, 100,000-edge graph whose frames cost the RTX 4070 SUPER
+ * about 10 ms drew one frame every 18 ms; with two, one every 12 ms, the answer to the second
+ * frame coming after the refresh; with three, every 10 ms, as fast as the GPU finishes them, and
+ * more frames bought nothing but a longer queue (issue #9491).
+ */
+const WEBGPU_FRAMES_IN_FLIGHT = 3;
 
 /**
  * Lets a disposed scene be collected. Every `Scene.render` points Babylon's module-wide
@@ -493,8 +507,8 @@ interface ShaderBackground {
     readonly params: ShaderParams | undefined;
     /** The background color, hex: drawn beneath, and for a pixel whose result is not a number. */
     readonly color: string;
-    /** The skybox dome, whose image the shader is drawn over; hidden while the shader draws it. */
-    readonly dome: PhotoDome | null;
+    /** The skybox dome or flat backdrop, whose image the shader is drawn over; hidden while the shader draws it. */
+    readonly dome: PhotoDome | FlatBackdrop | null;
 }
 
 /**
@@ -712,6 +726,7 @@ class ShaderScene {
             wanted.params,
             [color.r, color.g, color.b, 1],
             wanted.dome?.texture ?? null,
+            wanted.dome instanceof FlatBackdrop,
         );
         // The pass draws the image beneath the shader, so the dome, which would cover it, hides.
         if (ticket === this.backgroundTicket && !wanted.dome?.isDisposed()) {
@@ -816,9 +831,13 @@ class ShaderScene {
  * Manages Babylon.js scene, engine, and render loop
  */
 export class RenderManager implements Manager {
+    /** The Babylon.js engine that draws the canvas; it draws nothing when the browser gives the page no WebGL. */
     engine: Engine | WebGPUEngine;
+    /** The Babylon.js scene the graph is drawn in. */
     scene: Scene;
+    /** The cameras the graph is viewed through, and which one is active. */
     camera: CameraManager;
+    /** The scene node every node and edge mesh of the graph hangs from. */
     graphRoot: TransformNode;
 
     private renderLoopActive = false;
@@ -829,22 +848,27 @@ export class RenderManager implements Manager {
     private contextLost = false;
     /** What ends each {@link frameDrawn} still waiting. */
     private readonly frameWaits = new Set<() => void>();
+    /** The observers of a {@link frameDrawn} that waits without asking for a frame: never a reason to draw. */
+    private readonly quietObservers = new WeakSet();
     /**
      * A fence after each frame drawn that the GPU has not finished yet, oldest first, at most
      * {@link WEBGL_FRAMES_IN_FLIGHT}; see {@link gpuBehind}.
      */
     private readonly frameFences: { sync: WebGLSync; frame: number }[] = [];
-    /** How many WebGL frames have been fenced, so a fence's number in {@link frameFences}. */
+    /**
+     * How many frames have been fenced, so a fence's number in {@link frameFences} or
+     * {@link webGpuFramesInFlight}.
+     */
     private framesFenced = 0;
     /** The number of the newest fenced frame the GPU is known to have finished. */
     private framesFinished = 0;
     /**
-     * The WebGPU twin of {@link frameFences} (one frame in flight): a number for the last frame drawn while its
-     * `onSubmittedWorkDone` is unresolved, null once the GPU has finished it.
+     * The WebGPU twin of {@link frameFences}: the numbers of the frames drawn whose
+     * `onSubmittedWorkDone` is unresolved, oldest first, at most {@link WEBGPU_FRAMES_IN_FLIGHT}.
      */
-    private webGpuFrameInFlight: number | null = null;
+    private webGpuFramesInFlight: number[] = [];
     /**
-     * The frame number {@link webGpuFrameInFlight} gave the frame just drawn, until its end-frame
+     * The frame number {@link webGpuFramesInFlight} gave the frame just drawn, until its end-frame
      * asks the queue; see {@link RenderManager.fenceWebGpuFrame}.
      */
     private webGpuFrameToFence: number | null = null;
@@ -888,12 +912,18 @@ export class RenderManager implements Manager {
      * resize (`drawNow`) counts as drawn.
      */
     readonly ticks = {
+        /** Ticks that drew a frame. */
         drawn: 0,
+        /** Ticks that drew nothing because the picture already shown was final. */
         rested: 0,
+        /** Ticks that drew nothing so the GPU could catch up with the frames already sent to it. */
         gpuBehind: 0,
+        /** Frames drawn smoothed (antialiased) because the graph was at rest; counted in `drawn` too. */
         smooth: 0,
         /** Ticks that drew nothing because a running GPU layout had landed no new positions since the last frame. */
         awaitedLanding: 0,
+        /** Frames drawn outside the loop, at once, for a resize (`drawNow`); counted in `drawn` too. */
+        drawnNow: 0,
     };
     /** Whether the tick {@link RenderManager.mayRest} last let rest rests on a final picture. */
     private restsFinal = false;
@@ -908,6 +938,9 @@ export class RenderManager implements Manager {
      * has no multisampling, then copied to the canvas. Attached to {@link fastCamera} while frames move.
      */
     private fastPass: PassPostProcess | null = null;
+    /** Under `"shader"`, the FXAA pass every frame goes through, and the camera it is attached to. */
+    private smoothPass: FxaaPostProcess | null = null;
+    private smoothCamera: Camera | null = null;
     /**
      * The pointers held down on the canvas. While any is, the reader is dragging, and a tick with
      * nothing to draw between two moves is not the scene at rest: `"at-rest"` waits for the release.
@@ -936,8 +969,6 @@ export class RenderManager implements Manager {
     private readonly tracksFrames: () => boolean;
     /** See `RenderManagerConfig.flushesFrameFence`. */
     private readonly flushesFrameFence: () => boolean;
-    /** See `RenderManagerConfig.pacesWebGpuFrames`. */
-    private readonly pacesWebGpuFrames: () => boolean;
     /** Set by anything that may have changed the picture since the last frame drawn. */
     private drawOwed = true;
     /**
@@ -955,9 +986,15 @@ export class RenderManager implements Manager {
         width: -1,
         height: -1,
         clear: new Float32Array(4),
-        observers: [] as readonly unknown[],
+        observers: [] as readonly (object | undefined)[],
         contents: [] as unknown[],
     };
+    /**
+     * Every frame observer that was the newest of its observable when a frame was drawn: that
+     * frame served it. One that is newest again only because a newer one-shot callback removed
+     * itself waits for nothing, and drawing for it drew each change one frame more (#11698).
+     */
+    private readonly servedObservers = new WeakSet();
     /** The hemispheric fill light; see {@link applyLighting}. */
     private readonly hemi: HemisphericLight;
     /** The key (or head) light, a directional light that turns with the camera. */
@@ -1028,8 +1065,9 @@ export class RenderManager implements Manager {
         }
     };
     private readonly resizeHandler: () => void;
-    /** The one skybox dome, and the image it shows; null while the background is a color. */
-    private dome: { readonly url: string; readonly dome: PhotoDome } | null = null;
+    /** The one skybox dome (or flat backdrop), and the image it shows; null while the background is a color. */
+    private dome: { readonly url: string; readonly flat: boolean; readonly dome: PhotoDome | FlatBackdrop } | null =
+        null;
     /** The background shader asked for, kept until {@link bindShaderScene} gives it a graph. */
     private shaderBackground: ShaderBackground | null = null;
     /** The scene-level shader passes, once {@link bindShaderScene} gave them a graph. */
@@ -1094,7 +1132,6 @@ export class RenderManager implements Manager {
         const betweenLandings = this.config.restsBetweenLandings ?? ((): boolean => false);
         this.tracksFrames = (): boolean => this.drawsOnDemand() || betweenLandings();
         this.flushesFrameFence = this.config.flushesFrameFence ?? ((): boolean => false);
-        this.pacesWebGpuFrames = this.config.pacesWebGpuFrames ?? ((): boolean => false);
 
         if (this.config.engine === undefined) {
             ({ engine: this.engine, scene: this.scene } = openWebGL(
@@ -1155,7 +1192,7 @@ export class RenderManager implements Manager {
 
         // Store camera manager in scene metadata for access by other components
         this.scene.metadata ??= {};
-        this.scene.metadata.cameraManager = this.camera;
+        (this.scene.metadata as GraphSceneMetadata).cameraManager = this.camera;
 
         // Setup cameras
         this.setupCameras();
@@ -1215,10 +1252,14 @@ export class RenderManager implements Manager {
         this.fastPass?.dispose(this.fastCamera ?? undefined);
         this.fastPass = null;
         this.fastCamera = null;
+        this.smoothPass?.dispose(this.smoothCamera ?? undefined);
+        this.smoothPass = null;
+        this.smoothCamera = null;
 
         // Remove resize listener
         window.removeEventListener("resize", this.resizeHandler);
         document.removeEventListener("visibilitychange", this.ignoreForGuard);
+        this.watchDeviceRatio(null);
         this.flashCheck?.readback.dispose();
         this.flashCheck = null;
         this.canvas.removeEventListener("pointerdown", this.focusOnPointer);
@@ -1250,6 +1291,12 @@ export class RenderManager implements Manager {
         this.engine.dispose();
         forgetDisposedScene();
         if (gl !== undefined) {
+            // The fence wait below holds the context, and the context holds its canvas: left in
+            // the page, the canvas holds the element and through it the whole disposed graph until
+            // the GPU drains -- minutes on a software GPU after a 1,000,000-edge draw, which kept
+            // about 2 GB alive and crashed the next graph's page (#9217). Out of the page, it holds
+            // nothing else. A renderer swap has already replaced this canvas, so this is a no-op there.
+            this.canvas.remove();
             releaseWhenIdle(gl);
         }
     }
@@ -1330,6 +1377,15 @@ export class RenderManager implements Manager {
                 if (rests && (this.smoothShown || !this.antialiasAtRest() || this.pointersHeld.size > 0)) {
                     this.ticks.rested++;
                     return;
+                }
+
+                // The canvas's new box is taken now, so this frame is drawn at it. Left to the
+                // ResizeObserver, which runs after the animation frames, the resize cleared this
+                // frame and drew the scene a second time in the same rendering step: one more whole
+                // frame (about 60 ms at 50,000 nodes) for a panel opening beside the canvas
+                // (issue #10229). The observer then finds the size unchanged and draws nothing.
+                if (this.fitCanvas()) {
+                    this.camera.onResize();
                 }
 
                 // The frame before this one, measured now that its GPU wait is known.
@@ -1468,6 +1524,10 @@ export class RenderManager implements Manager {
         const atRest = this.antialiasAtRest();
         const smooth = atRest && (still || this.smoothHolds > 0);
         this.drawFast(atRest && !smooth);
+        if (this.config.smoothsAfterDrawing === true) {
+            this.smoothAfterDrawing();
+        }
+
         this.scene.render();
         this.ticks.drawn++;
         this.smoothShown = smooth;
@@ -1518,6 +1578,36 @@ export class RenderManager implements Manager {
     }
 
     /**
+     * Under `"shader"`, keep the FXAA pass on the active camera, which a view change replaces. A
+     * camera that draws into a target of its own or through rig cameras (a headset's) is left alone.
+     */
+    private smoothAfterDrawing(): void {
+        const camera = this.scene.activeCamera;
+        if (camera === this.smoothCamera) {
+            return;
+        }
+
+        if (this.smoothPass !== null) {
+            this.smoothCamera?.detachPostProcess(this.smoothPass);
+        }
+
+        this.smoothCamera = null;
+        if (camera?.outputRenderTarget !== null || camera.rigCameras.length > 0) {
+            return;
+        }
+
+        this.smoothPass ??= new FxaaPostProcess(
+            "antialias-shader",
+            1,
+            null,
+            Texture.BILINEAR_SAMPLINGMODE,
+            this.engine,
+        );
+        camera.attachPostProcess(this.smoothPass);
+        this.smoothCamera = camera;
+    }
+
+    /**
      * Under `"at-rest"`, draw every frame multisampled until the hold is released, starting now:
      * a screenshot taken while the scene moves is the multisampled picture too.
      * @returns Releases the hold.
@@ -1561,23 +1651,34 @@ export class RenderManager implements Manager {
      * once, so the frame the page paints after a resize holds the graph rather than the canvas the
      * resize cleared. Every resize goes through here: the element's ResizeObserver and the
      * window's resize event alike, since either one can be the call that assigns the new size.
+     * @returns Whether the canvas's render size changed.
      * @internal
      */
-    resize(): void {
-        const width = this.engine.getRenderWidth();
-        const height = this.engine.getRenderHeight();
-        this.engine.resize();
-        // The camera's projection follows the new aspect ratio before the frame is drawn.
-        this.camera.onResize();
+    resize(): boolean {
         // Only a canvas whose size changed was cleared; the observer's first delivery or a box
         // change that keeps the render size are not. An XR session draws in its own frames, so
         // nothing is drawn outside them.
-        const resized = width !== this.engine.getRenderWidth() || height !== this.engine.getRenderHeight();
+        const resized = this.fitCanvas();
+        // The camera's projection follows the new aspect ratio before the frame is drawn.
+        this.camera.onResize();
         const xrState = (this.scene.metadata as { xrHelper?: { baseExperience?: { state?: WebXRState } } } | null)
             ?.xrHelper?.baseExperience?.state;
         if (resized && (xrState === undefined || xrState === WebXRState.NOT_IN_XR)) {
             this.drawNow();
         }
+
+        return resized;
+    }
+
+    /**
+     * Sizes the drawing buffer to the canvas's box.
+     * @returns Whether the render size changed, which cleared the canvas.
+     */
+    private fitCanvas(): boolean {
+        const width = this.engine.getRenderWidth();
+        const height = this.engine.getRenderHeight();
+        this.engine.resize();
+        return width !== this.engine.getRenderWidth() || height !== this.engine.getRenderHeight();
     }
 
     /**
@@ -1606,6 +1707,7 @@ export class RenderManager implements Manager {
         this.skippedMs += this.engine.getDeltaTime();
         // A frame between two of the loop's: the frame guard does not measure the loop's next one.
         this.lastDrawAt = Number.NaN;
+        this.ticks.drawnNow++;
         try {
             this.drawFrame(performance.now());
         } catch (error) {
@@ -1625,12 +1727,13 @@ export class RenderManager implements Manager {
      * behind, and everything that waits for the GPU -- a screenshot, a readback, the page's own
      * compositor -- waited behind those frames too. Under load that was more than 30 seconds.
      * Skipping a tick while {@link WEBGL_FRAMES_IN_FLIGHT} frames are unfinished keeps the queue
-     * at that many frames. On WebGPU the same holds, at one frame, through
-     * `queue.onSubmittedWorkDone()`, when `pacesWebGpuFrames` asks for it.
-     * @returns True while the fences of {@link WEBGL_FRAMES_IN_FLIGHT} frames are unsignaled.
+     * at that many frames. On WebGPU the same holds, at {@link WEBGPU_FRAMES_IN_FLIGHT}, through
+     * `queue.onSubmittedWorkDone()`, on every render path (issue #9520).
+     * @returns True while the fences of {@link WEBGL_FRAMES_IN_FLIGHT} frames are unsignaled, or the
+     *     answers of {@link WEBGPU_FRAMES_IN_FLIGHT} WebGPU frames have not come.
      */
     private gpuBehind(): boolean {
-        if (this.webGpuFrameInFlight !== null) {
+        if (this.webGpuFramesInFlight.length >= WEBGPU_FRAMES_IN_FLIGHT) {
             return true;
         }
 
@@ -1659,9 +1762,31 @@ export class RenderManager implements Manager {
     }
 
     /**
-     * How many WebGL frames have been fenced so far: the number the next fence follows. Taken
-     * before a frame is drawn, the frame's own fence, when it gets one, is this plus one.
-     * @returns The count; it stays 0 on WebGPU and Babylon's NullEngine, which fence nothing.
+     * Whether, under `"at-rest"`, the loop still owes the multisampled frame a still scene rests on:
+     * the frame that first drew the finished picture was drawn fast, and the multisampled one comes
+     * on a later tick, once the loop may rest (issue #10687). Owed only while the loop can rest on
+     * it: not while the picture is not final to the loop (a camera turning by itself in view, a
+     * headset session), a pointer is held or an animation keeps the loop drawing every frame.
+     * @returns True until the canvas shows the multisampled frame.
+     * @internal
+     */
+    smoothFrameOwed(): boolean {
+        return (
+            this.antialiasAtRest() &&
+            !this.smoothShown &&
+            this.pictureIsFinal?.() === true &&
+            !this.contextLost &&
+            this.pointersHeld.size === 0 &&
+            everyFrameAnimationsOn(this.scene) === 0 &&
+            this.scene.animatables.length === 0
+        );
+    }
+
+    /**
+     * How many frames have been fenced so far: the number the next fence follows. Taken before a
+     * frame is drawn, the frame's own fence, when it gets one, is this plus one. On WebGPU a frame's
+     * fence is its `queue.onSubmittedWorkDone()` (issue #10886).
+     * @returns The count; it stays 0 on Babylon's NullEngine, which fences nothing.
      * @internal
      */
     fencedFrames(): number {
@@ -1669,7 +1794,7 @@ export class RenderManager implements Manager {
     }
 
     /**
-     * Whether the GPU has finished the fenced WebGL frame of this number and every one before it.
+     * Whether the GPU has finished the fenced frame of this number and every one before it.
      * With {@link WEBGL_FRAMES_IN_FLIGHT} frames allowed in flight, a frame can be drawn, and the
      * picture called final, while an older frame is still on the GPU; a wait for the final picture
      * asks this so it ends only once that frame is done (issues #8344, #8346).
@@ -1684,8 +1809,9 @@ export class RenderManager implements Manager {
 
     /**
      * Marks the end of the frame just drawn, for {@link gpuBehind}. A WebGL 2 context fences it;
-     * WebGPU asks the queue when its work is done, only while `pacesWebGpuFrames` says so, and
-     * draws unpaced otherwise, as before. Babylon's NullEngine draws unpaced.
+     * WebGPU asks the queue when its work is done, on every render path: unpaced, the "objects"
+     * path submitted a frame about every 5 ms while the GPU took about 10 ms to draw one, and fell
+     * seconds behind (issue #9520). Babylon's NullEngine draws unpaced.
      */
     private fenceFrame(): void {
         if (this.engine instanceof WebGPUEngine) {
@@ -1717,19 +1843,18 @@ export class RenderManager implements Manager {
 
     /**
      * Holds the next tick until the GPU has finished the work submitted with the frame just drawn.
-     * A frame drawn while another is in flight (drawNow) takes its place: the older answer, when
-     * it comes, no longer clears the hold. A lost device resolves the promise, or rejects it,
+     * The queue finishes work in order, so an answer also clears every older frame. A frame drawn
+     * while {@link WEBGPU_FRAMES_IN_FLIGHT} are in flight (drawNow) pushes out the oldest, as a WebGL
+     * fence does. A lost device resolves the promise, or rejects it,
      * either of which ends the hold so the loop never stalls on it.
      * @param engine - The WebGPU engine that drew the frame.
      */
     private fenceWebGpuFrame(engine: WebGPUEngine): void {
-        if (!this.pacesWebGpuFrames()) {
-            this.webGpuFrameInFlight = null;
-            return;
+        const frame = ++this.framesFenced;
+        if (this.webGpuFramesInFlight.length >= WEBGPU_FRAMES_IN_FLIGHT) {
+            this.webGpuFramesInFlight.shift();
         }
-
-        const frame = (this.webGpuFrameInFlight ?? 0) + 1;
-        this.webGpuFrameInFlight = frame;
+        this.webGpuFramesInFlight.push(frame);
         this.webGpuFrameToFence = frame;
         if (this.webGpuFenceObserved) {
             return;
@@ -1749,9 +1874,9 @@ export class RenderManager implements Manager {
 
             this.webGpuFrameToFence = null;
             const done = (): void => {
-                if (this.webGpuFrameInFlight === fenced) {
-                    this.webGpuFrameInFlight = null;
-                }
+                this.webGpuFramesInFlight = this.webGpuFramesInFlight.filter((pending) => pending > fenced);
+                // The queue finishes work in order: every frame up to this one is done.
+                this.framesFinished = Math.max(this.framesFinished, fenced);
             };
             engine._device.queue.onSubmittedWorkDone().then(done, done);
         });
@@ -1798,9 +1923,43 @@ export class RenderManager implements Manager {
         this.applyPixelRatio();
     }
 
+    /** The media query that fires when the device ratio leaves the one now drawn at, or null. */
+    private ratioQuery: MediaQueryList | null = null;
+
+    /** The device ratio {@link ratioQuery} watches. */
+    private watchedRatio = 0;
+
+    /** A device ratio change with no resize (a window moved to another screen) redraws as a resize does. */
+    private readonly ratioChanged = (): void => {
+        this.resizeHandler();
+    };
+
+    /**
+     * Listens for the device ratio leaving `ratio`, or stops listening when `ratio` is null. A
+     * `(resolution)` query matches one ratio only, so each change arms a new one.
+     * @param ratio - The device ratio now drawn at, or null to stop.
+     */
+    private watchDeviceRatio(ratio: number | null): void {
+        if (ratio !== null && ratio === this.watchedRatio && this.ratioQuery !== null) {
+            return;
+        }
+
+        this.ratioQuery?.removeEventListener("change", this.ratioChanged);
+        this.ratioQuery = null;
+        this.watchedRatio = 0;
+        if (ratio === null || typeof globalThis.matchMedia !== "function") {
+            return;
+        }
+
+        this.ratioQuery = globalThis.matchMedia(`(resolution: ${String(ratio)}dppx)`);
+        this.ratioQuery.addEventListener("change", this.ratioChanged);
+        this.watchedRatio = ratio;
+    }
+
     /** Sets the engine's hardware scaling level from {@link pixelRatio}, and owes a frame when it changed. */
     private applyPixelRatio(): void {
         const device = globalThis.devicePixelRatio;
+        this.watchDeviceRatio(this.pixelRatio === "device" && Number.isFinite(device) && device > 0 ? device : null);
         const wanted = this.pixelRatio === "device" ? device : this.pixelRatio;
         const ratio = typeof wanted === "number" && Number.isFinite(wanted) && wanted > 0 ? wanted : 1;
         const level = 1 / ratio;
@@ -1939,12 +2098,21 @@ export class RenderManager implements Manager {
      * when a one-shot callback removed in the meantime leaves the count unchanged.
      * @returns The last observer of each, in a fixed order.
      */
-    private newestFrameObservers(): readonly unknown[] {
+    private newestFrameObservers(): readonly (object | undefined)[] {
+        const newest = (observers: readonly object[]): object | undefined => {
+            for (let i = observers.length - 1; i >= 0; i--) {
+                if (!this.quietObservers.has(observers[i])) {
+                    return observers[i];
+                }
+            }
+
+            return undefined;
+        };
         return [
-            this.scene.onBeforeRenderObservable.observers.at(-1),
-            this.scene.onAfterRenderObservable.observers.at(-1),
-            this.engine.onBeginFrameObservable.observers.at(-1),
-            this.engine.onEndFrameObservable.observers.at(-1),
+            newest(this.scene.onBeforeRenderObservable.observers),
+            newest(this.scene.onAfterRenderObservable.observers),
+            newest(this.engine.onBeginFrameObservable.observers),
+            newest(this.engine.onEndFrameObservable.observers),
         ];
     }
 
@@ -1970,7 +2138,12 @@ export class RenderManager implements Manager {
             Math.fround(clearColor.g) === from.clear[1] &&
             Math.fround(clearColor.b) === from.clear[2] &&
             Math.fround(clearColor.a) === from.clear[3] &&
-            observers.every((observer, i) => observer === from.observers[i]) &&
+            // None, or one a drawn frame already served, is nobody waiting: a one-shot newer one
+            // removed itself.
+            observers.every(
+                (observer, i) =>
+                    observer === from.observers[i] || observer === undefined || this.servedObservers.has(observer),
+            ) &&
             (anyCamera ||
                 (RenderManager.sameMatrix(camera.getViewMatrix().m, from.view) &&
                     RenderManager.sameMatrix(camera.getProjectionMatrix().m, from.projection)))
@@ -2053,6 +2226,11 @@ export class RenderManager implements Manager {
         from.clear[2] = clearColor.b;
         from.clear[3] = clearColor.a;
         from.observers = this.newestFrameObservers();
+        for (const observer of from.observers) {
+            if (observer !== undefined) {
+                this.servedObservers.add(observer);
+            }
+        }
     }
 
     /**
@@ -2094,14 +2272,15 @@ export class RenderManager implements Manager {
 
     /**
      * Whether the loop can still draw: a tick that cannot says so by the end of the tick.
+     * @param throughHold - Count a draw the data holds (`drawHeld`) as a frame still coming.
      * @returns False when the next ticks draw nothing, or none will come.
      */
-    private frameComing(): boolean {
+    private frameComing(throughHold = false): boolean {
         return (
             this.renderLoopActive &&
             !this.contextLost &&
             this.frameHolds === 0 &&
-            this.drawHeld?.() !== true &&
+            (throughHold || this.drawHeld?.() !== true) &&
             !document.hidden
         );
     }
@@ -2111,11 +2290,18 @@ export class RenderManager implements Manager {
      * draw, a hidden page, a lost context, a stopped loop or a frame that threw. A loop resting on a finished picture
      * draws for it: a new frame observer is a frame someone waits for. It listens
      * only while someone waits.
+     * @param throughHold - Wait out a draw the data holds until its paint is applied (`drawHeld`)
+     *     instead of settling at once: the next tick's update applies that paint and then draws, so
+     *     a frame is coming. For a wait on that very paint.
+     * @param orRest - Ask for no frame: a loop resting on a finished picture stays at rest, and the
+     *     wait settles at the first tick that rests on it, since that picture is already on screen.
+     *     For a wait that only must not run ahead of a frame still to come (after-frame listeners),
+     *     so it costs the page no frame of its own (#10812).
      * @returns Settles as above; never rejects.
      * @internal
      */
-    frameDrawn(): Promise<void> {
-        if (!this.frameComing()) {
+    frameDrawn(throughHold = false, orRest = false): Promise<void> {
+        if (!this.frameComing(throughHold)) {
             return Promise.resolve();
         }
 
@@ -2129,12 +2315,18 @@ export class RenderManager implements Manager {
                 this.frameWaits.delete(end);
                 resolve();
             };
+            const { rested } = this.ticks;
             const drawn = scene.onAfterRenderObservable.add(end);
             const ticked = engine.onEndFrameObservable.add(() => {
-                if (!this.frameComing()) {
+                if (!this.frameComing(throughHold) || (orRest && this.ticks.rested !== rested)) {
                     end();
                 }
             });
+            if (orRest) {
+                this.quietObservers.add(drawn);
+                this.quietObservers.add(ticked);
+            }
+
             document.addEventListener("visibilitychange", end);
             this.frameWaits.add(end);
         });
@@ -2174,7 +2366,7 @@ export class RenderManager implements Manager {
 
     /**
      * Draw the graph against a background, bottom to top: the clear color (its own, else the
-     * default), a photo-dome skybox, and a background shader drawn over them once it compiled.
+     * default), a skybox (a photo dome, or flat behind the graph), and a background shader drawn over them once it compiled.
      * While the shader draws, the shader pass draws the skybox image beneath it and the dome hides.
      *
      * The scene holds at most one dome. A color disposes it; a different skybox replaces it; the
@@ -2190,16 +2382,19 @@ export class RenderManager implements Manager {
         this.setBackgroundColor(color);
         if (background.backgroundType === "skybox") {
             const url = background.data;
-            if (this.dome?.url !== url) {
+            const flat = background.projection === "flat";
+            if (this.dome?.url !== url || this.dome.flat !== flat) {
                 this.dome?.dome.dispose();
-                const dome = new PhotoDome("testdome", url, { resolution: 32, size: 500 }, this.scene);
+                const dome = flat
+                    ? new FlatBackdrop(url, this.scene)
+                    : new PhotoDome("testdome", url, { resolution: 32, size: 500 }, this.scene);
                 dome.texture.onLoadObservable.addOnce(() => {
                     onSkybox(url, true);
                 });
                 dome.onLoadErrorObservable.addOnce(() => {
                     onSkybox(url, false);
                 });
-                this.dome = { url, dome };
+                this.dome = { url, flat, dome };
             }
         } else {
             this.dome?.dome.dispose();
@@ -2265,7 +2460,9 @@ export class RenderManager implements Manager {
      * The numbers are the ones measured in `stories/experiments/NodeLighting.stories.ts` (25
      * shapes x 4 colors x 12 rotations). Node materials are frozen, and a frozen material keeps the
      * shader it compiled -- which lights it counts, whether it has a rim -- so every frozen material
-     * is thawed, recompiled on the next frame and frozen again after it.
+     * is thawed, recompiled on the next frame and frozen again after it. The caller thaws the
+     * scene's active-mesh list too: a mesh in a frozen list does not look at its material's new
+     * shader.
      * @param lighting - The lighting.
      */
     applyLighting(lighting: Lighting): void {
@@ -2299,15 +2496,46 @@ export class RenderManager implements Manager {
             material.markAsDirty(Material.AllDirtyFlag);
         }
 
+        this.freezeAfterNextFrame(thawed);
+        this.requestFrame();
+    }
+
+    /**
+     * Light a batch with the scene's lights again, after a light joined or left the scene. A batch
+     * draws with a frozen material, and a frozen material keeps the shader it compiled and the
+     * lights it counted, so a consumer's own light would never reach the nodes a batch draws. The
+     * objects path's node materials are left as they are.
+     */
+    relightBatches(): void {
+        const thawed: Material[] = [];
+        for (const material of this.scene.materials) {
+            if (material.isFrozen && material.getBindedMeshes().some((mesh) => isRowBatch(mesh))) {
+                material.unfreeze();
+                material.markAsDirty(Material.LightDirtyFlag);
+                thawed.push(material);
+            }
+        }
+
+        this.freezeAfterNextFrame(thawed);
+        this.requestFrame();
+    }
+
+    /**
+     * Freeze thawed materials again once a frame has compiled their new shaders.
+     * @param thawed - The materials.
+     */
+    private freezeAfterNextFrame(thawed: Material[]): void {
         if (thawed.length > 0) {
-            scene.onAfterRenderObservable.addOnce(() => {
+            this.scene.onAfterRenderObservable.addOnce(() => {
+                // Frozen without `freeze()`: it also marks every mesh drawn with the material as not
+                // ready, and a mesh in a frozen active-mesh list (see UpdateManager's
+                // settleActiveMeshFreeze) never checks again, so it is skipped every frame until
+                // the list next thaws. A batch of rows went off the canvas that way (#9246).
                 for (const material of thawed) {
-                    material.freeze();
+                    material.checkReadyOnlyOnce = true;
                 }
             });
         }
-
-        this.requestFrame();
     }
 
     /** The background last applied, so a change of color scheme can draw it again. */
@@ -2376,7 +2604,9 @@ export class RenderManager implements Manager {
      * @returns Current FPS and active mesh count
      */
     getRenderStats(): {
+        /** Frames drawn per second, averaged by Babylon.js over the last frames. */
         fps: number;
+        /** How many meshes the last frame drew. */
         activeMeshes: number;
     } {
         return {
@@ -2406,12 +2636,10 @@ export class RenderManager implements Manager {
         this.camera.registerCamera("orbit", orbitCamera, orbitInput);
 
         const twoDCamera = new TwoDCameraController(this.scene, this.engine, this.canvas, {
-            panAcceleration: 0.02,
+            panAcceleration: 0.004,
             panDamping: 0.85,
             zoomFactorPerFrame: 0.02,
             zoomDamping: 0.85,
-            zoomMin: 0.1,
-            zoomMax: 500,
             rotateSpeedPerFrame: 0.02,
             rotateDamping: 0.85,
             rotateMin: null,
@@ -2419,32 +2647,11 @@ export class RenderManager implements Manager {
             mousePanScale: 1,
             mouseWheelZoomSpeed: 1.1,
             touchPanScale: 1,
-            touchPinchMin: 0.1,
-            touchPinchMax: 100,
             initialOrthoSize: FLAT_HALF_WIDTH_AT_ZOOM_ONE,
             rotationEnabled: true,
             inertiaEnabled: true,
         });
-        const twoDInput = new InputController(twoDCamera, this.canvas, {
-            panAcceleration: 0.02,
-            panDamping: 0.85,
-            zoomFactorPerFrame: 0.02,
-            zoomDamping: 0.85,
-            zoomMin: 0.1,
-            zoomMax: 100,
-            rotateSpeedPerFrame: 0.02,
-            rotateDamping: 0.85,
-            rotateMin: null,
-            rotateMax: null,
-            mousePanScale: 1,
-            mouseWheelZoomSpeed: 1.1,
-            touchPanScale: 1,
-            touchPinchMin: 0.1,
-            touchPinchMax: 100,
-            initialOrthoSize: FLAT_HALF_WIDTH_AT_ZOOM_ONE,
-            rotationEnabled: true,
-            inertiaEnabled: true,
-        });
+        const twoDInput = new InputController(twoDCamera, this.canvas);
         this.camera.registerCamera("2d", twoDCamera, twoDInput);
         this.camera.activateCamera("orbit");
     }

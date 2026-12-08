@@ -1,14 +1,15 @@
 /**
- * @file The render loop on WebGPU keeps one frame in flight under renderPath "batched".
+ * @file The render loop on WebGPU keeps at most three frames in flight, on either render path.
  *
  * Without that, the loop queues a frame every tick however long the GPU takes to draw one, and a
  * backlog of many frames builds on the device queue. Everything that reads from the GPU waits
  * behind it: a buffer map, the node under the pointer, the GPU layout's position readback (so the
  * layout stops moving). SwiftShader draws a test scene far faster than a real card draws a million
  * rows, so the tests that need a backlog add a fixed compute pass to every frame drawn
- * ({@link loadEveryFrame}): unpaced, the device queue then runs many frames behind the page. Under renderPath "batched" the loop skips a tick while the last frame's
- * `queue.onSubmittedWorkDone()` is unresolved, the WebGPU twin of the WebGL frame fence; under
- * "objects" it draws as it always has.
+ * ({@link loadEveryFrame}): unpaced, the device queue then runs many frames behind the page. On
+ * both render paths the loop skips a tick while three frames' `queue.onSubmittedWorkDone()` are
+ * unresolved, the WebGPU twin of the WebGL frame fences. Unpaced, the "objects" path fell seconds
+ * behind a real card (issue #9520).
  *
  * Runs only when `GRAPHTY_BROWSER_GPU` names a flag set (see `vitest.config.ts`); CI runs it with
  * `swiftshader-unthrottled`, the frame rate unlimited as on the benchmark's real card, because with
@@ -42,13 +43,17 @@ function ring(count: number): { nodes: { id: string }[]; edges: { src: string; d
     return { nodes, edges };
 }
 
-/** Enough nodes for a hover to have a crowd to pick from. */
-const HEAVY = 4000;
+/**
+ * Nodes in the GPU layout case: enough that, unpaced, the layout's batches wait behind the queue and
+ * hover never answers. At 300 an unpaced loop still passed that case; at 4000 each SwiftShader frame
+ * cost about 250 ms, and the file took six minutes of its CI shard (issue #10453).
+ */
+const LAYOUT_NODES = 1000;
 
 /** Frames drawn within which a real pointer's hover must answer. */
 const HOVER_FRAMES = 8;
 
-/** Frames drawn within which two GPU layout batches must land: a readback waits for at most two. */
+/** Frames drawn within which two GPU layout batches must land: a readback waits for at most three. */
 const LAYOUT_FRAMES = 20;
 
 /** Loop count of the compute pass {@link loadEveryFrame} adds: on SwiftShader, many ticks of work. */
@@ -179,29 +184,99 @@ function holdWorkDone(graph: Graph): () => void {
     };
 }
 
+/**
+ * Makes the device's `onSubmittedWorkDone` answer two frames late: each answer comes when the
+ * frame after next asks, as Chromium's answer can come a refresh after the frame, with the GPU
+ * keeping up all the while.
+ * @param graph - The graph.
+ * @returns What puts the real call back.
+ */
+function answerTwoFramesLate(graph: Graph): () => void {
+    const { queue } = (graph.engine as WebGPUEngine)._device;
+    const real = queue.onSubmittedWorkDone.bind(queue);
+    const pending: (() => void)[] = [];
+    queue.onSubmittedWorkDone = (): Promise<undefined> =>
+        new Promise((resolve) => {
+            pending.push(() => {
+                resolve(undefined);
+            });
+            if (pending.length > 2) {
+                pending.shift()?.();
+            }
+        });
+    return () => {
+        queue.onSubmittedWorkDone = real;
+        for (const release of pending.splice(0)) {
+            release();
+        }
+    };
+}
+
+/** Both render paths, which share one pacing gate. */
+const PATHS = ["batched", "objects"] as const;
+
 describe.skipIf(ADAPTER === "")(`WebGPU frame pacing (${ADAPTER})`, () => {
-    it("draws no frame while the last one is unfinished under batched, and resumes once it is", async () => {
-        const graph = await open("batched");
+    it.each(PATHS)(
+        "draws three frames while the first is unfinished under %s, none past three, and resumes",
+        async (path) => {
+            const graph = await open(path);
+            await drawn(graph, 3);
+            const { ticks } = renderManagerOf(graph);
+            const release = holdWorkDone(graph);
+            const held = ticks.drawn;
+            // Twelve of the loop's own ticks, each a chance to draw: unpaced, each draws a frame.
+            // The frame drawn before the hold may still wait on its real answer, so the last held frame
+            // can come late; a cap of ticks ends a loop that never draws it.
+            const start = ticks.drawn + ticks.gpuBehind;
+            const passed = (): number => ticks.drawn + ticks.gpuBehind - start;
+            while ((passed() < 12 || ticks.drawn - held < 3) && passed() < 200) {
+                await nextFrame();
+            }
+
+            assert.strictEqual(
+                ticks.drawn - held,
+                3,
+                "three frames are drawn before their unfinished work holds the loop",
+            );
+            release();
+            await drawn(graph, 2);
+        },
+    );
+
+    // A skipped tick draws nothing, so Chromium sends the next one only at its next refresh: with
+    // one frame allowed in flight, every batched WebGPU frame waited a whole refresh, about 18 ms,
+    // for an answer that came a refresh late (issue #9491). Answers two frames late cost no tick.
+    it.each(PATHS)("skips no tick under %s while each frame's answer comes two frames late", async (path) => {
+        const graph = await open(path);
         await drawn(graph, 3);
         const { ticks } = renderManagerOf(graph);
-        const release = holdWorkDone(graph);
-        // The next frame drawn is the one whose work is held (the frame in flight before it finishes).
-        await drawn(graph, 1);
-        const held = ticks.drawn;
-        // Ten of the loop's own ticks, each a chance to draw: unpaced, each draws a frame.
-        const start = ticks.drawn + ticks.gpuBehind;
-        while (ticks.drawn + ticks.gpuBehind < start + 10) {
+        const restore = answerTwoFramesLate(graph);
+        // Three frames drawn under the late answers: by then the frame drawn before them, which
+        // waits on the real GPU, has been answered, and every answer from here on is a late one.
+        // Bounded by ticks, so a loop that waits on every late answer fails rather than hanging.
+        const warmFrom = ticks.drawn;
+        const warmBehind = ticks.gpuBehind;
+        while (ticks.drawn < warmFrom + 3 && ticks.gpuBehind < warmBehind + 200) {
             await nextFrame();
         }
 
-        assert.strictEqual(ticks.drawn, held, "no frame is drawn while the last frame's work is unfinished");
-        release();
-        await drawn(graph, 2);
+        const drawnFrom = ticks.drawn;
+        const behindFrom = ticks.gpuBehind;
+        while (ticks.drawn < drawnFrom + 20 && ticks.gpuBehind < behindFrom + 20) {
+            await nextFrame();
+        }
+
+        restore();
+        assert.strictEqual(ticks.gpuBehind - behindFrom, 0, "no tick waited on a GPU that was not behind");
+        assert.isAtLeast(ticks.drawn - drawnFrom, 20, "the loop drew a frame every tick");
     });
 
-    it("lets an on-demand loop go idle on a still graph under batched", async () => {
-        const graph = await open("batched");
+    it.each(PATHS)("lets an on-demand loop go idle on a still graph under %s", async (path) => {
+        const graph = await open(path);
         await drawn(graph, 3);
+        // Placed at once: waiting for the default force layout to settle the ring cost about 5 s
+        // of the case, and the loop under test rests or not whatever made the graph still.
+        await graph.setLayout("circular");
         await graph.setRenderSettings({ onDemand: true });
         await graph.waitForStableFrame();
         const { ticks } = renderManagerOf(graph);
@@ -216,19 +291,56 @@ describe.skipIf(ADAPTER === "")(`WebGPU frame pacing (${ADAPTER})`, () => {
         assert.isAtLeast(ticks.rested, restedFrom + 10, "a still on-demand graph stops drawing");
     });
 
-    it("draws unpaced under objects, as before", async () => {
-        const graph = await open("objects");
-        await drawn(graph, 3);
-        const { ticks } = renderManagerOf(graph);
-        const release = holdWorkDone(graph);
-        const behind = ticks.gpuBehind;
-        await drawn(graph, 10);
-        assert.strictEqual(ticks.gpuBehind, behind, "the objects path never waits on WebGPU work");
-        release();
+    // A wait for the final picture must end only once the GPU has finished the frame that drew it,
+    // as on WebGL (issues #8344, #8346). The WebGPU frames were never counted for it, so the wait
+    // ended at the next pass with that frame still on the queue (issue #10886). Each answer comes
+    // two frames late, so the loop keeps drawing and passing while the final frame is unanswered.
+    it.each(PATHS)("waits for the GPU to finish the final frame under %s", async (path) => {
+        const graph = await open(path);
+        await graph.setLayout("circular");
+        await graph.waitForStableFrame();
+        const { queue } = (graph.engine as WebGPUEngine)._device;
+        const real = queue.onSubmittedWorkDone.bind(queue);
+        const pending: (() => void)[] = [];
+        let asked = 0;
+        let answered = 0;
+        queue.onSubmittedWorkDone = (): Promise<undefined> =>
+            new Promise((resolve) => {
+                asked++;
+                pending.push(() => {
+                    answered++;
+                    resolve(undefined);
+                });
+                if (pending.length > 2) {
+                    pending.shift()?.();
+                }
+            });
+        try {
+            // The final frame is asked about at the end of the frame that announces it: the next ask.
+            let finalAsk = 0;
+            const listener = graph.eventManager.addListener("graph-frame-stable", () => {
+                finalAsk = asked + 1;
+            });
+            let answeredAtSettle = -1;
+            renderManagerOf(graph).requestFrame();
+            await graph.waitForStableFrame().then(() => {
+                answeredAtSettle = answered;
+            });
+            graph.eventManager.removeListener(listener);
+            assert.isAbove(finalAsk, 0, "a frame drew the final picture");
+            assert.isAtLeast(answeredAtSettle, finalAsk, "the wait ended before the GPU finished the final frame");
+        } finally {
+            queue.onSubmittedWorkDone = real;
+            for (const release of pending.splice(0)) {
+                release();
+            }
+        }
     });
 
-    it("answers a 256-byte map within 2 frames once a still scene has had time to fill the queue", async () => {
-        const graph = await open("batched", false, HEAVY);
+    it("answers a 256-byte map within 4 frames once a still scene has had time to fill the queue", async () => {
+        // The default 300 nodes: the added compute pass, not the scene, is what fills the queue
+        // (unpaced, the map waited for 269 frames drawn at 300 nodes and 256 at 4000).
+        const graph = await open("batched");
         loadEveryFrame(graph);
         // Unpaced, these frames sit on the device queue and a map waits for all of them (27 frames
         // drawn on SwiftShader with the frame rate unlimited, where Chromium does not hold the
@@ -247,11 +359,12 @@ describe.skipIf(ADAPTER === "")(`WebGPU frame pacing (${ADAPTER})`, () => {
         const during = ticks.drawn - before;
         buffer.destroy();
         source.destroy();
-        assert.isAtMost(during, 2, "the map waited for at most the frame in flight and the next");
+        assert.isAtMost(during, 4, "the map waited for at most the three frames in flight and the next");
     });
 
-    it("hovers a node with a real pointer on the still scene", async () => {
-        const graph = await open("batched", false, HEAVY);
+    it("hovers a node with a real pointer on the still scene under batched", async () => {
+        // The default 300 nodes: unpaced, the hover's GPU pick waits behind the queue and never answers.
+        const graph = await open("batched");
         await graph.setLayout("circular");
         await graph.waitForStableFrame();
         loadEveryFrame(graph);
@@ -259,9 +372,73 @@ describe.skipIf(ADAPTER === "")(`WebGPU frame pacing (${ADAPTER})`, () => {
         await hoverAndAnswer(graph);
     });
 
+    // Under "objects" the pick is a ray walk on the page, no GPU readback, so hover answers however
+    // far behind the queue runs, and an unpaced loop passed a hover-only case at every size (issue
+    // #10458). What pacing holds there is the queue itself: count the frames it has not finished.
+    it("keeps at most three frames on the queue and reads nothing back while hovering under objects", async () => {
+        const graph = await open("objects");
+        await graph.setLayout("circular");
+        await graph.waitForStableFrame();
+        loadEveryFrame(graph);
+        const engine = graph.engine as WebGPUEngine;
+        const { queue } = engine._device;
+        // Asked at the end of each frame drawn, once Babylon has submitted it: unanswered, that frame
+        // is still on the queue. A tick the loop skips ends a frame too, with nothing submitted. Asked
+        // BEFORE the loop's own fence (this observer goes first), because the queue answers in the
+        // order it was asked: the loop then never hears a frame is done before this count does. Asked
+        // after it, an answer to this count that came a task after the loop's let the loop draw its
+        // next frame in between, with the finished frame still counted, and the count read 4 with the
+        // loop holding three (issue #10546). A frame the loop really lets past three is still counted.
+        const { ticks } = renderManagerOf(graph);
+        let counted = ticks.drawn;
+        let queued = 0;
+        let deepest = 0;
+        const probe = engine.onEndFrameObservable.add(
+            () => {
+                if (ticks.drawn === counted) {
+                    return;
+                }
+
+                counted = ticks.drawn;
+                queued++;
+                deepest = Math.max(deepest, queued);
+                const done = (): void => {
+                    queued--;
+                };
+                queue.onSubmittedWorkDone().then(done, done);
+            },
+            undefined,
+            true,
+        );
+        // A readback would wait behind every frame queued: the objects path's hover makes none.
+        let maps = 0;
+        const realMap = GPUBuffer.prototype.mapAsync;
+        GPUBuffer.prototype.mapAsync = function (this: GPUBuffer, ...args: Parameters<GPUBuffer["mapAsync"]>) {
+            maps++;
+            return realMap.apply(this, args);
+        };
+        try {
+            // Unpaced, these frames pile up on the queue (27 behind on SwiftShader in the map case above).
+            await drawn(graph, 30);
+            await hoverAndAnswer(graph);
+        } finally {
+            GPUBuffer.prototype.mapAsync = realMap;
+            engine.onEndFrameObservable.remove(probe);
+        }
+
+        assert.isAtMost(deepest, 3, "no more than three frames were ever unfinished on the queue");
+        assert.strictEqual(maps, 0, "hover read nothing back from the GPU");
+    });
+
     it("moves the GPU layout and hovers a node while it runs", async () => {
-        const graph = await open("batched", true, HEAVY);
-        await graph.setLayout("forceatlas2", { maxIter: 1_000_000 });
+        const graph = await open("batched", true, LAYOUT_NODES);
+        // The layout must still be running when hover answers, so neither its budget nor its settle
+        // rule may end it within the test: a batch computes at most 128 iterations and the test
+        // draws fewer than a hundred frames, far short of either count. With the default settle
+        // window (ten quiet iterations) the 4000-node ring settled within the first 30 frames on
+        // an NVIDIA card, which lands a batch every frame, and no third batch ever landed (issue
+        // #10012); SwiftShader lands one only every few frames and was still running.
+        await graph.setLayout("forceatlas2", { maxIter: 1_000_000, settleWindow: 1_000_000 });
         const engine = graph.getLayoutManager().layoutEngine;
         assert.instanceOf(engine, SimulationLayoutEngine);
         const { ticks } = renderManagerOf(graph);
@@ -354,6 +531,9 @@ function clearestNode(graph: Graph, container: HTMLElement): Node {
  * the most room when chosen has another within 2 px of it a landing later, and hover rightly names
  * whichever is drawn in front at the pointer (issue #6548). Where the nodes stand when the answer
  * arrives says nothing about that: on WebGPU it arrives a landing or two after the frame it read.
+ * Nor is the answer always to the newest move: a read that lands after the next move was
+ * dispatched is still heard (#8016), and with three frames in flight that is common, so the
+ * pointer checked is the one of the moves made that the drawn disc holds, if any.
  * @param graph - The graph.
  * @param moving - Whether a layout is moving the nodes.
  */
@@ -366,19 +546,21 @@ async function hoverAndAnswer(graph: Graph, moving = false): Promise<void> {
     const before = ticks.drawn;
     const session = graph.getSession();
     const { selection } = session;
-    // Where the last move the page has dispatched put the pointer: hover answers only the latest.
-    let pointer: { x: number; y: number } | null = null;
-    let answer: { id: string | number; drawn?: HoverDrawn; pointer: { x: number; y: number } } | undefined;
+    // Where each move the page has dispatched put the pointer: the answer is to one of them.
+    const pointers: { x: number; y: number }[] = [];
+    let answer: { id: string | number; drawn?: HoverDrawn; pointers: { x: number; y: number }[] } | undefined;
     const stop = session.on("selection:hover-changed", ({ after, drawn }) => {
-        if (answer === undefined && after !== null && pointer !== null) {
-            answer = { id: after, drawn, pointer };
+        if (answer === undefined && after !== null && pointers.length > 0) {
+            answer = { id: after, drawn, pointers: [...pointers] };
         }
     });
     // Bounded by frames drawn, so an unpaced loop fails here rather than hanging.
     while (selection.hovered === null && ticks.drawn - before <= HOVER_FRAMES) {
         const screen = graph.worldToScreen(node.drawnWorldPosition);
+        // Recorded before the move is dispatched: under "objects" the pick is synchronous, so the
+        // answer arrives inside `hover` itself and was dropped as answering no move (issue #9584).
+        pointers.push(screen);
         await hover(container, { x: screen.x * scaling, y: screen.y * scaling });
-        pointer = screen;
         await nextFrame();
     }
 
@@ -391,7 +573,7 @@ async function hoverAndAnswer(graph: Graph, moving = false): Promise<void> {
     const { drawn } = answer;
     assert.isDefined(drawn, "the hover answer says where its node was drawn");
     assert.isAtMost(
-        Math.hypot(drawn.x - answer.pointer.x, drawn.y - answer.pointer.y),
+        Math.min(...answer.pointers.map((pointer) => Math.hypot(drawn.x - pointer.x, drawn.y - pointer.y))),
         drawn.radius,
         `the pointer lies inside the drawn disc of ${String(answer.id)}`,
     );

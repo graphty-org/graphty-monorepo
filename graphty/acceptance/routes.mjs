@@ -22,6 +22,8 @@
  */
 import assert from "node:assert/strict";
 
+import { reloadSweep } from "./reload-sweep.mjs";
+
 // ---------------------------------------------------------------- steps many routes share
 
 /**
@@ -119,7 +121,7 @@ async function addCondition(u, column) {
         return;
     }
     const value = ws.getByRole("button", { name: "Value", exact: true });
-    await ((await value.isVisible()) ? value : ws.getByRole("button", { name: "Keep", exact: true })).click();
+    await ((await value.isVisible()) ? value : ws.getByRole("button", { name: "Condition", exact: true })).click();
     await u.page.getByRole("combobox", { name: "Find attributes, results" }).waitFor();
     await u.type(column);
     await u.key("Enter");
@@ -137,14 +139,14 @@ async function yesOrNo(u, column, choice) {
 }
 
 /**
- * Fill "+", then Color from its menu (it also offers Picture), focus in the new line's box, then a
- * color typed and Enter.
+ * Fill "+", then Solid from its menu of paints, focus in the new line's box, then a color typed
+ * and Enter.
  * @param u the user's hands (README.md)
  * @param color a color word or hex, as a user types it
  */
 async function fill(u, color) {
     await u.click("Add to node fill");
-    await u.page.getByRole("menuitem", { name: "Color", exact: true }).click();
+    await u.page.getByRole("menuitem", { name: "Solid", exact: true }).click();
     await u.type(color);
     await u.key("Enter");
 }
@@ -621,6 +623,12 @@ export const routes = [
             await openSample(u, "Les Miserables");
             await everythingColor(u, "red");
             await u.page.getByRole("button", { name: /^Undo changing node color/ }).waitFor();
+            // The key reaches the app's Undo once the color box shows the value it wrote (data-committed);
+            // before that the box still holds its own typing, and Control+Z takes back that typing instead.
+            await u.page
+                .getByRole("textbox", { name: /^Node color/ })
+                .and(u.page.locator("[data-committed]"))
+                .waitFor();
             await u.key("Control+z");
         },
         checks: {
@@ -785,8 +793,8 @@ export const routes = [
             await u.page.getByRole("treeitem", { name: /^Louvain,/ }).click();
             await u.click("Add to node shape");
             await u.page.getByRole("menuitem", { name: "Shape", exact: true }).click();
-            await u.page.getByRole("combobox", { name: /^Node shape/ }).click();
-            await u.page.getByRole("option", { name: "Box", exact: true }).click();
+            await u.page.getByRole("button", { name: /^Node shape(,|$)/ }).click();
+            await u.page.getByRole("option", { name: /^Box( |$)/ }).click();
         },
         checks: {
             "every node is a box": async (g) =>
@@ -836,8 +844,8 @@ export const routes = [
             await u.page.getByRole("treeitem", { name: /^Louvain,/ }).click();
             await u.click("Add to node shape");
             await u.page.getByRole("menuitem", { name: "Shape", exact: true }).click();
-            await u.page.getByRole("combobox", { name: /^Node shape/ }).click();
-            await u.page.getByRole("option", { name: "Box", exact: true }).click();
+            await u.page.getByRole("button", { name: /^Node shape(,|$)/ }).click();
+            await u.page.getByRole("option", { name: /^Box( |$)/ }).click();
         },
         checks: {
             "every node is a box": async (g) =>
@@ -877,4 +885,5 @@ export const routes = [
             },
         },
     },
+    reloadSweep,
 ];

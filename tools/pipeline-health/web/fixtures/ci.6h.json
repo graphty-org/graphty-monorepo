@@ -643,6 +643,28 @@
             }
         },
         {
+            "state": "warn",
+            "window": "now",
+            "sla": {
+                "target": {
+                    "op": "<=",
+                    "n": 150,
+                    "unit": "ms"
+                },
+                "red": {
+                    "op": ">",
+                    "n": 300,
+                    "unit": "ms"
+                }
+            },
+            "link": "/ci/benchmarks",
+            "id": "ci.input_latency",
+            "value": {
+                "n": 240,
+                "unit": "ms"
+            }
+        },
+        {
             "state": "ok",
             "window": "7d",
             "sla": {

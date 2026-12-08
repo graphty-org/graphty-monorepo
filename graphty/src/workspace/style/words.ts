@@ -36,6 +36,7 @@ import {
 } from "@graphty/graphty-element/session";
 
 import { wordsFor } from "../analyze/words";
+import { sourceName } from "../data-place/words";
 import { formatNumber } from "../inspector/words";
 import { runName } from "../runWords";
 import { formatCount } from "../settings/numberFormat";
@@ -79,6 +80,11 @@ export interface SectionSpec {
     readonly items?: readonly { readonly id: string; readonly name: string; readonly channels: readonly Channel[] }[];
     /** Properties drawn together: once the row sets one, the others show, waiting for a value. */
     readonly together?: readonly Channel[];
+    /**
+     * The Shaders section's option tiles: what each option says it is, by property ("Effects
+     * option"); absent, the tab's words ({@link OPTION_TILE_WORDS}).
+     */
+    readonly optionWords?: Readonly<Partial<Record<Channel, string>>>;
 }
 
 /** A model's channels: what the Shape field names, and what Model settings sets. */
@@ -206,6 +212,11 @@ export const SECTIONS: Readonly<Record<Kind, readonly SectionSpec[]>> = {
                 "edge.bandColor",
                 "edge.bandWidth",
                 "edge.bandOpacity",
+                // The long-edge fade and blending (issue #3247).
+                "edge.fadeEnd",
+                "edge.fadeStart",
+                "edge.fadeOpacity",
+                "edge.blending",
             ],
         },
         {
@@ -226,19 +237,6 @@ export const SECTIONS: Readonly<Record<Kind, readonly SectionSpec[]>> = {
     ],
 };
 
-/** The Line properties the `cosmograph` experiment adds (issue #3247): the long-edge fade and blending. */
-const COSMOGRAPH_LINE_CHANNELS: readonly Channel[] = [
-    "edge.fadeEnd",
-    "edge.fadeStart",
-    "edge.fadeOpacity",
-    "edge.blending",
-];
-
-/** The edge sections with the `cosmograph` experiment on: Line ends with its fade and blending. */
-const COSMOGRAPH_EDGE_SECTIONS: readonly SectionSpec[] = SECTIONS.edge.map((section) =>
-    section.id === "line" ? { ...section, channels: [...section.channels, ...COSMOGRAPH_LINE_CHANNELS] } : section,
-);
-
 /**
  * The node sections the Style tab draws (issue #3396): Shape holds a model in place of a built-in
  * shape, with its settings, and Fill's "+" offers Picture.
@@ -250,33 +248,13 @@ const NODE_MODELS_SECTIONS: readonly SectionSpec[] = SECTIONS.node.map((section)
     return section.id === "fill" ? { ...section, channels: [...section.channels, "node.texture"] } : section;
 });
 
-/** The experiments that change which properties the Style tab's sections hold. */
-export interface SectionFlags {
-    /** The `cosmograph` experiment: Line's long-edge fade and blending. */
-    readonly cosmograph: boolean;
-}
-
 /**
- * The properties an experiment that is off keeps out of the Style tab: with `cosmograph` off, Line's
- * fade and blending.
- * @param flags - which experiments are on.
- * @returns the properties to leave out.
- */
-export function experimentChannelsOff(flags: SectionFlags): ReadonlySet<Channel> {
-    return new Set<Channel>(flags.cosmograph ? [] : COSMOGRAPH_LINE_CHANNELS);
-}
-
-/**
- * A group's sections, with what the experiments switched on add.
+ * A group's sections.
  * @param kind - nodes or edges.
- * @param flags - which experiments are on.
  * @returns the sections, in their fixed order.
  */
-export function sectionsFor(kind: Kind, flags: SectionFlags): readonly SectionSpec[] {
-    if (kind === "edge") {
-        return flags.cosmograph ? COSMOGRAPH_EDGE_SECTIONS : SECTIONS.edge;
-    }
-    return NODE_MODELS_SECTIONS;
+export function sectionsFor(kind: Kind): readonly SectionSpec[] {
+    return kind === "edge" ? SECTIONS.edge : NODE_MODELS_SECTIONS;
 }
 
 /**
@@ -401,10 +379,12 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.labelFont": "Label font",
     "node.labelWeight": "Label weight",
     "node.labelItalic": "Label italic",
+    "node.labelUnderline": "Label underline",
     "node.labelWrapWidth": "Label wrap width",
     "node.labelLetterSize": "Label letter size",
     "node.labelWrapTrailingSpace": "Label wraps with a trailing space",
     "node.labelWrapSkipEndSpace": "Label wraps without an end space",
+    "node.labelWrapUnkerned": "Label wraps unkerned",
     "node.labelMinScreenSize": "Label smallest size on screen",
     "node.labelOnTop": "Label drawn on top",
     "node.labelDeclutter": "Label overlap order",
@@ -437,6 +417,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.planar": "Planar",
     "node.zIndex": "Z-index",
     "node.drawOrder": "Draw order",
+    "node.onTop": "On top",
     "node.borderColor": "Border color",
     "node.borderWidth": "Border width",
     "node.borderScreenWidth": "Border width on screen",
@@ -468,6 +449,8 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.bends": "Bends",
     "edge.fanSpacing": "Fan spacing",
     "edge.fanned": "Fanned",
+    "edge.fanSlot": "Fan slot",
+    "edge.fanFrom": "Fan from",
     "edge.sourcePort": "Source port",
     "edge.targetPort": "Target port",
     "edge.arrowHead": "Target end",
@@ -489,6 +472,11 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.animationSpeed": "Dash motion",
     "edge.label": "Label",
     "edge.labelStyle": "Label style",
+    "edge.tooltip": "Tooltip",
+    "edge.tooltipStyle": "Tooltip style",
+    "edge.tooltipSize": "Tooltip size",
+    "edge.tooltipColor": "Tooltip color",
+    "edge.tooltipBackground": "Tooltip background",
     "edge.labelSize": "Label size",
     "edge.labelColor": "Label color",
     "edge.labelBackground": "Label background",
@@ -501,6 +489,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.labelFont": "Label font",
     "edge.labelWeight": "Label weight",
     "edge.labelItalic": "Label italic",
+    "edge.labelUnderline": "Label underline",
     "node.shaders": "Shaders",
     "edge.shaders": "Shaders",
     "edge.taper": "Taper",
@@ -510,6 +499,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.labelLetterSize": "Label letter size",
     "edge.labelWrapTrailingSpace": "Label wraps with a trailing space",
     "edge.labelWrapSkipEndSpace": "Label wraps without an end space",
+    "edge.labelWrapUnkerned": "Label wraps unkerned",
     "edge.labelMinScreenSize": "Label smallest size on screen",
     "edge.labelOnTop": "Label drawn on top",
     "edge.labelRotation": "Label rotation",
@@ -534,12 +524,18 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.labelBorderAlign": "Label border align",
     "node.labelBorderStyle": "Label border style",
     "node.labelBackgroundShape": "Label background shape",
+    "node.labelImage": "Label image",
+    "node.labelImageWidth": "Label image width",
+    "node.labelImageHeight": "Label image height",
+    "node.labelImageOffsetX": "Label image offset X",
+    "node.labelImageOffsetY": "Label image offset Y",
     "node.labelOffsetX": "Label offset x",
     "node.labelOffsetY": "Label offset y",
     "node.labelShiftX": "Label shift x",
     "node.labelShiftY": "Label shift y",
     "node.labelShiftOf": "Label shift of",
     "node.labelGapOf": "Label gap of",
+    "node.labelTurnFirst": "Label turn first",
     "node.labelBox": "Label box",
     "node.labelMinNodeScreenSize": "Label min node screen size",
     "node.labelTextAlign": "Label text align",
@@ -550,6 +546,10 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.xlabelOffsetX": "Outside label offset x",
     "node.xlabelOffsetY": "Outside label offset y",
     "node.xlabelTextAlign": "Outside label text align",
+    "node.xlabelColor": "Outside label color",
+    "node.xlabelFont": "Outside label font",
+    "node.xlabelWeight": "Outside label weight",
+    "node.xlabelItalic": "Outside label italic",
     "edge.xlabel": "Outside label",
     "edge.xlabelStyle": "Outside label style",
     "edge.xlabelLocation": "Outside label location",
@@ -618,6 +618,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.stripeSize": "Stripe size",
     "node.stripeFrame": "Stripe frame",
     "node.chartKind": "Chart kind",
+    "node.chartPlace": "Chart place",
     "node.chartValues": "Chart values",
     "node.chartColors": "Chart colors",
     "node.chartMin": "Chart min",
@@ -653,6 +654,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.gradientCenterY": "Gradient center y",
     "node.gradientRadius": "Gradient radius",
     "edge.minScreenWidth": "Min screen width",
+    "edge.drawOrder": "Draw order",
     "edge.fadeEnd": "Fade end",
     "edge.fadeStart": "Fade start",
     "edge.fadeOpacity": "Fade opacity",
@@ -670,6 +672,8 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.gradientColors": "Gradient colors",
     "edge.gradientStops": "Gradient stops",
     "edge.gradientKind": "Gradient kind",
+    "edge.strandColors": "Strand colors",
+    "edge.strandSpacing": "Strand spacing",
     "edge.waveAmplitude": "Wave amplitude",
     "edge.wavePeriod": "Wave period",
     "edge.dashLength": "Dash length",
@@ -752,12 +756,18 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.labelBorderAlign": "Label border align",
     "edge.labelBorderStyle": "Label border style",
     "edge.labelBackgroundShape": "Label background shape",
+    "edge.labelImage": "Label image",
+    "edge.labelImageWidth": "Label image width",
+    "edge.labelImageHeight": "Label image height",
+    "edge.labelImageOffsetX": "Label image offset X",
+    "edge.labelImageOffsetY": "Label image offset Y",
     "edge.labelOffsetX": "Label offset x",
     "edge.labelOffsetY": "Label offset y",
     "edge.labelShiftX": "Label shift x",
     "edge.labelShiftY": "Label shift y",
     "edge.labelShiftOf": "Label shift of",
     "edge.labelGapOf": "Label gap of",
+    "edge.labelTurnFirst": "Label turn first",
     "edge.labelBox": "Label box",
     "node.groupPadding": "Group padding",
     "node.groupPaddingRatio": "Group padding ratio",
@@ -863,12 +873,15 @@ const PALETTE_WORDS: Readonly<Record<(typeof KNOWN_PALETTE_IDS)[number], string>
 };
 
 /**
- * A palette's name. A palette a document brings that the app has no word for is named from its id.
+ * A palette's name: the app's word for one graphty-element ships, else the name its catalog entry
+ * carries (a palette the project saved, or a registered one), else its id in words.
  * @param id - the palette's id.
- * @returns the words.
+ * @param plainName - its catalog entry's name, when the caller has it.
+ * @returns the name.
  */
-export function paletteWord(id: string): string {
-    return (PALETTE_WORDS as Readonly<Record<string, string>>)[id] ?? enumWords(id);
+export function paletteWord(id: string, plainName?: string): string {
+    const word = (PALETTE_WORDS as Readonly<Record<string, string | undefined>>)[id];
+    return word ?? plainName ?? enumWords(id);
 }
 
 /**
@@ -931,7 +944,8 @@ export function groupRank(session: GraphSession, path: string, value: unknown): 
 
 /**
  * What one value of a value is called, as the key calls it: the name the reader gave it (the
- * element's value label), else a run's group by its rank ("Group 3"), else the value as it is.
+ * element's value label), else a run's group by its rank ("Group 3"), a source by its name, else the
+ * value as it is.
  * @param session - the element's session.
  * @param path - the value's path.
  * @param value - one of its values.
@@ -943,7 +957,26 @@ export function valueName(session: GraphSession, path: string, value: unknown): 
         return named;
     }
     const rank = groupRank(session, path, value);
-    return rank === undefined ? String(value) : `Group ${String(rank)}`;
+    return rank === undefined ? (sourceValue(session, path, value) ?? String(value)) : `Group ${String(rank)}`;
+}
+
+/**
+ * The name of the source a value names: the load an element came from, or the ids it is named among
+ * (the source-steps experiment), which the element keeps by the source's key.
+ * @param session - the element's session.
+ * @param path - the value's path.
+ * @param value - one of its values.
+ * @returns the source's name, or undefined for any other value.
+ */
+function sourceValue(session: GraphSession, path: string, value: unknown): string | undefined {
+    let key: unknown;
+    if (path === "graphty.load") {
+        key = value;
+    } else if (path === "graphty.space") {
+        key = session.data.spaces().find((row) => row.space === value)?.ownedBy;
+    }
+    const named = key === undefined ? undefined : session.data.sources().find((each) => each.key === key);
+    return named === undefined ? undefined : sourceName(named);
 }
 
 /**
@@ -1270,7 +1303,6 @@ export const SCALE_WORDS: Readonly<Record<string, string>> = {
 /** The element's reasons for refusing a style edit, in the app's words, by error code. */
 export const REFUSAL_WORDS: Partial<Readonly<Record<GraphtyErrorCode, string>>> = {
     E_LOCKED: "its layer is locked",
-    E_PROTECTED: "that layer is drawn by graphty itself; add a layer above it instead",
     E_OPTION_RANGE: "that value is outside what the property accepts",
     E_BAD_LAYER: "a layer cannot hold that value",
     E_UNKNOWN_CHANNEL: "this kind of element has no such property",
@@ -1563,6 +1595,13 @@ export const OPTION_TILE_WORDS: Readonly<Record<"node" | "edge", string>> = {
     node: "Shape option",
     edge: "Line option",
 };
+
+/**
+ * What a tile from the tab's own style options says it is, by the section it is added in.
+ * @param section - the section's title, such as "Effects".
+ * @returns the words: "Effects option".
+ */
+export const optionTileWord = (section: string): string => `${section} option`;
 
 /** The shader editor's words, each as a reader sees it. */
 export const EDITOR_WORDS = {
@@ -2095,7 +2134,7 @@ export const CUSTOM_MODEL = {
      * @param name - what was loading.
      * @returns the words.
      */
-    cancelled: (name: string): string => `Stopped loading ${name}`,
+    canceled: (name: string): string => `Stopped loading ${name}`,
     /** What a load is doing, by graphty-element's stage. */
     stages: { downloading: "Downloading", reading: "Reading", unpacking: "Unpacking" } as Readonly<
         Record<string, string>
@@ -2173,6 +2212,32 @@ export const CUSTOM_MODEL = {
      * @returns the words.
      */
     removed: (name: string): string => `${name} removed`,
+    /**
+     * A project model's pencil in the Models pop-over, and the dialog's title while it edits one.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    edit: (name: string): string => `Edit ${name}`,
+    /** The dialog's button while it edits a model the project holds. */
+    save: "Save model",
+    /**
+     * A project model's x in the Models pop-over.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    removeFromProject: (name: string): string => `Remove ${name} from project`,
+    /**
+     * The x's hover text while a layer draws the model.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    inUse: (name: string): string => `${name} is on a layer: take it off the layer to remove it`,
+    /**
+     * Said once a model is removed from the project.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    removedFromProject: (name: string): string => `${name} removed from project`,
     /**
      * A part of a model still downloading: the model is shown meanwhile, and Add waits for it.
      * @param file - the part's file name.
@@ -2282,12 +2347,8 @@ export const CUSTOM_MODEL = {
     add: "Add model",
     addToProject: "Add to project",
     addFirst: "Add a model first",
-    /**
-     * Add's tooltip while a part is missing.
-     * @param part - the part's file name.
-     * @returns the words.
-     */
-    missing: (part: string): string => `${part} is missing`,
+    /** Add's tooltip while a set holds several models and none is said to be the model. */
+    whichModel: "Choose which file is the model",
     /**
      * The preview's text alternative.
      * @param name - the model's name.
@@ -2320,6 +2381,12 @@ export const CUSTOM_MODEL = {
      * @returns the words.
      */
     added: (name: string): string => `${name} added to the project`,
+    /**
+     * Said once the dialog saves a model the project already holds, opened by its pencil.
+     * @param name - the model's name.
+     * @returns the words.
+     */
+    saved: (name: string): string => `${name} saved`,
     /**
      * Said once the main menu's dialog added several models.
      * @param count - how many.
@@ -2409,6 +2476,7 @@ export const MODEL_SETTING_ROWS: readonly {
         channel: "node.modelTint",
         word: "Color",
         choices: [
+            ["auto", "Model's own, gray in node color"],
             ["false", "Model's own"],
             ["true", "Node color on top"],
             ["untextured", "Node color on plain parts"],

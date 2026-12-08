@@ -67,7 +67,8 @@ import {
 import { DEFAULT_EDGE_WIDTH_RANGE, DEFAULT_SIZE_RANGE } from "./derive";
 import { overflowHalf, requireChannel, type RuleBinding, shaderParamDescriptor } from "./encoding";
 import { columnPaletteFor, sequentialSamples } from "./palettes";
-import type { ScaleRegistry } from "./scales";
+import { requireRun } from "./runLayers";
+import { asNumber, type ScaleRegistry } from "./scales";
 
 // ---------------------------------------------------------------------------------------------
 // What encode() is asked for, and what it needs to know
@@ -185,7 +186,8 @@ export interface ColumnEncodingSpec extends EncodingOptions {
  * text) in its params, and:
  *
  * - `"E_UNSUPPORTED"` -- the element has no default drawing for what the column measures on this
- *   channel: groups on a size, amounts on a shape, or a time column on any channel. Params add
+ *   channel: groups on a size, text with no order on a color, or a time column whose values name
+ *   no instant. Params add
  *   `measurement`, null for a column with no values.
  * - `"E_CAP_EXCEEDED"` -- a categorical column has more distinct values than the attribute walk
  *   counts, so it cannot be colored one value at a time. Params add `limit`, the count (256).
@@ -202,13 +204,24 @@ export type EncodingRefusalCode = "E_UNSUPPORTED" | "E_CAP_EXCEEDED" | (string &
  * @since 3.36.0
  */
 export type ParamEncodingSpec = (Omit<EncodingSpec, "channel"> | Omit<ColumnEncodingSpec, "channel">) & {
+    /** The shader parameter to encode, by its address. */
     readonly channel: ShaderParamAddress;
 };
 
 /** What `styles.proposeEncoding()` answers: the binding `encode()` would store, or why not. */
 export type EncodingProposal =
-    | { readonly ok: true; readonly binding: RuleBinding }
-    | { readonly ok: false; readonly refusal: CodedFact<EncodingRefusalCode> };
+    | {
+          /** The encoding can be made. */
+          readonly ok: true;
+          /** The binding `encode()` would store. */
+          readonly binding: RuleBinding;
+      }
+    | {
+          /** The encoding cannot be made. */
+          readonly ok: false;
+          /** Why not. */
+          readonly refusal: CodedFact<EncodingRefusalCode>;
+      };
 
 /**
  * What `planEncoding` needs to know about the run it is binding to.
@@ -297,43 +310,6 @@ function defaultScale(field: FieldDescriptor, shape: ResultShape, accepts: Chann
  */
 function badEncoding(message: string, details: Readonly<Record<string, unknown>>): GraphtyError {
     return new GraphtyError({ code: "E_BAD_COMMAND", message, source: "style", details });
-}
-
-/**
- * The run id behind any of the three ways a caller names a run.
- * @param ref - The run, its result, or its id.
- * @returns The run id.
- */
-function runIdOf(ref: RunRef): RunId {
-    if (typeof ref === "string") {
-        return ref;
-    }
-
-    return "runId" in ref ? ref.runId : ref.id;
-}
-
-/**
- * Look the run up, or say which runs there are.
- * @param spec - The encoding, read for the run.
- * @param source - Where runs are looked up.
- * @returns The run.
- * @throws A `GraphtyError` with code `E_UNKNOWN_RUN`, carrying the nearest ids as candidates.
- */
-function requireRun(spec: EncodingSpec, source: EncodingSource): EncodingRun {
-    const found = source.run(spec.run);
-    if (found !== undefined) {
-        return found;
-    }
-
-    const wanted = runIdOf(spec.run);
-    const available = source.runIds();
-
-    throw new GraphtyError({
-        code: "E_UNKNOWN_RUN",
-        message: `There is no run called "${wanted}" in this session.`,
-        source: "style",
-        details: { run: wanted, available, candidates: nearestNames(wanted, available) },
-    });
 }
 
 /**
@@ -586,7 +562,7 @@ function requireEncodable(name: string): ChannelDescriptor {
  */
 export function planEncoding(spec: EncodingSpec, source: EncodingSource): LayerSpec {
     const descriptor = requireEncodable(spec.channel);
-    const run = requireRun(spec, source);
+    const run = requireRun(spec.run, source);
 
     const { primaryField } = resultShapeContract(run.shape);
     assertShapeEncodes(run, (spec.field ?? primaryField) === primaryField);
@@ -793,7 +769,7 @@ function chooseDefault(
         case "steps":
             return steppedBinding(descriptor);
         default:
-            // Time has no default yet; groups on a size or amounts on a shape have none at all.
+            // Groups on a size, or a measurement with no order, have no default.
             return { refuse: "E_UNSUPPORTED" };
     }
 }
@@ -806,13 +782,13 @@ type DefaultRoute =
 /**
  * Which default a column gets on a kind of channel: the one decision both
  * {@link proposeColumnBinding} and {@link columnFits} read.
- * @param column - The column's measurement.
+ * @param column - The column's measurement, and its sample values for a time column.
  * @param declaration - The column's declaration, read for an ordinal column's order.
  * @param accepts - What the channel carries.
  * @returns The route.
  */
 function defaultRoute(
-    column: Pick<AttributeDescriptor, "measurement">,
+    column: Pick<AttributeDescriptor, "measurement" | "sampleValues">,
     declaration: MeasurementDeclaration | undefined,
     accepts: ChannelValueKind,
 ): DefaultRoute {
@@ -826,7 +802,10 @@ function defaultRoute(
         return { kind: "order", order };
     }
 
-    if (measurement !== "quantitative") {
+    // A time column whose values read as instants (dates, or numbers) ramps, sizes and steps as
+    // amounts do; one declared time over values that name no instant has nothing to place.
+    const instants = measurement === "time" && column.sampleValues.some((value) => !Number.isNaN(asNumber(value)));
+    if (measurement !== "quantitative" && !instants) {
         return { kind: "none" };
     }
 
@@ -836,13 +815,13 @@ function defaultRoute(
 /**
  * Whether a column can drive a kind of channel with no scale named: exactly when
  * {@link proposeColumnBinding} would propose a binding rather than refuse.
- * @param column - The column's measurement and distinct count.
+ * @param column - The column's measurement, distinct count and sample values.
  * @param declaration - The column's declaration, read for an ordinal column's order.
  * @param accepts - What the channel carries.
  * @returns True when a binding would be proposed.
  */
 export function columnFits(
-    column: Pick<AttributeDescriptor, "measurement" | "uniqueCount">,
+    column: Pick<AttributeDescriptor, "measurement" | "uniqueCount" | "sampleValues">,
     declaration: MeasurementDeclaration | undefined,
     accepts: ChannelValueKind,
 ): boolean {

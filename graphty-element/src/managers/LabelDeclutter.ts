@@ -2,14 +2,19 @@ import type { Observer } from "@babylonjs/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
-import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import type { LabelDeclutterOrder } from "../catalog/label-style";
+import type { NodeIdType } from "../config";
 import type { Edge } from "../Edge";
+import type { LabelPlane } from "../meshes/LabelPlane";
 import type { RichTextLabel } from "../meshes/RichTextLabel";
 import type { Node } from "../Node";
+import { DRAWN_POSITION_WRITES, drawnPositionWrites, sameWrites } from "../render/drawnPositionWrites";
+import type { RowTable } from "../render/RowTable";
+import { sceneWrites } from "../render/sceneWrites";
+import type { GraphSceneMetadata } from "../types/sceneMetadata";
+import { type DataManager, dataManagerInternals } from "./DataManager";
 import { animatesEveryFrame } from "./everyFrameAnimations";
 import type { GraphContext } from "./GraphContext";
 import { LabelSampler } from "./LabelSampler";
@@ -74,7 +79,16 @@ export interface NodeLabel {
      * `closeButton`, when the label is not drawn, or when it is behind the camera.
      * @since 3.29.0
      */
-    readonly closeRect?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+    readonly closeRect?: {
+        /** The left edge, in CSS pixels from the canvas's left side. */
+        readonly x: number;
+        /** The top edge, in CSS pixels from the canvas's top. */
+        readonly y: number;
+        /** The width, in CSS pixels. */
+        readonly width: number;
+        /** The height, in CSS pixels. */
+        readonly height: number;
+    };
 }
 
 /** The counts before any label is drawn. */
@@ -144,7 +158,7 @@ interface Entry {
     /** Compares ids without building a string per comparison. */
     idKey: string;
     /** The label plane the last pass measured; a rebuilt label is a different mesh. */
-    mesh: Mesh | null;
+    mesh: LabelPlane | null;
     /** Where the words sit on the plane, as fractions of it. Read once per label. */
     text: { left: number; right: number; top: number; bottom: number };
     x: number;
@@ -226,8 +240,9 @@ const NODE_STRIDE = 5;
  * configuration asks for it (`labels.declutter`, off by default).
  *
  * Every node label is its own billboarded plane, so two labeled nodes that land near each other
- * on screen draw their words over one another. The pass projects each drawn label's WORDS -- not
- * its padded plane -- to a screen rectangle, orders the labels by priority -- a selected node
+ * on screen draw their words over one another. The pass projects what each label DRAWS -- its words
+ * with their outline, and the panel behind them when it has one, not its padded plane -- to a
+ * screen rectangle, orders the labels by priority -- a selected node
  * first, then the node with more edges, then the node id so the answer is stable -- and keeps a
  * label only if its rectangle meets no label already kept. Kept rectangles are bucketed in a
  * screen grid, so each label is tested against its neighbors rather than against every label.
@@ -297,7 +312,9 @@ export class LabelDeclutter {
     /** A sum over every node's position, mesh and visibility: what the last pass saw of them. */
     private nodesSeen = 0;
     /** Reused every pass while avoiding: each drawn node and edge on screen, and their buckets. */
-    private readonly nodeSlots = new Map<Node, number>();
+    private readonly nodeSlots = new Map<NodeIdType, number>();
+    /** Reused every pass: the graph root's world matrix, which a row drawn with no `Node` is placed in. */
+    private readonly rootWorld = new Matrix();
     /**
      * Each drawn node on screen, {@link NODE_STRIDE} numbers a slot: center x and y, how far it
      * reaches across and down, and 1 when it is a circle of that radius, 0 when a rectangle.
@@ -340,6 +357,9 @@ export class LabelDeclutter {
     private readonly corner = new Vector3();
     private readonly centreOnScreen = new Vector3();
     private readonly cornerOnScreen = new Vector3();
+    /** Half the last plane {@link LabelDeclutter.toScreen} put on screen, across and down, in pixels. */
+    private across = 0;
+    private down = 0;
 
     private constructor(
         private readonly scene: Scene,
@@ -411,7 +431,7 @@ export class LabelDeclutter {
      */
     static withholds(scene: Scene, context: GraphContext, node: Node, wanted: boolean): boolean {
         if (context.getStyles().config.behavior.labels.sampleCell === undefined) {
-            const declutter: unknown = scene.metadata?.labelDeclutter;
+            const declutter: unknown = (scene.metadata as GraphSceneMetadata | null)?.labelDeclutter;
             return declutter instanceof LabelDeclutter ? declutter.sampler.withholds(node, wanted) : false;
         }
 
@@ -451,11 +471,11 @@ export class LabelDeclutter {
      */
     private static of(scene: Scene, context: GraphContext): LabelDeclutter {
         scene.metadata ??= {};
-        if (!(scene.metadata.labelDeclutter instanceof LabelDeclutter)) {
-            scene.metadata.labelDeclutter = new LabelDeclutter(scene, context);
+        if (!((scene.metadata as GraphSceneMetadata).labelDeclutter instanceof LabelDeclutter)) {
+            (scene.metadata as GraphSceneMetadata).labelDeclutter = new LabelDeclutter(scene, context);
         }
 
-        return scene.metadata.labelDeclutter as LabelDeclutter;
+        return (scene.metadata as GraphSceneMetadata).labelDeclutter as LabelDeclutter;
     }
 
     /** Stop running before frames. */
@@ -464,8 +484,8 @@ export class LabelDeclutter {
         this.releaseFrames?.();
         this.releaseFrames = null;
         this.release();
-        if (this.scene.metadata?.labelDeclutter === this) {
-            this.scene.metadata.labelDeclutter = undefined;
+        if ((this.scene.metadata as GraphSceneMetadata | null)?.labelDeclutter === this) {
+            (this.scene.metadata as GraphSceneMetadata).labelDeclutter = undefined;
         }
     }
 
@@ -805,7 +825,7 @@ export class LabelDeclutter {
      * @param view - The camera's view matrix, as numbers.
      * @returns False when the label is behind the camera or outside the view, so it takes no part.
      */
-    private project(entry: Entry, mesh: Mesh, camera: Camera, view: ArrayLike<number>): boolean {
+    private project(entry: Entry, mesh: LabelPlane, camera: Camera, view: ArrayLike<number>): boolean {
         const { viewport } = this;
         // The label's center from its NODE's world matrix, not its own. A label is a billboard,
         // so its own world matrix depends on the camera and is stale until the render
@@ -826,23 +846,19 @@ export class LabelDeclutter {
             return false;
         }
 
-        const extent = mesh.getBoundingInfo().boundingBox.extendSize;
         const scale = node.drawnWorldScaling;
-        const corner = this.corner.copyFrom(centre);
-        this.right.scaleAndAddToRef(extent.x * Math.abs(scale.x * mesh.scaling.x), corner);
-        this.up.scaleAndAddToRef(extent.y * Math.abs(scale.y * mesh.scaling.y), corner);
-        const c = Vector3.TransformCoordinatesToRef(centre, this.worldToPixels, this.centreOnScreen);
-        const k = Vector3.TransformCoordinatesToRef(corner, this.worldToPixels, this.cornerOnScreen);
+        const halfX = (mesh.width / 2) * Math.abs(scale.x * mesh.scaling.x);
+        const halfY = (mesh.height / 2) * Math.abs(scale.y * mesh.scaling.y);
+        const c = this.toScreen(centre, halfX, halfY);
         // Half the plane, on screen. The words are a part of it: `text` is where, from the
         // plane's top-left, so 0 maps to one half-extent before the center and 1 to one after.
-        const across = Math.abs(k.x - c.x);
-        const down = Math.abs(k.y - c.y);
+        const { across, down } = this;
         entry.cx = c.x;
         entry.cy = c.y;
         entry.across = across;
         entry.down = down;
-        entry.perPixelX = across > 0 ? (extent.x * Math.abs(scale.x * mesh.scaling.x)) / across : 0;
-        entry.perPixelY = down > 0 ? (extent.y * Math.abs(scale.y * mesh.scaling.y)) / down : 0;
+        entry.perPixelX = across > 0 ? halfX / across : 0;
+        entry.perPixelY = down > 0 ? halfY / down : 0;
         const { text } = entry;
         entry.left = c.x + (2 * text.left - 1) * across;
         entry.right = c.x + (2 * text.right - 1) * across;
@@ -910,7 +926,7 @@ export class LabelDeclutter {
      * else "shown".
      */
     private placeEdgeText(text: RichTextLabel, declutter: boolean): "edge-hidden" | "overlap" | "shown" {
-        const mesh = text.labelMesh as Mesh;
+        const mesh = text.labelMesh as LabelPlane;
         mesh.isVisible = true;
         if (!mesh.isEnabled()) {
             return "edge-hidden";
@@ -935,18 +951,36 @@ export class LabelDeclutter {
      * @param mesh - Its plane.
      * @returns False when it is behind the camera or outside the view, so it hides nothing.
      */
-    private measure(text: RichTextLabel, mesh: Mesh): boolean {
+    /**
+     * Put a camera-facing plane on screen: its center, returned, and half its width and height in pixels, left in
+     * {@link LabelDeclutter.across} and {@link LabelDeclutter.down}.
+     * @param centre - Its center, in the world.
+     * @param halfX - Half its width, in the world.
+     * @param halfY - Half its height, in the world.
+     * @returns Its center on screen.
+     */
+    private toScreen(centre: Vector3, halfX: number, halfY: number): Vector3 {
+        const corner = this.corner.copyFrom(centre);
+        this.right.scaleAndAddToRef(halfX, corner);
+        this.up.scaleAndAddToRef(halfY, corner);
+        const c = Vector3.TransformCoordinatesToRef(centre, this.worldToPixels, this.centreOnScreen);
+        const k = Vector3.TransformCoordinatesToRef(corner, this.worldToPixels, this.cornerOnScreen);
+        this.across = Math.abs(k.x - c.x);
+        this.down = Math.abs(k.y - c.y);
+        return c;
+    }
+
+    private measure(text: RichTextLabel, mesh: LabelPlane): boolean {
         const { camera } = this;
         if (!camera) {
             return false;
         }
 
         // An edge text hangs from a point, not a mesh, so its own position is in the world; a text
-        // that does have a parent is placed through the parent's world matrix.
-        const { parent } = mesh;
-        const anchored = parent instanceof AbstractMesh ? parent : null;
-        const centre = anchored
-            ? Vector3.TransformCoordinatesToRef(mesh.position, anchored.computeWorldMatrix(true), this.centre)
+        // that does have a parent is placed through the world matrix of the frame it hangs in.
+        const frame = mesh.frameMatrix(true);
+        const centre = frame
+            ? Vector3.TransformCoordinatesToRef(mesh.position, frame, this.centre)
             : this.centre.copyFrom(mesh.position);
         const { view } = this;
         const depth = centre.x * view[2] + centre.y * view[6] + centre.z * view[10] + view[14];
@@ -954,17 +988,12 @@ export class LabelDeclutter {
             return false;
         }
 
-        const extent = mesh.getBoundingInfo().boundingBox.extendSize;
-        const scaleX = Math.abs((anchored?.absoluteScaling.x ?? 1) * mesh.scaling.x);
-        const scaleY = Math.abs((anchored?.absoluteScaling.y ?? 1) * mesh.scaling.y);
-        const corner = this.corner.copyFrom(centre);
-        this.right.scaleAndAddToRef(extent.x * scaleX, corner);
-        this.up.scaleAndAddToRef(extent.y * scaleY, corner);
-        const c = Vector3.TransformCoordinatesToRef(centre, this.worldToPixels, this.centreOnScreen);
-        const k = Vector3.TransformCoordinatesToRef(corner, this.worldToPixels, this.cornerOnScreen);
-        const across = Math.abs(k.x - c.x);
-        const down = Math.abs(k.y - c.y);
-        const words = text.textBounds;
+        const m = frame?.m;
+        const scaleX = Math.abs((m ? Math.hypot(m[0], m[1], m[2]) : 1) * mesh.scaling.x);
+        const scaleY = Math.abs((m ? Math.hypot(m[4], m[5], m[6]) : 1) * mesh.scaling.y);
+        const c = this.toScreen(centre, (mesh.width / 2) * scaleX, (mesh.height / 2) * scaleY);
+        const { across, down } = this;
+        const words = text.drawnBounds;
         const { box, viewport } = this;
         box.left = c.x + (2 * words.left - 1) * across;
         box.right = c.x + (2 * words.right - 1) * across;
@@ -987,7 +1016,7 @@ export class LabelDeclutter {
         let seen = 0;
         for (const edge of this.edges) {
             for (const text of edgeTexts(edge)) {
-                const mesh = text.labelMesh as Mesh;
+                const mesh = text.labelMesh as LabelPlane;
                 const { position } = mesh;
                 seen += position.x * 1.31 + position.y * 2.71 + position.z * 3.17 + mesh.uniqueId * 0.001 + 0.7;
                 if (mesh.isEnabled()) {
@@ -1039,11 +1068,25 @@ export class LabelDeclutter {
      */
     private nodesChanged(): boolean {
         let seen = 0;
-        for (const node of this.context.getDataManager().nodes.values()) {
+        // The built nodes and the rows a batch draws with no `Node`: walking `nodes` builds a `Node`, and a label, for
+        // every row (0.7 s at 1,000 rows and 2 s at 5,000 the first time labels were turned on).
+        for (const node of dataManagerInternals.builtNodes(this.context.getDataManager())) {
             const position = node.drawnPosition;
             seen += position.x * 1.31 + position.y * 2.71 + position.z * 3.17 + node.drawnGeneration * 0.001;
             if (node.isDrawn) {
                 seen += 0.5;
+            }
+        }
+
+        const columns = this.columnRows();
+        if (columns !== null) {
+            const { table, rows } = columns;
+            for (const row of rows) {
+                const position = table.centerOf(row);
+                seen += position.x * 1.31 + position.y * 2.71 + position.z * 3.17 + table.extentOf(row).scale * 0.001;
+                if (!table.isHidden(row)) {
+                    seen += 0.5;
+                }
             }
         }
 
@@ -1080,6 +1123,40 @@ export class LabelDeclutter {
     }
 
     private labelsChanged(): boolean {
+        // At rest, no walk: a label's node moved, its plane was shown, hidden, rebuilt or disposed, or its node was
+        // selected, only by a write that is counted (`drawnPositionWrites`, `sceneWrites`, issue #10582).
+        const writes = drawnPositionWrites(
+            this.context.getDataManager(),
+            this.context.getRowTable?.(),
+            this.context.getUpdateManager?.().nodesWithHeldMeshes() ?? [],
+            this.writesNow,
+            1,
+        );
+        writes[DRAWN_POSITION_WRITES] = sceneWrites.count;
+        if (sameWrites(writes, this.writesSeen)) {
+            return false;
+        }
+
+        if (this.walkLabels()) {
+            this.writesSeen.fill(Number.NaN);
+            return true;
+        }
+
+        this.writesSeen = writes.slice();
+        return false;
+    }
+
+    /** {@link labelsChanged}'s counts now, reused each frame: the drawn position writes with `sceneWrites` after them. */
+    private readonly writesNow: number[] = [];
+
+    /** Those counts when a walk last found no label changed, or NaN to walk again. */
+    private writesSeen: number[] = [Number.NaN];
+
+    /**
+     * Whether any label's node moved, its plane changed or was shown or hidden, or its node's selection changed.
+     * @returns True when one did.
+     */
+    private walkLabels(): boolean {
         for (const entry of this.entries.values()) {
             const mesh = entry.node.label?.labelMesh ?? null;
             if (mesh !== entry.mesh || !mesh || mesh.isDisposed()) {
@@ -1106,7 +1183,7 @@ export class LabelDeclutter {
      * @param entry - The node.
      * @returns Its label plane, or null when it has none.
      */
-    private observe(entry: Entry): Mesh | null {
+    private observe(entry: Entry): LabelPlane | null {
         const { node } = entry;
         const mesh = node.label?.labelMesh ?? null;
         if (!mesh || mesh.isDisposed()) {
@@ -1118,7 +1195,7 @@ export class LabelDeclutter {
 
         if (mesh !== entry.mesh && node.label) {
             entry.mesh = mesh;
-            entry.text = node.label.textBounds;
+            entry.text = node.label.drawnBounds;
             entry.home.copyFrom(mesh.position);
             entry.placed = null;
         }
@@ -1214,7 +1291,7 @@ export class LabelDeclutter {
 
         for (const edge of this.edges) {
             for (const text of edgeTexts(edge)) {
-                (text.labelMesh as Mesh).isVisible = true;
+                (text.labelMesh as LabelPlane).isVisible = true;
             }
         }
     }
@@ -1237,7 +1314,7 @@ export class LabelDeclutter {
      * @param entry - The label.
      * @param mesh - Its plane.
      */
-    private unmove(entry: Entry, mesh: Mesh): void {
+    private unmove(entry: Entry, mesh: LabelPlane): void {
         if (entry.placed === null) {
             if (!mesh.position.equals(entry.home)) {
                 entry.home.copyFrom(mesh.position);
@@ -1279,19 +1356,98 @@ export class LabelDeclutter {
         }
 
         this.nodeSlots.clear();
+        // The built nodes and edges, then the rows drawn with none: walking `nodes` and `edges` builds every one.
+        const manager = this.context.getDataManager();
+        this.projectNodes(manager, size);
+        let index = 0;
+        for (const edge of dataManagerInternals.builtEdges(manager).values()) {
+            if (edgeDrawn(edge) && this.projectSegment(edge.srcId, edge.dstId, index, size)) {
+                index++;
+            }
+        }
+
+        const lines = this.context.getEdgeRowLines?.() ?? null;
+        const unbuilt =
+            lines === null ? [] : dataManagerInternals.unbuiltEdgeRows(manager, (row) => !lines.isHidden(row));
+        for (const { source, target } of unbuilt) {
+            if (this.projectSegment(source, target, index, size)) {
+                index++;
+            }
+        }
+    }
+
+    /**
+     * Project the built nodes, then the rows a batch draws with no `Node`, each into the next slot.
+     * @param manager - The data manager.
+     * @param size - The grid's cell size in pixels.
+     */
+    private projectNodes(manager: DataManager, size: number): void {
         let slot = 0;
-        for (const node of nodes.values()) {
+        for (const node of dataManagerInternals.builtNodes(manager)) {
             if (this.projectNode(node, slot, size)) {
                 slot++;
             }
         }
 
-        let index = 0;
-        for (const edge of edges.values()) {
-            if (this.projectEdge(edge, index, size)) {
-                index++;
+        const columns = this.columnRows();
+        if (columns === null) {
+            return;
+        }
+
+        const root = this.scene.getTransformNodeByName("graph-root");
+        this.rootWorld.copyFrom(root?.computeWorldMatrix(true) ?? Matrix.IdentityReadOnly);
+        const { table, rows } = columns;
+        for (const row of rows) {
+            const id = dataManagerInternals.unbuiltAt(manager, row);
+            if (id !== undefined && !table.isHidden(row) && this.projectRow(table, row, id, slot, size)) {
+                slot++;
             }
         }
+    }
+
+    /**
+     * The rows a batch draws with no `Node`, and the table they are placed in; null off the batched path.
+     * @returns They.
+     */
+    private columnRows(): { table: RowTable; rows: readonly number[] } | null {
+        const table = this.context.getRowTable?.() ?? null;
+        const batches = this.context.getNodeBatches?.() ?? null;
+        return table === null || batches === null ? null : { table, rows: batches.columnRowIndices() };
+    }
+
+    /**
+     * Project one row a batch draws with no `Node` to a screen circle as far as its largest half extent, in `slot`,
+     * and bucket it when it is in view, as {@link projectNode} does a node.
+     * @param table - The row table.
+     * @param row - The row.
+     * @param id - Its node's id.
+     * @param slot - Its slot.
+     * @param size - The grid's cell size in pixels.
+     * @returns False when it is behind the camera.
+     */
+    private projectRow(table: RowTable, row: number, id: NodeIdType, slot: number, size: number): boolean {
+        const centre = Vector3.TransformCoordinatesToRef(table.centerOf(row), this.rootWorld, this.centre);
+        const { view } = this;
+        if (centre.x * view[2] + centre.y * view[6] + centre.z * view[10] + view[14] <= 0) {
+            return false;
+        }
+
+        const { round, half } = table.extentOf(row);
+        const { m } = this.rootWorld;
+        const reach = (round ?? Math.max(half.x, half.y, half.z)) * Math.hypot(m[0], m[1], m[2]);
+        const c = Vector3.TransformCoordinatesToRef(centre, this.worldToPixels, this.centreOnScreen);
+        const corner = this.corner.copyFrom(centre);
+        this.right.scaleAndAddToRef(reach, corner);
+        const k = Vector3.TransformCoordinatesToRef(corner, this.worldToPixels, this.cornerOnScreen);
+        const r = Math.hypot(k.x - c.x, k.y - c.y);
+        const at = NODE_STRIDE * slot;
+        this.nodeAreas[at] = c.x;
+        this.nodeAreas[at + 1] = c.y;
+        this.nodeAreas[at + 2] = r;
+        this.nodeAreas[at + 3] = r;
+        this.nodeAreas[at + 4] = 1;
+        this.slotNode(id, slot, size);
+        return true;
     }
 
     /**
@@ -1307,7 +1463,7 @@ export class LabelDeclutter {
             return false;
         }
 
-        const { view, viewport, nodeAreas } = this;
+        const { view, nodeAreas } = this;
         // Forced, for the reason given in `placeNodes`.
         const centre = node.drawnWorldMatrix(true).getTranslationToRef(this.centre);
         const depth = centre.x * view[2] + centre.y * view[6] + centre.z * view[10] + view[14];
@@ -1334,9 +1490,23 @@ export class LabelDeclutter {
             nodeAreas[at + 4] = 1;
         }
 
+        this.slotNode(node.id, slot, size);
+        return true;
+    }
+
+    /**
+     * Note the node whose screen area is in `slot`, and bucket the area when it is in view.
+     * @param id - The node's id.
+     * @param slot - Its slot, written already.
+     * @param size - The grid's cell size in pixels.
+     */
+    private slotNode(id: NodeIdType, slot: number, size: number): void {
+        const { viewport, nodeAreas } = this;
+        const at = NODE_STRIDE * slot;
+        const c = { x: nodeAreas[at], y: nodeAreas[at + 1] };
         const rx = nodeAreas[at + 2];
         const ry = nodeAreas[at + 3];
-        this.nodeSlots.set(node, slot);
+        this.nodeSlots.set(id, slot);
         // Bucketed as far as a label must keep from it, so the cells a label is tested in hold it.
         const box = {
             left: c.x - rx - LABEL_CLEARANCE,
@@ -1352,8 +1522,6 @@ export class LabelDeclutter {
         ) {
             this.bucket(this.nodeGrid, slot, box, size);
         }
-
-        return true;
     }
 
     /**
@@ -1390,15 +1558,16 @@ export class LabelDeclutter {
     /**
      * Project one drawn edge between two projected nodes to a segment in `index`, and bucket the
      * part of it in view.
-     * @param edge - The edge.
+     * @param source - Its source node's id.
+     * @param target - Its target node's id.
      * @param index - Its index.
      * @param size - The grid's cell size in pixels.
-     * @returns False when it is not drawn or not in view.
+     * @returns False when an end is not projected or the segment is not in view.
      */
-    private projectEdge(edge: Edge, index: number, size: number): boolean {
-        const from = this.nodeSlots.get(edge.srcNode);
-        const to = this.nodeSlots.get(edge.dstNode);
-        if (from === undefined || to === undefined || !edgeDrawn(edge)) {
+    private projectSegment(source: NodeIdType, target: NodeIdType, index: number, size: number): boolean {
+        const from = this.nodeSlots.get(source);
+        const to = this.nodeSlots.get(target);
+        if (from === undefined || to === undefined) {
             return false;
         }
 
@@ -1467,7 +1636,7 @@ export class LabelDeclutter {
      * @returns False when it was hidden.
      */
     private placeOne(entry: Entry, size: number, declutter: boolean): boolean {
-        entry.slot = this.nodeSlots.get(entry.node) ?? -1;
+        entry.slot = this.nodeSlots.get(entry.node.id) ?? -1;
         const { slot } = entry;
         if (slot >= 0) {
             entry.nx = this.nodeAreas[NODE_STRIDE * slot];
@@ -1483,7 +1652,11 @@ export class LabelDeclutter {
 
         let best = 0;
         let lowest = Number.POSITIVE_INFINITY;
-        for (let place = 0; place <= AROUND.length && lowest > 0; place++) {
+        // A label its style puts on its node (centered, or inside it), or whose place a layer states (a file's label
+        // below its node), belongs there: moved elsewhere it would say something the file or style did not, so only
+        // its own place is tried.
+        const places = entry.node.label?.onTarget === true || entry.node.labelPlaced ? 0 : AROUND.length;
+        for (let place = 0; place <= places && lowest > 0; place++) {
             this.frame(entry, place);
             const cost = this.cost(entry, size, lowest);
             if (cost < lowest) {
@@ -1613,7 +1786,7 @@ export class LabelDeclutter {
      * @param entry - The label, framed at the place it takes.
      * @param mesh - Its plane, at its own place.
      */
-    private move(entry: Entry, mesh: Mesh): void {
+    private move(entry: Entry, mesh: LabelPlane): void {
         const { text } = entry;
         // The plane's center from the words' rectangle: the inverse of `frame`.
         const x = entry.left - (2 * text.left - 1) * entry.across;
@@ -1661,15 +1834,23 @@ export class LabelDeclutter {
 
     /** How many edges each node has, counted again only when an edge is added or removed. */
     private refreshDegrees(): void {
-        const { edges, edgeVersion } = this.context.getDataManager();
+        const manager = this.context.getDataManager();
+        const { edgeVersion } = manager;
         if (edgeVersion === this.edgeVersion) {
             return;
         }
 
         const degrees = new Map<string | number, number>();
-        for (const edge of edges.values()) {
-            degrees.set(edge.srcId, (degrees.get(edge.srcId) ?? 0) + 1);
-            degrees.set(edge.dstId, (degrees.get(edge.dstId) ?? 0) + 1);
+        const count = (source: NodeIdType, target: NodeIdType): void => {
+            degrees.set(source, (degrees.get(source) ?? 0) + 1);
+            degrees.set(target, (degrees.get(target) ?? 0) + 1);
+        };
+        // The built edges and those stored with none: walking `edges` builds an `Edge` for every one.
+        for (const edge of dataManagerInternals.builtEdges(manager).values()) {
+            count(edge.srcId, edge.dstId);
+        }
+        for (const { source, target } of dataManagerInternals.unbuiltEdgeRows(manager)) {
+            count(source, target);
         }
 
         this.degrees = degrees;

@@ -23,6 +23,7 @@ import {
     canonBends,
     canonNodeOffsets,
     nodeOffsetsToPoints,
+    routeMiddle,
 } from "../../styles/canon/bends.js";
 import { canonColor, colorOpacity } from "../../styles/canon/color.js";
 import { canonEnum, isBoldWeight } from "../../styles/canon/enums.js";
@@ -32,12 +33,11 @@ import { canonText } from "../../styles/canon/text.js";
 import { putYedRamp, yedGradientAngle } from "../../styles/canon/yed-gradient.js";
 import {
     YED_INSIDE_INSET,
-    YED_LABEL_BOX_PADDING,
-    YED_LABEL_CHARACTER,
-    YED_LABEL_LINE,
     YED_OUTSIDE_DISTANCE,
     yedLabelBox,
     yedLabelFillsNodeHeight,
+    yedLabelHeight,
+    yedLabelWidth,
 } from "../../styles/canon/yed-label.js";
 import { STYLE_ISSUE } from "../../styles/codes.js";
 import { type ValueColumns, valueColumns } from "../../styles/columns.js";
@@ -80,13 +80,14 @@ import { gephiRules } from "../gexf/styles.js";
 import {
     configurationOutline,
     FONT_STYLES,
+    putLostYedHeads,
     putOutline,
     putRaisedBorder,
     putYedEdgeLabel,
-    routeMiddle,
     typeOutline,
     YED_ARROWS,
     YED_LINES,
+    YED_OUTLINE_READS,
     YED_SHAPES,
     yedArcControl,
     yedArrowLength,
@@ -94,9 +95,13 @@ import {
     yedColor,
     yedDrawnWidth,
     yedFontName,
+    yedNearestShape,
+    yedNestedGroupPut,
+    type YedOutline,
     yedSpelled,
     yedValue,
 } from "../graphml/styles-yed.js";
+import { yedNodePicture } from "../graphml/styles-yed-drawing.js";
 import type { YedBox } from "../graphml/yed-group-bounds.js";
 import { gmlGroupBounds } from "./groups.js";
 import { gmlWrittenPositions, writtenByGv2gml } from "./positions.js";
@@ -631,6 +636,39 @@ function readNodeShape(g: Rec, writer: GmlWriter, put: Put, at: At): void {
         if (outline !== null) {
             putOutline(outline, boxSide(g.w), boxSide(g.h), put);
         }
+        putFlowchartMarks(g, outline, writer, at, put);
+    }
+}
+
+/**
+ * Reads the lines yEd draws inside a flowchart node (`yedNodePicture`, as the yEd GraphML reader draws them) as a
+ * picture over the node's box: a node kept square in a box of another shape is drawn in the middle square.
+ * @param g - the graphics record
+ * @param outline - its outline, if known
+ * @param writer - the writer
+ * @param at - the sites
+ * @param put - receives the values
+ */
+function putFlowchartMarks(g: Rec, outline: YedOutline | null, writer: GmlWriter, at: At, put: Put): void {
+    const [w, h] = [boxSide(g.w), boxSide(g.h)];
+    if (w === null || h === null) {
+        return;
+    }
+    const aspect = outline?.aspect;
+    const width = aspect === undefined ? w : Math.min(w, h * aspect);
+    const lined = Number(g.hasOutline) !== 0;
+    const read = g.outlineWidth === undefined ? null : canonNumber(g.outlineWidth, at("borderWidth"));
+    const picture = yedNodePicture({
+        kind: String(g.customconfiguration),
+        width,
+        height: aspect === undefined ? h : width / aspect,
+        line: lined ? (canonColor(g.outline ?? "#000000", writer.spelling, at("borderColor"))?.color ?? null) : null,
+        border: lined ? (yedDrawnWidth(read) ?? 1) : 0,
+    });
+    if (picture !== null) {
+        put("image", picture);
+        put("imageFit", "fill");
+        put("imageClip", "none");
     }
 }
 
@@ -703,7 +741,7 @@ function readGv2gmlNode(g: Rec, writer: GmlWriter, put: Put, at: At): void {
     if (graphvizHasNoOutline(shape)) {
         put("borderWidth", 0);
     } else {
-        readColor(g.outline, "borderColor", null, writer, put, at);
+        readColor(g.outline, "borderColor", "borderOpacity", writer, put, at);
         put("borderWidth", g.width === undefined ? null : canonNumber(g.width, at("borderWidth")));
     }
     const borderStyle = strokeStyle(g.outlineStyle, "borderStyle", writer, at("borderStyle"));
@@ -722,6 +760,18 @@ function readGv2gmlNode(g: Rec, writer: GmlWriter, put: Put, at: At): void {
     if (Number(g.visible) === 0 && g.visible !== undefined) {
         put("visible", false);
     }
+    readGv2gmlShape(g, shape, writer, put, at);
+}
+
+/**
+ * Reads a gv2gml node's Graphviz shape: a polygon, a glyph, a shape with no outline, or a named shape.
+ * @param g - the record
+ * @param shape - its `type`, trimmed and lowercased
+ * @param writer - the writer
+ * @param put - receives the values
+ * @param at - the sites
+ */
+function readGv2gmlShape(g: Rec, shape: string, writer: GmlWriter, put: Put, at: At): void {
     const outline = graphvizOutline(shape);
     if (shape === "polygon") {
         // ponytail: Graphviz's polygon is a box unless its sides, skew or distortion say otherwise; gv2gml copies
@@ -748,6 +798,9 @@ function readGv2gmlNode(g: Rec, writer: GmlWriter, put: Put, at: At): void {
                 canonColor(g.outline ?? "black", writer.spelling, at("outerBorderColor"), { use: "line" })?.color ??
                 null,
         );
+    } else if (graphvizHasNoOutline(shape)) {
+        // as the DOT reader reads it: a filled none, plain or plaintext is its box filled, an unfilled one its label
+        put("shape", Number(g.hasFill) === 1 ? "rectangle" : "none");
     } else if (g.type !== undefined) {
         put("shape", canonEnum("shape", g.type, "graphviz", at("shape")));
     }
@@ -855,7 +908,8 @@ function readNodeOutline(g: Rec, writer: GmlWriter, put: Put, at: At): void {
         return;
     }
     // OGDF's GraphIO::writeGML writes the stroke color as `outline`; older OGDF wrote `line`
-    readColor(v === "ogdf" ? first(g, "outline", "line") : g.outline, "borderColor", null, writer, put, at);
+    // a #RRGGBBAA outline's alpha is the line's, as yEd draws it (gml-specimen-node-fills-borders-p2 outline-0000ff80)
+    readColor(v === "ogdf" ? first(g, "outline", "line") : g.outline, "borderColor", "borderOpacity", writer, put, at);
     const width = outlineWidthOf(g, v);
     const read = width === undefined ? null : canonNumber(width, at("borderWidth"));
     if (drawnByDraft(writer)) {
@@ -1124,6 +1178,10 @@ function readLabelGraphics(raw: unknown, writer: GmlWriter, node: boolean, put: 
     }
     if (yedLabel) {
         readYedLabelBox(lg, writer, put, at);
+        // how a label's lines line up with one another (gml-specimen-labels-p2 and edge-labels-p2 `alignment-left`)
+        if (lg.alignment !== undefined) {
+            put("labelTextAlign", canonEnum("textAlign", lg.alignment, writer.spelling, at("labelTextAlign")));
+        }
     }
     // yEd and Cytoscape are Java programs: a Java logical font (Dialog, SansSerif, ...) is drawn in Java's face for it
     readLabelFont(lg, yedLabel || writer.vocabulary === "cytoscape", put, at);
@@ -1164,13 +1222,29 @@ function readLabelPlace(lg: Rec, yed: boolean, put: Put, at: At): void {
         }
         put("labelPosition", place);
     }
-    if (!yed) {
-        return;
+    if (yed) {
+        readYedNodeLabelPlace(lg, place, put, at);
     }
+}
+
+/**
+ * Reads where yEd puts a node label's words in its label box, from the label's `anchor` place and `autoSizePolicy`.
+ * @param lg - the label record
+ * @param anchored - the place its `anchor` names, if any
+ * @param put - receives the values
+ * @param at - the sites
+ */
+function readYedNodeLabelPlace(lg: Rec, anchored: string | null | undefined, put: Put, at: At): void {
+    let place = anchored;
     const policy = scalarText(lg.autoSizePolicy, at("labelPosition"))?.trim();
     if ((place === undefined || place === "center") && yedLabelFillsNodeHeight(policy)) {
         place = "inside-top";
         put("labelPosition", place);
+    } else if ((place === undefined || place === "center") && policy === "none") {
+        // a label sized to nothing, as GML stores no box: yEd hangs its words down from the node's middle
+        // (gml-specimen-labels-p2 `autosize-none`)
+        const text = typeof lg.text === "string" ? lg.text : "";
+        put("labelOffsetY", yedLabelHeight(text, Number(lg.fontSize) || 12) / 2);
     } else if (place?.startsWith("inside-") === true) {
         put("labelOffsetX", sideSign(place, "left", "right") * YED_INSIDE_INSET || null);
         put("labelOffsetY", sideSign(place, "top", "bottom") * YED_INSIDE_INSET || null);
@@ -1296,17 +1370,87 @@ function readElement(
     if (lg !== null && lg !== undefined) {
         readLabelGraphics(lg, writer, target === "node", putLabel, at);
     }
-    if (!text && labelKeyDrawn(target, writer, isRec(g) || lg !== undefined) && label !== null && label !== undefined) {
-        put(
-            "label",
-            writer.vocabulary === "graphviz" ? graphvizText(label, at("label")) : canonText(label, at("label")),
-        );
-        // the GML draft names no place for a node's label; a plain GML file's is centered on its node, as OGDF and
-        // Cytoscape draw it (yEd's GML keeps its own label models, in LabelGraphics)
-        if (target === "node" && writer.tool === null && writer.vocabulary === "graphlet") {
-            put("labelPosition", "center");
-        }
+    if (!text && labelKeyDrawn(target, writer, isRec(g) || lg !== undefined)) {
+        readLabelKey(target, label, writer, put, at);
     }
+}
+
+/**
+ * Reads the `label` key of an element whose program draws it.
+ * @param target - nodes or edges
+ * @param label - the `label` key's value
+ * @param writer - the writer
+ * @param put - receives the values
+ * @param at - the sites
+ */
+function readLabelKey(target: StyleTarget, label: unknown, writer: GmlWriter, put: Put, at: At): void {
+    if (label === null || label === undefined) {
+        return;
+    }
+    if (writer.vocabulary === "ogdf" && readOgdfLabelMarkup(label, writer, put, at)) {
+        return;
+    }
+    put("label", writer.vocabulary === "graphviz" ? graphvizText(label, at("label")) : canonText(label, at("label")));
+    // the GML draft names no place for a node's label; a plain GML file's is centered on its node, as OGDF and
+    // Cytoscape draw it (yEd's GML keeps its own label models, in LabelGraphics)
+    if (target === "node" && writer.tool === null && writer.vocabulary === "graphlet") {
+        put("labelPosition", "center");
+    }
+}
+
+/** A label OGDF's writer kept as rich text markup: `<label font="Arial,10,..." textColor="ff000000">text</label>`. */
+const OGDF_LABEL_MARKUP = /^\s*<label\b([^>]*)>([\s\S]*)<\/label>\s*$/;
+
+/**
+ * Puts a label kept as rich text markup by an editor built on OGDF: its text, color and font.
+ * @param raw - the `label` key's value
+ * @param writer - the writer
+ * @param put - receives the values
+ * @param at - the sites
+ * @returns whether the label was markup
+ */
+function readOgdfLabelMarkup(raw: unknown, writer: GmlWriter, put: Put, at: At): boolean {
+    const markup = ogdfLabelMarkup(raw);
+    if (markup === null) {
+        return false;
+    }
+    put("label", canonText(markup.text, at("label")));
+    readColor(markup.color, "labelColor", "labelOpacity", writer, put, at);
+    put("labelFont", markup.font);
+    put("labelSize", markup.size);
+    return true;
+}
+
+/**
+ * Reads a label kept as rich text markup by an editor built on OGDF (the files in OGDF's own examples, such as
+ * doc/examples/layout/ERDiagram.gml): the text between the tags, its color from `textColor` (Qt's ARGB hex) and its
+ * font from `font` (Qt's QFont::toString: family, then point size).
+ * @param raw - the `label` key's value
+ * @returns the text, color, font family and size, or null when the label is plain text
+ */
+function ogdfLabelMarkup(
+    raw: unknown,
+): { text: string; color: string | undefined; font: string | null; size: number | null } | null {
+    const match = typeof raw === "string" ? OGDF_LABEL_MARKUP.exec(raw) : null;
+    if (match === null) {
+        return null;
+    }
+    const attribute = (name: string): string | undefined =>
+        new RegExp(String.raw`\b${name}\s*=\s*"([^"]*)"`).exec(match[1])?.[1];
+    const argb = /^[0-9a-f]{8}$/i.exec(attribute("textColor") ?? "")?.[0];
+    const [family, points] = (attribute("font") ?? "").split(",");
+    const size = Number(points);
+    return {
+        text: match[2]
+            .replaceAll("&lt;", "<")
+            .replaceAll("&gt;", ">")
+            .replaceAll("&quot;", '"')
+            .replaceAll("&amp;", "&"),
+        // ARGB to the CSS spelling, #RRGGBBAA
+        color: argb === undefined ? undefined : `#${argb.slice(2)}${argb.slice(0, 2)}`,
+        font: family ? family.trim() : null,
+        size: Number.isFinite(size) && size > 0 ? size : null,
+    };
 }
 
 /**
@@ -1447,6 +1591,8 @@ function sizeOf(snapshot: GraphSnapshot, i: number): BendPoint {
  * @param bendsOnly - whether the points are the bends alone (OGDF)
  * @param put - receives the values
  * @param arcs - whether a yEd arc edge's one bend is its arc's control point (`yedArc`)
+ * @param drawnByYed - whether yEd drew it, so a head whose bend sits on its port is lost (`putLostYedHeads`); graphty
+ * writes yEd's vocabulary too, but draws every head it wrote
  */
 function readLineRoute(
     snapshot: GraphSnapshot,
@@ -1455,6 +1601,7 @@ function readLineRoute(
     bendsOnly: boolean,
     put: (property: string, value: string) => void,
     arcs = false,
+    drawnByYed = false,
 ): void {
     const raw = isRec(g) && isRec(g.Line) ? g.Line.point : undefined;
     const list = isRec(raw) ? [raw] : raw;
@@ -1466,7 +1613,11 @@ function readLineRoute(
         putArcBends(snapshot, s, t, arc, put);
         return;
     }
+    // OGDF writes no edgeAnchor
+    const anchored = edgeAnchorEnds(snapshot, e, s, t);
     if (!Array.isArray(list) || list.length < (bendsOnly ? 1 : 2)) {
+        // a straight edge yEd attached off its nodes' centers: its ports alone
+        putAnchoredPorts(snapshot, [s, t], anchored, put);
         return;
     }
     const all = list.map((p): BendPoint => (isRec(p) ? [Number(p.x), Number(p.y)] : [Number.NaN, 0]));
@@ -1481,9 +1632,87 @@ function readLineRoute(
         put("bends", bends);
     }
     if (!bendsOnly) {
-        putLinePort(snapshot, "sourcePort", s, all[0], put);
-        putLinePort(snapshot, "targetPort", t, all.at(-1) ?? all[0], put);
+        putLineEnds(snapshot, [s, t], anchored, all, drawnByYed, control, put);
     }
+}
+
+/**
+ * Puts where a `Line` attaches to its two nodes (`edgeAnchor`'s ports, else its first and last points), and takes off
+ * the heads yEd loses (`putLostYedHeads`).
+ * @param snapshot - the graph
+ * @param nodes - its source and target nodes
+ * @param anchored - each end's `edgeAnchor` port, or null
+ * @param line - the Line's points: its ends, and its bends between them
+ * @param drawnByYed - whether yEd drew it
+ * @param control - its arc's control point, or null for a polyline, whose heads yEd aims from its bends
+ * @param put - receives the values
+ */
+function putLineEnds(
+    snapshot: GraphSnapshot,
+    nodes: readonly [number, number],
+    anchored: readonly (BendPoint | null)[],
+    line: readonly BendPoint[],
+    drawnByYed: boolean,
+    control: readonly BendPoint[] | null,
+    put: (property: string, value: string) => void,
+): void {
+    const ends: [BendPoint, BendPoint] = [anchored[0] ?? line[0], anchored[1] ?? line.at(-1) ?? line[0]];
+    putLinePort(snapshot, "sourcePort", nodes[0], ends[0], put);
+    putLinePort(snapshot, "targetPort", nodes[1], ends[1], put);
+    if (drawnByYed && control === null) {
+        putLostYedHeads(ends, line.slice(1, -1), put);
+    }
+}
+
+/**
+ * Puts the ports `edgeAnchor` places (`edgeAnchorEnds`), for an edge with no `Line`.
+ * @param snapshot - the graph
+ * @param nodes - its source and target nodes
+ * @param anchored - each end's port, or null
+ * @param put - receives the values
+ */
+function putAnchoredPorts(
+    snapshot: GraphSnapshot,
+    nodes: readonly [number, number],
+    anchored: readonly (BendPoint | null)[],
+    put: (property: string, value: string) => void,
+): void {
+    const [s, t] = anchored;
+    if (s !== null) {
+        putLinePort(snapshot, "sourcePort", nodes[0], s, put);
+    }
+    if (t !== null) {
+        putLinePort(snapshot, "targetPort", nodes[1], t, put);
+    }
+}
+
+/**
+ * Where yEd's `edgeAnchor` attaches an edge to its nodes: `xSource` and `ySource` (`xTarget`, `yTarget`) place the end
+ * off its node's center in halves of the node's width and height, -1 to 1, a missing one at the center. yEd writes the
+ * centers in the `Line` and the ports here (dunnart-planar-orthogonal 58 -> 51: `xSource 0.5556 ySource -1`, the top
+ * side, so the route leaves straight up to its bend).
+ * @param snapshot - the graph
+ * @param e - the edge's row
+ * @param s - its source node
+ * @param t - its target node
+ * @returns each end's port, source first; null where the record places none
+ */
+function edgeAnchorEnds(
+    snapshot: GraphSnapshot,
+    e: number,
+    s: number,
+    t: number,
+): [BendPoint | null, BendPoint | null] {
+    const a = cellOf(snapshot.edges, "edgeAnchor", e);
+    const end = (k: number, x: unknown, y: unknown): BendPoint | null => {
+        if (x === undefined && y === undefined) {
+            return null;
+        }
+        const [c, size] = [centerOf(snapshot, k), sizeOf(snapshot, k)];
+        const p: BendPoint = [c[0] + (Number(x ?? 0) * size[0]) / 2, c[1] + (Number(y ?? 0) * size[1]) / 2];
+        return Number.isFinite(p[0]) && Number.isFinite(p[1]) ? p : null;
+    };
+    return isRec(a) ? [end(s, a.xSource, a.ySource), end(t, a.xTarget, a.yTarget)] : [null, null];
 }
 
 /**
@@ -1580,7 +1809,7 @@ function readGv2gmlRoute(
  */
 function putEdgeLabelOffset(
     at: BendPoint,
-    middle: BendPoint,
+    middle: readonly number[],
     yUp: boolean,
     put: (property: string, value: StyleValue) => void,
 ): void {
@@ -1615,7 +1844,7 @@ function readGv2gmlLabelPlace(
         return;
     }
     const [s, t] = [centerOf(snapshot, snapshot.edgeSource(e)), centerOf(snapshot, snapshot.edgeTarget(e))];
-    putEdgeLabelOffset([Number(m[1]), Number(m[2])], routeMiddle([s, t]), true, put);
+    putEdgeLabelOffset([Number(m[1]), Number(m[2])], routeMiddle([...s, ...t]), true, put);
 }
 
 /**
@@ -1649,7 +1878,7 @@ function readOgdfLabelPlace(
     const route = [s, ...bends, t];
     putEdgeLabelOffset(
         [(route[0][0] + route[1][0]) / 2, (route[0][1] + route[1][1]) / 2],
-        routeMiddle(route),
+        routeMiddle(route.flat()),
         false,
         put,
     );
@@ -1657,7 +1886,7 @@ function readOgdfLabelPlace(
 
 /**
  * A yEd GML edge label's model and position, as `putYedEdgeLabel` keys them: a side or center slider with no stored box
- * is at its line's start; a free label's box is not in the file's coordinates, so it is not read.
+ * is at its line's start; a free label is placed by the caller, so it is not read here.
  * @param model - the label's `model`
  * @param position - its `position`
  * @param stored - whether the file stores its box
@@ -1675,7 +1904,8 @@ function yedLabelSpot(model: string, position: unknown, stored: boolean): string
 
 /**
  * A yEd GML edge label's place: the box `x` and `y` store, its top left corner on the page, else its `model` and
- * `position`, as yEd's GraphML keeps them (`putYedEdgeLabel`). A curved line or a self-loop keeps graphty's place.
+ * `position`, as yEd's GraphML keeps them (`putYedEdgeLabel`). A line with smoothed bends is placed from its polyline,
+ * as yEd places it and graphty-element hangs it (the middle of its route); a self-loop keeps graphty's place.
  * @param snapshot - the graph
  * @param g - the edge's `graphics` value
  * @param lg - the edge's `LabelGraphics` value
@@ -1696,18 +1926,26 @@ function readYedLabelPlace(
     if (!isRec(label) || typeof label.model !== "string" || source === target) {
         return;
     }
-    if (isRec(g) && Number(g.smoothBends) === 1 && list.length > 2) {
-        return;
-    }
     const [s, t] = [centerOf(snapshot, source), centerOf(snapshot, target)];
-    const route = list.map((p): BendPoint => (isRec(p) ? [Number(p.x), Number(p.y)] : [Number.NaN, 0]));
+    const read = list.map((p): BendPoint => (isRec(p) ? [Number(p.x), Number(p.y)] : [Number.NaN, 0]));
+    // the line runs between its ports where `edgeAnchor` moves them off the centers, and its label sits along it
+    const [sp, tp] = edgeAnchorEnds(snapshot, e, source, target);
+    const ends = read.length >= 2 ? read : [s, t];
+    const route = [sp ?? ends[0], ...ends.slice(1, -1), tp ?? ends.at(-1) ?? t];
     const text = typeof label.text === "string" ? label.text : "";
     const size = Number(label.fontSize) || 12;
-    const lines = text.split("\n");
-    const width = Math.max(...lines.map((l) => l.length)) * YED_LABEL_CHARACTER * size + YED_LABEL_BOX_PADDING;
+    const width = yedLabelWidth(text, size);
     const [x, y] = [Number(label.x), Number(label.y)];
     const stored = label.x !== undefined && label.y !== undefined && Number.isFinite(x) && Number.isFinite(y);
-    const spot = yedLabelSpot(label.model, label.position, stored);
+    const height = yedLabelHeight(text, size);
+    // yEd does not read a free label's stored box from GML: it centers the label where the line leaves its source
+    // (gml-specimen-edge-labels-p2 `free-offset`)
+    const free = label.model === "free";
+    let box: number[] | null = stored ? [x, y, width, height] : null;
+    if (free) {
+        box = [-width / 2, -height / 2, width, height];
+    }
+    const spot = free ? "free" : yedLabelSpot(label.model, label.position, stored);
     if (spot === null) {
         return;
     }
@@ -1716,15 +1954,15 @@ function readYedLabelPlace(
             [...s, ...sizeOf(snapshot, source)],
             [...t, ...sizeOf(snapshot, target)],
         ],
-        route.length >= 2 ? route : [s, t],
+        route,
         {
             spot,
-            stored: stored ? [x, y, width, lines.length * YED_LABEL_LINE * size + YED_LABEL_BOX_PADDING] : null,
-            storedOnPage: true,
+            stored: box,
+            storedOnPage: !free,
             distance: 2,
             width,
             fontSize: size,
-            lines: lines.length,
+            lines: text.split("\n").length,
         },
         put,
     );
@@ -1792,6 +2030,28 @@ function drawnBare(writer: GmlWriter, target: StyleTarget): boolean {
 }
 
 /**
+ * How a node's values are painted: yEd paints an open group inside another group darker than its file's fill
+ * (`yedNestedGroupPut`); every other node, and every node of a file yEd did not write, as read.
+ * @param snapshot - the graph, its nesting in the `parent` node role
+ * @param writer - the writer
+ * @param groups - the open groups' boxes, by node index
+ * @returns the put to read node `i` into
+ */
+function groupPainter(
+    snapshot: GraphSnapshot,
+    writer: GmlWriter,
+    groups: ReadonlyMap<number, YedBox>,
+): (i: number, put: Put) => Put {
+    const parent = snapshot.nodes.byRole("parent");
+    const nested = new Set(
+        writer.tool === "yed"
+            ? [...groups.keys()].filter((row) => parent?.isSet(row) === true && typeof parent.value(row) === "number")
+            : [],
+    );
+    return (i, put) => (nested.has(i) ? yedNestedGroupPut(put) : put);
+}
+
+/**
  * Every element's values, read with a writer's vocabulary.
  * @param snapshot - the graph
  * @param writer - the writer
@@ -1815,6 +2075,8 @@ function readValues(
         }
         // yEd draws an open group round its members, not at the size the file stores
         const groups = target === "node" ? gmlGroupBounds(snapshot) : new Map<number, YedBox>();
+        // yEd paints an open group inside another group darker than its file's fill
+        const paint = groupPainter(snapshot, writer, groups);
         for (let i = 0; i < n; i++) {
             context.budget.spend(target, 1);
             const at: At = (property) => ({ notes, target, property, element: i, budget: context.budget });
@@ -1826,12 +2088,12 @@ function readValues(
                 cellOf(table, "LabelGraphics", i),
                 labelOf(snapshot, writer, target, i),
                 writer,
-                (property, value) => {
+                paint(i, (property, value) => {
                     if (value !== null) {
                         found = true;
                         out.put(i, property, value);
                     }
-                },
+                }),
                 at,
             );
             if (target === "edge" && writer.vocabulary === "graphviz") {
@@ -1860,6 +2122,7 @@ function readValues(
                         out.put(i, property, value);
                     },
                     writer.vocabulary === "yed",
+                    writer.tool === "yed",
                 );
             }
         }
@@ -2102,7 +2365,7 @@ function nodeGraphics(get: Get, approximate: Approximate): Rec {
     }
     const shape = get("shape");
     if (typeof shape === "string") {
-        const w = yedValue(YED_SHAPES, shape, shape === "vee" ? "triangle" : "rectangle");
+        const w = yedValue(YED_SHAPES, shape, yedNearestShape(shape));
         if (!w.exact) {
             approximate("shape", shape);
         }
@@ -2271,7 +2534,8 @@ function exactFromBlock(
     const notes = new StyleNotes();
     takeFromBlock(snapshot, text, "gml", (target) => ({
         values: read[target],
-        properties: GML_STYLE_CAPABILITIES[target],
+        properties:
+            target === "node" ? [...GML_STYLE_CAPABILITIES.node, ...YED_OUTLINE_READS] : GML_STYLE_CAPABILITIES[target],
         writes: GML_STYLE_CAPABILITIES[target],
         readBack: (_i, want) => {
             const back = writtenAndReadBack(target, want, notes);

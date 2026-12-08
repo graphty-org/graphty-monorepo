@@ -16,16 +16,11 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { historyTip } from "../../frame/historyWords";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** The scene's run rows, by the name the tree draws for each. */
 interface Scene {
@@ -50,7 +45,7 @@ async function openScene(): Promise<Scene> {
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     const idOf = (name: string): string => String(session.data.nodes().find((n) => n.name === name)?.id);
     await session.styles.add({
         name: "Key people",
@@ -86,11 +81,11 @@ async function openScene(): Promise<Scene> {
 async function openStyle(name: string): Promise<HTMLElement> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
     const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: new RegExp(`^${escaped}, `) }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${escaped}, `) }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     return screen.findByTestId("style-tab");
 }
@@ -127,8 +122,8 @@ describe("the Style tab's property rows", () => {
      * @param item - the property's name in the menu.
      */
     async function add(tab: HTMLElement, section: string, item: string): Promise<void> {
-        await userEvent.click(within(tab).getByRole("button", { name: section }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: section, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
     }
 
     it("keeps Size's width when it is focused and typed into, and Undo names the removal", async () => {
@@ -140,13 +135,23 @@ describe("the Style tab's property rows", () => {
         });
         const sizeBox = (): string => box(field(tab, "node.size").querySelector(".ws-field-control") ?? tab);
         const rest = sizeBox();
-        const size = within(field(tab, "node.size")).getByRole("spinbutton", { name: "Node size" });
+        const size = page
+            .elementLocator(field(tab, "node.size"))
+            .getByRole("spinbutton", { name: "Node size", exact: true });
         await userEvent.click(size);
         assert.equal(sizeBox(), rest, "focus does not move the field");
         await userEvent.keyboard("3{Enter}");
         assert.equal(sizeBox(), rest, "typed: the same width");
+        // The line just added reads as set once the panel redraws after the frame that shows the 3
+        // (`afterFrame`): a minus clicked before then takes away a line not written yet.
+        await waitFor(() => {
+            assert.isTrue(
+                session.styles.list().some((layer) => layer.name === "Key people" && layer.set?.["node.size"] === 3),
+            );
+        });
+        await panelsCaughtUp(session);
 
-        await userEvent.click(within(tab).getByRole("button", { name: "Remove node size" }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node size", exact: true }));
         await waitFor(() => {
             assert.isNull(tab.querySelector('.ws-row[data-line="node.size"]'));
         });
@@ -157,7 +162,7 @@ describe("the Style tab's property rows", () => {
         const { session } = await openScene();
         const tab = await openStyle("Everything");
         field(tab, "node.color");
-        await userEvent.click(within(tab).getByRole("button", { name: "Remove node color" }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node color", exact: true }));
         await waitFor(() => {
             assert.isNull(tab.querySelector('.ws-row[data-line="node.color"]'));
         });
@@ -170,7 +175,7 @@ describe("the Style tab's property rows", () => {
     it("draws the vary glyph at rest on Shape, Color, Size, Width and Glow, and '=' in Size opens it", async () => {
         const { runs } = await openScene();
         let tab = await openStyle("Key people");
-        await add(tab, "Add to node shape", "Glow");
+        await add(tab, "Add to node effects", "Glow");
         await add(tab, "Add to node shape", "Shape");
         await add(tab, "Add to node shape", "Size");
         await waitFor(() => {
@@ -191,7 +196,9 @@ describe("the Style tab's property rows", () => {
             atRest(tab, name);
         }
 
-        await userEvent.click(within(field(tab, "node.size")).getByRole("spinbutton", { name: "Node size" }));
+        await userEvent.click(
+            page.elementLocator(field(tab, "node.size")).getByRole("spinbutton", { name: "Node size", exact: true }),
+        );
         await userEvent.keyboard("=");
         await screen.findByRole("dialog", { name: "Node size by attribute" });
         await userEvent.keyboard("{Escape}");
@@ -294,15 +301,17 @@ describe("the Style tab's property rows", () => {
         await openStyle("Key people");
         const tree = screen.getByRole("tree", { name: "Style layers" });
         const keyRow = within(tree).getByRole("treeitem", { name: /^Key people, / });
-        await userEvent.hover(keyRow);
-        await userEvent.click(within(keyRow).getByRole("button", { name: "Lock Key people" }));
+        await userEvent.hover(page.elementLocator(tree).getByRole("treeitem", { name: /^Key people, / }));
+        await userEvent.click(
+            page.elementLocator(keyRow).getByRole("button", { name: "Lock Key people", exact: true }),
+        );
         await screen.findByText("This layer is locked");
         const before = JSON.stringify(session.styles.list());
 
         // A click on a locked control is stopped before it can focus anything, so the walk starts
         // from the inspector's Style tab, just before the panel.
         const inspector = screen.getByRole("complementary", { name: "Inspector" });
-        await userEvent.click(within(inspector).getByRole("tab", { name: "Style" }));
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
         let reached: HTMLElement | null = null;
         for (let i = 0; i < 4 && reached === null; i++) {
             await userEvent.keyboard("{Tab}");

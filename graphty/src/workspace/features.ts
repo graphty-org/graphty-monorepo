@@ -7,25 +7,23 @@
 import type { GraphSession } from "@graphty/graphty-element/session";
 
 /**
- * Whether the Cosmograph-inspired rendering is on (issue #3247). On, the app draws its graph with
- * graphty-element's batched render path and the Style tab's Line section offers the long-edge fade
- * and blending; off, nothing of it is drawn or set.
+ * Whether sources and steps are on (issue #9152): a second source arrives staged in its own section
+ * of the Sources list instead of opening the join screen, and is added from there. Off, a second
+ * source opens the join screen as before.
  * @param session - the element's session, or null before it comes up.
  * @returns true when the element switched the experiment on.
  */
-export function cosmographOn(session: GraphSession | null | undefined): boolean {
-    return (session?.features.enabled ?? []).includes("cosmograph");
+export function sourceStepsOn(session: GraphSession | null | undefined): boolean {
+    return (session?.features.enabled ?? []).includes("source-steps");
 }
 
 /**
- * Whether styles from files are on (issue #706): reading a file's styles on a load, writing styles
- * into an exported file, and the style settings and values added to draw other programs' files.
- * Off, the app asks for no styles, offers no switch for them, and the Style tab offers only what the
- * element's catalog offers.
+ * Whether the source references experiment is on (issue #8813). On, Save as offers to keep each
+ * data source as a copy or a reference, and the Data sources list marks a referenced source; off,
+ * nothing of it is shown.
  * @param session - the element's session, or null before it comes up.
  * @returns true when the element switched the experiment on.
  */
-export function fileStylesOn(session: GraphSession | null | undefined): boolean {
-    const features = new Set<string>(session?.features.enabled ?? []);
-    return features.has("file-styles");
+export function sourceReferencesOn(session: GraphSession | null | undefined): boolean {
+    return (session?.features.enabled ?? []).includes("source-references");
 }

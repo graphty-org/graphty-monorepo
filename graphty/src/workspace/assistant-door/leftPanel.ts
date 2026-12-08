@@ -7,8 +7,6 @@ import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 const ASSISTANT_DEFAULT = 280;
 /** Below this window width, the Assistant's default is the left panel's current width. */
 const ROOMY_WINDOW = 1200;
-/** Below this window width, the Assistant fills the area right of the rail (WCAG 1.4.10). */
-const FILLS_BELOW = 640;
 /** The rail: 56 wide plus its 1 px border. */
 const RAIL = 57;
 /** What the Assistant leaves the canvas at the very least. */
@@ -31,8 +29,6 @@ interface LeftPanel {
     readonly width: number;
     readonly defaultWidth: number;
     readonly max: number;
-    /** Whether it fills the area right of the rail, with the canvas and inspector hidden. */
-    readonly fills: boolean;
     readonly setWidth: (width: number) => void;
 }
 
@@ -42,6 +38,7 @@ interface LeftPanel {
  */
 export function useLeftPanel(): LeftPanel {
     const { store } = useWorkspace();
+    // on reload: fresh: read: the window's width, read from the browser
     const windowWidth = useSyncExternalStore(onResize, () => globalThis.innerWidth);
     const onAssistant = useWorkspaceState((state) => state.page === "panels" && state.place === "assistant");
     const leftWidth = useWorkspaceState((state) => state.leftWidth);
@@ -52,7 +49,6 @@ export function useLeftPanel(): LeftPanel {
             width: leftWidth,
             defaultWidth: PANEL_MIN,
             max: PANEL_MAX,
-            fills: false,
             setWidth: (width) => {
                 store.set({ leftWidth: width });
             },
@@ -64,7 +60,6 @@ export function useLeftPanel(): LeftPanel {
         width: Math.min(max, assistantWidth ?? defaultWidth),
         defaultWidth,
         max,
-        fills: windowWidth < FILLS_BELOW,
         setWidth: (width) => {
             store.set({ assistantWidth: width });
         },

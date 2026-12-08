@@ -18,19 +18,17 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 
+import { statesStyles } from "@graphty/graph-io/styles";
 import { afterAll, assert, describe, it, vi } from "vitest";
 
 import { createGraphSession, FILE_STYLE_ISSUE, type GraphSession, type Layer } from "../../session";
 import { DataSource } from "../../src/data/DataSource";
-import { channelDescriptor, labelFieldOf, labelPatchOf, mergeLabelStyle } from "../../src/session/styles/channels";
+import { labelFieldOf, labelPatchOf, mergeLabelStyle } from "../../src/session/styles/channels";
 import type { FileStylesRead } from "../../src/session/styles/fileStyles/apply";
 import { dataPaths, logicalEdgeRows } from "../../src/session/styles/fileStyles/columns";
 import { translateFileStyles } from "../../src/session/styles/fileStyles/translate";
 import { quotePath } from "../../src/session/styles/predicate";
-import { fileStylesOn } from "../helpers/file-styles-on";
 import { loadedLayers } from "../helpers/loaded-layers";
-
-fileStylesOn();
 
 const CORPUS = join(__dirname, "..", "..", "..", "graph-io", "test", "corpus", "styles");
 
@@ -137,22 +135,6 @@ function fileLayers(session: GraphSession): Layer[] {
 }
 
 /**
- * What the element's own default layers paint, per kind, as the load's translation reads them.
- * @param session - The session.
- * @returns The default values.
- */
-function elementDefaults(session: GraphSession): Record<"node" | "edge", Record<string, unknown>> {
-    const out: Record<"node" | "edge", Record<string, unknown>> = { node: {}, edge: {} };
-    for (const layer of session.styles.list()) {
-        if (layer.source.by === "element" && layer.source.reason === "default" && layer.target !== undefined) {
-            Object.assign(out[layer.target], layer.set ?? {});
-        }
-    }
-
-    return out;
-}
-
-/**
  * Whether a layer reads a path: in its selector or a binding.
  * @param layer - The layer.
  * @param path - The path.
@@ -213,12 +195,12 @@ function check(session: GraphSession, read: FileStylesRead, result: FileResult):
         columnPath: (_kind, key) => `data.${key.replaceAll(/[^A-Za-z0-9_]/g, "_")}`,
         options: {},
         dataPath: dataPaths(read.path),
-        elementDefaults: elementDefaults(session),
     });
     const layers = fileLayers(session);
     assert.deepEqual(
         layers.map((layer) => layer.name),
-        translation.layers.map((layer) => layer.spec.name),
+        // A file that states no style of its own (its program's defaults only) adds no layers (issue #9298).
+        statesStyles(read.extracted) ? translation.layers.map((layer) => layer.spec.name) : [],
         "the load drew the translation's layers",
     );
 
@@ -251,6 +233,11 @@ function check(session: GraphSession, read: FileStylesRead, result: FileResult):
                 }
             }
         }
+    }
+
+    // A file that states no style draws nothing of its program's defaults to compare.
+    if (!statesStyles(read.extracted)) {
+        return;
     }
 
     // explain() against the prediction, both ways.
@@ -289,7 +276,8 @@ function check(session: GraphSession, read: FileStylesRead, result: FileResult):
                 }
             }
 
-            // The label, merged field by field from the file's layers alone.
+            // The label, merged field by field from the file's layers alone: only the fields that
+            // land in it (an external label's own color lands in its own style, not the label's).
             let label: unknown = null;
             for (const contribution of explanation.contributions) {
                 if (!ids.has(contribution.layerId)) {
@@ -299,8 +287,10 @@ function check(session: GraphSession, read: FileStylesRead, result: FileResult):
                 for (const [channel, value] of Object.entries(contribution.values)) {
                     const field = labelFieldOf(channel as never);
                     if (field !== undefined) {
-                        label = mergeLabelStyle(label, labelPatchOf(field.field, value));
-                    } else if (channelDescriptor(channel)?.accepts === "labelStyle") {
+                        if (field.into === labelChannel) {
+                            label = mergeLabelStyle(label, labelPatchOf(field.field, value));
+                        }
+                    } else if (channel === labelChannel) {
                         label = mergeLabelStyle(label, value as object);
                     }
                 }

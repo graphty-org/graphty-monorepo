@@ -64,7 +64,7 @@ can DISCOVER these defects. A workaround throws that information away.
 These all count as working around the element, and all of them are forbidden:
 
 - reimplementing something the element does, or should do (computing over nodes and edges,
-  format sniffing, neighbour lookups, component counts, cost estimates)
+  format sniffing, neighbor lookups, component counts, cost estimates)
 - wrapping the element's API to paper over an awkward shape, instead of fixing the shape
 - copying the element's constants, enums, palettes, option schemas or types into the app because
   importing them is impossible or drags in too much
@@ -364,10 +364,12 @@ the 6-hour full run to nightly.graphty.app and npm `next`; only the owner's `pro
   servherd (the status broker, the review server, the watchers) still use the owner's gh login.
 - **Nothing tests master itself between full runs**: two pull requests that each pass can break the tests together;
   the 6-hour full run catches that, bisects and files it.
-- **Red master first.** While master is red (its build or its newest full run), the only pull request to open is its
-  fix or its revert (close and reopen master-guard's revert as graphty-agent before arming it); other work still
-  commits, pushes and marks itself `ready`, and opens once master is green. Taking a change out of master is
-  `git revert -m 1 <merge sha>` on a branch, then `pr-open.sh`.
+- **Red master first.** While master's build is red, the only pull request to open is its fix or its revert (close
+  and reopen master-guard's revert as graphty-agent before arming it). While its newest full run is red (owner,
+  2026-11-20), the fix still opens first, and only pull requests touching the failing lane wait: those whose changed
+  files include a failing test's file, a file that test or the failing check reads, or a suspect the bisect or the
+  red issue names; others open as normal. Waiting work still commits, pushes and marks itself `ready`. Taking a
+  change out of master is `git revert -m 1 <merge sha>` on a branch, then `pr-open.sh`.
 - Every pull request names its issue (`Fixes #N`, `Refs #N`, ...) or has the line `No issue`; put what a
   description must say (what changed for callers, an API report change) in the commit message.
 - A broken story (`[BROKEN]`, `[UNSTABLE]`) fails its pull request; a changed picture only holds nightly for the
@@ -392,7 +394,8 @@ session, `/loop` included (tools/README.md, "Where a change takes effect").
   its pull request and stops. A prompt that starts an agent carries this rule.
 - Tell the owner when work is done locally, never only after CI or the merge (owner, 2026-11-14): once it is
   committed and its local checks pass, say what changed. A mock, story or new behavior he can see gets a running
-  local URL and an `ACTION NEEDED` line to review it.
+  local URL and an `ACTION NEEDED` line to review it. A graphty app page he opens is `npm run review` (built,
+  compressed), never the Vite dev server: that took 17-39 s to load or reload remotely (a Stop hook refuses the link).
 - Every session shares graphty-agent's 5,000 GitHub requests an hour: ask about many pull requests in one GraphQL
   query, read pull request status from the broker's `tmp/pr-status/status.json`, poll every 5 minutes or slower,
   and on a 403 rate limit stop and wait. A prompt that starts an agent which talks to GitHub carries these rules.

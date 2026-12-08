@@ -12,6 +12,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { SettingsPopout } from "../options/SettingsPopout";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { cardLines, cardSummary } from "./cardLines";
 import { CARD_LOOK, isCard } from "./cardLook";
@@ -102,10 +103,19 @@ async function removeEntry(
 ): Promise<void> {
     for (const layer of layers) {
         const held = channels.filter((c) => layer.set?.[c] !== undefined || layer.encode?.[c] !== undefined);
-        if (!layer.locked && held.length > 0) {
+        if (held.length > 0) {
             await removeLine(session, layer, ...held);
         }
     }
+}
+
+/**
+ * Where a row's text drafts are kept: its side and layer rows.
+ * @param ctx - the row.
+ * @returns the key.
+ */
+function textScope(ctx: RowContext): string {
+    return `${ctx.side}:${ctx.row.join(",")}`;
 }
 
 /**
@@ -145,10 +155,18 @@ export function LabelSection({
     loose?: readonly Channel[];
 }>): React.JSX.Element {
     const { store } = useWorkspace();
-    // The kind picked from "+" whose source list is open, and the kind whose fixed words are being typed.
+    // The kind picked from "+" whose source list is open.
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [picking, setPicking] = useState<string | null>(null);
-    const [typing, setTyping] = useState<string | null>(null);
+    // The kind whose fixed words are being typed, and the words so far, kept in the workspace store
+    // so a reload opens the box again on them.
+    const [draft, keepDraft] = useKeptEntry("textDrafts", textScope(ctx));
+    const typing = draft?.typing ?? null;
+    const setTyping = (kind: string | null): void => {
+        keepDraft(kind === null ? undefined : { typing: kind });
+    };
     // Focus goes back to "+" when a kind picked from it is dropped: its own controls go with it.
+    // on reload: fresh: pointer: a focus move
     const [refocus, setRefocus] = useState(false);
     const list = useRef<HTMLDivElement>(null);
     // Whether the open source list ended in a pick (focus then goes to the new entry).
@@ -347,6 +365,10 @@ export function LabelSection({
                                 key={kind.id}
                                 label={`${kindWord} ${kind.name.toLowerCase()} text`}
                                 words=""
+                                draft={draft?.words}
+                                onDraft={(words) => {
+                                    keepDraft((was) => ({ ...was, words }));
+                                }}
                                 autoFocus
                                 onDone={(words) => {
                                     setTyping(null);
@@ -446,6 +468,8 @@ function descriptorOf(
  * @param props - Component props
  * @param props.label - its accessible name
  * @param props.words - the words it starts with
+ * @param props.draft - the words typed and not yet kept, which it starts with instead
+ * @param props.onDraft - told the words as they are typed
  * @param props.autoFocus - takes focus when drawn
  * @param props.onDone - called with the words, or undefined for Escape
  * @returns The field
@@ -453,11 +477,15 @@ function descriptorOf(
 function WordsInput({
     label,
     words,
+    draft,
+    onDraft,
     autoFocus = false,
     onDone,
 }: Readonly<{
     label: string;
     words: string;
+    draft: string | undefined;
+    onDraft: (draft: string) => void;
     autoFocus?: boolean;
     onDone: (words: string | undefined) => void;
 }>): React.JSX.Element {
@@ -470,9 +498,13 @@ function WordsInput({
                 aria-label={label}
                 aria-description={TAGS_HELP}
                 placeholder="Type the words"
-                defaultValue={words}
+                // on reload: fresh: derived: the kept draft, else the words written
+                defaultValue={draft ?? words}
                 autoFocus={autoFocus}
                 style={{ flex: 1, minWidth: 0 }}
+                onChange={(event) => {
+                    onDraft(event.currentTarget.value);
+                }}
                 onBlur={(event) => {
                     onDone(event.currentTarget.value);
                 }}
@@ -532,13 +564,7 @@ function SourcePicker({
     return (
         <Popout opened={opened} onOpenChange={onOpenChange}>
             <Popout.Trigger>{children}</Popout.Trigger>
-            <Popout.Panel
-                width={LIST_WIDTH}
-                placement="left"
-                alignment="start"
-                header={{ variant: "title", title }}
-                closeLabel={`Close ${title}`}
-            >
+            <Popout.Panel width={LIST_WIDTH} header={{ variant: "title", title }} closeLabel={`Close ${title}`}>
                 <ValuePicker
                     title={title}
                     target={target}
@@ -576,7 +602,7 @@ function varyChannelOf(kind: TextKindSpec, key: keyof LabelStyle): Channel | und
 
 /**
  * A label setting's field when it varies through its own channel: the row's field when the row
- * holds that channel and is not locked, else the slot that starts varying it.
+ * holds that channel, else the slot that starts varying it.
  * @param ctx - the row.
  * @param kind - the kind of text.
  * @param key - the setting.
@@ -595,7 +621,7 @@ function varyFieldOf(
         return undefined;
     }
     const line = lineIn(ctx, channel);
-    return line !== undefined && !line.layer.locked
+    return line !== undefined
         ? { field: <Field ctx={ctx} descriptor={descriptor} /> }
         : { slot: <VarySlot ctx={ctx} descriptor={descriptor} /> };
 }
@@ -628,22 +654,19 @@ function sourceWordsOf(ctx: RowContext, kind: TextKindSpec, words: ReturnType<ty
  * @param props - Component props
  * @param props.ctx - the row
  * @param props.kind - the kind of text
- * @param props.locked - the entry's layer is locked, so nothing is added
  * @param props.onPart - adds one, by `<kind>:<part>`
- * @returns The button, or nothing when the entry sets all three or is locked
+ * @returns The button, or nothing when the entry sets all three
  */
 function EntryAdd({
     ctx,
     kind,
-    locked,
     onPart,
 }: Readonly<{
     ctx: RowContext;
     kind: TextKindSpec;
-    locked: boolean;
     onPart: (key: string) => void;
 }>): React.JSX.Element | null {
-    const parts = locked ? [] : partsOf(ctx, kind);
+    const parts = partsOf(ctx, kind);
     return parts.length === 0 ? null : (
         <AddButton kind={ctx.side} title={kind.name} options={parts} inRow onAdd={onPart} />
     );
@@ -696,16 +719,25 @@ function partsOf(ctx: RowContext, kind: TextKindSpec): AddOption[] {
  * @returns The entry
  */
 function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryProps>): React.JSX.Element {
-    const [settingsOpen, setSettingsOpen] = useState(false);
+    // Its settings open, its words box opened from Fixed text, and the words typed there, kept in the
+    // workspace store so a reload puts them back.
+    const [kept, keep] = useKeptEntry("textDrafts", `${textScope(ctx)}:${kind.id}`);
+    const settingsOpen = kept?.settings === true;
+    const setSettingsOpen = (open: boolean): void => {
+        keep((was) => ({ ...was, settings: open ? true : undefined }));
+    };
+    const typing = kept?.typing !== undefined;
+    const setTyping = (on: boolean): void => {
+        keep((was) => ({ ...was, typing: on ? kind.id : undefined, words: undefined }));
+    };
+    // on reload: fresh: pointer: a list opened to pick from
     const [sourceOpen, setSourceOpen] = useState(false);
-    const [typing, setTyping] = useState(false);
     const { session, side: target, layers } = ctx;
     const noun = kind.name.toLowerCase();
     const kindWord = target === "node" ? "Node" : "Edge";
     const words = lineIn(ctx, kind.words);
     const styleLine = lineIn(ctx, kind.style);
     const style = styleOf(styleLine);
-    const locked = (words ?? styleLine)?.layer.locked === true;
     // What the element offers, and a setting the row already sets even when it is not offered.
     const descriptorOf = (channel: Channel): ChannelDescriptor | undefined =>
         shownChannel(session, target, channel, lineIn(ctx, channel) !== undefined);
@@ -796,7 +828,7 @@ function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryPro
                     <span className="ws-field-name" title={kind.name}>
                         {KIND_WORDS[kind.id] ?? kind.name}
                     </span>
-                    <EntryAdd ctx={ctx} kind={kind} locked={locked} onPart={onPart} />
+                    <EntryAdd ctx={ctx} kind={kind} onPart={onPart} />
                 </span>
                 {sourceControl}
                 <SettingsPopout
@@ -813,6 +845,7 @@ function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryPro
                             target={target}
                             channel={kind.words}
                             lines={cardLines(words)}
+                            keptAs={`${textScope(ctx)}:${kind.id}:card`}
                             onLines={(lines) => {
                                 writeLine(session, ctx.row, target, kind.words, { template: lines }, ctx.fresh).catch(
                                     onFail,
@@ -825,24 +858,20 @@ function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryPro
                     ) : null}
                     <LabelSettings style={style} onChange={writeStyle} vary={vary} />
                 </SettingsPopout>
-                {locked ? (
-                    <span className="ws-slot" />
-                ) : (
-                    <Tooltip label={`Remove ${noun}`}>
-                        <ActionIcon
-                            variant="subtle"
-                            size="sm"
-                            aria-label={`Remove ${noun}`}
-                            onClick={(event) => {
-                                // The minus goes with the entry: focus moves to the list's "+".
-                                focusSectionNext(session, event.currentTarget, kind.words);
-                                removeEntry(session, layers, channelsOf(kind)).catch(onFail);
-                            }}
-                        >
-                            <GLYPHS.remove size={14} aria-hidden />
-                        </ActionIcon>
-                    </Tooltip>
-                )}
+                <Tooltip label={`Remove ${noun}`}>
+                    <ActionIcon
+                        variant="subtle"
+                        size="sm"
+                        aria-label={`Remove ${noun}`}
+                        onClick={(event) => {
+                            // The minus goes with the entry: focus moves to the list's "+".
+                            focusSectionNext(session, event.currentTarget, kind.words);
+                            removeEntry(session, layers, channelsOf(kind)).catch(onFail);
+                        }}
+                    >
+                        <GLYPHS.remove size={14} aria-hidden />
+                    </ActionIcon>
+                </Tooltip>
             </Group>
             {fixed ? (
                 <div className="ws-field" data-named="">
@@ -855,6 +884,10 @@ function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryPro
                         <WordsInput
                             label={`${where} text`}
                             words={typed ? source : ""}
+                            draft={kept?.words}
+                            onDraft={(words) => {
+                                keep((was) => ({ ...was, words }));
+                            }}
                             autoFocus={typing}
                             onDone={(next) => {
                                 setTyping(false);

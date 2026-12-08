@@ -69,20 +69,21 @@ patchedDependencies:
     # It also replaces nx's three minimatch.makeRe calls (project and branch globs, generator globs) with
     # minimatch() itself: the minimatch floor below moves nx to minimatch 11, which removed makeRe
     # (GHSA-g3hv-75wg-m249, issue #7725). Drop that part once nx depends on minimatch 11.
+    # And it counts a local cache row whose .nx/cache/<hash> folder is gone as a miss: nx keeps the rows
+    # in .nx/workspace-data, apart from the files, so a removed cache folder was a "hit" that restored no
+    # dist into the worktree (issue #10647). Recheck at the next nx upgrade.
     "nx@22.7.12": patches/nx@22.7.12.patch
-    # Babylon decodes an RGBD texture (a PBR material's BRDF lookup texture) in a post-process after
-    # an async shader import and compile, and never checks that the engine is still alive. A
-    # disposed engine's effects report ready with no program, so disposing a graph while a model's
-    # first PBR material decodes threw "Cannot read properties of null (reading 'program')" as an
-    # unhandled rejection (issue #6683). This stops the decode once the engine is disposed. Still
-    # unfixed in 9.37.0 (Misc/rgbdTextureTools.js is unchanged); recheck at the next Babylon upgrade.
-    "@babylonjs/core@9.37.0": patches/@babylonjs__core@9.37.0.patch
     # Mantine 8.3.18's useCombobox keeps the list's id in a ref that Combobox.Options fills in an
     # effect, and nothing re-renders the target afterwards. A list open when it mounts
     # (defaultDropdownOpened, or dropdownOpened true from the start) leaves its combobox with
     # aria-expanded="false" and no aria-controls until the next re-render, so a screen reader is
     # told the list is closed. The patch re-renders the combobox once when the id is set
     # (issue #1913).
+    # Its Menu also closes only on an Escape pressed inside the dropdown, and the dropdown's focus trap
+    # moves focus there on a zero-delay timer that WebKit runs only after it draws: on a busy page an
+    # Escape pressed in the first few hundred ms reached the menu's button, the menu stayed open, and
+    # the trap then took focus from wherever the reader had gone. The patch makes Menu.Target close
+    # its open menu on Escape too (issue #11678).
     "@mantine/core@8.3.18": patches/@mantine__core@8.3.18.patch
     # typedoc 0.28.20 (the newest) calls Minimatch#matchOne, which minimatch 11 removed, and the
     # minimatch floor below moves it to 11 (GHSA-g3hv-75wg-m249). The patch asks the same question

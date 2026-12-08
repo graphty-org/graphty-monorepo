@@ -155,6 +155,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                     name: "Chart",
                     main: ["node.chartKind", "node.chartValues", "node.chartColors"],
                     tail: [
+                        "node.chartPlace",
                         "node.chartMin",
                         "node.chartMax",
                         "node.chartHorizontal",
@@ -243,6 +244,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         Type: [
                             "node.labelWeight",
                             "node.labelItalic",
+                            "node.labelUnderline",
                             "node.labelLetterSize",
                             "node.labelLineHeight",
                             "node.labelLineBox",
@@ -264,6 +266,11 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "node.labelBorderAlign",
                             "node.labelBorderStyle",
                             "node.labelBackgroundShape",
+                            "node.labelImage",
+                            "node.labelImageWidth",
+                            "node.labelImageHeight",
+                            "node.labelImageOffsetX",
+                            "node.labelImageOffsetY",
                             "node.labelPadding",
                             "node.labelBox",
                         ],
@@ -274,6 +281,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "node.labelShiftY",
                             "node.labelShiftOf",
                             "node.labelGapOf",
+                            "node.labelTurnFirst",
                             "node.labelRotation",
                             "node.labelOnTop",
                         ],
@@ -281,6 +289,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "node.labelWrapWidth",
                             "node.labelWrapTrailingSpace",
                             "node.labelWrapSkipEndSpace",
+                            "node.labelWrapUnkerned",
                             "node.labelWrapEllipsis",
                             "node.labelWrapAnywhere",
                             "node.labelWrapSpaceCount",
@@ -306,6 +315,10 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         "node.xlabelOffsetX",
                         "node.xlabelOffsetY",
                         "node.xlabelTextAlign",
+                        "node.xlabelColor",
+                        "node.xlabelFont",
+                        "node.xlabelWeight",
+                        "node.xlabelItalic",
                     ],
                 },
                 {
@@ -368,7 +381,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
             id: "order",
             title: "Order and groups",
             items: [
-                { id: "order", name: "Order", tail: ["node.zIndex", "node.drawOrder"] },
+                { id: "order", name: "Order", tail: ["node.zIndex", "node.drawOrder", "node.onTop"] },
                 {
                     id: "group",
                     name: "Group",
@@ -400,6 +413,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                     tail: [
                         "edge.colorFrom",
                         "edge.minScreenWidth",
+                        "edge.drawOrder",
                         "edge.patternCount",
                         "edge.animationSpeed",
                         "edge.waveAmplitude",
@@ -421,6 +435,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                     name: "Gradient",
                     tail: ["edge.gradientKind", "edge.gradientColors", "edge.gradientStops"],
                 },
+                { id: "strands", name: "Strands", tail: ["edge.strandColors", "edge.strandSpacing"] },
                 { id: "band", name: "Band", tail: ["edge.bandColor", "edge.bandWidth", "edge.bandOpacity"] },
                 {
                     id: "outline",
@@ -515,6 +530,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         Type: [
                             "edge.labelWeight",
                             "edge.labelItalic",
+                            "edge.labelUnderline",
                             "edge.labelLetterSize",
                             "edge.labelLineHeight",
                             "edge.labelLineBox",
@@ -536,6 +552,11 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "edge.labelBorderAlign",
                             "edge.labelBorderStyle",
                             "edge.labelBackgroundShape",
+                            "edge.labelImage",
+                            "edge.labelImageWidth",
+                            "edge.labelImageHeight",
+                            "edge.labelImageOffsetX",
+                            "edge.labelImageOffsetY",
                             "edge.labelPadding",
                             "edge.labelBox",
                         ],
@@ -547,6 +568,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "edge.labelShiftY",
                             "edge.labelShiftOf",
                             "edge.labelGapOf",
+                            "edge.labelTurnFirst",
                             "edge.labelRotation",
                             "edge.labelOnTop",
                         ],
@@ -554,6 +576,7 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                             "edge.labelWrapWidth",
                             "edge.labelWrapTrailingSpace",
                             "edge.labelWrapSkipEndSpace",
+                            "edge.labelWrapUnkerned",
                             "edge.labelWrapEllipsis",
                             "edge.labelWrapAnywhere",
                             "edge.labelWrapSpaceCount",
@@ -562,6 +585,12 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         ],
                         View: ["edge.labelMinScreenSize"],
                     },
+                },
+                {
+                    id: "tooltip",
+                    name: "Tooltip",
+                    main: ["edge.tooltip"],
+                    tail: ["edge.tooltipStyle", "edge.tooltipSize", "edge.tooltipColor", "edge.tooltipBackground"],
                 },
                 {
                     id: "targetCaption",
@@ -626,6 +655,8 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
                         "edge.targetPort",
                         "edge.fanned",
                         "edge.fanSpacing",
+                        "edge.fanSlot",
+                        "edge.fanFrom",
                         "edge.arcRadius",
                         "edge.nodeGap",
                         "edge.sourceNodeGap",
@@ -669,27 +700,6 @@ export const PARTS: Readonly<Record<"node" | "edge", readonly PartSpec[]>> = {
     ],
 };
 
-/**
- * One kind's parts without the properties an experiment that is off keeps out (see
- * `experimentChannelsOff` in ../words): an item left with none is dropped.
- * @param side - nodes or edges.
- * @param off - the properties to leave out.
- * @returns the parts.
- */
-export function partsFor(side: "node" | "edge", off: ReadonlySet<Channel>): readonly PartSpec[] {
-    if (off.size === 0) {
-        return PARTS[side];
-    }
-    const keep = (channels: readonly Channel[] | undefined): readonly Channel[] =>
-        (channels ?? []).filter((channel) => !off.has(channel));
-    return PARTS[side].map((part) => ({
-        ...part,
-        items: part.items
-            .map((item) => ({ ...item, main: keep(item.main), tail: keep(item.tail) }))
-            .filter((item) => itemChannels(item).length > 0),
-    }));
-}
-
 /** The channels the panel offers nowhere, and why. */
 export const NOT_OFFERED: Readonly<Partial<Record<Channel, string>>> = {
     "node.marker": "graphty-element refuses it",
@@ -699,6 +709,7 @@ export const NOT_OFFERED: Readonly<Partial<Record<Channel, string>>> = {
 export const PART_WORDS: Readonly<Partial<Record<Channel, string>>> = {
     "node.outerBorderCount": "Ring count",
     "node.drawOrder": "Draw order",
+    "edge.drawOrder": "Draw order",
     "node.zIndex": "Stacking",
     "node.cornerRadius": "Corner",
     "edge.arrowHead": "Target",

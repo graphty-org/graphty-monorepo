@@ -1,6 +1,6 @@
 import "./frame.css";
 
-import { Popout, ResizeHandle, StatusBar } from "@graphty/compact-mantine";
+import { Popout, PopoutRegion, ResizeHandle, StatusBar } from "@graphty/compact-mantine";
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React, { useEffect, useRef } from "react";
@@ -19,7 +19,8 @@ import { JoinScreen } from "../join/JoinScreen";
 import { NotesPlace } from "../notes/NotesPlace";
 import { PrivacyChip } from "../privacy/PrivacyChip";
 import { NodeMenu } from "../server/NodeMenu";
-import { DOCK_DEFAULT, DOCK_MAX, DOCK_MIN, PANEL_MAX, PANEL_MIN } from "../state/store";
+import { JoinWorkspaceHost } from "../source-steps/JoinWorkspace";
+import { DOCK_DEFAULT, DOCK_MAX, DOCK_MIN, PANEL_MAX, PANEL_MIN, type WorkspaceStore } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { TableDock } from "../table/TableDock";
 import { TimeDock } from "../time/TimeDock";
@@ -50,6 +51,26 @@ interface FrameProps {
 }
 
 /**
+ * Whether the side panels show: Hide panels takes both away together (the rail stays, and going
+ * to a place brings them back), and the control that had focus in one hands it to the drawing.
+ * @param panels - Whether the panels page is showing.
+ * @param element - The element, which takes focus.
+ * @returns Whether both side panels show.
+ */
+function useSidePanels(panels: boolean, element: GraphtyElement | null): boolean {
+    const panelsHidden = useWorkspaceState((state) => state.panelsHidden);
+    useEffect(() => {
+        if (panelsHidden && focusIsLost()) {
+            element?.focus();
+        }
+    }, [panelsHidden, element]);
+    return panels && !panelsHidden;
+}
+
+/** The project each store holds its drafts for (a note, a message, a source card being made). */
+const draftsFor = new WeakMap<WorkspaceStore, number>();
+
+/**
  * The workspace frame (tier1-design.md section 2): the header across the top; under it the rail,
  * the left panel, the canvas with the toolbar floating at its foot, and the inspector; the table
  * dock along the canvas's foot; and the status bar along the bottom, with the autosave state and the
@@ -73,6 +94,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
     // The full-screen selection workspace covers both side panels: they take no focus under it.
     const covered = useWorkspaceState((state) => state.selectionWorkspace?.host ?? null);
     const panels = page === "panels";
+    const sides = useSidePanels(panels, element);
     // Leaving the Data page (Load, Cancel, Esc) takes away the control that had focus; focus goes
     // to the graph's heading, or the open place's list while the inspector shows something else
     // (focusOpenedGraph), not the page or the drawing's outline.
@@ -99,8 +121,15 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
             store.set({ inspected: null });
         }
     }, [place, store]);
-    // A note or a message being written is about this project's graph: another project drops it.
+    // A note or a message being written, or a source card, is about this project's graph: another
+    // project drops it. Not the project this store already held them for: a reload mounts the frame
+    // again on the same work, and what the reader was writing comes back with it (issue #9661).
     useEffect(() => {
+        const was = draftsFor.get(store);
+        draftsFor.set(store, projectId);
+        if (was === undefined || was === projectId) {
+            return;
+        }
         store.set({
             noteDraft: null,
             assistantDraft: "",
@@ -109,6 +138,9 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
             assistantSpoken: null,
             assistantTalkPress: false,
             assistantRefused: false,
+            // Staged ends name this project's sources.
+            stagedEnds: null,
+            draftOpen: null,
         });
     }, [projectId, store]);
 
@@ -119,37 +151,30 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                 className="ws-body"
                 style={
                     {
-                        "--ws-left": `${String(left.width)}px`,
-                        "--ws-right": `${String(rightWidth)}px`,
+                        "--ws-left": `${String(sides ? left.width : 0)}px`,
+                        "--ws-right": `${String(sides ? rightWidth : 0)}px`,
                     } as React.CSSProperties
                 }
             >
                 <Rail />
-                <aside
-                    className="ws-left"
-                    aria-label="Left panel"
-                    hidden={!panels}
-                    data-fills={left.fills ? "" : undefined}
-                    inert={covered !== null}
-                >
+                <aside className="ws-left" aria-label="Left panel" hidden={!sides} inert={covered !== null}>
                     <div className="ws-panel-body">
                         <PanelBoundary key={place} name="Place">
                             {PLACES[place]}
                         </PanelBoundary>
                     </div>
-                    {left.fills ? null : (
-                        <ResizeHandle
-                            edge="end"
-                            label="Resize left panel"
-                            value={left.width}
-                            defaultValue={left.defaultWidth}
-                            min={PANEL_MIN}
-                            max={left.max}
-                            onChange={left.setWidth}
-                        />
-                    )}
+                    <ResizeHandle
+                        edge="end"
+                        label="Resize left panel"
+                        value={left.width}
+                        // on reload: fresh: derived: the double-click reset width; the width is the store's leftWidth
+                        defaultValue={left.defaultWidth}
+                        min={PANEL_MIN}
+                        max={left.max}
+                        onChange={left.setWidth}
+                    />
                 </aside>
-                <main className="ws-main" hidden={!panels || left.fills} inert={left.fills}>
+                <main className="ws-main" hidden={!panels}>
                     {/* A region named for the drawing, holding it and its key, so a screen reader can
                         land on it and read it as one place. */}
                     {/* Under the maximized table, the canvas and its tools take no input or focus. */}
@@ -191,6 +216,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                                     edge="top"
                                     label="Resize table"
                                     value={dockHeight}
+                                    // on reload: fresh: derived: the double-click reset height; the height is the store's dockHeight
                                     defaultValue={DOCK_DEFAULT}
                                     min={DOCK_MIN}
                                     max={DOCK_MAX}
@@ -205,33 +231,31 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                     <JoinScreen />
                     <NodeMenu />
                 </main>
-                {/* Every pop-out opened in the inspector opens flush with its edge, level with
-                    the row that opened it (Figma's right panel). */}
-                <Popout.Anchor>
-                    <aside
-                        className="ws-right"
-                        aria-label="Inspector"
-                        hidden={!panels || left.fills}
-                        inert={left.fills || covered !== null}
-                    >
-                        <div className="ws-panel-body">
-                            <PanelBoundary name="Inspector">
-                                <Inspector />
-                            </PanelBoundary>
-                        </div>
-                        <ResizeHandle
-                            edge="start"
-                            label="Resize inspector"
-                            value={rightWidth}
-                            defaultValue={PANEL_MIN}
-                            min={PANEL_MIN}
-                            max={PANEL_MAX}
-                            onChange={(value) => {
-                                store.set({ rightWidth: value });
-                            }}
-                        />
-                    </aside>
-                </Popout.Anchor>
+                {/* Every pop-out opened in the inspector opens to its left, flush with its edge,
+                    level with the row that opened it (Figma's right panel). */}
+                <PopoutRegion id="inspector" placement="left" alignment="start">
+                    <Popout.Anchor>
+                        <aside className="ws-right" aria-label="Inspector" hidden={!sides} inert={covered !== null}>
+                            <div className="ws-panel-body">
+                                <PanelBoundary name="Inspector">
+                                    <Inspector />
+                                </PanelBoundary>
+                            </div>
+                            <ResizeHandle
+                                edge="start"
+                                label="Resize inspector"
+                                value={rightWidth}
+                                // on reload: fresh: derived: the double-click reset width; the width is the store's rightWidth
+                                defaultValue={PANEL_MIN}
+                                min={PANEL_MIN}
+                                max={PANEL_MAX}
+                                onChange={(value) => {
+                                    store.set({ rightWidth: value });
+                                }}
+                            />
+                        </aside>
+                    </Popout.Anchor>
+                </PopoutRegion>
                 {panels ? null : (
                     <div className="ws-page">
                         <DataPage />
@@ -253,6 +277,9 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                 }
                 right={<PrivacyChip />}
             />
+            {/* The join workspace, drawn over the page: its code comes with the frame's, never the
+                start page's, as it opens only on a project. */}
+            <JoinWorkspaceHost />
         </div>
     );
 }

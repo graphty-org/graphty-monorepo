@@ -11,8 +11,8 @@ import { describe, it } from "node:test";
 
 import { failureHashes as ledgerHashes } from "../../test-ledger.mjs";
 import { failureHashes, issueKey } from "../src/signature.js";
-import { HISTORY_INVOCATIONS, PLAN_PARALLEL } from "../src/queries.js";
-import { AUDIENCE, handle, keyCache } from "../src/service.js";
+import { FILE_MS_TTL, HISTORY_INVOCATIONS, PLAN_PARALLEL } from "../src/queries.js";
+import { AUDIENCE, handle, keyCache, usageMeter } from "../src/service.js";
 import { d1 } from "./d1-shim.mjs";
 
 const NOW = Date.UTC(2026, 9, 24, 12);
@@ -61,6 +61,7 @@ const pr = (claims = {}) =>
 function service({ fetch: doFetch = fetch } = {}) {
     const DB = d1();
     const keys = keyCache();
+    const meter = usageMeter();
     const env = {
         DB,
         REPOSITORY_ID: "1122477634",
@@ -74,7 +75,7 @@ function service({ fetch: doFetch = fetch } = {}) {
             headers,
             body: body && JSON.stringify(body),
         });
-        const res = await handle(request, env, { fetch: doFetch, now, keys });
+        const res = await handle(request, env, { fetch: doFetch, now, keys, meter });
         return { status: res.status, body: await res.json() };
     };
     const rows = (sql) =>
@@ -113,7 +114,7 @@ describe("GET /v1/health", () => {
     });
     it("answers 500 when the database does not", async () => {
         const { env } = service();
-        env.DB = { prepare: () => ({ first: async () => Promise.reject(new Error("D1 down")) }) };
+        env.DB = { prepare: () => ({ all: async () => Promise.reject(new Error("D1 down")) }) };
         const res = await handle(new Request("https://graphty-results.test/v1/health"), env, { fetch, now: NOW });
         assert.equal(res.status, 500);
     });
@@ -360,13 +361,13 @@ describe("POST /v1/durations", () => {
             step: "nx",
             ms: 61000,
             conclusion: "success",
+            startedAt: NOW,
         };
         const wrong = { rows: [{ ...row, startedAt: "2026-11-13T00:00:00Z" }] };
         assert.equal((await call("POST", "/v1/durations", { token: master("ci.yml"), body: wrong })).status, 400);
-        assert.deepEqual(
-            (await call("POST", "/v1/durations", { token: master("ci.yml"), body: { rows: [row] } })).body,
-            { stored: 1, kind: "full", trend: [], lastSeen: {} },
-        );
+        const stored = (await call("POST", "/v1/durations", { token: master("ci.yml"), body: { rows: [row] } })).body;
+        assert.deepEqual([stored.stored, stored.kind, stored.trend], [1, "full", []]);
+        assert.equal(stored.lastSeen["step:ci.yml:Build:nx"].runId, 4010);
         const site = oidc({
             repository: "graphty-org/graphty-site",
             repository_id: "1429353022",
@@ -380,13 +381,10 @@ describe("POST /v1/durations", () => {
             job: "deploy",
             ms: 9000,
             conclusion: "success",
+            startedAt: NOW,
         };
-        assert.deepEqual((await call("POST", "/v1/durations", { token: site, body: { rows: [deploy] } })).body, {
-            stored: 1,
-            kind: "deploy",
-            trend: [],
-            lastSeen: {},
-        });
+        const deployed = (await call("POST", "/v1/durations", { token: site, body: { rows: [deploy] } })).body;
+        assert.deepEqual([deployed.stored, deployed.kind, deployed.trend], [1, "deploy", []]);
         assert.deepEqual(
             rows("SELECT kind FROM duration ORDER BY kind").map((r) => r.kind),
             ["deploy", "full"],
@@ -628,8 +626,10 @@ describe("GET /v1/plan", () => {
         assert.ok(seen.size > 0);
         for (const sql of seen) {
             const steps = env.DB.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all();
+            // a subquery per asked variant (json_each over the request's own list) is bounded by the request; one
+            // per stored row is what #8208 was
             const correlated = steps.filter((s) => /CORRELATED/.test(s.detail));
-            assert.deepEqual(correlated, [], sql);
+            if (!/json_each/.test(sql)) assert.deepEqual(correlated, [], sql);
         }
     });
 
@@ -642,7 +642,7 @@ describe("GET /v1/plan", () => {
         const counted = (s) => ({
             bind: (...a) => counted(s.bind(...a)),
             ...Object.fromEntries(
-                ["all", "first"].map((m) => [
+                ["all", "first", "run"].map((m) => [
                     m,
                     async () => {
                         most = Math.max(most, ++open);
@@ -700,6 +700,8 @@ describe("GET /v1/plan", () => {
         s.fail("f2", { file: "b.test.ts" });
         s.inv("f3", { outcome: "failed", at: NOW - 8 * DAY });
         s.fail("f3", { file: "too-old.test.ts" });
+        // the first read kept the variant's then empty fileMs for FILE_MS_TTL (its own test below)
+        env.DB.sqlite.exec("DELETE FROM file_ms");
         const v = (await plan(call, { variants: BROWSER, inputs: "k1" })).body.variants[BROWSER];
         assert.equal(v.passedWithInputs, "reuse");
         assert.deepEqual(v.order, ["b.test.ts", "a.test.ts"]);
@@ -709,6 +711,20 @@ describe("GET /v1/plan", () => {
         assert.deepEqual(flat.order, ["b.test.ts", "a.test.ts"]);
         assert.deepEqual(flat.fileMs, { [X]: 106 });
         assert.equal((await plan(call, { variants: BROWSER, inputs: "k1" })).body.order, undefined);
+    });
+
+    it("#9784: answers a variant's fileMs computed within FILE_MS_TTL, and computes it again after", async () => {
+        const { call, env } = service();
+        const s = seed(env);
+        s.inv("a", { at: NOW - DAY });
+        s.file("a", X, 100);
+        const fileMs = async () => (await plan(call, { variants: BROWSER, inputs: "-" })).body.variants[BROWSER].fileMs;
+        assert.deepEqual(await fileMs(), { [X]: 100 });
+        s.inv("b", { at: NOW - DAY + 1 });
+        s.file("b", X, 300);
+        assert.deepEqual(await fileMs(), { [X]: 100 });
+        env.DB.sqlite.exec(`UPDATE file_ms SET at = ${NOW - FILE_MS_TTL}`);
+        assert.deepEqual(await fileMs(), { [X]: 200 });
     });
 
     it("reads per-file durations from the variant's newest invocations only", async () => {
@@ -2019,6 +2035,79 @@ describe("story captures (design/visual-testing/early-capture.md, 4c)", () => {
         assert.equal((await call("GET", `/v1/story-reach?shas=${many}`, { token: LOCAL_TOKEN })).status, 400);
     });
 
+    it("#9974: a read touches only each story's and unit's newest row, however many slices are stored", async () => {
+        // window functions and a self-join over a week of story_capture rows read about 750,000 rows a call, and
+        // some 900 calls a day spent the daily D1 read cap
+        const { call, env } = service();
+        const one = (story, status) => ({ project: "graphty", story, status, hash: status });
+        for (let run = 4001; run <= 4040; run++)
+            await call("POST", "/v1/story-captures", {
+                token: slices({ run_id: String(run) }),
+                body: slice({
+                    captures: [one("a", "changed"), one("b", "unchanged")],
+                    units: [{ project: "graphty", unit: "u" }],
+                }),
+            });
+        assert.equal(env.DB.sqlite.prepare("SELECT count(*) AS n FROM story_capture").get().n, 80);
+        const seen = [];
+        const prepare = env.DB.prepare;
+        env.DB.prepare = (sql) => (seen.push(sql), prepare(sql));
+        const { body } = await call("GET", "/v1/story-captures", { token: LOCAL_TOKEN });
+        assert.deepEqual(
+            body.captures.map((c) => [c.story, c.runId, c.status]),
+            [
+                ["a", 4040, "changed"],
+                ["b", 4040, "unchanged"],
+            ],
+        );
+        assert.equal(body.units.length, 1);
+        const history = seen.filter((sql) => /\b(story_capture|story_unit)\b/.test(sql));
+        assert.deepEqual(history, []);
+    });
+
+    it("#9974: migration 0014 fills the newest rows from the captures already stored", async () => {
+        const { DatabaseSync } = await import("node:sqlite");
+        const { readdirSync } = await import("node:fs");
+        const dir = new URL("../migrations/", import.meta.url);
+        const sqlite = new DatabaseSync(":memory:");
+        const files = readdirSync(dir).sort();
+        const at = files.indexOf("0014_story_newest.sql");
+        for (const f of files.slice(0, at)) sqlite.exec(readFileSync(new URL(f, dir), "utf8"));
+        const add = sqlite.prepare(
+            `INSERT INTO story_capture (project, story, mode, sha, baselines_tree, run_id, attempt, artifact, status, at)
+             VALUES ('p', ?, '', ?, ?, ?, 1, 'x', ?, 0)`,
+        );
+        // the pick-rule test's history: a changed under OLD then under T; b changed, unchanged, changed; c clear now
+        for (const [story, sha, tree, run, status] of [
+            ["a", "o", "OLD", 4001, "changed"],
+            ["a", "a", "T", 4010, "changed"],
+            ["b", "a", "T", 4010, "changed"],
+            ["c", "a", "T", 4010, "changed"],
+            ["a", "b", "T", 4020, "new"],
+            ["b", "b", "T", 4020, "unchanged"],
+            ["c", "b", "T", 4020, "unchanged"],
+            ["a", "c", "T", 4030, "changed"],
+            ["b", "c", "T", 4030, "changed"],
+        ])
+            add.run(story, sha, tree, run, status);
+        sqlite.exec(
+            "INSERT INTO story_unit (project, unit, sha, run_id, attempt, at) VALUES ('p', 'u', 'a', 4010, 1, 0), ('p', 'u', 'b', 4020, 1, 0)",
+        );
+        sqlite.exec(readFileSync(new URL(files[at], dir), "utf8"));
+        assert.deepEqual(
+            sqlite
+                .prepare("SELECT story, sha, first_unapproved AS first FROM story_newest ORDER BY story")
+                .all()
+                .map((r) => ({ ...r })),
+            [
+                { story: "a", sha: "c", first: "a" },
+                { story: "b", sha: "c", first: "c" },
+                { story: "c", sha: "b", first: null },
+            ],
+        );
+        assert.deepEqual({ ...sqlite.prepare("SELECT unit, sha FROM unit_newest").get() }, { unit: "u", sha: "b" });
+    });
+
     it("is read by no file under tools/ but the store and the consumers the design names", async () => {
         const { execFileSync } = await import("node:child_process");
         const root = new URL("../../../", import.meta.url).pathname;
@@ -2116,5 +2205,242 @@ describe("GitHub's key set", () => {
         gh.answer = () => Response.json(jwks);
         assert.equal(await status(call, pr(), NOW + 60_000), 200);
         assert.equal(gh.fetches, 2);
+    });
+});
+
+describe("#9784, #11610: the D1 caps and GET /v1/usage", () => {
+    it("counts each route's requests and rows by UTC day and month, public", async () => {
+        const { call } = service();
+        await call("POST", "/v1/invocations", { token: pr(), body: record() });
+        await call("GET", "/v1/health");
+        // counts reach usage_day once a minute: the next request after it adds them
+        const later = NOW + 61_000;
+        await call("GET", "/v1/health", { now: later });
+        const { status, body } = await call("GET", "/v1/usage?days=2", { now: later });
+        assert.equal(status, 200);
+        assert.deepEqual(body.caps, { rowsRead: null, rowsWritten: null, monthRowsRead: null, monthRowsWritten: null });
+        assert.equal(body.days.length, 1);
+        const [today] = body.days;
+        assert.equal(today.day, "2026-10-24");
+        const posted = today.routes["POST /v1/invocations"];
+        assert.equal(posted.requests, 1);
+        assert.ok(posted.rowsWritten >= 3, JSON.stringify(posted)); // the invocation, its file and its failure
+        assert.equal(today.routes["GET /v1/health"].requests, 2);
+        assert.equal(today.rowsWritten >= posted.rowsWritten, true);
+        assert.deepEqual(body.month, { month: "2026-10", rowsRead: today.rowsRead, rowsWritten: today.rowsWritten });
+    });
+
+    // three records over a cap of 3 rows written: the first is stored, the next is refused
+    const overWriteCap = async (env, call, now = NOW, token = pr()) => {
+        assert.equal((await call("POST", "/v1/invocations", { token, body: record(), now })).status, 200);
+        return call("POST", "/v1/invocations", {
+            token,
+            body: record({ id: "4010.1.graphty-element-browser-3.0.2" }),
+            now,
+        });
+    };
+    const tomorrowToken = (at) =>
+        oidc({ event_name: "pull_request", sha: "merge7", exp: at / 1000 + 300, nbf: at / 1000 - 10 });
+
+    it("past the daily write cap refuses writes until the next UTC day, and reads keep answering", async () => {
+        const { call, env } = service();
+        env.DAILY_ROWS_WRITTEN_CAP = "3";
+        env.DAILY_ROWS_READ_CAP = "1000000";
+        const refused = await overWriteCap(env, call);
+        assert.equal(refused.status, 429);
+        assert.match(refused.body.error, /D1 cap is spent \(rows written today;/);
+        assert.equal(refused.body.caps.rowsWritten, 3);
+        assert.equal(refused.body.caps.monthRowsWritten, null);
+        assert.equal((await call("GET", "/v1/plan", { token: pr() })).status, 200);
+        assert.equal((await call("GET", "/v1/quarantine", { token: pr() })).status, 200);
+        assert.equal((await call("GET", "/v1/health")).status, 200);
+        const usage = await call("GET", "/v1/usage");
+        assert.equal(usage.status, 200);
+        assert.equal(usage.body.caps.rowsWritten, 3);
+        // the next UTC day starts from nothing
+        const tomorrow = Date.UTC(2026, 9, 25, 0, 1);
+        const next = await call("POST", "/v1/invocations", {
+            token: tomorrowToken(tomorrow),
+            body: record({ id: "4010.1.graphty-element-browser-3.0.3" }),
+            now: tomorrow,
+        });
+        assert.equal(next.status, 200);
+    });
+
+    it("past the month's write cap refuses writes until the next UTC month, though each day is under its cap", async () => {
+        const { call, env } = service();
+        env.MONTHLY_ROWS_WRITTEN_CAP = "3";
+        env.DAILY_ROWS_WRITTEN_CAP = "1000000";
+        // what earlier days of the month wrote; last month's rows do not count
+        env.DB.sqlite.exec(`INSERT INTO usage_day VALUES ('2026-10-01', 'POST /v1/invocations', 1, 0, 2),
+            ('2026-09-30', 'POST /v1/invocations', 1, 0, 1000)`);
+        const refused = await overWriteCap(env, call);
+        assert.equal(refused.status, 429);
+        assert.match(refused.body.error, /\(rows written this month;/);
+        assert.equal((await call("GET", "/v1/plan", { token: pr() })).status, 200);
+        // a new day of the same month is still refused; the next month answers
+        const nextDay = Date.UTC(2026, 9, 25, 0, 1);
+        const sameMonth = await call("POST", "/v1/invocations", {
+            token: tomorrowToken(nextDay),
+            body: record({ id: "4010.1.graphty-element-browser-3.0.3" }),
+            now: nextDay,
+        });
+        // the first request of a day flushes the counts it reads; the one after it is refused
+        assert.equal(sameMonth.status, 200);
+        const refusedAgain = await call("POST", "/v1/invocations", {
+            token: tomorrowToken(nextDay),
+            body: record({ id: "4010.1.graphty-element-browser-3.0.4" }),
+            now: nextDay,
+        });
+        assert.equal(refusedAgain.status, 429);
+        assert.match(refusedAgain.body.error, /answers again at 2026-11-01T00:00:00.000Z/);
+        const november = Date.UTC(2026, 10, 1, 0, 1);
+        const next = await call("POST", "/v1/invocations", {
+            token: tomorrowToken(november),
+            body: record({ id: "4010.1.graphty-element-browser-3.0.5" }),
+            now: november,
+        });
+        assert.equal(next.status, 200);
+    });
+
+    it("past a read cap refuses reads and writes, but still /v1/health and /v1/usage", async () => {
+        const { call, env } = service();
+        env.MONTHLY_ROWS_READ_CAP = "1";
+        env.DB.sqlite.exec("INSERT INTO usage_day VALUES ('2026-10-01', 'GET /v1/plan', 1, 5, 0)");
+        // the first request flushes the counts it reads
+        await call("GET", "/v1/health");
+        await call("GET", "/v1/plan", { token: pr() });
+        const refused = await call("GET", "/v1/plan", { token: pr() });
+        assert.equal(refused.status, 429);
+        assert.match(refused.body.error, /\(rows read this month;/);
+        assert.equal((await call("POST", "/v1/invocations", { token: pr(), body: record() })).status, 429);
+        assert.equal((await call("GET", "/v1/health")).status, 200);
+        assert.equal((await call("GET", "/v1/usage")).status, 200);
+    });
+});
+
+// What D1 bills a write (#11610): every row a statement adds, and every index entry it adds with it. node:sqlite
+// counts only the rows, so this counts both, as every table's rows plus every index's entries; usage_day (the
+// counting's own cost) left out.
+function storedRows(sqlite) {
+    let n = 0;
+    for (const { name, tbl_name: table, type, sql } of sqlite
+        .prepare(
+            "SELECT name, tbl_name, type, sql FROM sqlite_master WHERE type IN ('table', 'index') AND sql IS NOT NULL AND tbl_name != 'usage_day'",
+        )
+        .all()) {
+        const where = type === "index" ? (/\bWHERE\b(.*)$/is.exec(sql)?.[1] ?? "1") : "1";
+        n += sqlite.prepare(`SELECT count(*) AS n FROM ${type === "index" ? table : name} WHERE ${where}`).get().n;
+    }
+    return n;
+}
+
+describe("#11610: rows written per call", () => {
+    it("an invocation record writes 3 rows, 2 per file and 2 per failure; the same record again writes none", async () => {
+        const { call, env } = service();
+        const files = Array.from({ length: 29 }, (_, i) => [`p/f${i}.test.ts`, 1, 0, 0, i]);
+        const before = storedRows(env.DB.sqlite);
+        assert.equal((await call("POST", "/v1/invocations", { token: pr(), body: record({ files }) })).status, 200);
+        const once = storedRows(env.DB.sqlite);
+        // the invocation and its two indexes, each file and its file index entry, the failure and its index entry
+        assert.equal(once - before, 3 + 29 * 2 + 2);
+        await call("POST", "/v1/invocations", { token: pr(), body: record({ files }) });
+        assert.equal(storedRows(env.DB.sqlite), once);
+        // a failure the live reporter sent is rewritten only when the record's text differs
+        const meta = [];
+        const batch = env.DB.batch;
+        env.DB.batch = async (statements) => {
+            const results = await batch(statements);
+            meta.push(...results.map((r) => r.meta.rows_written));
+            return results;
+        };
+        await call("POST", "/v1/invocations", { token: pr(), body: record({ files }) });
+        assert.equal(
+            meta.reduce((a, b) => a + b, 0),
+            0,
+        );
+    });
+
+    it("a durations row with a start writes 3 rows; one with no start, or cancelled, writes none", async () => {
+        const { call, env, rows } = service();
+        const row = { runId: 4010, attempt: 1, workflow: "ci.yml", job: "Build", ms: 61000, conclusion: "success" };
+        const before = storedRows(env.DB.sqlite);
+        const body = {
+            rows: [
+                { ...row, step: "a", startedAt: NOW },
+                { ...row, step: "b", startedAt: NOW },
+                // an nx task row: ci-budgets.mjs sends no start for one
+                { ...row, job: "(nx)", task: "graphty:build" },
+                { ...row, step: "c", startedAt: NOW, conclusion: "cancelled" },
+            ],
+        };
+        const answer = await call("POST", "/v1/durations", { token: master("ci.yml"), body });
+        assert.equal(answer.body.stored, 2);
+        // each row, its duration_key entry and its duration_last row, and the run's one duration_run row
+        assert.equal(storedRows(env.DB.sqlite) - before, 2 * 3 + 1);
+        assert.deepEqual(
+            rows("SELECT step FROM duration ORDER BY step").map((r) => r.step),
+            ["a", "b"],
+        );
+    });
+});
+
+// Every statement the tests above prepared, planned on the migrated schema: a full SCAN of a table reads every row
+// of it on every call, and that is what D1 bills (#9784: 56 billion rows read in a month). A table may be scanned
+// only when it stays small, and says why here.
+const SMALL_TABLES = {
+    quarantine: "the entries in force and those that left: a few dozen a month",
+    story_newest: "one row per story and mode, kept on write (#9974)",
+    unit_newest: "one row per slice unit, kept on write (#9974)",
+    story_notify: "one row per notice kind (2)",
+    candidate: "one row at most",
+    duration_backfill: "one row",
+};
+const SQL_WORDS = new Set([
+    "WHERE",
+    "ON",
+    "JOIN",
+    "LEFT",
+    "CROSS",
+    "INNER",
+    "GROUP",
+    "ORDER",
+    "LIMIT",
+    "UNION",
+    "INDEXED",
+]);
+
+describe("#9784: query plans", () => {
+    it("scans no table in full, except the small ones", async () => {
+        const { prepared } = await import("./d1-shim.mjs");
+        const { sqlite } = d1();
+        const tables = new Set(
+            sqlite
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+                .all()
+                .map((r) => r.name),
+        );
+        assert.ok(prepared.size > 50, `${prepared.size} statements`);
+        const found = [];
+        for (const sql of prepared) {
+            // `FROM table alias` and `JOIN table alias`: the plan names a table by its alias
+            const alias = new Map();
+            for (const [, table, name] of sql.matchAll(/\b(?:FROM|JOIN)\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?/gi)) {
+                if (!tables.has(table)) continue;
+                alias.set(table, table);
+                if (name && !SQL_WORDS.has(name.toUpperCase())) alias.set(name, table);
+            }
+            for (const { detail } of sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all()) {
+                const table = alias.get(/^SCAN (\w+)/.exec(detail)?.[1]);
+                // an index walked in order and cut by LIMIT, with nothing filtered out, reads only the rows it answers
+                const limited =
+                    /USING (COVERING )?INDEX/.test(detail) &&
+                    !/WHERE/i.test(sql) &&
+                    /ORDER BY .* LIMIT \d+$/s.test(sql);
+                if (table && !limited && !Object.hasOwn(SMALL_TABLES, table))
+                    found.push(`${table} (${detail}): ${sql.slice(0, 120)}`);
+            }
+        }
+        assert.deepEqual(found, []);
     });
 });

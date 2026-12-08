@@ -8,11 +8,11 @@ import { APP_HIGHLIGHT_COLOR } from "../../constants/highlight";
 import { siteConfig } from "../../siteConfig";
 import { useElementDefined } from "../../useElementDefined";
 import { WORKSPACE_AUTOSAVE_KEY, WORKSPACE_AUTOSAVE_OPTIONS } from "../autosave/autosave";
-import { cosmographOn } from "../features";
 import { LAYOUT_SEED, MAP_LAYOUT } from "../layout/methods";
 import { ACCELERATION, readPreference } from "../settings/preferences";
 import { bindShaderSettings } from "../settings/shaderPreferences";
 import { useWorkspaceState } from "../state/WorkspaceContext";
+import { attachXrMenu } from "../xr/xrMenu";
 import { useLayoutId } from "./useLayoutId";
 import { useSizeBound } from "./useSizeBound";
 
@@ -31,10 +31,17 @@ const LAYOUT_CONFIG = { seed: LAYOUT_SEED } as const;
 const XR_CONFIG = { enabled: true, ui: { enabled: false } } as const;
 
 /**
- * The element's limits under the Cosmograph-inspired rendering experiment (#6389): a million nodes
- * and a million edges may load, and each may draw as an object of its own, on the batched path.
+ * The app draws every graph on graphty-element's batched render path, one draw per look instead of
+ * a mesh per node (issue #3247): on "objects" a 50,000-node graph costs 200-300 ms a frame while its
+ * layout runs (issue #10557). A look no batch draws still gets its own object.
  */
-const COSMOGRAPH_LIMITS = {
+const RENDER_PATH = "batched";
+
+/**
+ * The app's limits on that path (#6389): a million nodes and a million edges may load, and each may
+ * draw as an object of its own.
+ */
+const APP_LIMITS = {
     renderCeiling: 1_000_000,
     edgesDrawn: 1_000_000,
     objectRows: 1_000_000,
@@ -93,6 +100,7 @@ export function ElementHost({
     // scale: otherwise perspective draws a nearer, smaller value larger than a farther, larger one.
     // Read from this host's own element: the workspace still holds the previous project's session,
     // disposed with its element, until this one hands its own up.
+    // on reload: fresh: read: the session this host's element hands up again once it is ready
     const [hosted, setHosted] = useState<GraphSession | null>(null);
     const sizeBound = useSizeBound(hosted);
     // Graph settings: the reader's choices, view preferences that record no step. Same size at
@@ -115,12 +123,19 @@ export function ElementHost({
             labels: { declutter: !allLabelsShown, avoidNodesAndEdges: labelsAvoid },
             node: { sizeSpace },
             rendering: { onDemand: true },
-            layout: { visibleOnly: layoutShownOnly },
+            // The app seeds every layout; a refresh or replace that grows a drawn graph keeps the
+            // nodes the reader was watching and lays out only the new ones (#11626).
+            layout: { visibleOnly: layoutShownOnly, holdDrawnNodes: true },
             // A pick moves the camera; a filter card's Select or an undo does not. The inspector
             // opens beside the canvas and narrows it, before or after the first framing is final;
             // framing again on a resize draws the same picture either way (#5097). Camera > Follow
-            // selection turns the gliding off.
-            camera: { pivotOnSelection: followSelection, pivotOnSelectionCauses: ["user", "api"], refitOnResize: true },
+            // selection turns the gliding off. A camera drag hovers no node it crosses (#10221).
+            camera: {
+                pivotOnSelection: followSelection,
+                pivotOnSelectionCauses: ["user", "api"],
+                refitOnResize: true,
+                hoverWhileDragging: false,
+            },
         }),
         [allLabelsShown, labelsAvoid, sizeSpace, layoutShownOnly, followSelection],
     );
@@ -138,21 +153,6 @@ export function ElementHost({
         return undefined;
     }, [hosted]);
 
-    // A large graph is smoothed only once the view is still: the app reads the element's edge count
-    // and chooses the threshold, the element does the switching. A view setting: it records no step.
-    useEffect(() => {
-        const element = ref.current;
-        if (element === null || hosted === null) {
-            return undefined;
-        }
-
-        const apply = (): void => {
-            element.antialias = hosted.status.counts.edges > atRestAboveEdges ? "at-rest" : true;
-        };
-        apply();
-        return hosted.on("data:changed", apply);
-    }, [hosted, atRestAboveEdges]);
-
     // React 19 writes a prop onto a custom element as a property only when the tag is defined at
     // commit time; before that it writes `String(value)` as an attribute, or drops a `false`, and
     // never tries again (issue #3375). The frame's code can arrive before the element's, so the tag
@@ -165,13 +165,10 @@ export function ElementHost({
         if (defined && element !== null && session?.status.ready === true) {
             // The app keeps one highlight color, a presentation choice (constants/highlight.ts).
             session.styles.setHighlightColor(APP_HIGHLIGHT_COLOR);
-            // The Cosmograph-inspired rendering experiment draws with the batched render path (#3247).
-            if (cosmographOn(session)) {
-                element.renderPath = "batched";
-                element.limits = COSMOGRAPH_LIMITS;
-            }
             // The reader's shader preferences and remembered approvals (Graph settings).
             const unbindShaders = bindShaderSettings(element);
+            // The app's XR layer: Analyze from inside the headset, on the element's in-headset menu.
+            const detachXrMenu = attachXrMenu(element, session);
             setHosted(session);
             onReady(element, session);
             // The element disposes its session when it leaves the page, which React does not always
@@ -182,6 +179,7 @@ export function ElementHost({
             });
             return () => {
                 unbindShaders();
+                detachXrMenu();
                 off();
                 // Already handed down when the element left the page first.
                 if (session.status.ready) {
@@ -214,6 +212,8 @@ export function ElementHost({
     return (
         <graphty-element
             ref={ref}
+            // Usage data never captures a click on the drawing, and a replay shows it blank.
+            className="ph-no-capture"
             aria-label="Graph drawing"
             layout={LAYOUT_ID}
             layoutConfig={LAYOUT_CONFIG}
@@ -229,6 +229,13 @@ export function ElementHost({
             // window leave shown (design/working-graph/design.md).
             workingGraph
             zoomToPointer
+            // On the tag, so the path and its limits are in force before any load, an autosave
+            // restore included; the path before the limits, which only it honors.
+            renderPath={RENDER_PATH}
+            limits={APP_LIMITS}
+            // A large graph is smoothed only once the view is still: the app chooses the threshold,
+            // the element watches the count and switches.
+            atRestAboveEdges={atRestAboveEdges}
             xr={XR_CONFIG}
             {...(autosave ? { autosave: WORKSPACE_AUTOSAVE_KEY, autosaveOptions: WORKSPACE_AUTOSAVE_OPTIONS } : {})}
             // On the tag, so the reader's policy is in force before the element's first GPU probe.

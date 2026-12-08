@@ -18,15 +18,10 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 type Element = HTMLElementTagNameMap["graphty-element"];
 
@@ -55,7 +50,7 @@ async function openScene(): Promise<Scene> {
     }
     const { session } = element;
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.styles.settled();
     await element.waitForSettled();
     await element.waitForStableFrame();
@@ -79,11 +74,11 @@ function idOf(session: GraphSession, name: string): string {
  */
 async function openStyle(name: string): Promise<HTMLElement> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: new RegExp(`^${name}, `) }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${name}, `) }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     const tab = await screen.findByTestId("style-tab");
     await showKind("node");
@@ -108,7 +103,9 @@ function section(id: string): HTMLElement {
  * @returns the gallery.
  */
 async function openGallery(): Promise<HTMLElement> {
-    await userEvent.click(within(section("shaders")).getByRole("button", { name: "Add to node shaders" }));
+    await userEvent.click(
+        page.elementLocator(section("shaders")).getByRole("button", { name: "Add to node shaders", exact: true }),
+    );
     return screen.findByTestId("shader-gallery", {});
 }
 
@@ -118,7 +115,7 @@ async function openGallery(): Promise<HTMLElement> {
  */
 async function addShader(name: string): Promise<void> {
     const gallery = await openGallery();
-    await userEvent.click(await within(gallery).findByRole("button", { name }));
+    await userEvent.click(page.elementLocator(gallery).getByRole("button", { name, exact: true }));
     await waitFor(() => {
         assert.isNull(screen.queryByTestId("shader-gallery"), "the pick closes the gallery");
     });
@@ -266,7 +263,7 @@ describe("shaders on the Selected and Hovered rows", () => {
             );
         });
 
-        await userEvent.hover(screen.getByRole("tree", { name: "Style layers" }));
+        await userEvent.hover(page.getByRole("tree", { name: "Style layers", exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.drawnShaders().nodes.get("orbiting-satellites")?.drawn ?? 0, 0, "gone");
         });
@@ -291,21 +288,28 @@ describe("group outlines, Around the group in the gallery", () => {
             ["Hull", "Soap bubble"],
             "the group outlines, each badged Around the group",
         );
-        await userEvent.click(within(gallery).getByRole("button", { name: "Hull" }));
+        await userEvent.click(page.elementLocator(gallery).getByRole("button", { name: "Hull", exact: true }));
         await waitFor(() => {
             assert.deepEqual(session.styles.get(layer.id)?.set?.["node.shaders"], [{ shader: "metaball-hull" }]);
         });
-        const row = section("shaders").querySelector<HTMLElement>("[data-shader-row]");
+        // The Shaders section redraws after the frame that shows the write: its row is read only then.
+        const settings = await within(section("shaders")).findByRole("button", { name: "Hull settings" });
+        const row = settings.closest<HTMLElement>("[data-shader-row]");
         assert.isNotNull(row);
         // Its place is said in its settings button's tooltip, never as a line in the sidebar (#8739).
         assert.notInclude(row?.textContent, "Around the group");
-        await userEvent.hover(within(row).getByRole("button", { name: "Hull settings" }));
+        const hull = page
+            .elementLocator(section("shaders"))
+            .getByRole("button", { name: "Hull settings", exact: true });
+        await userEvent.hover(hull);
         assert.include((await screen.findByRole("tooltip", {})).textContent, "Around the group");
-        await userEvent.unhover(within(row).getByRole("button", { name: "Hull settings" }));
+        await userEvent.unhover(hull);
 
-        await userEvent.click(within(section("shaders")).getByRole("button", { name: "Group by None" }));
+        await userEvent.click(
+            page.elementLocator(section("shaders")).getByRole("button", { name: "Group by None", exact: true }),
+        );
         const picker = await findValuePicker();
-        await userEvent.click(within(picker).getByRole("option", { name: /^Louvain(,|$)/ }));
+        await userEvent.click(page.elementLocator(picker).getByRole("option", { name: /^Louvain(,|$)/ }));
         await waitFor(() => {
             assert.deepEqual(session.styles.get(layer.id)?.set?.["node.shaders"], [
                 { shader: "metaball-hull", groupBy: path },
@@ -323,7 +327,7 @@ describe("group outlines, Around the group in the gallery", () => {
                 "an outline for each community, by its value",
             );
         });
-        within(section("shaders")).getByRole("button", { name: "Group by Louvain" });
+        await within(section("shaders")).findByRole("button", { name: "Group by Louvain" });
 
         await session.undo();
         await waitFor(() => {

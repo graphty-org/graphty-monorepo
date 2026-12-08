@@ -50,8 +50,11 @@ export const SOURCE_ATTR = Object.freeze({
 
 /** The session events of click-to-expand, and the DOM events `<graphty-element>` mirrors them as. */
 export const SOURCE_EVENT_DOM_NAMES = Object.freeze({
+    /** A click-to-expand started on its seed nodes. */
     "source:expand-start": "graphty-source-expand-start",
+    /** A click-to-expand added what it fetched. */
     "source:expanded": "graphty-source-expanded",
+    /** A click-to-expand failed. */
     "source:expand-failed": "graphty-source-expand-failed",
 } as const);
 
@@ -65,6 +68,17 @@ const SOURCE_FACT_PREFIX = "_source.";
  */
 export function isSourceFactKey(key: string): boolean {
     return key.startsWith(SOURCE_FACT_PREFIX);
+}
+
+/**
+ * Whether a record entry is one of its columns: neither a `_source.` fact nor the `position`
+ * object (`{ x, y, z }`) an importer gives a node the file placed, which is no cell (issue #11458).
+ * @param key - the key
+ * @param value - its value
+ * @returns true for a column
+ */
+export function isColumnEntry(key: string, value: unknown): boolean {
+    return !isSourceFactKey(key) && (typeof value !== "object" || value === null || Array.isArray(value));
 }
 
 /**

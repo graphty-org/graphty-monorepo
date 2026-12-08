@@ -24,13 +24,15 @@
  * proves a value was stored. `instancedBuffers.color == [1,0,0,1]` proves a red node was drawn.
  */
 
-import { type AbstractMesh, DynamicTexture, Matrix, type StandardMaterial, Vector3 } from "@babylonjs/core";
+import { type AbstractMesh, DynamicTexture, Matrix, type TransformNode, Vector3 } from "@babylonjs/core";
 import { configure, expect, waitFor } from "storybook/test";
 
 import { WAIT_GUARD_MS } from "../../tools/test-wait-guard.mjs";
 import type { Edge } from "../src/Edge";
 import type { Graph } from "../src/Graph";
 import type { Graphty } from "../src/graphty-element";
+import type { LabelPlane } from "../src/meshes/LabelPlane";
+import { labelInternals, labelPlanesOf } from "../src/meshes/RichTextLabel";
 import type { GraphSession } from "../src/session";
 import { isVisualCapture, type RealInput, skyboxReady, untilFrames } from "./helpers";
 
@@ -320,12 +322,13 @@ function instanceHex(mesh: AbstractMesh): string | null {
  * @param mesh - The label plane.
  * @returns Opaque pixels, or -1 when there is no texture to read.
  */
-function labelInk(mesh: AbstractMesh | null | undefined): { ink: number; colours: readonly string[] } {
+function labelInk(mesh: TransformNode | LabelPlane | null | undefined): { ink: number; colours: readonly string[] } {
     if (!mesh) {
         return { ink: -1, colours: [] };
     }
 
-    const texture = (mesh.material as StandardMaterial | null)?.diffuseTexture;
+    // A plane the label atlas draws has no material: its texture is the label's own.
+    const texture = labelInternals.textureOf(mesh);
 
     if (!(texture instanceof DynamicTexture)) {
         return { ink: -1, colours: [] };
@@ -597,7 +600,7 @@ export async function drawn(canvasElement: HTMLElement, story: string): Promise<
     });
 
     const scope = await session.scope.resolve("graph");
-    const planes = graph.scene.meshes.filter((mesh) => mesh.name.startsWith("richTextPlane"));
+    const planes = [...(labelPlanesOf(graph.scene) ?? [])];
 
     // READ OFF THE EDGES THEMSELVES, the way a node's label is read off its node. A caption, an
     // edge's own middle label and a node's label are three planes of one class with the same
@@ -832,7 +835,7 @@ export async function assertDrawnColour(
 
     await holds(
         wrong.length === 0,
-        `${scene.story}: ${String(wrong.length)} nodes are drawn in a colour the story did not ask for ` +
+        `${scene.story}: ${String(wrong.length)} nodes are drawn in a color the story did not ask for ` +
             `-- ${listed(wrong)}`,
     );
 }
@@ -1263,7 +1266,7 @@ export async function assertDistinctPicture(scene: Drawn, family: string, extra 
 
     await holds(
         twin === undefined,
-        `${scene.story}: draws exactly the same picture as "${String(twin)}" -- same shapes, sizes, colours, ` +
+        `${scene.story}: draws exactly the same picture as "${String(twin)}" -- same shapes, sizes, colors, ` +
             "opacities and labels on every node. Two stories in one family that promise different pictures and " +
             "draw one have collapsed onto each other, which is the one thing a per-story visual baseline cannot see.",
     );
@@ -1583,6 +1586,37 @@ export async function pixelsOfColour(scene: Drawn, hex: string, tolerance: numbe
 }
 
 /**
+ * The canvas as it is drawn now, four RGBA bytes a pixel, the same on WebGL and on WebGPU.
+ * @param scene - What the story drew.
+ * @returns Its pixels.
+ */
+export async function canvasPixels(scene: Drawn): Promise<Uint8Array> {
+    const { engine } = scene.graph;
+
+    // Wait for every shader to have compiled, then draw ONE frame and read it in the same task, so
+    // the buffer read is the frame just drawn. A fixed warm-up of frames stood here before: forty
+    // full-canvas renders per call, which a play function reading four colors paid 160 times over,
+    // about 19 s on an idle machine and past the 30 s limit on a loaded one (#2413).
+    // The read is taken inside the frame, before it is presented: a WebGPU canvas holds nothing once a
+    // frame has ended (test/helpers/whole-canvas.ts reads the same way).
+    await scene.graph.scene.whenReadyAsync();
+    engine.beginFrame();
+    scene.graph.scene.render();
+    const read = engine.readPixels(0, 0, engine.getRenderWidth(), engine.getRenderHeight());
+    engine.endFrame();
+    const pixels = (await read) as unknown as Uint8Array;
+    // A WebGPU read is in the canvas's own format, BGRA where that is the preferred one: put each pixel
+    // in RGBA order, so a color counts as itself on both engines (#9257).
+    if (engine.isWebGPU && navigator.gpu.getPreferredCanvasFormat() === "bgra8unorm") {
+        for (let offset = 0; offset < pixels.length; offset += 4) {
+            [pixels[offset], pixels[offset + 2]] = [pixels[offset + 2], pixels[offset]];
+        }
+    }
+
+    return pixels;
+}
+
+/**
  * How many pixels of each of several colors are on the canvas, from one render and one read.
  * `pixelsOfColour` for a list: the canvas is warmed and copied once, not once per color.
  * @param scene - What the story drew.
@@ -1595,18 +1629,7 @@ export async function pixelsOfColours(
     hexes: readonly string[],
     tolerance: number = COLOUR_TOLERANCE,
 ): Promise<number[]> {
-    const { engine } = scene.graph;
-
-    // Wait for every shader to have compiled, then draw ONE frame and read it in the same task, so
-    // the buffer read is the frame just drawn. A fixed warm-up of frames stood here before: forty
-    // full-canvas renders per call, which a play function reading four colors paid 160 times over,
-    // about 19 s on an idle machine and past the 30 s limit on a loaded one (#2413).
-    await scene.graph.scene.whenReadyAsync();
-    scene.graph.scene.render();
-
-    const width = engine.getRenderWidth();
-    const height = engine.getRenderHeight();
-    const pixels = (await engine.readPixels(0, 0, width, height)) as unknown as Uint8Array;
+    const pixels = await canvasPixels(scene);
 
     return hexes.map((hex) => {
         const want = [
@@ -1808,7 +1831,7 @@ function luminance(rgb: readonly number[]): number {
 /**
  * Every label on screen draws something that stands out against the canvas behind it.
  *
- * READ OFF THE LABEL'S OWN CANVAS AND THE SCENE'S CLEAR COLOUR. A label whose only color is the
+ * READ OFF THE LABEL'S OWN CANVAS AND THE SCENE'S CLEAR COLOR. A label whose only color is the
  * canvas's own -- white letters with no outline or panel on a light canvas -- has ink, so
  * `assertLabelsDrawn` passes it, and nobody can read it. Some drawn color (the letters, their
  * outline or the panel behind them) must reach `minimumContrast` against the background.
@@ -1866,7 +1889,7 @@ export async function assertLabelInkAtLeast(scene: Drawn, atLeast: number): Prom
 /**
  * The graph is drawn against the background the story asks for.
  *
- * READ FROM THE SCENE'S CLEAR COLOUR, which is what is actually painted behind everything. A
+ * READ FROM THE SCENE'S CLEAR COLOR, which is what is actually painted behind everything. A
  * story that sets a background the element never applied looks exactly like one that set none.
  * @param scene - What the story drew.
  * @param hex - The color, as `#rrggbb`.
@@ -1910,7 +1933,7 @@ export async function assertNodesOnACircle(scene: Drawn, tolerance = 0.05): Prom
 
     await holds(
         mean > 0 && spread / mean <= tolerance,
-        `${scene.story}: a circular layout draws every node the same distance from the centre, and these run ` +
+        `${scene.story}: a circular layout draws every node the same distance from the center, and these run ` +
             `from ${Math.min(...radii).toFixed(3)} to ${Math.max(...radii).toFixed(3)} around a mean of ${mean.toFixed(
                 3,
             )}`,
@@ -2116,7 +2139,7 @@ export async function assertCommunitiesLumped(scene: Drawn, run: string, atMost:
     await holds(
         groups.size > 2 && ratio <= atMost,
         `${scene.story}: the ${String(groups.size)} communities of "${run}" should sit in lumps, and a node averages ` +
-            `${ratio.toFixed(3)} of the arrangement's radius from its community's centre (at most ` +
+            `${ratio.toFixed(3)} of the arrangement's radius from its community's center (at most ` +
             `${String(atMost)} expected)`,
     );
 }

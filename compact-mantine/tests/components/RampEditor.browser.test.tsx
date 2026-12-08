@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
 import { compactTheme, RampEditor, type RampEditorBin, type RampEditorHandle } from "../../src";
+import { contrast, over, rgba } from "../harness/contrast";
 import { renderThemed, resetHarness } from "../harness/measure";
 
 afterEach(async () => {
@@ -253,48 +254,6 @@ function resolved(color: string): string {
     return out;
 }
 
-/**
- * The channels of a computed rgb() or rgba() color.
- * @param color - the computed color
- * @returns red, green, blue (0-255) and alpha (0-1)
- */
-function rgba(color: string): [number, number, number, number] {
-    const [r, g, b, a = 1] = (/rgba?\(([^)]*)\)/.exec(color)?.[1] ?? "").split(/[\s,/]+/).map(Number);
-    return [r, g, b, a];
-}
-
-/**
- * A translucent color laid over an opaque one.
- * @param top - the translucent color
- * @param ground - the opaque color under it
- * @returns the result, opaque
- */
-function over(
-    top: [number, number, number, number],
-    ground: [number, number, number, number],
-): [number, number, number, number] {
-    const a = top[3];
-    return [0, 1, 2].map((i) => top[i] * a + ground[i] * (1 - a)).concat(1) as [number, number, number, number];
-}
-
-/**
- * The WCAG contrast ratio of two opaque colors.
- * @param x - one color
- * @param y - the other
- * @returns the ratio, 1 to 21
- */
-function contrast(x: [number, number, number, number], y: [number, number, number, number]): number {
-    const lum = (c: [number, number, number, number]): number => {
-        const [r, g, b] = c.slice(0, 3).map((v) => {
-            const s = v / 255;
-            return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p);
-    return (hi + 0.05) / (lo + 0.05);
-}
-
 describe("RampEditor for a screen reader", () => {
     it("reads no row of the bins' table before its first control, and the table after them", async () => {
         // Twenty bins, as a size ramp over degree has: their table once stood before every handle.
@@ -467,5 +426,30 @@ describe("RampEditor: clamp, midpoint, no-value and palette controls", () => {
         expect(screen.getByRole("combobox", { name: "Palette" })).toHaveAttribute("placeholder", "Not set");
         await userEvent.click(screen.getByRole("button", { name: "Reverse palette" }));
         expect(onReverseChange).toHaveBeenCalledWith(false);
+    });
+});
+
+describe("RampEditor's size wedge", () => {
+    it("draws no wedge without sizes, and one growing from the first size to the second with them", () => {
+        const { rerender } = render(
+            <MantineProvider theme={compactTheme}>
+                <RampEditor label="Node size by degree" bins={BINS} domain={[20, 80]} describe={describeHandle} />
+            </MantineProvider>,
+        );
+        expect(screen.queryByTestId("ramp-editor-wedge")).toBeNull();
+        rerender(
+            <MantineProvider theme={compactTheme}>
+                <RampEditor
+                    label="Node size by degree"
+                    bins={BINS}
+                    domain={[20, 80]}
+                    describe={describeHandle}
+                    sizes={[2, 8]}
+                />
+            </MantineProvider>,
+        );
+        const points = screen.getByTestId("ramp-editor-wedge").querySelector("polygon")?.getAttribute("points");
+        // Level at size 2 (y 9 of 12) to the start at 20%, straight to size 8 (y 0) at 80%, level after.
+        expect(points).toBe("0,12 0,9 20,9 80,0 100,0 100,12");
     });
 });

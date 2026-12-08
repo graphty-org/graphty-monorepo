@@ -9,7 +9,7 @@ import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeEach, describe, it } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
 import { onTouchScreen, pinchOver, swipeAcross, tap } from "../../../test/real-pointer";
 import { act, render, screen, waitFor, within } from "../../../test/test-utils";
@@ -47,11 +47,20 @@ async function mount(): Promise<GraphSession> {
 }
 
 /**
- * Opens the dock on a time field and sets a window in the middle of the data.
+ * Opens the dock on a time field and sets a window in the middle of the data. The side panels stay
+ * open beside the dock until the reader hides them, so by default this taps Hide panels first, as a
+ * reader does on a phone to give the drawing and the dock the screen.
+ * @param hidePanels - whether to tap Hide panels.
  * @returns the session and the dock.
  */
-async function openDock(): Promise<{ session: GraphSession; dock: HTMLElement }> {
+async function openDock(hidePanels = true): Promise<{ session: GraphSession; dock: HTMLElement }> {
     const session = await mount();
+    if (hidePanels) {
+        await tap(screen.getByRole("button", { name: "Hide panels" }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        });
+    }
     await session.time.setField({ edges: { start: "sent" } });
     await session.time.ready;
     const dock = await screen.findByRole("region", { name: "Timeline" });
@@ -100,7 +109,10 @@ function windowStart(session: GraphSession): number {
  */
 function smallTargets(surface: HTMLElement): string[] {
     const targets = surface.querySelectorAll<HTMLElement>("button, input:not([type=hidden]), [role=slider]");
-    return [...targets].flatMap((target) => {
+    return [...targets].flatMap((input) => {
+        // A grouped button's radio is hidden under its label, which is what a finger presses.
+        const target =
+            input instanceof HTMLInputElement && input.type === "radio" ? (input.labels?.[0] ?? input) : input;
         const box = target.getBoundingClientRect();
         const after = getComputedStyle(target, "::after");
         const thumb = after.content !== "none" && target.getAttribute("role") === "slider";
@@ -141,32 +153,36 @@ describe("the timeline dock on a phone", () => {
         assert.isAbove(Math.max(...expected), 0);
     });
 
-    it("moves the side panels aside for the canvas until the timeline closes", async () => {
-        const { dock } = await openDock();
+    it("keeps the side panels open beside the dock, which keeps a phone's width", async () => {
+        const { dock } = await openDock(false);
         assert.isAbove(dock.getBoundingClientRect().width, 300);
         assert.isAbove(screen.getByTestId("canvas").getBoundingClientRect().width, 300);
-        assert.isNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Inspector" }));
 
         await tap(screen.getByRole("button", { name: "Timeline" }));
 
         await waitFor(() => {
             assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
-            assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
         });
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
     });
 
-    it.each(["Notes", "Graph"])("closes the timeline for the panel a tap on %s in the rail asks for", async (name) => {
-        await openDock();
+    it.each(["Notes", "Graph"])(
+        "opens the panel a tap on %s in the rail asks for and leaves the timeline open",
+        async (name) => {
+            await openDock();
 
-        await tap(screen.getByRole("button", { name }));
+            await tap(screen.getByRole("button", { name }));
 
-        await waitFor(() => {
-            assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
-            assert.isAbove(screen.getByRole("complementary", { name: "Left panel" }).clientWidth, 0);
-        });
-    });
+            await waitFor(() => {
+                assert.isAbove(screen.getByRole("complementary", { name: "Left panel" }).clientWidth, 0);
+            });
+            assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
+        },
+    );
 
-    it("closes the timeline for the Filters list Quick actions asks for", async () => {
+    it("opens the Filters list Quick actions asks for and leaves the timeline open", async () => {
         await openDock();
 
         await tap(screen.getByRole("button", { name: "Quick actions" }));
@@ -174,22 +190,22 @@ describe("the timeline dock on a phone", () => {
         await tap(await screen.findByRole("option", { name: /^Filters/ }));
 
         await waitFor(() => {
-            assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
             assert.isAbove(screen.getByRole("complementary", { name: "Left panel" }).clientWidth, 0);
         });
+        assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
     });
 
-    it("closes the timeline for the draft Add note opens", async () => {
+    it("opens the draft Add note asks for and leaves the timeline open", async () => {
         await openDock();
 
         await userEvent.keyboard("n");
 
         const panel = await screen.findByRole("complementary", { name: "Left panel" });
         assert.isNotNull(await within(panel).findByRole("textbox", { name: "Note" }));
-        assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
+        assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
     });
 
-    it("closes the timeline for the box Find puts focus in", async () => {
+    it("puts focus in the Find box with the timeline open", async () => {
         await openDock();
 
         await userEvent.keyboard("/");
@@ -205,7 +221,7 @@ describe("the timeline dock on a phone", () => {
         const { dock } = await openDock();
         await onTouchScreen(async () => {
             assert.deepEqual(smallTargets(dock), []);
-            await userEvent.click(within(dock).getByTestId("time-readout"));
+            await userEvent.click(page.elementLocator(dock).getByTestId("time-readout"));
             const sheet = await screen.findByRole("dialog", { name: "Time window" });
             await within(sheet).findByRole("slider", { name: "Window" });
             // Measured once the sheet has slid up: mid-slide its boxes read a fraction off.
@@ -234,7 +250,8 @@ describe("the timeline dock on a phone", () => {
         await waitFor(() => {
             assert.isTrue(session.time.playing);
         });
-        await tap(within(dock).getByRole("button", { name: "Pause" }));
+        // The row redraws after the frame that shows the play (`afterFrame`): tap Pause once it shows.
+        await tap(await within(dock).findByRole("button", { name: "Pause" }));
         await waitFor(() => {
             assert.isFalse(session.time.playing);
         });
@@ -326,7 +343,7 @@ describe("the timeline dock on a phone", () => {
         });
 
         await onTouchScreen(async () => {
-            await userEvent.click(within(dock).getByTestId("time-readout"));
+            await userEvent.click(page.elementLocator(dock).getByTestId("time-readout"));
             const sheet = await screen.findByRole("dialog", { name: "Time window" });
             await waitFor(() => {
                 assert.equal(sheet.getBoundingClientRect().bottom, window.innerHeight);
@@ -389,15 +406,18 @@ describe("the timeline dock on a phone", () => {
 
     it("sets the window from the sheet's fields, and closes", async () => {
         const { session, dock } = await openDock();
-        const sheet = within(await openSheet(dock));
-        const first = await sheet.findByRole("textbox", { name: "From" });
-        const last = sheet.getByRole("textbox", { name: "To" });
+        const sheetElement = await openSheet(dock);
+        await within(sheetElement).findByRole("textbox", { name: "From" });
+        const lastScope = await openSheet(dock);
+        const last = (): Locator => page.elementLocator(lastScope).getByRole("textbox", { name: "To", exact: true });
         const from = session.time.parse("2025-03-01", { timeZone: session.time.timeZone });
 
-        await userEvent.clear(first);
-        await userEvent.type(first, "2025-03-01");
-        await userEvent.clear(last);
-        await userEvent.type(last, "2025-03-10{Enter}");
+        const first = (): Locator =>
+            page.elementLocator(sheetElement).getByRole("textbox", { name: "From", exact: true });
+        await userEvent.clear(first());
+        await userEvent.type(first(), "2025-03-01");
+        await userEvent.clear(last());
+        await userEvent.type(last(), "2025-03-10{Enter}");
 
         await waitFor(() => {
             assert.equal(windowStart(session), from);
@@ -409,10 +429,11 @@ describe("the timeline dock on a phone", () => {
         const { session, dock } = await openDock();
         const before = session.time.current;
         const sheet = within(await openSheet(dock));
-        const last = await sheet.findByRole("textbox", { name: "To" });
+        const lastScope = await openSheet(dock);
+        const last = (): Locator => page.elementLocator(lastScope).getByRole("textbox", { name: "To", exact: true });
 
-        await userEvent.clear(last);
-        await userEvent.type(last, "not a date");
+        await userEvent.clear(last());
+        await userEvent.type(last(), "not a date");
         await tap(sheet.getByRole("button", { name: "Set" }));
 
         const words = await sheet.findByText("Not a range of dates");
@@ -420,7 +441,7 @@ describe("the timeline dock on a phone", () => {
         assert.strictEqual(document.elementFromPoint(x + width / 2, y + height / 2), words);
         assert.deepEqual(session.time.current, before);
 
-        await userEvent.type(last, "!");
+        await userEvent.type(last(), "!");
 
         await waitFor(() => {
             assert.isNull(sheet.queryByText("Not a range of dates"));

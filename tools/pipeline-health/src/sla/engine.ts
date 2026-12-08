@@ -6,7 +6,6 @@
 // 5-minute step of the last 24 h come from one path. Slow members and costs read daily buckets.
 
 import { groupTimes } from "../model/groups.js";
-import { quantile } from "../model/histogram.js";
 import { type Agg, type Bucket, DAY, floorTo, HOUR, type SourceItem, sourceKey, STEP_MS } from "../model/items.js";
 import { quotaUsed } from "../model/raw.js";
 import { aggQuantile, emptyAgg, loadSeries, mergeAgg, mergeBucket } from "../model/rollup.js";
@@ -119,6 +118,7 @@ interface Ctx {
     daily: Map<string, Series>;
     metas: Map<string, SourceItem>;
     quota: number;
+    reads: number;
     sources: Map<string, SourceStatus>;
 }
 
@@ -230,7 +230,7 @@ export function measureValue(m: Measure, b: Bucket, spanMs: number): number | un
             return b.n > 0 ? (b.sum / b.n) * scale : undefined;
         case "median":
         case "p90": {
-            const q = b.hist && quantile(b.hist, m.type === "median" ? 0.5 : 0.9);
+            const q = aggQuantile(b, m.type === "median" ? 0.5 : 0.9);
             return q === undefined ? undefined : q * scale;
         }
         case "sum":
@@ -462,6 +462,8 @@ function engineValue(ctx: Ctx, name: Extract<Measure, { type: "engine" }>["name"
         }
         case "write_budget":
             return { value: ctx.quota / ctx.cfg.dailyRowLimit };
+        case "read_budget":
+            return { value: ctx.reads / ctx.cfg.dailyReadLimit };
         default:
             return {};
     }
@@ -1142,6 +1144,7 @@ async function load(store: Store, nowMs: number, cfg: SlaConfig): Promise<Ctx> {
         daily: new Map(),
         metas: new Map(),
         quota: 0,
+        reads: 0,
         sources: new Map(),
     };
     // The oldest step's 6 h window starts 24 h + 6 h back.
@@ -1158,7 +1161,9 @@ async function load(store: Store, nowMs: number, cfg: SlaConfig): Promise<Ctx> {
             ctx.metas.set(id, meta);
         }
     }
-    ctx.quota = await quotaUsed(store, nowMs);
+    const used = await quotaUsed(store, nowMs);
+    ctx.quota = used.rows;
+    ctx.reads = used.reads;
     for (const id of Object.keys(cfg.sources)) {
         ctx.sources.set(id, sourceStatus(ctx, id));
     }

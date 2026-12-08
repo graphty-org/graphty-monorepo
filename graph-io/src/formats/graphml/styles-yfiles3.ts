@@ -19,7 +19,7 @@ import { STYLE_ISSUE } from "../../styles/codes.js";
 import { valueColumns } from "../../styles/columns.js";
 import type { StyleNotes } from "../../styles/notes.js";
 import { plainCell } from "../../styles/plan/resolve.js";
-import type { StyleDialect, StyleTarget, StyleWorkBudget } from "../../styles/types.js";
+import type { GraphStyle, StyleDialect, StyleTarget, StyleWorkBudget } from "../../styles/types.js";
 import { META_KEY } from "./constants.js";
 import {
     BPMN_ARTIFACTS,
@@ -1134,8 +1134,9 @@ function putUntabbedPanel(size: Size, radius: number | null, put: PutValue): voi
  * Writes the picture of a GroupNodeStyle's icon on its tab (`groupIconPicture`): `groupIcon` (none unset) on an open
  * group, `folderIcon` (a plus unset) on a collapsed one, over a white round square (`iconBackgroundShape`,
  * `iconBackgroundFill`) in #AAAAAA (`iconForegroundFill`), 14 across (`iconSize`), as yEd Live 8.5.16 draws
- * `yed-live-graphml-specimen-groups-p2` to `-p4`.
- * ponytail: a tab on the top only, the one place the sheets draw an icon; another side's icon is not drawn.
+ * `yed-live-graphml-specimen-groups-p2` to `-p4`, and on a tab at the top's either end (`TOP_TRAILING` in
+ * `graphml-yfiles-html-ss13-tree`) where the top's own tab draws it.
+ * ponytail: a tab on the top only, the one place the drawings show an icon; another side's icon is not drawn.
  * @param refs - the references
  * @param style - the style
  * @param size - the group's size
@@ -1155,7 +1156,7 @@ function putGroupIcon(
 ): void {
     const { attr, color } = styleReader(refs, style, at);
     const sign = collapsed ? (attr("folderIcon") ?? "PLUS") : (attr("groupIcon") ?? "NONE");
-    if (position !== "TOP") {
+    if (!position.startsWith("TOP")) {
         return;
     }
     const number = (name: string, unset: number): number => canonNumber(attr(name) ?? unset, at("image")) ?? unset;
@@ -1166,6 +1167,7 @@ function putGroupIcon(
         position: attr("iconPosition") ?? "TRAILING",
         size: number("iconSize", 14),
         offset: number("iconOffset", 0),
+        inset: number("tabInset", 4),
         foregroundFill: color("iconForegroundFill") ?? "#aaaaaa",
         backgroundFill: color("iconBackgroundFill") ?? "#ffffff",
     });
@@ -1806,6 +1808,9 @@ function readEdgeGeometry(
         points = (flattenCubic(controls) ?? controls).slice(1, -1);
         put("curved", false);
     }
+    if (loop && points.length === 0 && st?.tag === "PolylineEdgeStyle") {
+        points = cornerLoop(s);
+    }
     const arc = !loop && st?.tag === "ArcEdgeStyle" ? arcEdgeControl(st.e, line) : null;
     if (arc !== null) {
         points = [arc];
@@ -1820,6 +1825,27 @@ function readEdgeGeometry(
     if (bends !== null && st?.tag === "PolylineEdgeStyle" && Number(smoothing) > 0) {
         put("curved", true);
     }
+}
+
+/** How far out past its node's sides yFiles runs a self-loop it was given no bends for (`cornerLoop`). */
+const CORNER_LOOP_REACH = 20;
+
+/**
+ * The bends yFiles draws a self-loop with when the file gives it none: up from the top side's middle, round the node's
+ * top left corner `CORNER_LOOP_REACH` out, and in to the left side's middle (graphml-yfiles-html-ss13-tree
+ * n0::n150's loop, as yEd Live 8.5 draws it; graphty-element drew its own teardrop on the right).
+ * ponytail: the ends are at the sides' middles, as for ports at the center; a loop between other ports keeps them.
+ * @param box - the node's center x, y, width and height
+ * @returns the three bends
+ */
+function cornerLoop(box: Float64Array): BendPoint[] {
+    const [x, y, w, h] = box;
+    const [left, top] = [x - w / 2 - CORNER_LOOP_REACH, y - h / 2 - CORNER_LOOP_REACH];
+    return [
+        [x, top],
+        [left, top],
+        [left, y],
+    ];
 }
 
 /** yFiles' label positions (2.6 compass names and yFiles 3 side names, lowercase without `_`) as neutral sides. */
@@ -2154,6 +2180,8 @@ interface EdgeLabelPlace {
     angle: number | null;
     /** Whether, with no angle, it turns with its segment. */
     follow: boolean;
+    /** Whether a turn that would draw its words upside down is turned half round: its style's `autoFlip`. */
+    upright: boolean;
 }
 
 /**
@@ -2172,6 +2200,7 @@ const DEFAULT_EDGE_LABEL_PLACE: EdgeLabelPlace = {
     level: true,
     angle: null,
     follow: true,
+    upright: true,
 };
 
 /** The distance a NinePositionsEdgeLabelModel with none stated keeps: yFiles' default, on no sample here. */
@@ -2332,17 +2361,16 @@ function labelSizeOf(refs: References, ls: StyleObject): unknown {
 }
 
 /**
- * The turn a place draws its label at: its angle, or its segment's, kept upright.
+ * The turn a place draws its label at: its angle, or its segment's, turned half round where it would draw the words
+ * upside down, as a yFiles label style does unless its `autoFlip` is false (yfiles-html-ss13-tree's FreeEdgeLabelModel
+ * label at Angle 2.19, 125.7 degrees, is drawn at -54.3 in yEd Live 8.5.16).
  * @param place - the place
  * @param dir - the way the line runs there
  * @returns the turn, in radians
  */
 function edgeLabelTurn(place: EdgeLabelPlace, dir: BendPoint): number {
-    if (place.angle !== null || !place.follow) {
-        return place.angle ?? 0;
-    }
-    const turn = Math.atan2(dir[1], dir[0]);
-    return Math.abs(turn) > Math.PI / 2 ? turn - Math.sign(turn) * Math.PI : turn;
+    const turn = place.angle ?? (place.follow ? Math.atan2(dir[1], dir[0]) : 0);
+    return place.upright && Math.cos(turn) < 0 ? turn - Math.sign(turn) * Math.PI : turn;
 }
 
 /**
@@ -2381,7 +2409,10 @@ function edgeLabelSpot(
  * @param put - receives the values
  */
 function readEdgeLabelPlace(refs: References, label: unknown, words: string, path: EdgePath, put: PutValue): void {
-    const place = edgeLabelPlaceOf(refs, label);
+    const style = refs.deref(treeAttr(label, "Style") ?? treeChild(label, "Label.Style"));
+    const upright =
+        style === null || style === NULL || typeof style !== "object" || prop(style, "autoFlip") !== "false";
+    const place = { ...edgeLabelPlaceOf(refs, label), upright };
     const fontSize = labelFontSize(refs, label);
     const lines = words.split("\n");
     const width = Math.max(...lines.map((l) => l.length)) * YED_LABEL_CHARACTER * fontSize;
@@ -2397,7 +2428,71 @@ function readEdgeLabelPlace(refs: References, label: unknown, words: string, pat
 }
 
 /**
- * Reads an element's labels: the first one with text; further ones are noted for the element.
+ * How far in from its node's side yEd Live 8.5.16 draws an interior model's label box, and the height of each of its
+ * lines over its font size (yed-live-graphml-specimen-labels two-labels: 10px "Top" and "Bottom" in boxes 12 tall, 2 in
+ * from the node's top and bottom).
+ */
+const YFILES_INTERIOR_INSET = 2;
+const YFILES_LABEL_BOX_LINE = 1.2;
+
+/**
+ * Reads a node's second label as its external label (`xlabel`) when it is drawn as the first one is (the same style,
+ * not markup) and an interior model puts it against a side: centered in the box yEd Live draws there.
+ * @param refs - the references
+ * @param first - the node's first label
+ * @param second - its second label and words
+ * @param second.l - the `y:Label` element
+ * @param second.raw - its words
+ * @param size - the node's size
+ * @param put - receives the values
+ * @param at - the sites
+ * @returns whether it is drawn as the external label
+ */
+function readSecondLabel(
+    refs: References,
+    first: unknown,
+    second: { l: unknown; raw: string },
+    size: Size,
+    put: PutValue,
+    at: SiteOf,
+): boolean {
+    const styleOf = (l: unknown): Resolved => refs.deref(treeAttr(l, "Style") ?? treeChild(l, "Label.Style"));
+    const ls = styleOf(second.l);
+    const position = labelPositionOf(refs, second.l);
+    const parameter = layoutParameter(refs, second.l);
+    if (
+        ls === null ||
+        ls === NULL ||
+        typeof ls !== "object" ||
+        ls.tag !== "LabelStyle" ||
+        JSON.stringify(ls) !== JSON.stringify(styleOf(first)) ||
+        parameter === null ||
+        parameter.tag.includes("Stretch") ||
+        !position.startsWith("inside-")
+    ) {
+        return false;
+    }
+    const fontSize = labelFontSize(refs, second.l);
+    const lines = second.raw.split("\n");
+    const half = [
+        (Math.max(...lines.map((l) => l.length)) * YED_LABEL_CHARACTER * fontSize) / 2,
+        (lines.length * YFILES_LABEL_BOX_LINE * fontSize) / 2,
+    ];
+    const toward = (low: string, high: string): number =>
+        Number(position.includes(high)) - Number(position.includes(low));
+    const gap = YFILES_INTERIOR_INSET + modelGap(refs, parameter);
+    // both are written: with neither set, an external label sits outside the node's top left corner
+    const middle = (side: number, extent: number, i: number): number =>
+        side === 0 ? 0 : Math.round(1000 * side * (extent / 2 - gap - half[i])) / 1000;
+    put("xlabel", canonText(second.raw, at("xlabel")));
+    put("xlabelOffsetX", middle(toward("left", "right"), size.width, 0));
+    put("xlabelOffsetY", middle(toward("top", "bottom"), size.height, 1));
+    return true;
+}
+
+/**
+ * Reads an element's labels: the first one with text, a node's second as its external label where it is drawn as
+ * one; further ones are noted for the element.
  * @param refs - the references
  * @param data - the `<data>` content of the NodeLabels or EdgeLabels key
  * @param put - receives the values
@@ -2420,7 +2515,8 @@ function readLabels(
     if (worded.length === 0) {
         return;
     }
-    if (worded.length > 1) {
+    const second = size !== null && worded.length > 1 && readSecondLabel(refs, worded[0].l, worded[1], size, put, at);
+    if (worded.length > (second ? 2 : 1)) {
         noteAt(at("label"), STYLE_ISSUE.EXTRA_LABELS, `${String(worded.length)} labels`);
     }
     const label = worded[0].l;
@@ -2701,6 +2797,9 @@ function readLabelFont(f: ReturnType<References["deref"]>, put: PutValue, at: Si
     if (/^(italic|oblique)$/i.test(treeAttr(f.e, "fontStyle") ?? "")) {
         put("labelItalic", true);
     }
+    if (/\bUNDERLINE\b/i.test(treeAttr(f.e, "textDecoration") ?? "")) {
+        put("labelUnderline", true);
+    }
 }
 
 /** A label style's `horizontalTextAlignment`, as the neutral text alignment. */
@@ -2741,6 +2840,13 @@ const YFILES_LINE_HEIGHT = 1.5;
 /** The corner radius yEd Live 8.5.16 draws a `ROUND_RECTANGLE` label box with: rx="5" at 10 and at 12 px. */
 const LABEL_BOX_CORNER = 5;
 
+/** The label box shapes yEd Live 8.5.16 draws past the words' ends, as the panel shapes that draw them. */
+const LABEL_BOX_SHAPES = new Map([
+    ["PILL", "pill"],
+    ["SQUIRCLE", "pill"],
+    ["HEXAGON", "hexagon"],
+]);
+
 /**
  * Reads how a label style lays its words out: their alignment, its box's rounded corners and its wrapping.
  * @param ls - the label style
@@ -2749,8 +2855,15 @@ const LABEL_BOX_CORNER = 5;
  */
 function readLabelLayout(ls: StyleObject, size: number, put: PutValue): void {
     put("labelTextAlign", TEXT_ALIGNS.get(treeAttr(ls.e, "horizontalTextAlignment") ?? "") ?? null);
-    if (treeAttr(ls.e, "shape") === "ROUND_RECTANGLE") {
+    const shape = treeAttr(ls.e, "shape");
+    if (shape === "ROUND_RECTANGLE") {
         put("labelCornerRadius", LABEL_BOX_CORNER);
+    }
+    // yEd Live 8.5.16 draws a PILL, a SQUIRCLE and a HEXAGON label box as wide as the words plus its height, its ends
+    // half circles (a SQUIRCLE's nearly so) or points (yed-live-graphml-specimen-labels)
+    const ended = LABEL_BOX_SHAPES.get(shape ?? "");
+    if (ended !== undefined) {
+        put("labelBackgroundShape", ended);
     }
     const wrap = WRAPPINGS.get(treeAttr(ls.e, "wrapping") ?? "");
     const [width, height] = (treeAttr(ls.e, "maximumSize") ?? "").split(",").map(Number);
@@ -3031,6 +3144,28 @@ function readNodeGeometry(geometry: unknown, i: number, boxes: Float64Array, put
     return { width, height };
 }
 
+/** The canvas yEd Live 8.5.16 draws a graph saved under its dark theme on (graphml-yfiles-html-ss13-tree). */
+const YED_LIVE_DARK_CANVAS = "#0f0d13";
+
+/**
+ * The graph's background: yEd Live keeps the theme a graph was saved under in the graph's UserTags
+ * (`{"theme":{"name":"dark"}}`) and draws a dark one on its dark canvas. A light theme, or none, keeps the white canvas
+ * of yEd Live's defaults, so it sets nothing.
+ * @param snapshot - the graph
+ * @returns the graph's values
+ */
+function themeBackground(snapshot: GraphSnapshot): GraphStyle {
+    const tags = [...snapshot.graph].find((col) => col.meta.origin?.type?.endsWith("/UserTags") === true)?.meta.name;
+    const json = tags === undefined ? null : treeText(treeChild(plainCell(snapshot.graph.value(tags, 0)), "Json"));
+    let theme: unknown = null;
+    try {
+        theme = json === null ? null : (JSON.parse(json) as { theme?: { name?: unknown } } | null)?.theme?.name;
+    } catch {
+        // tags that are not JSON name no theme
+    }
+    return theme === "dark" ? { background: YED_LIVE_DARK_CANVAS } : {};
+}
+
 /**
  * The yFiles 3 styles of a graph.
  * @param snapshot - the graph
@@ -3065,5 +3200,5 @@ export function readYfiles3Styles(snapshot: GraphSnapshot, notes: StyleNotes, bu
             sample: `references deeper than ${String(MAX_REFERENCE_DEPTH)} or circular (${String(refs.cycles)})`,
         });
     }
-    return { node, edge };
+    return { node, edge, graph: themeBackground(snapshot) };
 }

@@ -12,15 +12,10 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { render, screen, waitFor } from "../../../test/test-utils";
 import { historyTip } from "../../frame/historyWords";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Les Miserables in the workspace with its starting rows.
@@ -39,7 +34,7 @@ async function openScene(): Promise<{ session: GraphSession; idOf: (name: string
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const idOf = (name: string): string => String(session.data.nodes().find((n) => n.name === name)?.id);
     return { session, idOf };
 }
@@ -50,7 +45,7 @@ async function openScene(): Promise<{ session: GraphSession; idOf: (name: string
  */
 async function clickRow(name: string): Promise<void> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: new RegExp(`^${name}, `) }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${name}, `) }));
 }
 
 describe("the layer panel's words", () => {
@@ -64,8 +59,8 @@ describe("the layer panel's words", () => {
         });
         await session.styles.settled();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Sized, / }));
-        const fill = await screen.findByRole("button", { name: "Add to node fill" });
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Sized, / }));
+        const fill = page.getByRole("button", { name: "Add to node fill", exact: true });
         await userEvent.hover(fill);
         // The theme opens a tooltip after 1000 ms, the whole of findByRole's default wait.
         const tip = await screen.findByRole("tooltip", {});
@@ -82,7 +77,7 @@ describe("the layer panel's words", () => {
         });
         await session.styles.settled();
         await clickRow("Boxes");
-        const shape = await screen.findByRole("combobox", { name: /^Node shape, / });
+        const shape = await screen.findByRole("button", { name: /^Node shape(,|$)/ });
         assert.notInclude(shape.getAttribute("aria-label") ?? "", "default", "a set value is not the default");
         // At rest the layer's selection is one Style Nodes... line that opens it (issue #6810).
         assert.isNotNull(await screen.findByRole("button", { name: "Style Nodes..." }));

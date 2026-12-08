@@ -15,11 +15,11 @@ import {
     formatRows,
     framesWords,
     presetChoices,
-    presetOf,
     previewOf,
     refusalWords,
     slug,
     tourAnimationOptions,
+    waitingWords,
     writerOptions,
 } from "../choices";
 
@@ -77,13 +77,14 @@ describe("the Export dialog's choices", () => {
         assert.equal(pulled, 6, "stops at the chunk that ends the sixth line");
     });
 
-    it("names the preset the choices match, and none after an edit", () => {
-        assert.equal(presetOf(DEFAULT_CAMERA_IMAGE)?.id, "web-share");
-        assert.equal(presetOf({ ...DEFAULT_CAMERA_IMAGE, size: "4x" })?.id, "print");
-        assert.isUndefined(presetOf({ ...DEFAULT_CAMERA_IMAGE, format: "webp" }));
+    it("keeps the picked preset when the background changes", () => {
+        assert.equal(DEFAULT_CAMERA_IMAGE.preset, "web-share");
         for (const preset of SCREENSHOT_PRESET_DESCRIPTORS) {
-            assert.equal(presetOf({ ...DEFAULT_CAMERA_IMAGE, ...presetChoices(preset) }), preset);
+            assert.equal(presetChoices(preset).format, preset.format);
         }
+        const transparent = cameraScreenshotOptions({ ...DEFAULT_CAMERA_IMAGE, background: "transparent" }, {});
+        assert.isTrue(transparent.transparentBackground);
+        assert.isUndefined(transparent.enhanceQuality, "still To share, not another preset");
     });
 
     it("turns choices into screenshot options", () => {
@@ -96,7 +97,14 @@ describe("the Export dialog's choices", () => {
             downloadFilename: "a_b.png",
         });
         const thumbnail = cameraScreenshotOptions(
-            { ...DEFAULT_CAMERA_IMAGE, format: "jpeg", size: "400x300", background: "canvas", view: "topView" },
+            {
+                ...DEFAULT_CAMERA_IMAGE,
+                preset: "thumbnail",
+                format: "jpeg",
+                size: "400x300",
+                background: "canvas",
+                view: "topView",
+            },
             {},
         );
         assert.equal(thumbnail.width, 400);
@@ -112,7 +120,10 @@ describe("the Export dialog's choices", () => {
             view: "fitToGraph",
             params: { keepAngle: true },
         });
-        assert.isTrue(cameraScreenshotOptions({ ...DEFAULT_CAMERA_IMAGE, size: "4x" }, {}).enhanceQuality);
+        assert.isTrue(
+            cameraScreenshotOptions({ ...DEFAULT_CAMERA_IMAGE, preset: "print", size: "4x" }, {}).enhanceQuality,
+        );
+        assert.isUndefined(cameraScreenshotOptions({ ...DEFAULT_CAMERA_IMAGE, preset: null }, {}).enhanceQuality);
     });
 
     it("refuses a transparent background in a format that cannot keep it", () => {
@@ -144,13 +155,13 @@ describe("the Export dialog's choices", () => {
         assert.strictEqual(options.sanitizeIds, "mangle");
     });
 
-    it("asks for no styles where the element's catalog offers no styles option (file styles off)", () => {
+    it("asks for no styles where a format offers no styles option", () => {
         const graphml = formatDescriptor("graphml");
         assert.isDefined(graphml);
         if (graphml === undefined) {
             return;
         }
-        // What session.catalog.formats() hands over with the file styles experiment off.
+        // A format whose writer takes no styles option.
         const { styles: _styles, ...plain } = graphml;
         const off = { ...plain, writerOptions: (graphml.writerOptions ?? []).filter((o) => o.name !== "styles") };
         const [row] = formatRows([off]);
@@ -265,5 +276,23 @@ describe("the Export dialog's choices", () => {
             "Only PNG and WebP keep a transparent background.",
         );
         assert.equal(failureWords({ code: "E_TOO_LARGE" }, true), "Something went wrong.");
+    });
+});
+
+describe("waitingWords", () => {
+    const fact = (operations: number, category: "layout-set" | null, percent: number | null) =>
+        ({ code: "PENDING_WORK", params: { operations, category, percent } }) as const;
+
+    it("names how many graph tasks are ahead and how far the running one is", () => {
+        assert.isNull(waitingWords(null));
+        assert.isNull(waitingWords(fact(0, null, null)));
+        assert.equal(waitingWords(fact(1, null, null)), "Waiting on 1 graph task");
+        assert.equal(waitingWords(fact(3, "layout-set", 0)), "Waiting on 3 graph tasks: layout");
+        assert.equal(waitingWords(fact(2, "layout-set", 41.6)), "Waiting on 2 graph tasks: layout 42%");
+    });
+
+    it("leaves out the call's own turn", () => {
+        assert.isNull(waitingWords(fact(1, "layout-set", 50), 1));
+        assert.equal(waitingWords(fact(2, "layout-set", 50), 1), "Waiting on 1 graph task: layout 50%");
     });
 });

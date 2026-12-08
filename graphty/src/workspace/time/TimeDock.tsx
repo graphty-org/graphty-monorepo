@@ -9,7 +9,15 @@
 
 import "./time.css";
 
-import { HistogramRow, Popout, PopoutManager } from "@graphty/compact-mantine";
+import {
+    FieldRow,
+    HistogramRow,
+    PanelField,
+    PanelLabelsProvider,
+    Popout,
+    PopoutManager,
+    SegmentedControl,
+} from "@graphty/compact-mantine";
 import type {
     GraphSession,
     TimeBin,
@@ -18,17 +26,7 @@ import type {
     TimeWindow,
     TimeWindowInput,
 } from "@graphty/graphty-element/session";
-import {
-    ActionIcon,
-    Button,
-    Group,
-    NumberInput,
-    Text,
-    TextInput,
-    type TextInputProps,
-    Tooltip,
-    UnstyledButton,
-} from "@mantine/core";
+import { ActionIcon, Button, Group, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -40,6 +38,7 @@ import { SettingsPopout } from "../options/SettingsPopout";
 import { TIME_EVENTS, useSessionEvents } from "../sessionEvents";
 import { formatCount } from "../settings/numberFormat";
 import type { WorkspaceStore } from "../state/store";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { useBoxSize } from "../useBoxSize";
 import {
@@ -141,76 +140,78 @@ function RangeForm({
     range: readonly [number, number];
     onSet: () => void;
 }>): React.JSX.Element {
-    const [from, setFrom] = useState(() => instantWords(range[0], unit, undefined, zone));
-    // The last included instant, as the readout writes it.
-    const [to, setTo] = useState(() => instantWords(range[1] - 1, unit, undefined, zone));
+    // The words the form opens on: the range shown then, its last included instant as the readout
+    // writes it. What the reader types over them comes back on reload while the same range is shown.
+    // on reload: fresh: derived: rebuilt from the window graphty-element restores
+    const [start] = useState(() => ({
+        range: range.join(),
+        from: instantWords(range[0], unit, undefined, zone),
+        to: instantWords(range[1] - 1, unit, undefined, zone),
+    }));
+    const [typedFrom, keepFrom] = useKeptEntry("textDrafts", "time:window:from");
+    const [typedTo, keepTo] = useKeptEntry("textDrafts", "time:window:to");
+    const from = (typedFrom?.typing === start.range ? typedFrom.words : undefined) ?? start.from;
+    const to = (typedTo?.typing === start.range ? typedTo.words : undefined) ?? start.to;
+    const setFrom = (words: string): void => {
+        keepFrom({ typing: start.range, words });
+    };
+    const setTo = (words: string): void => {
+        keepTo({ typing: start.range, words });
+    };
     // A refusal shows in the form, which may cover the notice slot.
+    // on reload: fresh: notice: Set says it again
     const [refused, setRefused] = useState(false);
     const ordinal = unit === "ordinal";
-    // An inclusive last value back to the half-open end the element takes: the next number, or the
-    // end of that day on the element's calendar, which a clock change makes 23 or 25 hours long.
-    const endAfter = (last: number): number | undefined =>
-        ordinal
-            ? last + 1
-            : session.time.bins({ from: last, to: last + 1, step: "day", maxCount: 1, timeZone: zone })?.at(-1)?.end;
     const submit = (): void => {
-        const start = session.time.parse(from, { timeZone: zone });
-        const last = session.time.parse(to, { timeZone: zone });
-        const end = last === null ? undefined : endAfter(last);
-        if (start === null || last === null || last < start || end === undefined) {
+        // The window runs from the start of what From names to the end of what To names, each to
+        // the finest field typed: "Jan 5, 2026" through the day, "2026-01-05 08:59" through the minute.
+        const first = session.time.parseSpan(from, { timeZone: zone });
+        const last = session.time.parseSpan(to, { timeZone: zone });
+        if (first === null || last === null || last.from < first.from) {
             setRefused(true);
             return;
         }
         session.time.pause();
-        session.time.window({ from: start, to: end }).then(() => {
+        session.time.window({ from: first.from, to: last.to }).then(() => {
             announceWindow(session, store);
         }, reportTimeError(store));
         onSet();
     };
-    const field = (label: string, value: string, set: (next: string) => void, error?: string): React.JSX.Element => {
-        // The words go over the input, so the fields and Set stay in line.
-        const shared: Pick<TextInputProps, "size" | "label" | "error" | "inputWrapperOrder"> = {
-            size: "xs",
-            label,
-            error,
-            inputWrapperOrder: ["label", "error", "input"],
-        };
-        const edit = (next: string): void => {
-            set(next);
-            setRefused(false);
-        };
-        return ordinal ? (
-            <NumberInput
-                {...shared}
-                value={value}
-                hideControls
-                onChange={(next) => {
-                    edit(String(next));
-                }}
-            />
-        ) : (
-            <TextInput
-                {...shared}
-                value={value}
-                onChange={(event) => {
-                    edit(event.currentTarget.value);
-                }}
-            />
-        );
-    };
+    const field = (label: string, value: string, set: (next: string) => void): React.JSX.Element => (
+        <PanelField
+            label={label}
+            kind={ordinal ? "number" : "text"}
+            value={ordinal && value !== "" && !Number.isNaN(Number(value)) ? Number(value) : value}
+            onChange={(next) => {
+                set(String(next));
+                setRefused(false);
+            }}
+        />
+    );
     return (
         <form
             className="tl-range-form"
+            style={{ flexWrap: "wrap" }}
             onSubmit={(event) => {
                 event.preventDefault();
                 submit();
             }}
         >
-            {field("From", from, setFrom)}
-            {field("To", to, setTo, refused ? "Not a range of dates" : undefined)}
+            {/* From and To on one line, each with its small label above. */}
+            <PanelLabelsProvider showLabels>
+                <FieldRow>
+                    {field("From", from, setFrom)}
+                    {field("To", to, setTo)}
+                </FieldRow>
+            </PanelLabelsProvider>
             <Button size="compact-xs" type="submit">
                 Set
             </Button>
+            {refused ? (
+                <Text size="xs" c="var(--cm-text-danger)" role="alert" w="100%">
+                    Not a range of dates
+                </Text>
+            ) : null}
         </form>
     );
 }
@@ -229,7 +230,12 @@ function ReadoutEntry({
     readout: string;
     form: Omit<React.ComponentProps<typeof RangeForm>, "onSet">;
 }>): React.JSX.Element {
-    const [opened, setOpened] = useState(false);
+    // Open comes back on reload, with what was typed in it; it goes when the dock does.
+    const [kept, keep] = useKeptEntry("textDrafts", "time:window");
+    const opened = kept?.settings === true;
+    const setOpened = (next: boolean): void => {
+        keep(next ? { settings: true } : undefined);
+    };
     return (
         <PopoutManager>
             <Popout opened={opened} onOpenChange={setOpened}>
@@ -477,6 +483,8 @@ function ViewButtons({
 function Transport({ session, store }: Readonly<{ session: GraphSession; store: WorkspaceStore }>): React.JSX.Element {
     const { playing, atStart, atEnd } = session.time;
     const playLabel = playing ? "Pause" : "Play";
+    // Space plays and pauses: the button says so, as every hotkey's button does.
+    const playTip = `${playLabel} (Space)`;
     return (
         <>
             <Tooltip label={`Step back (${formatKey(",")})`}>
@@ -491,7 +499,7 @@ function Transport({ session, store }: Readonly<{ session: GraphSession; store: 
                     <GLYPHS.stepBack size={16} aria-hidden />
                 </ActionIcon>
             </Tooltip>
-            <Tooltip label={playLabel}>
+            <Tooltip label={playTip}>
                 <ActionIcon
                     variant={playing ? "light" : "subtle"}
                     aria-label={playLabel}
@@ -519,37 +527,38 @@ function Transport({ session, store }: Readonly<{ session: GraphSession; store: 
 }
 
 /**
- * The speed button: each press takes the next speed.
+ * Speed: grouped buttons, one per speed (owner, 2026-11-23: fewer than six choices are grouped buttons).
  * @param props - Component props
  * @param props.session - the element's session.
  * @param props.store - the chrome store.
  * @param props.speed - the speed now.
- * @returns the button.
+ * @returns the buttons.
  */
 function SpeedButton({
     session,
     store,
     speed,
 }: Readonly<{ session: GraphSession; store: WorkspaceStore; speed: (typeof SPEEDS)[number] }>): React.JSX.Element {
-    const nextSpeed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
     return (
-        <Tooltip label="Speed">
-            <Button
-                variant="subtle"
-                size="compact-xs"
-                className="tl-speed"
-                aria-label={`Speed ${String(speed)}x`}
-                onClick={() => {
-                    store.set({ timeSpeed: nextSpeed });
-                    // A play in progress goes on at the new speed.
-                    if (session.time.playing) {
-                        changeSpeed(session, store, nextSpeed);
-                    }
-                }}
-            >
-                {`${String(speed)}x`}
-            </Button>
-        </Tooltip>
+        <SegmentedControl
+            label="Speed"
+            size="xs"
+            className="tl-speed"
+            value={String(speed)}
+            data={SPEEDS.map((each) => ({
+                value: String(each),
+                label: `${String(each)}x`,
+                tooltip: `Speed ${String(each)}x`,
+            }))}
+            onChange={(picked) => {
+                const next = SPEEDS.find((each) => String(each) === picked) ?? speed;
+                store.set({ timeSpeed: next });
+                // A play in progress goes on at the new speed.
+                if (session.time.playing) {
+                    changeSpeed(session, store, next);
+                }
+            }}
+        />
     );
 }
 
@@ -681,6 +690,7 @@ function ChartTooltip({
     max: number;
     children: React.ReactNode;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: the bar under the pointer
     const [at, setAt] = useState<number | null>(null);
     const bin = at === null ? undefined : binAt(at);
     return (
@@ -709,6 +719,7 @@ export function TimeDock(): React.JSX.Element | null {
     const speed = useWorkspaceState((state) => state.timeSpeed);
     const open = useWorkspaceState((state) => state.timelineOpen);
     // The brush while it is dragged; written to the element once, on release.
+    // on reload: fresh: pointer: a drag under way; the window it was moving is graphty-element's
     const [drag, setDrag] = useState<[number, number] | null>(null);
     // A brush gesture under way; a whole-window drag's release commits it as its own step.
     const hold = useRef<BrushHold | null>(null);

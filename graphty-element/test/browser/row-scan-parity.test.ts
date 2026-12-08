@@ -7,7 +7,7 @@
 
 import "../../src/graphty-element";
 
-import { FreeCamera, Mesh, type TransformNode, Vector3 } from "@babylonjs/core";
+import { type AbstractMesh, FreeCamera, Mesh, type PickingInfo, type TransformNode, Vector3 } from "@babylonjs/core";
 import { afterAll, afterEach, assert, beforeAll, describe, it } from "vitest";
 
 import {
@@ -21,8 +21,10 @@ import {
 import type { Graphty } from "../../index.js";
 import { NodeShapes } from "../../src/config";
 import { operationQueueOf } from "../../src/Graph";
+import { drawnAfter } from "../../src/meshes/instanceRowOrder";
 import { pickNodeId, pickWork, rowScanOf } from "../../src/render/PickService";
 import { transitionsOf } from "../../src/transitions/LayoutTransitionRunner";
+import type { GraphSceneMetadata } from "../../src/types/sceneMetadata";
 import { drawnFrames } from "../helpers/drawn-frames";
 import { click } from "../helpers/real-input";
 
@@ -83,7 +85,7 @@ async function mounted(viewMode: "2d" | "3d"): Promise<Graphty> {
  */
 async function drawn(element: Graphty, set: Record<string, unknown>, seed: number): Promise<void> {
     const random = seeded(seed);
-    const flat = element.graph.scene.metadata?.twoD === true;
+    const flat = (element.graph.scene.metadata as GraphSceneMetadata | null)?.twoD === true;
     const place = (): { x: number; y: number; z: number } => ({
         x: (random() - 0.5) * 14,
         y: (random() - 0.5) * 14,
@@ -145,16 +147,58 @@ function pointsOn(element: Graphty, seed: number): { x: number; y: number }[] {
     });
 }
 
+/** What a node mesh's metadata says of the node. */
+interface NodeMeta {
+    readonly nodeId?: unknown;
+    readonly graphNode?: { readonly index: number; readonly drawnSourceMesh: AbstractMesh };
+}
+
 /**
- * The node Babylon's own pick lands on, as presses answered before the scan did.
+ * Of Babylon's hits, the one Babylon's pick lands on, the nearest, except that of two nodes at one depth the one drawn
+ * later wins, as on the canvas, where it covers the other (issue #11209); Babylon's pick keeps the first one
+ * `scene.meshes` lists.
+ * @param hits - Babylon's hits, in `scene.meshes` order.
+ * @returns The mesh, or null.
+ */
+function frontOf(hits: readonly PickingInfo[] | null): AbstractMesh | null {
+    let best: PickingInfo | null = null;
+    for (const hit of hits ?? []) {
+        const a = (hit.pickedMesh?.metadata as NodeMeta | null | undefined)?.graphNode;
+        const b = (best?.pickedMesh?.metadata as NodeMeta | null | undefined)?.graphNode;
+        const later =
+            a !== undefined &&
+            b !== undefined &&
+            drawnAfter({ source: a.drawnSourceMesh, row: a.index }, { source: b.drawnSourceMesh, row: b.index });
+        if (best === null || hit.distance < best.distance || (hit.distance === best.distance && later)) {
+            best = hit;
+        }
+    }
+
+    return best?.pickedMesh ?? null;
+}
+
+/**
+ * The node Babylon's own picks land on, as presses answered before the scan did, a tie going to the node drawn later.
  * @param element - The element.
  * @param x - X in CSS pixels.
  * @param y - Y in CSS pixels.
  * @returns The node's id.
  */
 function babylonNodeId(element: Graphty, x: number, y: number): unknown {
+    const hits = element.graph.scene.multiPick(x, y, (mesh) => mesh.isPickable && mesh.isVisible && mesh.isEnabled());
+    return (frontOf(hits)?.metadata as NodeMeta | null | undefined)?.nodeId;
+}
+
+/**
+ * The node `scene.pick` itself lands on, the first `scene.meshes` lists of a tie.
+ * @param element - The element.
+ * @param x - X in CSS pixels.
+ * @param y - Y in CSS pixels.
+ * @returns The node's id.
+ */
+function firstListedNodeId(element: Graphty, x: number, y: number): unknown {
     const picked = element.graph.scene.pick(x, y, (mesh) => mesh.isPickable && mesh.isVisible && mesh.isEnabled());
-    return (picked.pickedMesh?.metadata as { nodeId?: unknown } | null | undefined)?.nodeId;
+    return (picked.pickedMesh?.metadata as NodeMeta | null | undefined)?.nodeId;
 }
 
 /** How many points hit a node, how many the scan itself answered, and what differed. */
@@ -188,9 +232,9 @@ function compare(element: Graphty, seed: number): Tally {
         }
 
         const ray = scene.createPickingRay(x, y, null, null);
-        const babylon = scene.pickWithRay(ray, (mesh) => mesh.isPickable && mesh.isEnabled());
+        const babylon = frontOf(scene.multiPickWithRay(ray, (mesh) => mesh.isPickable && mesh.isEnabled()));
         const world = scan?.pickRay(ray);
-        if (idOf(world?.mesh) !== idOf(babylon?.pickedMesh)) {
+        if (idOf(world?.mesh) !== idOf(babylon)) {
             tally.differ.push(`ray ${String(x)},${String(y)}: ${String(idOf(world?.mesh))}`);
         }
     }
@@ -288,11 +332,12 @@ describe("the row scan on each kind", () => {
         );
     });
 
-    it("gives an exact tie to the lower row, even once a restyle has moved its mesh in scene.meshes", async () => {
+    it("gives an exact tie to the row drawn later, whatever order scene.meshes lists them in", async () => {
         const element = await mounted("2d");
         await drawn(element, { "node.shape": "rectangle" }, 3);
         const { graph } = element;
         const lower = `n${String(NODES - 2)}`;
+        const higher = `n${String(NODES - 1)}`;
         const layer = { name: "away", target: "node", selector: { match: "ids", nodes: [lower] } } as const;
         const away = await element.session.styles.add({ ...layer, set: { "node.shape": "diamond" } });
         await settled(element);
@@ -301,7 +346,11 @@ describe("the row scan on each kind", () => {
         const rows = graph.scene.meshes
             .map((mesh) => (mesh.metadata as { graphNode?: { index: number } } | null)?.graphNode?.index)
             .filter((row) => row !== undefined);
-        assert.strictEqual(rows.at(-1), NODES - 2, "the rebuilt mesh went to the end of scene.meshes");
+        assert.deepEqual(
+            rows,
+            [...rows].sort((a, b) => a - b),
+            "the rebuilt mesh is listed in its row",
+        );
         for (const node of graph.getNodes()) {
             if (node.index < NODES - 2) {
                 node.setRenderState("hidden");
@@ -313,9 +362,21 @@ describe("the row scan on each kind", () => {
         const scaling = graph.scene.getEngine().getHardwareScalingLevel();
         const x = screen.x * scaling;
         const y = screen.y * scaling;
-        assert.strictEqual(rowScanOf(graph.scene)?.shapeRayHit(x, y)?.row, NODES - 2);
-        assert.strictEqual(babylonNodeId(element, x, y), `n${String(NODES - 1)}`, "scene.pick follows mesh order");
-        assert.strictEqual(pickNodeId(graph.scene, x, y), lower, "a press follows the scan");
+        // Both rows draw from one source in row order, so the higher row covers the lower one (issue #11209).
+        assert.strictEqual(rowScanOf(graph.scene)?.shapeRayHit(x, y)?.row, NODES - 1);
+        assert.strictEqual(firstListedNodeId(element, x, y), lower, "scene.pick keeps the first mesh listed");
+        assert.strictEqual(pickNodeId(graph.scene, x, y), higher, "a press follows the scan");
+
+        // Listed out of row order, the tie still goes to the row drawn later.
+        const { meshes } = graph.scene;
+        const at = (row: number): number =>
+            meshes.findIndex(
+                (mesh) => (mesh.metadata as { graphNode?: { index: number } } | null)?.graphNode?.index === row,
+            );
+        const [low, high] = [at(NODES - 2), at(NODES - 1)];
+        [meshes[low], meshes[high]] = [meshes[high], meshes[low]];
+        assert.strictEqual(firstListedNodeId(element, x, y), higher, "scene.pick follows mesh order");
+        assert.strictEqual(rowScanOf(graph.scene)?.shapeRayHit(x, y)?.row, NODES - 1, "the scan does not");
     });
 
     it("skips a hidden row and finds what is behind it", async () => {
@@ -411,6 +472,10 @@ describe("the row scan on each kind", () => {
     it("sends a click during a particle transition to the destination, at whole size", async () => {
         const element = await mounted("2d");
         await drawn(element, { "node.shape": "box" }, 4);
+        // The camera stands still: framing on its own, it follows the moving nodes' box, so the
+        // destination's place on screen drifts between reading it and the click landing, and on a
+        // slow frame the click lands on n4 beside it (issue #11573).
+        element.graph.setAutoFrame(false);
         await element.session.config.set({ layoutTransition: { transition: "row-scan/particles", seconds: 30 } });
         await element.graph.setLayout("row-scan-line");
         const { graph } = element;
@@ -424,6 +489,8 @@ describe("the row scan on each kind", () => {
         const point = { x: screen.x * scaling, y: screen.y * scaling };
         assert.strictEqual(element.graph.elementAt(point)?.id, "n3");
         await click(element, point);
+        const again = graph.worldToScreen(new Vector3(-2, 5, 0));
+        assert.deepEqual({ x: again.x * scaling, y: again.y * scaling }, point, "the camera stood still for the click");
         assert.deepEqual(element.session.selection.nodes, ["n3"]);
     });
 

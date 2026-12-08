@@ -182,12 +182,16 @@ describe("a layer says what a label does with more than it can show", () => {
         assert.strictEqual(label.progress, 0.4);
     });
 
-    it("carries the three overflow rules", async () => {
-        const label = await labelBlock({ smartOverflow: true, maxNumber: 99, overflowSuffix: "++" }, "1500");
+    it("carries the four overflow rules", async () => {
+        const label = await labelBlock(
+            { smartOverflow: true, maxNumber: 99, overflowSuffix: "++", overflowMode: "abbreviate" },
+            "1500",
+        );
 
         assert.strictEqual(label.smartOverflow, true);
         assert.strictEqual(label.maxNumber, 99);
         assert.strictEqual(label.overflowSuffix, "++");
+        assert.strictEqual(label.overflowMode, "abbreviate");
     });
 });
 
@@ -249,9 +253,11 @@ const EVERY_FIELD: Required<LabelStyle> = {
     weight: "bold",
     color: "#111111",
     italic: true,
+    underline: true,
     wrapWidth: 4.5,
     wrapTrailingSpace: true,
     wrapSkipEndSpace: true,
+    wrapUnkerned: true,
     wrapEllipsis: true,
     wrapAnywhere: true,
     wrapSpaceCount: 3,
@@ -265,6 +271,11 @@ const EVERY_FIELD: Required<LabelStyle> = {
     borderAlign: "center",
     borderStyle: "double",
     backgroundShape: "circle",
+    image: "data:image/png;base64,AAAA",
+    imageWidth: 16,
+    imageHeight: 12,
+    imageOffsetX: -20,
+    imageOffsetY: 3,
     minScreenSize: 6.5,
     declutter: "size",
     minNodeScreenSize: 12,
@@ -290,6 +301,7 @@ const EVERY_FIELD: Required<LabelStyle> = {
     shiftY: 0.5,
     shiftOf: "words",
     gapOf: "words",
+    turnFirst: true,
     box: "target-width",
     keepInView: true,
     marginTop: 11,
@@ -329,6 +341,7 @@ const EVERY_FIELD: Required<LabelStyle> = {
     smartOverflow: true,
     maxNumber: 42,
     overflowSuffix: "...",
+    overflowMode: "abbreviate",
     closeButton: true,
 };
 
@@ -343,9 +356,11 @@ const EVERY_KEY: Readonly<Record<string, unknown>> = {
     fontWeight: "bold",
     textColor: "#111111",
     fontStyle: "italic",
+    underline: true,
     wrapWidth: 4.5,
     wrapTrailingSpace: true,
     wrapSkipEndSpace: true,
+    wrapUnkerned: true,
     wrapEllipsis: true,
     wrapAnywhere: true,
     wrapSpaceCount: 3,
@@ -359,6 +374,11 @@ const EVERY_KEY: Readonly<Record<string, unknown>> = {
     borderAlign: "center",
     borderStyle: "double",
     backgroundShape: "circle",
+    image: "data:image/png;base64,AAAA",
+    imageWidth: 16,
+    imageHeight: 12,
+    imageOffsetX: -20,
+    imageOffsetY: 3,
     minScreenSize: 6.5,
     declutter: "size",
     minNodeScreenSize: 12,
@@ -384,6 +404,7 @@ const EVERY_KEY: Readonly<Record<string, unknown>> = {
     shiftY: 0.5,
     shiftOf: "words",
     gapOf: "words",
+    turnFirst: true,
     box: "target-width",
     keepInView: true,
     marginTop: 11,
@@ -424,6 +445,7 @@ const EVERY_KEY: Readonly<Record<string, unknown>> = {
     smartOverflow: true,
     maxNumber: 42,
     overflowSuffix: "...",
+    overflowMode: "abbreviate",
     closeButton: true,
 };
 

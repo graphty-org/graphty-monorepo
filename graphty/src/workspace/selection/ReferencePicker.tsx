@@ -78,6 +78,7 @@ export function ReferencePicker({
     onReference: (reference: StepReference) => void;
     name?: string;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: the dropdown's filter, cleared whenever the dropdown closes
     const [search, setSearch] = useState("");
     const listId = useId();
     const combobox = useCombobox({
@@ -90,6 +91,7 @@ export function ReferencePicker({
         },
     });
     // Pick on canvas: armed, the next node clicked on the canvas is the reference; Escape disarms.
+    // on reload: fresh: pointer: Pick on canvas armed for the next click, which Escape disarms
     const [arming, setArming] = useState(false);
     const field = useRef<HTMLButtonElement>(null);
     // The armed tooltip names Esc, and a pick on the canvas or a row leaves focus on the reference

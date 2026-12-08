@@ -4,11 +4,15 @@
  * and its sections, and the ways in, for a first visit and a returning reader. `StartScreen.real-element.test.tsx` opens the samples.
  */
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
+import { PROGRAM_SAMPLES } from "../../../data/sampleManifest";
+import { count, resetAnalyticsForTests, setPostHogClientForTests, SURVEYS_KEY } from "../../../lib/analytics";
+import { withFeatures, withPostHogSite } from "../../../test/features";
 import { sampleTile } from "../../../test/samples-dialog";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
-import { forgetUsageAnswer, setUsageSenderForTests } from "../../privacy/usageData";
+import { act, render, screen, waitFor, within } from "../../../test/test-utils";
+import { USE_CASE_SURVEY } from "../../privacy/__tests__/surveyFixtures";
+import { ANONYMOUS_COUNTS, forgetUsageAnswer, setUsageSenderForTests } from "../../privacy/usageData";
 import { clearRecent, rememberRecent } from "../../project/recent";
 import { SINGLE_KEY_SHORTCUTS } from "../../settings/preferences";
 import { createWorkspaceStore } from "../../state/store";
@@ -21,6 +25,16 @@ setUsageSenderForTests({ start: initSentry, stop: stopSentry });
 
 const OWNER_WORDS =
     "We will never see the data you analyze, but we would like to collect information about how you use the app so that we can improve the user experience. This data will only ever be used by the author of the application and his Claude Code sessions.";
+
+/**
+ * Opens a project, hovers the privacy chip in its status bar and reads the chip's tooltip.
+ * @returns the tooltip's words.
+ */
+async function chipTooltip(): Promise<string> {
+    renderStart({ project: { name: "Les Miserables", id: 1 } });
+    await userEvent.hover(page.getByRole("button", { name: "Local only", exact: true }));
+    return (await screen.findByRole("tooltip", undefined)).textContent;
+}
 
 /**
  * Renders the workspace with no project open.
@@ -36,12 +50,14 @@ beforeEach(async () => {
     await clearRecent();
     forgetUsageAnswer();
     localStorage.removeItem(SINGLE_KEY_SHORTCUTS.key);
+    localStorage.removeItem(SURVEYS_KEY);
     initSentry.mockClear();
     stopSentry.mockClear();
 });
 afterEach(() => {
     forgetUsageAnswer();
     localStorage.removeItem(SINGLE_KEY_SHORTCUTS.key);
+    localStorage.removeItem(SURVEYS_KEY);
     vi.unstubAllGlobals();
 });
 
@@ -79,7 +95,8 @@ describe("the start screen", () => {
             "Open the Marvel films sample",
             "Open the Paper citations sample",
         ]);
-        assert.lengthOf(names, 24);
+        // and last, one sample file from each other program, in its own section
+        assert.lengthOf(names, 24 + PROGRAM_SAMPLES.length);
         assert.include(names, "Open the Venice public transport sample");
         assert.include(names, "Open the Doubtful Sound dolphins sample");
         assert.equal(new Set(names).size, names.length, "no sample twice");
@@ -87,7 +104,11 @@ describe("the start screen", () => {
         // generator too, and the picture loads: no tile shows the plain stand-in.
         const pictures = samples.map((button) => button.querySelector<HTMLImageElement>("img.ws-land-sample-pic"));
         for (const [i, picture] of pictures.entries()) {
-            assert.match(picture?.src ?? "", /\/(data\/graph-samples\/v1|samples)\/[a-z0-9-]+\.webp$/, names[i] ?? "");
+            assert.match(
+                picture?.src ?? "",
+                /\/(data\/graph-samples\/v1|samples|samples\/programs)\/[a-z0-9-]+\.webp$/,
+                names[i] ?? "",
+            );
         }
         const generators = within(screen.getByRole("region", { name: "Sample library" })).getAllByRole("button", {
             name: /^Generate a graph: /,
@@ -117,7 +138,10 @@ describe("the start screen", () => {
         renderStart();
         const library = screen.getByRole("region", { name: "Sample library" });
 
-        await userEvent.type(within(library).getByRole("searchbox", { name: "Search samples" }), "dolphin");
+        await userEvent.type(
+            page.elementLocator(library).getByRole("searchbox", { name: "Search samples", exact: true }),
+            "dolphin",
+        );
 
         const names = within(library)
             .getAllByRole("button", { name: /^Open the .+ sample: / })
@@ -129,7 +153,8 @@ describe("the start screen", () => {
         renderStart();
         const library = screen.getByRole("region", { name: "Sample library" });
 
-        await userEvent.click(within(library).getByRole("button", { name: "Sports" }));
+        await userEvent.click(page.elementLocator(library).getByLabelText("Field", { exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Sports", exact: true }));
 
         const tiles = within(library).getAllByRole("button", { name: /^Open the .+ sample: / });
         assert.deepEqual(
@@ -138,8 +163,12 @@ describe("the start screen", () => {
         );
         assert.isNotNull(within(tiles[0]).getByText("Sports"));
         assert.isNotNull(within(tiles[0]).getByText("Conferences fall out of who played whom"));
-        await userEvent.click(within(library).getByRole("button", { name: "Any" }));
-        assert.lengthOf(within(library).getAllByRole("button", { name: /^Open the .+ sample: / }), 24);
+        await userEvent.click(page.elementLocator(library).getByLabelText("Field", { exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Any", exact: true }));
+        assert.lengthOf(
+            within(library).getAllByRole("button", { name: /^Open the .+ sample: / }),
+            24 + PROGRAM_SAMPLES.length,
+        );
     });
 
     it("asks about usage data in the owner's words, pinned over the page, with What is collected behind a disclosure", async () => {
@@ -150,19 +179,28 @@ describe("the start screen", () => {
         assert.isNull(card.closest(".ws-land"));
         assert.equal(getComputedStyle(card).position, "fixed");
         assert.isTrue(card.checkVisibility());
+        assert.isNotNull(within(card).getByText("Nothing is collected until you answer."));
+        // The privacy page is linked only where the page sends PostHog: no PostHog ids here.
+        assert.isNull(screen.queryByRole("link", { name: "Privacy" }));
         assert.isNotNull(within(card).getByText("Your data is yours, but please help us."));
         assert.isNotNull(within(card).getByText(OWNER_WORDS));
         const collected = within(card).getByText("No file contents ever leave your computer.");
         assert.isFalse(collected.checkVisibility());
-        await userEvent.click(within(card).getByText("What is collected"));
+        await userEvent.click(page.elementLocator(card).getByText("What is collected", { exact: true }));
         assert.isTrue(collected.checkVisibility());
+        assert.isNotNull(within(card).getByText("A feedback widget."));
+        assert.isNull(within(card).queryByText(/PostHog/));
         assert.equal(initSentry.mock.calls.length, 0);
+    });
+
+    it("says nothing is sent in the privacy chip's tooltip", async () => {
+        assert.equal(await chipTooltip(), "Nothing is sent. Opens Settings > Privacy");
     });
 
     it("turns usage data on with Share usage data, and says so", async () => {
         renderStart();
 
-        await userEvent.click(screen.getByRole("button", { name: "Share usage data" }));
+        await userEvent.click(page.getByRole("button", { name: "Share usage data", exact: true }));
 
         assert.isNull(screen.queryByRole("complementary", { name: "Usage data" }));
         assert.isNotNull(
@@ -174,21 +212,22 @@ describe("the start screen", () => {
     it("keeps usage data off with No thanks, and the answer line opens Settings > Privacy", async () => {
         renderStart();
 
-        await userEvent.click(screen.getByRole("button", { name: "No thanks" }));
+        await userEvent.click(page.getByRole("button", { name: "No thanks", exact: true }));
         assert.isNotNull(screen.getByText(/Usage data stays off\./, { selector: ".ws-start-answer" }));
         assert.equal(initSentry.mock.calls.length, 0);
 
-        await userEvent.click(screen.getByRole("button", { name: "Change this in Settings > Privacy" }));
+        await userEvent.click(page.getByRole("button", { name: "Change this in Settings > Privacy", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
         assert.isFalse(within(dialog).getByRole<HTMLInputElement>("switch", { name: "Share usage data" }).checked);
         assert.isNotNull(within(dialog).getByText("Usage data: off. Nothing is sent."));
+        assert.isNull(within(dialog).queryByRole("link", { name: "Privacy details" }));
     });
 
     it("asks a first visit that lands straight in a project, and the answer line closes", async () => {
         renderStart({ project: { name: "Les Miserables", id: 1 } });
 
         const card = screen.getByRole("complementary", { name: "Usage data" });
-        await userEvent.click(within(card).getByRole("button", { name: "No thanks" }));
+        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "No thanks", exact: true }));
         assert.equal(initSentry.mock.calls.length, 0);
         assert.isNull(screen.queryByRole("complementary", { name: "Usage data" }));
 
@@ -198,13 +237,13 @@ describe("the start screen", () => {
         const close = within(notice).getByRole("button", { name: "Close" });
         // The pressed button went with the question; focus waits on the answer line's close.
         assert.equal(document.activeElement, close);
-        await userEvent.click(close);
+        await userEvent.click(page.elementLocator(notice).getByRole("button", { name: "Close", exact: true }));
         assert.isNull(screen.queryByText(/Usage data stays off/));
     });
 
     it("does not show the card again once it was answered", async () => {
         const first = render(<Workspace store={createWorkspaceStore()} />);
-        await userEvent.click(screen.getByRole("button", { name: "No thanks" }));
+        await userEvent.click(page.getByRole("button", { name: "No thanks", exact: true }));
         first.unmount();
 
         renderStart();
@@ -215,7 +254,7 @@ describe("the start screen", () => {
     it("opens a sample as a project named after it, before the card is answered", async () => {
         const store = renderStart();
 
-        await userEvent.click(screen.getByRole("button", { name: sampleTile("Florentine families") }));
+        await userEvent.click(page.getByRole("button", { name: sampleTile("Florentine families"), exact: true }));
 
         assert.equal(store.get().project?.name, "Florentine families");
         assert.equal(store.get().opening?.name, "Florentine families");
@@ -228,7 +267,7 @@ describe("the start screen", () => {
     it("opens an empty project for New project", async () => {
         const store = renderStart();
 
-        await userEvent.click(screen.getByRole("button", { name: "New project" }));
+        await userEvent.click(page.getByRole("button", { name: "New project", exact: true }));
 
         assert.equal(store.get().project?.name, "Untitled");
         assert.equal(store.get().page, "panels");
@@ -242,7 +281,7 @@ describe("the start screen", () => {
             scrolled = true;
         };
 
-        await userEvent.click(screen.getByRole("button", { name: "Samples" }));
+        await userEvent.click(page.getByRole("button", { name: "Samples", exact: true }));
 
         assert.isTrue(scrolled);
     });
@@ -250,7 +289,7 @@ describe("the start screen", () => {
     it("pops up the kinds of network, opening no project", async () => {
         const store = renderStart();
 
-        await userEvent.click(screen.getByRole("button", { name: "Open network data" }));
+        await userEvent.click(page.getByRole("button", { name: "Open network data", exact: true }));
 
         await screen.findByRole("button", { name: /^Neo4j/ });
         const chooser = screen.getByRole("dialog", { name: "Open network data" });
@@ -308,15 +347,114 @@ describe("the start screen", () => {
     });
 });
 
+describe("the start screen on a site with no PostHog ids", () => {
+    withFeatures([]);
+
+    it("says nothing is sent, as it is, and links no privacy page", async () => {
+        renderStart();
+
+        const card = screen.getByRole("complementary", { name: "Usage data" });
+        assert.isNotNull(within(card).getByText("Nothing is collected until you answer."));
+        assert.isNull(screen.queryByRole("link", { name: "Privacy" }));
+        await userEvent.click(page.elementLocator(card).getByText("What is collected", { exact: true }));
+        assert.isNull(within(card).queryByText(/PostHog/));
+    });
+
+    it("says nothing is sent in the privacy chip's tooltip", async () => {
+        assert.equal(await chipTooltip(), "Nothing is sent. Opens Settings > Privacy");
+    });
+});
+
+describe("the start screen on a site that sends PostHog", () => {
+    withFeatures([]);
+    withPostHogSite();
+
+    it("says anonymous counts are sent, links the privacy page, and stacks the card in its corner", async () => {
+        renderStart();
+
+        const card = screen.getByRole("complementary", { name: "Usage data" });
+        const corner = card.parentElement;
+        assert.exists(corner);
+        assert.equal(getComputedStyle(corner).position, "fixed");
+        assert.isNotNull(within(card).getByText(/^Until you share, anonymous counts are sent/));
+        assert.equal(screen.getByRole("link", { name: "Privacy" }).getAttribute("href"), "/privacy.html");
+        await userEvent.click(page.elementLocator(card).getByText("What is collected", { exact: true }));
+        assert.isNotNull(within(card).getByText("PostHog keeps a random id in this browser while sharing is on."));
+        assert.isNull(within(card).queryByText("A feedback widget."));
+
+        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "No thanks", exact: true }));
+        assert.isNotNull(
+            screen.getByText(/Usage data stays off\. Anonymous counts are still sent\./, {
+                selector: ".ws-start-answer",
+            }),
+        );
+        await userEvent.click(page.getByRole("button", { name: "Change this in Settings > Privacy", exact: true }));
+        const dialog = await screen.findByRole("dialog", { name: "Settings" });
+        assert.isNotNull(
+            within(dialog).getByText(`Usage data: off. Anonymous counts are still sent: ${ANONYMOUS_COUNTS}.`),
+        );
+        assert.isNotNull(within(dialog).getByRole("link", { name: "Privacy details" }));
+    });
+
+    it("says anonymous counts are sent in the privacy chip's tooltip", async () => {
+        assert.equal(
+            await chipTooltip(),
+            "Your files stay on this computer. Anonymous counts are sent. Opens Settings > Privacy",
+        );
+    });
+
+    it("stacks a survey that comes up beside the answer line, hiding neither, and keeps focus", async () => {
+        let undoPostHog: () => void = () => undefined;
+        setUsageSenderForTests({
+            start: () => {
+                undoPostHog = setPostHogClientForTests({
+                    getActiveMatchingSurveys: (callback) => {
+                        callback([USE_CASE_SURVEY]);
+                    },
+                });
+            },
+            stop: () => {
+                undoPostHog();
+            },
+        });
+        try {
+            renderStart({ project: { name: "Les Miserables", id: 1 } });
+            const card = screen.getByRole("complementary", { name: "Usage data" });
+            await userEvent.click(
+                page.elementLocator(card).getByRole("button", { name: "Share usage data", exact: true }),
+            );
+            const close = screen.getByRole("button", { name: "Close" });
+            assert.equal(document.activeElement, close);
+
+            act(() => {
+                count("algorithm_run", { algorithm: "degree", outcome: "succeeded" });
+            });
+
+            const survey = screen.getByRole("complementary", { name: "Survey" });
+            const line = screen.getByText(/Usage data is on/, { selector: ".ws-start-answer" });
+            assert.isTrue(line.checkVisibility(), "the answer line is still shown");
+            assert.equal(document.activeElement, close, "focus stays on the answer line's close");
+            // Stacked in one corner: the line sits above the survey, never under it.
+            const lineBox = line.getBoundingClientRect();
+            const surveyBox = survey.getBoundingClientRect();
+            assert.isAtMost(lineBox.bottom, surveyBox.top);
+        } finally {
+            undoPostHog();
+            resetAnalyticsForTests();
+            setUsageSenderForTests({ start: initSentry, stop: stopSentry });
+        }
+    });
+});
+
 describe("Settings", () => {
     it("opens on General from the gear and from Mod+,", async () => {
         const store = renderStart();
 
-        await userEvent.click(screen.getByRole("button", { name: "Settings..." }));
+        await userEvent.click(page.getByRole("button", { name: "Settings...", exact: true }));
         let dialog = await screen.findByRole("dialog", { name: "Settings" });
         assert.isNotNull(within(dialog).getByRole("radiogroup", { name: "Theme" }));
         assert.isNotNull(within(dialog).getByRole("radiogroup", { name: "Number format" }));
-        await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Done", exact: true }));
         assert.isNull(store.get().dialog);
 
         await userEvent.keyboard("{Control>},{/Control}");
@@ -330,13 +468,17 @@ describe("Settings", () => {
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
         assert.isNotNull(within(dialog).getByText(new RegExp(OWNER_WORDS.slice(0, 40))));
 
-        await userEvent.click(within(dialog).getByRole("switch", { name: "Share usage data" }));
+        await userEvent.click(
+            page.elementLocator(dialog).getByRole("switch", { name: "Share usage data", exact: true }),
+        );
         assert.equal(initSentry.mock.calls.length, 1);
         assert.isNotNull(
             within(dialog).getByText("Usage data: sent with content masked, only while Share usage data is on."),
         );
 
-        await userEvent.click(within(dialog).getByRole("switch", { name: "Share usage data" }));
+        await userEvent.click(
+            page.elementLocator(dialog).getByRole("switch", { name: "Share usage data", exact: true }),
+        );
         assert.equal(stopSentry.mock.calls.length, 1);
     });
 
@@ -345,7 +487,7 @@ describe("Settings", () => {
         const first = render(<Workspace store={store} />);
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
 
-        await userEvent.click(within(dialog).getByRole("switch", { name: /^Single-key shortcuts/ }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("switch", { name: /^Single-key shortcuts/ }));
         assert.isFalse(store.get().singleKeyShortcuts);
         first.unmount();
 
@@ -359,7 +501,7 @@ describe("Settings", () => {
         render(<Workspace store={store} />);
         const dialog = await screen.findByRole("dialog", { name: "Settings" });
 
-        await userEvent.click(within(dialog).getByText("Accessibility and input"));
+        await userEvent.click(page.elementLocator(dialog).getByText("Accessibility and input", { exact: true }));
         assert.equal(store.get().dialog, "settings:accessibility");
         assert.isNotNull(within(dialog).getByRole("switch", { name: /^Single-key shortcuts/ }));
     });

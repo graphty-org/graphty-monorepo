@@ -34,6 +34,32 @@ at once, and a settled graph is drawn every frame unless `render-on-demand` is o
 code sets on something already in the Babylon.js scene (through `graph.scene`) is drawn at the
 layout's next landing; use `"objects"` if it must show at once.
 
+## Switching by graph size
+
+If you do not know how large the graph will be, let the element choose. `batched-above-nodes`
+moves it to the batched path once the graph holds more nodes than you give, and
+`at-rest-above-edges` smooths only the frame the view rests on (`antialias` `"at-rest"`) while it
+holds more edges than you give:
+
+```html
+<graphty-element batched-above-nodes="10000" at-rest-above-edges="100000"></graphty-element>
+<script type="module">
+    import "@graphty/graphty-element";
+    const graph = document.querySelector("graphty-element");
+    const nodes = Array.from({ length: 20_000 }, (_, id) => ({ id }));
+    await graph.session.data.addNodes(nodes.slice(0, 10_000));
+    console.log(graph.renderPath); // "objects": not past 10,000 yet
+    await graph.session.data.addNodes(nodes.slice(10_000));
+    console.log(graph.renderPath); // "batched"
+</script>
+```
+
+The switch to batched happens before the nodes that cross the threshold are stored, whether they
+arrive in one call or many, and it is one way: a graph that shrinks again stays batched, which
+draws the same picture. The antialias switch follows the edge count both ways, and only when
+`antialias` is `true` (the default). Neither is set by default, so nothing switches unless you ask.
+As properties they are `batchedAboveNodes` and `atRestAboveEdges`.
+
 ## What it covers
 
 `rowCounts` tells you how each node and edge is being drawn: `batchedNodes` and `pulledEdges`
@@ -68,12 +94,23 @@ On `"objects"` the `limits` are ignored and the element fires `limits-warning` w
 `W_LIMITS_IGNORED`. See [Renderer](./renderer.md#loading-past-the-size-caps) for the caps on
 how many object rows a batched graph may hold.
 
-## Less detail past 10,000 nodes
+## Less detail past a triangle budget
 
-Past `DEFAULT_LIMITS.largeGraphThreshold` nodes (10,000) the element draws round node shapes at
-low detail: a node whose style layers set no `node.meshDetail` is drawn as if they set `"low"` (a
-sphere becomes an 80-triangle icosphere), and drops back to full detail when the graph shrinks
-below the threshold. To keep full detail on a large graph, set it in a layer:
+Round node shapes are drawn at full detail until the nodes would draw more than
+`limits.fullDetailTriangleBudget` triangles (1,000,000 by default), each node counted as the
+default shape's 320 -- so past 3,125 nodes. Past the budget a node whose style layers set no
+`node.meshDetail` is drawn as if they set `"low"` (a 20-triangle icosphere), and it goes back to
+full detail when the graph shrinks under the budget. The default was measured: 30 frames a second
+held to about 8 million node triangles on an RTX 4070 SUPER and to about 130,000 in software
+rendering, and the default leaves room for a GPU ten times slower than that card.
+
+On a fast GPU, raise the budget (honored on both render paths):
+
+```js
+graph.limits = { fullDetailTriangleBudget: 8_000_000 };
+```
+
+Or choose the detail yourself in a layer, which wins at any size:
 
 ```js
 await graph.session.styles.add({
@@ -84,8 +121,8 @@ await graph.session.styles.add({
 });
 ```
 
-The same threshold makes `session.recommendLayout()` suggest a random layout rather than a force
-simulation.
+Past `DEFAULT_LIMITS.largeGraphThreshold` nodes (10,000), `session.recommendLayout()` suggests a
+random layout rather than a force simulation.
 
 ## Loading the fastest way
 
@@ -105,7 +142,7 @@ await graph.session.data.importColumns({
 
 With a million edges, most of each frame is smoothing the lines. `antialias="false"` turns
 smoothing off, for harder edges and faster frames. `antialias="shader"` costs about as little and
-keeps plain straight lines smooth, though nodes stay hard-edged; see
+keeps the picture smooth, nodes included; see
 [Renderer](./renderer.md#smoothing-antialias).
 
 ```html

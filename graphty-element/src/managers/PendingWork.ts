@@ -84,6 +84,7 @@ interface Watch extends PendingItem {
 /** The record of pending picture work; see the file comment. */
 export class PendingWork {
     #epoch = 0;
+    #content = 0;
     #released = 0;
     #nextToken = 0;
     readonly #open = new Map<number, PendingItem>();
@@ -113,8 +114,27 @@ export class PendingWork {
         return this.#released;
     }
 
+    /**
+     * The content counter: moved on as the epoch is, except by {@link PendingWork.viewChanged}. While it stands
+     * still, the scene draws what it drew before from another place, so an answer about its meshes -- whether
+     * every one has its shader -- still holds.
+     * @returns The current count.
+     */
+    get contentEpoch(): number {
+        return this.#content;
+    }
+
     /** Say that the picture changed, so a frame drawn before now is no longer the final one. */
     changed(): void {
+        this.#content++;
+        this.viewChanged();
+    }
+
+    /**
+     * Say that only the view changed -- the camera moved, or node sizes followed it -- so a frame drawn before now
+     * is no longer the final one, but the meshes, materials and effects drawn are the ones drawn before.
+     */
+    viewChanged(): void {
         this.#epoch++;
         for (const listener of this.#listeners) {
             listener();
@@ -160,7 +180,8 @@ export class PendingWork {
     /**
      * Enter state kept elsewhere that says whether work is still on its way.
      * @param kind - The kind of work.
-     * @param reason - What is unfinished while it says so.
+     * @param reason - What is unfinished while it says so; a function is asked each time the reason is read, so the
+     *     message of a wait that gave up names what was unfinished then.
      * @param pending - Asked live, every time completion is asked; must be cheap and must not throw.
      * @param scope - What it holds back; the picture by default.
      * @param settled - For `wait` work that ends without a frame (a queue draining, a style pass):
@@ -170,12 +191,20 @@ export class PendingWork {
      */
     watch(
         kind: string,
-        reason: string,
+        reason: string | (() => string),
         pending: () => boolean,
         scope: PendingScope = "picture",
         settled?: () => Promise<unknown>,
     ): () => void {
-        const entry: Watch = { kind, reason, pending, scope, settled };
+        const entry: Watch = {
+            kind,
+            get reason() {
+                return typeof reason === "string" ? reason : reason();
+            },
+            pending,
+            scope,
+            settled,
+        };
         this.#watches.add(entry);
         return () => {
             if (this.#watches.delete(entry)) {

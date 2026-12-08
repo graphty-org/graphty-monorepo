@@ -14,7 +14,7 @@ import React, { useCallback, useState } from "react";
 
 import { modelName, pictureName, useModelStates } from "../canvas/models";
 import { GLYPHS } from "../glyphs";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { CustomModelDialog, type ModelDraft } from "./CustomModelDialog";
 import { ModelProblems } from "./ModelProblems";
 import { ModelSettings } from "./ModelSettings";
@@ -102,7 +102,7 @@ function modelStyleOf(ctx: RowContext): ModelDraft {
  */
 function modelOf(ctx: RowContext, channel: Channel): { line: ReturnType<typeof lineIn>; ref?: string } {
     const line = channel === "node.shape" ? lineIn(ctx, "node.model") : undefined;
-    const ref = line !== undefined && !line.layer.locked && typeof line.value === "string" ? line.value : undefined;
+    const ref = typeof line?.value === "string" ? line.value : undefined;
     return { line, ref };
 }
 
@@ -120,12 +120,23 @@ export function useAssetLine(args: AssetLineArgs): AssetLine | undefined {
     const { session } = ctx;
     const { channel } = descriptor;
     const { ref: model } = modelOf(ctx, channel);
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [modelsOpen, setModelsOpen] = useState(false);
+    // on reload: fresh: pointer: a pop-over opened for a change; each setting is written as it is made
     const [settingsOpen, setSettingsOpen] = useState(false);
     const states = useModelStates(session);
-    // The Load custom model dialog, opened by the Models pop-over's Add custom model....
-    const [customOpen, setCustomOpen] = useState(false);
+    // The Load custom model dialog, opened by the Models pop-over's Add custom model...: which row's
+    // Shape line opened it is kept in the store's customModelOn, so a reload reopens it there.
+    const rowKey = ctx.row.join(",");
+    const customOpen = useWorkspaceState((state) => state.customModelOn) === rowKey;
+    const setCustomOpen = useCallback(
+        (open: boolean) => {
+            store.set({ customModelOn: open ? rowKey : null });
+        },
+        [store, rowKey],
+    );
     // Fill's Picture line, added with "+": its pop-over opens at once.
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [pictureOpen, setPictureOpen] = useState(() => channel === "node.texture" && pending);
     // Focus back on the field, once the pop-over that took its place has gone.
     const focusField = useCallback(() => {
@@ -212,7 +223,7 @@ function shapeLine(args: LineHelpers, state: ShapeState): AssetLine {
         }
         const holder = modelLine?.layer;
         const done = session.transaction(`changing ${name.toLowerCase()}`, async (tx) => {
-            const target = tx.styles.get((own !== undefined && !own.layer.locked ? own : modelLine)?.layer.id ?? "");
+            const target = tx.styles.get((own ?? modelLine)?.layer.id ?? "");
             if (target !== undefined) {
                 await tx.styles.update(target.id, {
                     set: { ...target.set, [channel]: value },
@@ -284,7 +295,7 @@ function shapeLine(args: LineHelpers, state: ShapeState): AssetLine {
             return;
         }
         const holder = modelLine?.layer;
-        const shaped = own !== undefined && !own.layer.locked ? own.layer : undefined;
+        const shaped = own?.layer;
         const done = session.transaction(
             `removing the model from ${holder === undefined ? "the default" : (layerWord(session, holder.id) ?? "the default")}`,
             async (tx) => {
@@ -403,8 +414,6 @@ function shapeLine(args: LineHelpers, state: ShapeState): AssetLine {
                 </Popout.Trigger>
                 <Popout.Panel
                     width={POPOUT_WIDTH}
-                    placement="left"
-                    alignment="start"
                     header={{ variant: "title", title: "Model settings" }}
                     closeLabel={CUSTOM_MODEL.closeSettings}
                 >
@@ -446,7 +455,7 @@ function pictureLine(args: LineHelpers, state: PictureState): AssetLine {
     const { pictureOpen, setPictureOpen, focusField } = state;
     const name = `Node ${PICTURE_WORD.toLowerCase()}`;
     const own = lineIn(ctx, "node.texture");
-    const ref = own !== undefined && !own.layer.locked && typeof own.value === "string" ? own.value : undefined;
+    const ref = typeof own?.value === "string" ? own.value : undefined;
     const write = (value: string, into: Channel): void => {
         setPictureOpen(false);
         focusField();

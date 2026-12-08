@@ -13,22 +13,25 @@ import { CSVDataSource, readGephiTypeColumn } from "../data/CSVDataSource";
 import { DataSource, type DeclaredDirection, setReaderSignal } from "../data/DataSource";
 import { readEndpoint, resolveEndpoints } from "../data/endpoints";
 import type { DataLoadingError } from "../data/ErrorAggregator";
+import { JsonDataSource } from "../data/JsonDataSource";
 import type { LoadReport } from "../data/report";
 import { readSource as sourceBytes } from "../data/source-bytes";
 import { GraphtyError } from "../errors";
+import { LOCATION_KIND_FIELDS, LOCATION_KINDS } from "../layout/locationMap/source";
 import { describeRows } from "./attributes";
 import { resolveColumn } from "./columns";
 import type { BatchCommand } from "./commands";
 import { type DataImportCommand, type HeldRows, importCommand, type ImportSource } from "./commands/data";
 import { type JoinGraph, joinReport, type JoinTable, suggestJoin } from "./join";
 import { historyMark } from "./loadLine";
-import { HELD_KINDS, isStorableId, unreadableSource, untilAborted } from "./project/ingest";
+import { HELD_KINDS, holdReadBy, isStorableId, loadedKey, unreadableSource, untilAborted } from "./project/ingest";
 import { documentKind } from "./projectFile";
 import { HELD_READERS } from "./styles/fileStyles/apply";
 import { looksLikeTime } from "./time/parse";
 import { columnSpan } from "./time/timeIndex";
 import { isTimeZone, UTC_ZONE } from "./time/zone";
 import type {
+    ByTableMapping,
     ColumnRole,
     DraftColumn,
     DraftRow,
@@ -44,6 +47,7 @@ import type {
     JoinSuggestion,
     LoadChoices,
     LoadDraft,
+    LoadedChoices,
     LoadMapping,
     LoadMappingRead,
     ProjectConfigPatch,
@@ -51,6 +55,7 @@ import type {
     RowReason,
     RowReasonCode,
     SessionDataConfig,
+    SideMapping,
     TableMapping,
     TableMappingRead,
     TimeFound,
@@ -67,20 +72,23 @@ interface DraftHost {
     graph(): NonNullable<DataImportCommand["measure"]>;
     /**
      * Runs a load in the session's load line: `run` gets the dispatch, taken synchronously, which
-     * sends its command once every load asked for earlier has dispatched (issue #3382).
+     * sends its command once every load asked for earlier has dispatched (issue #3382). `choices`
+     * are the load's own, for the `source:loaded` it publishes.
      */
-    inLine(run: (send: DraftSend) => Promise<void>): Promise<void>;
+    inLine(run: (send: DraftSend) => Promise<void>, choices?: LoadChoices): Promise<void>;
     /** Runs an import in a scratch session with this configuration and returns its report. */
     measure(command: DataImportCommand, config: SessionDataConfig): Promise<LoadReport>;
     /** The draft has been disposed. */
     released(draft: Draft): void;
     /** For a draft prepared `onto: "graph"`: the graph as a join reads it. */
     joinGraph?(): JoinGraph;
+    /** Whether a join runs as source steps (the `source-steps` experiment), so only joins they express are suggested. */
+    joinsAsSteps?(): boolean;
     /**
      * For a draft prepared `onto: "graph"`: taken synchronously, as `importer` is; joins a table
      * onto the graph as one step.
      */
-    joiner?(): (table: JoinedTable, choices: JoinChoices, shape: JoinShape) => Promise<void>;
+    joiner?(): (table: JoinedTable, choices: JoinChoices, shape: JoinShape, callerKey?: string) => Promise<void>;
 }
 
 /** A table to join, with the source it was read from. */
@@ -112,16 +120,32 @@ export interface ReadSource {
     readonly graphtyDocument?: "project" | "document";
 }
 
+/** A node table's place roles: its drawn position's axes, then the location kinds. */
+const PLACE_ROLES = ["x", "y", "z", ...LOCATION_KINDS] as const;
+
+/** The `data.knownFields` key each axis role is written to. */
+const AXIS_FIELDS = { x: "nodeXPath", y: "nodeYPath", z: "nodeZPath" } as const;
+
 /**
  * The column roles a table of each kind takes (`takes`), and the ones a load cannot do without
- * (`requires`). A node table needs no role: without a `key` its rows are numbered. An edge table
- * needs both ends. Plain data, safe to import in Node.
+ * (`requires`). A node table needs no role: without a `key` its rows are numbered. Its place roles
+ * (`x`, `y`, `z` and the location kinds) are written to `data.knownFields` as `data.setRole` writes
+ * them, so the nodes load at their positions. An edge table needs both ends. Plain data, safe to
+ * import in Node.
  */
 export const LOAD_ROLES: Readonly<
-    Record<"nodes" | "edges", { readonly takes: readonly ColumnRole[]; readonly requires: readonly ColumnRole[] }>
+    Record<
+        "nodes" | "edges",
+        {
+            /** Every role a column of a table of this kind may be given. */
+            readonly takes: readonly ColumnRole[];
+            /** The roles a table of this kind must have a column for before it can load. */
+            readonly requires: readonly ColumnRole[];
+        }
+    >
 > = Object.freeze({
     nodes: Object.freeze({
-        takes: Object.freeze(["key", "label", "time", "kind"] as const),
+        takes: Object.freeze(["key", "label", "time", "kind", ...PLACE_ROLES] as const),
         requires: Object.freeze([]),
     }),
     edges: Object.freeze({
@@ -140,14 +164,27 @@ const ROLES: Readonly<Record<"nodes" | "edges", ReadonlySet<string>>> = {
 };
 
 /** The choices a load keeps with it, for `data.reloadSource` to read the rows again the same way. */
-const KEPT_CHOICES = ["mapping", "unmatched", "duplicateIds", "kindIds", "directed"] as const;
+const KEPT_CHOICES = [
+    "mapping",
+    "unmatched",
+    "duplicateIds",
+    "existing",
+    "kindIds",
+    "directed",
+    // The source-steps choices (experimental): kept only when given.
+    "key",
+    "type",
+    "space",
+    "edges",
+    "overlap",
+] as const;
 
 /**
  * The choices a load keeps, as `{ choices }`, or nothing when it was given none.
  * @param choices - What the load was given.
  * @returns `{ choices }` or `{}`.
  */
-function keptChoices(choices: LoadChoices): { choices?: LoadChoices } {
+function keptChoices(choices: Partial<LoadedChoices>): { choices?: Partial<LoadedChoices> } {
     const kept: Record<string, unknown> = {};
     for (const name of KEPT_CHOICES) {
         if (choices[name] !== undefined) {
@@ -178,6 +215,23 @@ const FORMAT_LABEL = "label";
 const ROW_ID = "id";
 
 /**
+ * How the rows held read their node ids: the key column, or the row numbers stamped for want of one.
+ * @param key - The key column, or null when the rows name none.
+ * @param rows - The node rows as read, before any number was stamped.
+ * @returns The id expression, and whether it reads a column the rows did not hold.
+ */
+function heldKey(
+    key: string | null,
+    rows: readonly Readonly<Record<string, unknown>>[],
+): Pick<HeldRows, "idPath" | "numbered"> {
+    if (key !== null) {
+        return { idPath: keyExpression(key) };
+    }
+    const own = rows.length === 0 || rows.some((row) => ROW_ID in row);
+    return { idPath: ROW_ID, ...(own ? {} : { numbered: true }) };
+}
+
+/**
  * A refusal of a choice the draft cannot carry out.
  * @param message - What is wrong.
  * @param details - The facts.
@@ -185,6 +239,50 @@ const ROW_ID = "id";
  */
 function badCommand(message: string, details: Record<string, unknown>): GraphtyError {
     return new GraphtyError({ code: "E_BAD_COMMAND", source: "data", message, details });
+}
+
+/**
+ * Whether a mapping names its tables by side.
+ * @param mapping - The mapping.
+ * @returns True for `{ nodes, edges }`.
+ */
+function isSideMapping(mapping: LoadMapping): mapping is SideMapping {
+    return "nodes" in mapping || "edges" in mapping;
+}
+
+/**
+ * A mapping as a bare mapping or by table id: one named by side (`{ nodes, edges }`) names the
+ * table each side's rows are read as, whatever the number of tables, so it never changes what a
+ * table's rows are unless its roles say `rowsAre` themselves.
+ * @param given - The mapping.
+ * @param reading - What each table's rows are read as.
+ * @returns The mapping, never by side.
+ */
+export function byTableId(given: LoadMapping, reading: LoadMappingRead | undefined): ByTableMapping {
+    if (!isSideMapping(given)) {
+        return given;
+    }
+
+    const ids = Object.keys(reading?.tables ?? {});
+    const tables: Record<string, TableMapping> = {};
+    for (const side of ["nodes", "edges"] as const) {
+        const roles = given[side];
+        if (roles === undefined) {
+            continue;
+        }
+
+        const id = ids.find((each) => reading?.tables[each].rowsAre === side);
+        if (id === undefined || id in tables) {
+            throw badCommand(`The mapping names ${side}, but no table of its own is read as ${side}.`, {
+                side,
+                tables: ids,
+            });
+        }
+
+        tables[id] = { rowsAre: side, ...roles };
+    }
+
+    return { tables };
 }
 
 /**
@@ -227,15 +325,15 @@ function withIdText(
     graph?: ReadonlySet<unknown>,
 ): readonly Record<string, unknown>[] {
     const named = new Set(columns.filter((column): column is string => typeof column === "string"));
-    return rows.map((row) => {
-        const entries = Object.entries(row);
-        return Object.fromEntries([
-            ...entries.filter(([column]) => !named.has(column)),
-            ...entries
-                .filter(([column]) => named.has(column))
-                .map(([column, value]): [string, unknown] => [column, idText(value, graph)]),
-        ]);
-    });
+    // Each column where it was, so a row keeps the file's column order.
+    return rows.map((row) =>
+        Object.fromEntries(
+            Object.entries(row).map(([column, value]): [string, unknown] => [
+                column,
+                named.has(column) ? idText(value, graph) : value,
+            ]),
+        ),
+    );
 }
 
 /**
@@ -389,6 +487,21 @@ function heldTable(
 }
 
 /**
+ * The header columns one CSV table is read by, as the CSV reader records them for data.import:
+ * an edge table's ends, or a node table's id column.
+ * @param edgeRoles - The edge table's roles, when the table is one.
+ * @param key - The node table's id column, or null.
+ * @returns The columns, or undefined when the table names none.
+ */
+function readByOf(edgeRoles: TableMappingRead | undefined, key: string | null): CSVDataSource["readBy"] {
+    if (edgeRoles?.source !== undefined && edgeRoles.target !== undefined) {
+        return { source: edgeRoles.source.column, target: edgeRoles.target.column };
+    }
+
+    return key === null ? undefined : { key };
+}
+
+/**
  * The rows a reader refused, as plain data a command can carry.
  * @param reader - The reader, after reading.
  * @returns The refusals and the limit.
@@ -396,6 +509,28 @@ function heldTable(
 function errorsOf(reader: DataSource): Pick<ReadSource, "errors" | "errorLimit"> {
     const aggregator = reader.getErrorAggregator();
     return { errors: aggregator.getErrors(), errorLimit: aggregator.getErrorLimit() };
+}
+
+/**
+ * How a load's CSV file was split into columns: its first table's separator (a pair's node file).
+ * @param read - The rows.
+ * @returns The separator, when a table has one.
+ */
+function delimiterOf(read: ReadSource): { delimiter?: DraftTable["delimiter"] } {
+    const delimiter = read.tables.find((held) => held.table.delimiter !== undefined)?.table.delimiter;
+    return delimiter === undefined ? {} : { delimiter };
+}
+
+/**
+ * Whether a format's reader reads a graph file, whose format sets every column's role, rather
+ * than a table (a CSV file, a JSON collection) whose roles a draft decides.
+ * @param type - The format.
+ * @param config - The source's options.
+ * @returns False for a table, or a format no reader reads.
+ */
+export function readsGraph(type: string, config: Readonly<Record<string, unknown>>): boolean {
+    const reader = DataSource.get(type, config);
+    return reader !== null && !(reader instanceof CSVDataSource || reader instanceof JsonDataSource);
 }
 
 /**
@@ -424,7 +559,19 @@ export async function readSource(
     }
 
     const named = source.name ?? type;
-    const rowTables = reader instanceof CSVDataSource ? await reader.readRows(progress) : null;
+    // A CSV file's tables, or the JSON collection a pointer names.
+    const rowTables: Readonly<
+        Record<
+            string,
+            {
+                readonly columns: readonly string[];
+                readonly rows: Record<string, unknown>[];
+                readonly lines: readonly number[] | null;
+                readonly delimiter?: DraftTable["delimiter"];
+            }
+        >
+    > | null =
+        reader instanceof CSVDataSource || reader instanceof JsonDataSource ? await reader.readRows(progress) : null;
     signal?.throwIfAborted();
     if (rowTables !== null) {
         const pairNames: Readonly<Record<string, string | undefined>> = {
@@ -698,7 +845,9 @@ function guessTable(
     }
 
     const { pair, idColumn } = readTableColumns(held, source, guess, has);
-    const readsAsNodes = source.variant === "node-list" || (pair === undefined && idColumn !== undefined);
+    // A table of one column has no edge's two ends: its rows are nodes, whatever its values.
+    const oneColumn = held.order.length === 1;
+    const readsAsNodes = source.variant === "node-list" || oneColumn || (pair === undefined && idColumn !== undefined);
     const ownKind: "nodes" | "edges" = readsAsNodes ? "nodes" : "edges";
     // One file of a pair says what it holds by its columns, whichever half it was handed over as;
     // only a file whose columns say nothing is read as the half it was handed over as.
@@ -1064,12 +1213,12 @@ export class Draft implements LoadDraft {
             // Taken before the first await, as the importer is.
             const join = this.joinHost("load").joiner?.();
             const { table, shape } = this.joinTable("load", choices.join);
-            await join?.(table, choices.join, shape);
+            await join?.(table, choices.join, shape, choices.callerKey);
             this.dispose();
             return;
         }
 
-        await this.host.inLine((send) => this.loadVia(send, choices));
+        await this.host.inLine((send) => this.loadVia(send, choices), choices);
     }
 
     /**
@@ -1086,7 +1235,12 @@ export class Draft implements LoadDraft {
                 roles.source === undefined || roles.target === undefined
                     ? undefined
                     : { source: roles.source.column, target: roles.target.column };
-            this.suggestion = suggestJoin(tableOf(read, held), host.joinGraph?.() ?? NO_GRAPH, endpoints);
+            this.suggestion = suggestJoin(
+                tableOf(read, held),
+                host.joinGraph?.() ?? NO_GRAPH,
+                endpoints,
+                host.joinsAsSteps?.() === true,
+            );
         }
 
         return this.suggestion;
@@ -1145,11 +1299,15 @@ export class Draft implements LoadDraft {
     /**
      * Load through a dispatch taken earlier, as `import` takes it before its first await.
      * @param send - The dispatch.
-     * @param choices - The column roles and the rest.
+     * @param given - The column roles and the rest.
      * @returns Settles once the rows are in the graph.
      */
-    async loadVia(send: DraftSend, choices: LoadChoices = {}): Promise<void> {
+    async loadVia(send: DraftSend, given: LoadChoices = {}): Promise<void> {
         const read = this.live("load");
+        // Kept with the load by table id, so `data.sources()` never hands back a mapping by side.
+        const { mapping, ...rest } = given;
+        const choices: Partial<LoadedChoices> =
+            mapping === undefined ? rest : { ...rest, mapping: byTableId(mapping, this.mapping) };
         const plan = this.plan(read, choices);
         // One entry per table name, the first table of a name giving what it held.
         const named = new Map<string, "nodes" | "edges">();
@@ -1165,6 +1323,7 @@ export class Draft implements LoadDraft {
             tables: [...named.keys()],
             // A graph file's one name holds both kinds, so it says nothing of what it held.
             ...(read.tables.every((held) => held.table.fixed) ? {} : { tableRows: [...named.values()] }),
+            ...delimiterOf(read),
             ...keptChoices(choices),
             // A graph file's tables are the format's own, so only a table's roles are worth keeping.
             ...(read.tables.every((held) => held.table.fixed) ? {} : { mapping: plan.mapping }),
@@ -1237,11 +1396,12 @@ export class Draft implements LoadDraft {
             return this.mapping;
         }
 
+        const named = byTableId(mapping, this.mapping);
         let given: Readonly<Record<string, TableMapping>>;
-        if ("tables" in mapping) {
-            given = mapping.tables;
+        if ("tables" in named) {
+            given = named.tables;
         } else if (read.tables.length === 1) {
-            given = { [read.tables[0].table.id]: mapping };
+            given = { [read.tables[0].table.id]: named };
         } else {
             throw badCommand("A mapping for a source with several tables names each table by id.", {
                 tables: read.tables.map((each) => each.table.id),
@@ -1310,6 +1470,7 @@ export class Draft implements LoadDraft {
         const nodeRoles = nodeTable === undefined ? undefined : mapping.tables[nodeTable.table.id];
         const edgeRoles = edgeTable === undefined ? undefined : mapping.tables[edgeTable.table.id];
         const key = nodeRoles?.key ?? null;
+        const readBy = read.tables.length === 1 ? readByOf(edgeRoles, key) : undefined;
         const nodeRows = nodeTable?.rows ?? [];
         const onto = choices.mode === "merge" ? this.host.graph().nodes : undefined;
         const kinds = withKinds(
@@ -1341,11 +1502,14 @@ export class Draft implements LoadDraft {
             declaredDirection: readGephiTypeColumn(edges),
             errors: read.errors,
             errorLimit: read.errorLimit,
-            ...(key === null ? { idPath: ROW_ID } : { idPath: keyExpression(key) }),
+            ...heldKey(key, nodeRows),
             ...(edgeRoles?.source === undefined ? {} : { source: keyExpression(edgeRoles.source.column) }),
             ...(edgeRoles?.target === undefined ? {} : { target: keyExpression(edgeRoles.target.column) }),
             ...(edgeRoles === undefined ? {} : { weight: edgeRoles.weight ?? null }),
         };
+        if (readBy !== undefined) {
+            holdReadBy(held, readBy);
+        }
         if (kinds.report !== undefined) {
             HELD_KINDS.set(held, kinds.report);
         }
@@ -1383,14 +1547,13 @@ export class Draft implements LoadDraft {
                 const seen = new Set<unknown>();
                 held.rows.forEach((row, index) => {
                     const id = roles.key === null ? index : value(row, idPath);
-                    // A row whose id is null or empty is keyless: it makes a node of its own.
-                    const keyless = id === null || id === undefined || id === "";
-                    const rejected = !keyless && !isStorableId(id);
+                    // A row whose id is null or empty is left out and counted, never a node (spec 6.1).
+                    const rejected = !isStorableId(loadedKey(id));
                     if (rejected) {
                         reasons.set(index, { reason: rowReason("refused-row", { rowsAre: "nodes" }) });
                     }
                     // A row repeating an earlier row's id makes no node of its own.
-                    const loaded = keyless || (!rejected && !seen.has(id));
+                    const loaded = !rejected && !seen.has(id);
                     seen.add(id);
                     if (only === "rejected" ? rejected : loaded) {
                         picked.push(index);
@@ -1413,7 +1576,7 @@ export class Draft implements LoadDraft {
         // With no node rows and no graph to name, every node comes from the edges: none is missing.
         const matching = known.size > 0 || graph.size > 0;
         held.rows.forEach((row, index) => {
-            const ends = expressions === null ? [null, null] : expressions.map((each) => value(row, each));
+            const ends = expressions === null ? [null, null] : expressions.map((each) => loadedKey(value(row, each)));
             const unusable = EDGE_ENDS.filter((_, at) => !isStorableId(ends[at]));
             const rejected = unusable.length > 0;
             const missingAt = [0, 1].filter((at) => {
@@ -1746,6 +1909,28 @@ function checkedRole(held: HeldTable, rowsAre: "nodes" | "edges", role: string, 
 }
 
 /**
+ * The `data.knownFields` a node table's place roles write, as `data.setRole` writes them.
+ * @param choice - The reader's choice for the table.
+ * @returns The fields.
+ */
+function placeFields(choice: TableMapping): Record<string, string | null> {
+    const out: Record<string, string | null> = {};
+    for (const [role, field] of Object.entries({ ...AXIS_FIELDS, ...LOCATION_KIND_FIELDS })) {
+        const column = choice[role as keyof typeof AXIS_FIELDS | keyof typeof LOCATION_KIND_FIELDS];
+        if (column !== undefined) {
+            out[field] = column;
+        }
+    }
+
+    if (LOCATION_KINDS.some((kind) => typeof choice[kind] === "string")) {
+        // One column per kind, as `data.setRole` designates a location: the single-entry form is cleared.
+        Object.assign(out, { nodeLocationPath: null, nodeLocationWithinPath: null, nodeLocationRole: null });
+    }
+
+    return out;
+}
+
+/**
  * The `data.knownFields` one table's choice writes.
  * @param nodes - Whether its rows are nodes.
  * @param choice - The reader's choice for it.
@@ -1766,7 +1951,7 @@ function tableFields(nodes: boolean, choice: TableMapping): Record<string, strin
             out.nodeLabelPath = choice.label;
         }
 
-        return out;
+        return Object.assign(out, placeFields(choice));
     }
 
     if (choice.weight !== undefined) {
@@ -1803,8 +1988,9 @@ function knownFieldsOf(
         return {};
     }
 
+    const named = byTableId(given, mapping);
     const tables: Readonly<Record<string, TableMapping>> =
-        "tables" in given ? given.tables : { [read.tables[0].table.id]: given };
+        "tables" in named ? named.tables : { [read.tables[0].table.id]: named };
     const out: Record<string, string | null> = {};
     for (const [id, choice] of Object.entries(tables)) {
         Object.assign(out, tableFields(mapping.tables[id].rowsAre === "nodes", choice));

@@ -13,12 +13,21 @@ import { Scene } from "@babylonjs/core/scene.js";
 import type { CameraManager } from "./cameras/CameraManager";
 import { expansionOf } from "./data/expand";
 import type { Graph } from "./Graph";
+import { hearPenHover } from "./input/penHover";
 import { layoutEngineInternals } from "./layout/LayoutEngine";
+import { NGraphEngine } from "./layout/NGraphLayoutEngine";
 import { SimulationLayoutEngine } from "./layout/SimulationLayoutEngine";
 import type { GraphContext } from "./managers/GraphContext";
 import type { Node as GraphNode, NodeIdType } from "./Node";
-import { MIN_RADIUS_PX } from "./render/NodeIdTarget";
-import { filterPointerPicks, hoverNodeId, type HoverPick, pickNodeId } from "./render/PickService";
+import { HOVER_RADIUS_PX } from "./render/NodeIdTarget";
+import {
+    filterPointerPicks,
+    hoverNodeId,
+    type HoverPick,
+    pickNodeId,
+    pickPressedNodeId,
+    rowUnderPoint,
+} from "./render/PickService";
 import { dispatcherOf } from "./session/GraphSession";
 import {
     cancelReasonOf,
@@ -113,6 +122,99 @@ export interface NodePointerRoster {
     heard: number;
     /** The node the last move found under the pointer. */
     overId: NodeIdType | undefined;
+    /** Whether a camera drag hovers nodes (`camera.hoverWhileDragging`); the graph sets it, true when unset. */
+    hoverWhileDragging?: () => boolean;
+    /** A camera drag is holding the hover back until the release. */
+    dragHoldsHover: boolean;
+    /**
+     * What the last press found and where: a click released at the same point reuses it, so one
+     * click picks the scene once, not again on release (issue #10116).
+     */
+    pressed: { readonly id: NodeIdType | undefined; readonly x: number; readonly y: number } | null;
+    /** A press on no node is held: a camera drag, during which Babylon makes no pick of its own on a move. */
+    cameraDrag: boolean;
+    /** The pointer is over the canvas: it moved there and has not left. */
+    pointerIn: boolean;
+    /** Frames since the pointer last moved or the still pointer was last checked; see {@link hoverUnderStillPointer}. */
+    stillFrames: number;
+    /**
+     * The node the last check found under the still pointer, null for none, undefined when not checked since the move.
+     * An id, not a row: a removal or its undo renumbers the rows under a pointer that never moved.
+     */
+    stillId: NodeIdType | null | undefined;
+    /** The move whose pick is still being read back from the node ID target (WebGPU), or 0 for none. */
+    reading: number;
+    /** The rows a batch draws with no `Node`, while the graph draws on the `"batched"` path; see {@link RowHover}. */
+    rows?: RowHover;
+    /** The row the pointer is over that is hovered with no `Node`, until the pointer leaves it. */
+    rowHoveredId?: NodeIdType;
+}
+
+/**
+ * Hover on a row a batch draws with no `Node` (issue #11213). The batched path draws and picks such a row without
+ * one, so its hover is told to the selection and the `node-hover` event from the row's own data, building none. A
+ * row whose hover draws something only a `Node` can draw (its tooltip) gets that `Node` built.
+ */
+export interface RowHover {
+    /**
+     * The `Node` a row's hover draws with, built now when its hover needs one.
+     * @param id - The row's node.
+     * @returns The `Node`, or undefined when the row's hover needs none.
+     */
+    nodeFor(id: NodeIdType): GraphNode | undefined;
+    /**
+     * The pointer arrived on the row.
+     * @param id - The row's node.
+     * @param drawn - Where the pick found it drawn, when the pick says.
+     */
+    enter(id: NodeIdType, drawn: HoverDrawn | undefined): void;
+    /**
+     * The pointer left the row.
+     * @param id - The row's node.
+     */
+    leave(id: NodeIdType): void;
+}
+
+/**
+ * Hover a row with no `Node` that a move arrived on ({@link RowHover}).
+ * @param roster - The scene's nodes.
+ * @param pick - The node under the pointer, if any, and where the pick found it drawn.
+ * @returns The row now hovered with no `Node`, or undefined for none.
+ */
+function enterRow(roster: NodePointerRoster, pick: HoverPick): NodeIdType | undefined {
+    const { rows } = roster;
+    const { id, drawn } = pick;
+    if (rows === undefined || id === undefined || roster.byId.has(id) || rows.nodeFor(id) !== undefined) {
+        return undefined;
+    }
+
+    if (roster.rowHoveredId !== id) {
+        rows.enter(id, drawn);
+    }
+
+    return id;
+}
+
+/**
+ * Leave the row hovered with no `Node`, if any: the pointer left the canvas, or the graph left the batched path.
+ * @param roster - The scene's nodes.
+ */
+export function leaveRow(roster: NodePointerRoster): void {
+    const left = roster.rowHoveredId;
+    roster.rowHoveredId = undefined;
+    if (left !== undefined) {
+        roster.rows?.leave(left);
+    }
+}
+
+/**
+ * Whether a layout holds a dragged node still in its own simulation for the drag: a simulation left to integrate it
+ * keeps moving it between pointer moves.
+ * @param engine - The layout, if any.
+ * @returns True for one that does.
+ */
+function holdsDrags(engine: unknown): engine is SimulationLayoutEngine | NGraphEngine {
+    return engine instanceof SimulationLayoutEngine || engine instanceof NGraphEngine;
 }
 
 /** How many drag handlers were built; see {@link dragHandlersBuilt}. */
@@ -156,6 +258,35 @@ function tappedNode(scene: Scene, roster: NodePointerRoster, pointerInfo: Pointe
     return id === undefined ? undefined : roster.byId.get(id);
 }
 
+/**
+ * Deliver a press to the node under it.
+ *
+ * A SECOND FINGER MAKES IT A PINCH. A press on a node switches the camera's input off, its pinch
+ * recognizer with it, so a pinch whose first finger landed on a node moved nothing at all. A press
+ * by a later finger drops every press that has not started dragging, which gives the camera its
+ * input back (see {@link NodeDragHandler.cancelPress}), and presses no node.
+ * @param scene - The scene.
+ * @param roster - The scene's nodes.
+ * @param pointerInfo - The press.
+ */
+function deliverPress(scene: Scene, roster: NodePointerRoster, pointerInfo: PointerInfoPre): void {
+    if ((pointerInfo.event as Partial<PointerEvent>).isPrimary === false) {
+        for (const handler of roster.engaged) {
+            handler.cancelPress();
+        }
+
+        return;
+    }
+
+    // nodeId from mesh metadata works with both regular and instanced meshes
+    const pickedId = pickPressedNodeId(scene);
+    roster.pressed = { id: pickedId, x: scene.pointerX, y: scene.pointerY };
+    roster.cameraDrag = pickedId === undefined;
+    if (pickedId !== undefined) {
+        roster.byId.get(pickedId)?.dragHandler?.onPointerDown(pointerInfo);
+    }
+}
+
 /** The roster of each scene; see {@link nodePointerRosterOf}. */
 const nodePointerRosters = new WeakMap<Scene, NodePointerRoster>();
 
@@ -174,40 +305,48 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
     }
 
     switch (pointerInfo.type) {
-        case PointerEventTypes.POINTERDOWN: {
-            // nodeId from mesh metadata works with both regular and instanced meshes
-            const pickedId = pickNodeId(scene, scene.pointerX, scene.pointerY);
-            if (pickedId !== undefined) {
-                roster.byId.get(pickedId)?.dragHandler?.onPointerDown(pointerInfo);
-            }
-
+        case PointerEventTypes.POINTERDOWN:
+            deliverPress(scene, roster, pointerInfo);
             break;
-        }
         case PointerEventTypes.POINTERMOVE: {
+            // A release the element never heard (outside the page) ends the camera drag at the next move.
+            roster.cameraDrag &&= pointerInfo.event.buttons !== 0;
+            roster.pointerIn = true;
+            roster.stillFrames = 0;
+            roster.stillId = undefined;
             for (const handler of roster.engaged) {
                 handler.onPointerMove();
             }
 
-            // Picked AFTER the drags above have moved their nodes, so the hover reads where things
-            // are now. On the batched path the answer is read from the node ID target and comes
-            // later. An answer is dropped only when a newer move's answer was already heard: a
-            // pointer that moves every frame while each read takes several frames still hears
-            // each answer one read late, instead of never (#8016).
-            const move = ++roster.moves;
-            const picked = hoverNodeId(scene, scene.pointerX, scene.pointerY);
-            if (picked instanceof Promise) {
-                void picked.then((pick) => {
-                    hearHover(roster, move, pick);
-                });
-            } else {
-                hearHover(roster, move, picked);
+            // A NODE HELD BY THE POINTER KEEPS THE HOVER until it is let go: no other node is hovered
+            // under a drag. The pick on the batched path answers from a frame drawn before the
+            // dragged node caught up with the pointer, so it found the node beside it and hovered
+            // that one mid-drag (issue #9514); the "objects" path, picking synchronously, found the
+            // dragged node. Skipping the pick gives both paths the same answer.
+            if (roster.engaged.size > 0) {
+                break;
             }
 
+            // A camera drag (a button or a touch down, no node held) hovers nothing when
+            // `camera.hoverWhileDragging` is off: the release picks the hover up again (#10221).
+            // The option is read first, so a move with the option on never reads the event.
+            if (roster.hoverWhileDragging?.() === false && pointerInfo.event.buttons !== 0) {
+                roster.dragHoldsHover = true;
+                break;
+            }
+
+            pickHover(scene, roster);
             break;
         }
         case PointerEventTypes.POINTERUP:
+            roster.cameraDrag = false;
             for (const handler of roster.engaged) {
                 handler.onPointerUp(pointerInfo);
+            }
+
+            if (roster.dragHoldsHover) {
+                roster.dragHoldsHover = false;
+                pickHover(scene, roster);
             }
 
             break;
@@ -218,15 +357,107 @@ function deliverPointerEvent(scene: Scene, roster: NodePointerRoster, pointerInf
 }
 
 /**
+ * Hover whatever is under the pointer now.
+ *
+ * Picked AFTER a move's drags have moved their nodes, so the hover reads where things are now. On
+ * the batched path the answer is read from the node ID target and comes later. An answer is
+ * dropped only when a newer move's answer was already heard: a pointer that moves every frame
+ * while each read takes several frames still hears each answer one read late, instead of never
+ * (#8016).
+ * @param scene - The scene.
+ * @param roster - The scene's nodes.
+ */
+function pickHover(scene: Scene, roster: NodePointerRoster): void {
+    const move = ++roster.moves;
+    const picked = hoverNodeId(scene, scene.pointerX, scene.pointerY);
+    if (picked instanceof Promise) {
+        roster.reading = move;
+        void picked
+            .then((pick) => {
+                hearHover(roster, move, pick);
+            })
+            .finally(() => {
+                if (roster.reading === move) {
+                    roster.reading = 0;
+                }
+            });
+    } else {
+        hearHover(roster, move, picked);
+    }
+}
+
+/** How many frames apart a still pointer is checked while a layout moves the nodes. */
+const STILL_POINTER_FRAMES = 3;
+
+/** The work {@link hoverUnderStillPointer} did: `checks` walks for what is under the still pointer. */
+export const stillHoverWork = { checks: 0 };
+
+/**
+ * Hover what a running layout moved under a pointer held still (issue #10553).
+ *
+ * Hover is picked on a pointer move, so a node that drifted under a pointer at rest was never hovered, nor left when
+ * it drifted away. Called on each frame the layout moved the nodes. Every {@link STILL_POINTER_FRAMES} frames it finds
+ * what a click there would land on from the rows' bounds and the label planes ({@link rowUnderPoint}: no Babylon pick
+ * over every mesh, no read of the node ID target), and hovers it when that changed, or at the first check after a
+ * move. The frame the nodes come to rest is checked whatever the count, so hover ends on what lies under the pointer
+ * where they stopped. A pointer outside the canvas or a press or drag in progress checks nothing.
+ *
+ * NOR DOES A MOVE'S PICK STILL BEING READ. On WebGPU the node ID target answers a move a frame or two later, and a
+ * check in between counted as a newer move, so the move's own answer was dropped. Where two nodes overlap at the
+ * same depth the target named the one drawn on top and the row scan then the lower row, so the hover went to the node
+ * drawn underneath (issue #10810; the scan now names the one on top too, #11209). The check waits for the move's answer, and its next check answers as usual.
+ * @param scene - The scene.
+ * @param last - The nodes have stopped moving: check now, not on the frame count.
+ * @returns Whether the hover was delivered again.
+ */
+export function hoverUnderStillPointer(scene: Scene, last = false): boolean {
+    const roster = nodePointerRosters.get(scene);
+    if (
+        roster === undefined ||
+        !roster.pointerIn ||
+        roster.engaged.size > 0 ||
+        roster.dragHoldsHover ||
+        roster.cameraDrag ||
+        roster.reading !== 0 ||
+        (++roster.stillFrames < STILL_POINTER_FRAMES && !last) ||
+        inXR(scene)
+    ) {
+        return false;
+    }
+
+    roster.stillFrames = 0;
+    stillHoverWork.checks++;
+    const under = rowUnderPoint(scene, scene.pointerX, scene.pointerY);
+    // The first check after a move answers too: the layout may have moved the nodes since the move's own pick.
+    if (under === undefined || (under.id ?? null) === roster.stillId) {
+        return false;
+    }
+
+    roster.stillId = under.id ?? null;
+    hearHover(roster, ++roster.moves, { id: under.id });
+    return true;
+}
+
+/**
  * Deliver a move's hover answer unless a newer move's answer was already delivered.
  * @param roster - The scene's nodes.
  * @param move - The move's number.
  * @param pick - The node under the pointer at that move, if any, and where the pick found it drawn.
  */
 function hearHover(roster: NodePointerRoster, move: number, pick: HoverPick): void {
-    if (move > roster.heard) {
+    // An answer to a move made before a press lands while the press holds a node, or while a camera
+    // drag holds the hover: dropped, as above.
+    if (move > roster.heard && roster.engaged.size === 0 && !roster.dragHoldsHover) {
         roster.heard = move;
+        // The row arrived on is hovered before the one left is left, so a move from one to the other reports one
+        // hover change, as a move between two `Node`s does (issue #11210).
+        const left = roster.rowHoveredId;
+        roster.rowHoveredId = enterRow(roster, pick);
         deliverHover(roster, pick);
+        // A row still under the pointer stays hovered, by the `Node` a press built for it if not as a row.
+        if (left !== undefined && left !== pick.id) {
+            roster.rows?.leave(left);
+        }
     }
 }
 
@@ -238,15 +469,28 @@ function hearHover(roster: NodePointerRoster, move: number, pick: HoverPick): vo
 function deliverHover(roster: NodePointerRoster, pick: HoverPick): void {
     const { id: pickedId, drawn } = pick;
     roster.overId = pickedId;
-    for (const handler of roster.hovered) {
-        handler.onHover(pickedId, drawn);
-    }
-
+    // The node arrived on hears first, so a move from one node straight onto another reports one hover change,
+    // a to b: the node left then finds the hover already moved on and leaves it be. Heard the other way round,
+    // the move reported a hover of nothing in between (issue #11210).
     const target = pickedId === undefined ? undefined : roster.byId.get(pickedId)?.dragHandler;
+    const before = [...roster.hovered];
     if (target && !roster.hovered.has(target)) {
         target.onHover(pickedId, drawn);
     }
+
+    for (const handler of before) {
+        handler.onHover(pickedId, drawn);
+    }
 }
+
+/**
+ * The nodes a drop left drawn at the pointer's exact place, which the 32-bit position lane holds only rounded: the
+ * layout's redraw of such a node at the rounded place is no move (`Node.followLayout`). Moved by the rounding error,
+ * it counted as one and redrew every mesh of the scene on the frame after the drop, about 150 ms at 100,000 nodes
+ * (issue #10729). Only a drop: every other place is drawn as the layout gives it, so a node is drawn the same however
+ * its places arrived.
+ */
+export const droppedOffLane = new WeakSet<GraphNode>();
 
 /**
  * The roster of a scene's nodes, created with its one `onPrePointerObservable` observer on first
@@ -263,8 +507,15 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
             engaged: new Set(),
             hovered: new Set(),
             overId: undefined,
+            pressed: null,
             moves: 0,
             heard: 0,
+            dragHoldsHover: false,
+            cameraDrag: false,
+            pointerIn: false,
+            stillFrames: 0,
+            stillId: undefined,
+            reading: 0,
         };
         scene.onPrePointerObservable.add((pointerInfo) => {
             deliverPointerEvent(scene, created, pointerInfo);
@@ -278,22 +529,79 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
             }
         }, PointerEventTypes.POINTERTAP);
         listenForDoubleClicks(scene, created);
+        listenForLeaving(scene, created);
         // And says it can be clicked, as Babylon says over a mesh with actions. Babylon has just
-        // put back its default cursor on this move.
+        // put back its default cursor on this move. Any hovered node, not only a batched row: a node
+        // drawn smaller than a pixel is hovered within its pick disc, where Babylon's exact pick of
+        // its mesh misses, and the cursor said nothing there on the objects path (issue #11271).
         scene.onPointerObservable.add((pointerInfo) => {
             const canvas = scene.getEngine().getInputElement();
             const { buttons } = pointerInfo.event as { buttons?: number };
             const node = created.overId === undefined ? undefined : created.byId.get(created.overId);
-            if (canvas && !scene.doNotHandleCursors && (buttons ?? 0) === 0 && node && drawnByBatch(node)) {
+            const overRow = created.overId !== undefined && created.overId === created.rowHoveredId;
+            if (canvas && !scene.doNotHandleCursors && (buttons ?? 0) === 0 && (overRow || node)) {
                 canvas.style.cursor = scene.hoverCursor;
             }
         }, PointerEventTypes.POINTERMOVE);
         filterPointerPicks(scene);
+        skipMovePicksInCameraDrags(scene, created);
+        hearPenHover(scene);
         nodePointerRosters.set(scene, created);
         roster = created;
     }
 
     return roster;
+}
+
+/**
+ * Let Babylon skip its own pick of a pointer move while a camera drag is held (`scene.skipPointerMovePicking`).
+ *
+ * That pick walks every mesh -- about 19 ms a move at 100,000 nodes -- for the cursor and the meshes' pointer-over
+ * actions, and the node meshes carry only pick actions. Under a camera drag the cursor is the drag's and the batched
+ * path never showed the hover cursor there either. The element's own hover pick is untouched, so
+ * `camera.hoverWhileDragging` still hovers what the drag crosses. A value the consumer sets is kept: the scene skips
+ * while either asks.
+ * @param scene - The scene.
+ * @param roster - The scene's nodes.
+ */
+function skipMovePicksInCameraDrags(scene: Scene, roster: NodePointerRoster): void {
+    let held = scene.skipPointerMovePicking;
+    Object.defineProperty(scene, "skipPointerMovePicking", {
+        configurable: true,
+        enumerable: true,
+        get: () => held || roster.cameraDrag,
+        set: (skip: boolean) => {
+            held = skip;
+        },
+    });
+}
+
+/**
+ * Note when the pointer leaves the canvas, so a still-pointer check ({@link hoverUnderStillPointer}) stops there.
+ *
+ * The pointer is then over no node. The node it left over was kept as the one under it, and on WebGPU, where a move's
+ * pick answers a frame later, the first move back took the pointer as still over that node: the hover cursor and no
+ * edge hover, wherever it came back (issue #11293). A pick still being read for a move before the leave is dropped,
+ * as a later move's would be, so it hovers no node the pointer has left.
+ * @param scene - The scene.
+ * @param roster - The scene's nodes.
+ */
+function listenForLeaving(scene: Scene, roster: NodePointerRoster): void {
+    const canvas = scene.getEngine().getInputElement();
+    if (!canvas) {
+        return;
+    }
+
+    const onLeave = (): void => {
+        roster.pointerIn = false;
+        roster.overId = undefined;
+        roster.heard = roster.moves;
+        leaveRow(roster);
+    };
+    canvas.addEventListener("pointerleave", onLeave);
+    scene.onDisposeObservable.addOnce(() => {
+        canvas.removeEventListener("pointerleave", onLeave);
+    });
 }
 
 /**
@@ -320,8 +628,12 @@ function listenForDoubleClicks(scene: Scene, roster: NodePointerRoster): void {
             return;
         }
 
+        // The node the second press picked, the one its click selected: the pointer may have drifted
+        // onto a touching neighbor by the time the browser reports the double-click (issue #11354).
         const box = canvas.getBoundingClientRect();
-        const id = pickNodeId(scene, event.clientX - box.left, event.clientY - box.top);
+        const id = roster.pressed
+            ? roster.pressed.id
+            : pickNodeId(scene, event.clientX - box.left, event.clientY - box.top);
         const node = id === undefined ? undefined : roster.byId.get(id);
         if (node !== undefined && !node.isDisposed()) {
             expandNode(node);
@@ -388,10 +700,31 @@ export function nodeActionManagerOf(scene: Scene): ActionManager {
 }
 
 /**
- * A single click on a node: expand it from its source when no fetchers are set.
- * @param node - The node.
+ * A tap on a node in XR: expand it from its source when no fetchers are set.
+ *
+ * OUTSIDE XR THE DRAG HANDLER'S CLICK DECIDES, NOT BABYLON'S TAP (see {@link expandOnClick}). The tap
+ * picks again where the button came up, so a click that drifted onto a neighbor selected one node and
+ * expanded the other (issue #11292), and a release that drifted off every node selected the node and
+ * expanded nothing (issue #11354). In XR, or with no press heard, the tapped node stands.
+ * @param tapped - The node Babylon's tap found.
  */
-function clickNode(node: GraphNode): void {
+function clickNode(tapped: GraphNode): void {
+    const scene = tapped.parentGraph.getScene();
+    if (nodePointerRosterOf(scene).pressed !== null && !inXR(scene)) {
+        return;
+    }
+
+    if (!tapped.isDisposed()) {
+        expandOnClick(tapped);
+    }
+}
+
+/**
+ * A click on a node: expand it from its source when no fetchers are set and `behavior.expand.trigger`
+ * is `"click"`.
+ * @param node - The node clicked.
+ */
+function expandOnClick(node: GraphNode): void {
     const graph = node.parentGraph as Graph & { fetchNodes?: unknown; fetchEdges?: unknown };
     if (!graph.fetchNodes || !graph.fetchEdges) {
         expandFromSource(node, "click");
@@ -500,6 +833,8 @@ export class NodeDragHandler {
     private readonly node: GraphNode;
     private readonly dragState: DragState;
     private clickState: ClickState | null = null;
+    /** Whether a press is held that is still a click: the drag starts once it moves. */
+    private pressed = false;
     private gesture: DragGesture | null = null;
     private readonly scene: Scene;
     private readonly roster: NodePointerRoster;
@@ -594,7 +929,7 @@ export class NodeDragHandler {
         // row and publishing where it put it, so without a fixed bit the forces would fight the
         // pointer. The bit is temporary: `onDragEnd` gives it back unless the drop pins the node.
         const { layoutEngine } = context.getLayoutManager();
-        if (layoutEngine instanceof SimulationLayoutEngine) {
+        if (holdsDrags(layoutEngine)) {
             layoutEngine.beginDrag(this.node);
         }
 
@@ -704,7 +1039,7 @@ export class NodeDragHandler {
             // drop that pins keeps the bit it has been holding, and a drop that does not gives the
             // row back to the simulation.
             const { layoutEngine } = context.getLayoutManager();
-            if (layoutEngine instanceof SimulationLayoutEngine) {
+            if (holdsDrags(layoutEngine)) {
                 layoutEngine.endDrag(this.node, pins);
             }
 
@@ -841,6 +1176,7 @@ export class NodeDragHandler {
 
         if (gesture.moved) {
             const { x, y, z } = this.node.drawnPosition;
+            droppedOffLane.add(this.node);
             scope
                 .dispatch({ op: "positions.set", entries: [{ id: this.node.id, x, y, z }] })
                 .catch((error: unknown) => {
@@ -885,7 +1221,7 @@ export class NodeDragHandler {
 
         this.node.dragging = false;
         const { layoutEngine } = this.getContext().getLayoutManager();
-        if (layoutEngine instanceof SimulationLayoutEngine) {
+        if (holdsDrags(layoutEngine)) {
             layoutEngine.endDrag(this.node, false);
         }
 
@@ -926,20 +1262,56 @@ export class NodeDragHandler {
             pointerEvent: pointerInfo.event as PointerEvent,
         };
 
-        this.onDragStart(this.pointerWorldPosition());
+        // A PRESS IS A CLICK UNTIL THE POINTER TRAVELS. Starting the drag here reheated the layout,
+        // opened an undo gesture and thawed every frozen mesh on each plain click, which on 99,000
+        // nodes cost a click several hundred milliseconds (issue #10116). The drag starts from the
+        // press once the pointer passes CLICK_MAX_MOVEMENT_PX; the camera stops turning at once.
+        this.pressed = true;
+        this.roster.engaged.add(this);
+        (this.scene.metadata as { cameraManager?: CameraManager } | null)?.cameraManager?.temporarilyDisableInput();
+    }
+
+    /**
+     * Drop a press that has not started dragging, as if it never happened: no click, no drag, and
+     * the camera has its input back. A drag already under way carries on.
+     */
+    public cancelPress(): void {
+        if (!this.pressed) {
+            return;
+        }
+
+        this.pressed = false;
+        this.clickState = null;
+        this.releaseCamera();
+        this.settle();
     }
 
     /** A move: carry this node along while it is being dragged. Called for engaged handlers. */
     public onPointerMove(): void {
         if (!this.dragState.dragging) {
-            return;
+            if (!this.pressed || this.clickState === null) {
+                return;
+            }
+            const dx = this.scene.pointerX - this.clickState.pointerDownPosition.x;
+            const dy = this.scene.pointerY - this.clickState.pointerDownPosition.y;
+            if (Math.hypot(dx, dy) <= CLICK_MAX_MOVEMENT_PX) {
+                return;
+            }
+            this.clickState.hasMoved = true;
+            this.pressed = false;
+            // The press's point measured now, at the depth the node has now, as every move is: a
+            // layout still running moved the node since the press, and a start point taken at the
+            // press's depth added that move again on every pointer move, throwing the node away
+            // along the line of sight.
+            const { x, y } = this.clickState.pointerDownPosition;
+            this.onDragStart(this.pointerWorldPosition(x, y));
         }
 
         // Track movement for click detection
         if (this.clickState && !this.clickState.hasMoved) {
             const dx = this.scene.pointerX - this.clickState.pointerDownPosition.x;
             const dy = this.scene.pointerY - this.clickState.pointerDownPosition.y;
-            const distance = Math.sqrt(dx * dx + dy * dy);
+            const distance = Math.hypot(dx, dy);
             if (distance > CLICK_MAX_MOVEMENT_PX) {
                 this.clickState.hasMoved = true;
             }
@@ -964,6 +1336,13 @@ export class NodeDragHandler {
             if (wasClick) {
                 this.handleClick();
             }
+        } else if (this.pressed) {
+            // A press that never traveled: no drag was started, so there is nothing to drop.
+            this.pressed = false;
+            this.releaseCamera();
+            if (this.isClick(pointerEventTime(pointerInfo.event))) {
+                this.handleClick();
+            }
         }
 
         // Reset click state
@@ -973,15 +1352,12 @@ export class NodeDragHandler {
 
     /**
      * Where the pointer is in the world, on this node's drag plane.
+     * @param x - The canvas x, the pointer's by default.
+     * @param y - The canvas y, the pointer's by default.
      * @returns The point.
      */
-    private pointerWorldPosition(): Vector3 {
-        const ray = this.scene.createPickingRay(
-            this.scene.pointerX,
-            this.scene.pointerY,
-            Matrix.Identity(),
-            this.scene.activeCamera,
-        );
+    private pointerWorldPosition(x = this.scene.pointerX, y = this.scene.pointerY): Vector3 {
+        const ray = this.scene.createPickingRay(x, y, Matrix.Identity(), this.scene.activeCamera);
         return this.getWorldPositionFromRay(ray);
     }
 
@@ -1027,6 +1403,7 @@ export class NodeDragHandler {
             if (eventManager) {
                 eventManager.emitNodeEvent("node-hover", {
                     node: this.node,
+                    nodeId: this.node.id,
                     data: this.node.data,
                 });
             }
@@ -1041,7 +1418,7 @@ export class NodeDragHandler {
 
     /**
      * Where this node is drawn now, with the radius hover picks it within: on a batch, never under
-     * the node ID target's least radius.
+     * the radius the node ID target keeps a small row at its own depth within.
      * @returns The place, or undefined when the graph cannot say.
      */
     private drawnNow(): HoverDrawn | undefined {
@@ -1050,7 +1427,7 @@ export class NodeDragHandler {
             return undefined;
         }
 
-        const least = drawnByBatch(this.node) ? MIN_RADIUS_PX * this.scene.getEngine().getHardwareScalingLevel() : 0;
+        const least = drawnByBatch(this.node) ? HOVER_RADIUS_PX * this.scene.getEngine().getHardwareScalingLevel() : 0;
         return { x: screen.x, y: screen.y, radius: Math.max(screen.radius, least) };
     }
 
@@ -1107,23 +1484,27 @@ export class NodeDragHandler {
     }
 
     /**
-     * Handle a click on this node - select it (shift-click adds it to the selection, or takes it
-     * out) and emit node-click event.
+     * Handle a click on this node - select it (Shift-click, and Ctrl-click or Cmd-click, add it to
+     * the selection, or take it out) and emit node-click event.
      */
     private handleClick(): void {
         const context = this.getContext();
-        // Shift adds the node to the selection, as Shift on an edge does (Graph.ts); a plain click
-        // replaces it. XR's select() has no pointer event, so it always replaces.
+        // Shift, Ctrl or Cmd adds the node to the selection, or takes it out when it is already in;
+        // a plain click replaces it. XR's select() has no pointer event, so it always replaces.
         const selectionManager = context.getSelectionManager?.();
         // A right-click is a request for a menu about the selection, so on a node already in it
         // the selection stays whole; on any other node it selects that node, as a click does.
         const secondary = this.clickState?.pointerEvent?.button === 2;
         if (selectionManager && !(secondary && selectionManager.isSelected(this.node))) {
-            if (this.clickState?.pointerEvent?.shiftKey === true && !secondary) {
-                selectionManager.toggle(this.node);
-            } else {
-                selectionManager.select(this.node);
-            }
+            selectionManager.byInput("click", () => {
+                const pointer = this.clickState?.pointerEvent;
+                const multi = pointer?.shiftKey === true || pointer?.ctrlKey === true || pointer?.metaKey === true;
+                if (multi && !secondary) {
+                    selectionManager.toggle(this.node);
+                } else {
+                    selectionManager.select(this.node);
+                }
+            });
         }
 
         // A click does NOT pin. `pinOnDrag` means what it says: a node is fixed because the user
@@ -1142,6 +1523,12 @@ export class NodeDragHandler {
                 data: this.node.data,
                 event: this.clickState.pointerEvent,
             });
+        }
+
+        // The click a pointer made expands the node it selected, whatever the release landed on
+        // (issue #11354). XR's select() has no pointer event: its tap expands (clickNode).
+        if (this.clickState?.pointerEvent) {
+            expandOnClick(this.node);
         }
     }
 
@@ -1210,6 +1597,10 @@ export class NodeDragHandler {
         // A node removed mid-drag: its drag records nothing more, and leaves nothing pending.
         this.gesture?.finish();
         this.gesture = null;
+        if (this.pressed) {
+            this.pressed = false;
+            this.releaseCamera();
+        }
         // Leaving the roster, not searching the scene's observers: see nodePointerRosterOf.
         this.roster.engaged.delete(this);
 

@@ -1,3 +1,5 @@
+import { flushSync } from "react-dom";
+
 /**
  * Whether keyboard focus has fallen to the page itself, as it does when the control holding it
  * is removed (WCAG 2.4.3): the caller then hands it on to a stated target.
@@ -67,7 +69,7 @@ export const INSPECTOR_TITLE_ID = "ws-inspector-title";
 export function focusOpenedGraph(readerStayed = false): void {
     const active = document.activeElement;
     const inDrawing = !readerStayed && active?.tagName === "GRAPHTY-ELEMENT";
-    if (inDrawing || (active?.closest('[role="dialog"]') ?? null) !== null) {
+    if (inDrawing || (active?.closest('[role="dialog"]') ?? null) !== null || typing()) {
         return;
     }
     // The graph's heading, or the heading of the layer row an open selects (#3409).
@@ -112,6 +114,27 @@ export function focusOpenedGraphLater(to?: () => void): (focus?: boolean) => voi
 }
 
 /**
+ * Draws a workspace change at once and puts focus in the control it shows, in the same task, so
+ * keys typed right after the command's own key reach that control rather than the workspace's
+ * shortcuts (#11259). Only when the control is still not there (a place drawn later) does focus
+ * wait a frame for it.
+ * @param draw - the workspace change that shows the control.
+ * @param find - finds the control.
+ * @returns the control focused at once, or null when focus waits a frame.
+ */
+export function focusOnceDrawn(draw: () => void, find: () => HTMLElement | null): HTMLElement | null {
+    flushSync(draw);
+    const now = find();
+    if (now === null) {
+        requestAnimationFrame(() => {
+            find()?.focus();
+        });
+    }
+    now?.focus();
+    return now;
+}
+
+/**
  * Puts focus on the inspector's title after an action filled the inspector (a run, a find pick):
  * the ring says "here is what you asked for" without marking a value row as chosen, and the next
  * Enter opens nothing. Single-key shortcuts (n for a note) still work from there.
@@ -128,6 +151,9 @@ export function focusInspectorTitle(): void {
  */
 export function focusMainHeading(): void {
     const title = (): HTMLElement | null => document.getElementById(INSPECTOR_TITLE_ID);
+    if (typing()) {
+        return;
+    }
     if (title() !== null) {
         title()?.focus();
         return;
@@ -145,6 +171,15 @@ export function focusMainHeading(): void {
     };
     document.addEventListener("focusin", stop);
     observer.observe(document.body, { childList: true, subtree: true });
+}
+
+/**
+ * Whether focus is in a text field, as in a name being edited in place or a note being written
+ * that a reload put back (issues #9661, #9662): leaving it would end the edit.
+ * @returns true when it is.
+ */
+function typing(): boolean {
+    return document.activeElement?.matches("input:not([type=checkbox]):not([type=radio]), textarea") === true;
 }
 
 /** Everything that can take focus, before the checks `canFocus` makes. */
@@ -439,9 +474,18 @@ export function installFocusGuard(): () => void {
         attributes: true,
         attributeFilter: ["hidden", "style", "class", "disabled", "inert", "aria-selected"],
     });
+    // How the reader last pressed, for the inspector title's ring (frame.css, #9290).
+    const onPress = (event: Event): void => {
+        document.documentElement.dataset.wsLastPress = event.type === "keydown" ? "key" : "pointer";
+    };
     document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onPress, true);
+    document.addEventListener("pointerdown", onPress, true);
     return () => {
+        document.removeEventListener("keydown", onPress, true);
+        document.removeEventListener("pointerdown", onPress, true);
+        delete document.documentElement.dataset.wsLastPress;
         observer.disconnect();
         cancelAnimationFrame(pending);
         // The frame may have run already and queued the rescue: a stopped guard moves no focus.

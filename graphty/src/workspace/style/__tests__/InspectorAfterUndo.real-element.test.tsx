@@ -12,14 +12,9 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Les Miserables with Louvain's groups as layers in a "Louvain" folder.
@@ -38,7 +33,7 @@ async function openScene(): Promise<GraphSession> {
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.runs.start("louvain", {}, { seed: 1, style: { groups: "layers", name: "Louvain" } });
     await session.styles.settled();
     return session;
@@ -81,10 +76,10 @@ function boxes(session: GraphSession, rows: readonly StyleRow[]): number {
  */
 async function pickBox(): Promise<void> {
     const tab = await screen.findByTestId("style-tab");
-    const field = await within(tab).findByRole("combobox", { name: /^Node shape/ });
+    const field = page.elementLocator(tab).getByRole("button", { name: /^Node shape(,|$)/ });
     await userEvent.click(field);
     const options = await screen.findAllByRole("option");
-    const box = options.find((o) => /^box$/i.test((o.getAttribute("aria-label") ?? o.textContent ?? "").trim()));
+    const box = options.find((o) => /^box(\d+ nodes?)?$/i.test((o.textContent ?? "").trim()));
     assert.isDefined(box, "the shape picker offers Box");
     if (box !== undefined) {
         await userEvent.click(box);
@@ -99,8 +94,8 @@ async function pickBox(): Promise<void> {
  */
 async function boxUndoBox(session: GraphSession, rows: readonly StyleRow[]): Promise<void> {
     const tab = await screen.findByTestId("style-tab");
-    await userEvent.click(within(tab).getByRole("button", { name: "Add to node shape" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Shape" }));
+    await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
     await pickBox();
     await waitFor(() => {
         assert.equal(boxes(session, rows), rows.length, "Box is written to every layer");
@@ -109,9 +104,8 @@ async function boxUndoBox(session: GraphSession, rows: readonly StyleRow[]): Pro
     await userEvent.keyboard("{Control>}z{/Control}");
     await waitFor(() => {
         assert.equal(boxes(session, rows), 0, "Undo takes Box back");
-        const field = within(tab).getByRole("combobox", { name: /^Node shape/ });
+        const field = within(tab).getByRole("button", { name: /^Node shape(,|$)/ });
         assert.notMatch(field.getAttribute("aria-label") ?? "", /Box/i, "the field no longer says Box");
-        assert.equal((field as HTMLInputElement).value, "", "the field holds no chosen value");
     });
 
     await pickBox();

@@ -135,6 +135,33 @@ describe("graphty's drawing in the oracle comparison's model", () => {
         assert.isUndefined(head(half, "arrow-2d-half").misplaced);
     });
 
+    it("carries a route on to its line's own end where the line runs on past its cap's tip", () => {
+        // a sine wave's first period is centered on the line's start, half a period past a half barb's tip, where the
+        // oracle's reader ends Cytoscape's route too (cx-syn-mappings 309 -> 312, #9953)
+        const barb: Pt[] = [
+            [0, 0],
+            [8, 0],
+            [26, 10],
+        ];
+        const tail = cap({ end: "arrowTail", name: "arrow-2d-half-barb", outline: barb });
+        const routed = (lineEnds: [Pt, Pt]): Pt[] => graphOf([tail], "sinewave", null, { lineEnds }).edges[0].points;
+        assert.deepEqual(
+            routed([
+                [-4, 0],
+                [100, 0],
+            ])[0],
+            [-4, 0],
+        );
+        // a line that stops short of the tip leaves the route at the tip
+        assert.deepEqual(
+            routed([
+                [4, 0],
+                [100, 0],
+            ])[0],
+            [0, 0],
+        );
+    });
+
     it("reads a head its style draws at the middle of the line as part-way, not as standing off the line's end", () => {
         // Pajek's `arrowPosition` (pajek-graphstream-b): both programs draw the head at the middle of every line
         const middle: Pt[] = [
@@ -344,6 +371,16 @@ describe("graphty's drawing in the oracle comparison's model", () => {
 
         assert.isNotNull(ramp);
         assert.include(["#ff0000", "#0000ff"], ramp === null ? "" : rampColor(ramp, 0.5));
+    });
+
+    it("reads each piece of a gradient as long as it is drawn, not an equal share of the line", () => {
+        // a red piece over the first fifth of the line and a blue one over the rest, as a laid curve's measure lays them
+        const { stroke } = graphOf([], null, { kind: "linear", colors: ["#ff0000", "#0000ff"], shares: [0, 0.2, 1] })
+            .edges[0];
+        const ramp = stroke?.gradient ?? null;
+
+        assert.isNotNull(ramp);
+        assert.strictEqual(ramp === null ? "" : rampColor(ramp, 0.25), "#0000ff");
     });
 
     it("reads each line pattern into its line class", () => {

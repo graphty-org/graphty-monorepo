@@ -24,7 +24,10 @@
  * against the current masks would make visibility a ratchet -- every filter could only ever
  * remove, and widening one would be impossible without a reload -- so `degree`, `component` and
  * `neighborhood` all read the whole graph's topology and a filter that matches more than the
- * last one shows more.
+ * last one shows more. The one narrowing is inside the filter conditions (a `ConditionListRule`
+ * from `./conditions`): a condition that reads structure (`isolated`, `degree`, `neighborhood`,
+ * `repeated-edge`, the largest component) reads the graph the other conditions leave, all of them
+ * evaluated afresh, so it is still no ratchet, and their order still never matters.
  *
  * ABSENCE MEANS TWO DIFFERENT THINGS, and the difference is deliberate:
  *
@@ -62,6 +65,7 @@ import type {
 import { rowOfEitherSpelling } from "../../data/nodeIdSpelling";
 import { GraphtyError } from "../../errors";
 import { quoteEach } from "../../utils/quote-each";
+import { nextTask } from "../nextTask";
 import { rankEntries, topOfRanking } from "../results/statistics";
 import { type ComponentLabels, edgeSpaceOf, type ElementMask } from "../scope/index";
 import {
@@ -74,7 +78,7 @@ import {
 import { normalizeText, textMatcher } from "../text";
 import { numericBound, readTimeValue, spanEnd, spellPairs } from "../time/parse";
 import { isTimeZone } from "../time/zone";
-import { isSourceScoped, type SourceScopedRule } from "./conditions";
+import { isConditionList, isDefaultEnds, isSourceScoped, type SourceScopedRule } from "./conditions";
 import { slideCounters } from "./slide";
 import {
     type Bytes,
@@ -355,6 +359,31 @@ export interface FilterSources {
         readonly nodes: ReadonlySet<NodeId>;
         readonly edges: ReadonlySet<EdgeId>;
     };
+    /**
+     * Under the source-steps experiment, one source's own values (design 3.8): what a filter
+     * condition naming that `source` reads, so it judges that source's value and only the elements
+     * that source gave a value for. Absent, or undefined for a source, a condition reads the shown
+     * value of every element the source supplied.
+     * @param source - The source.
+     * @returns Its values, or undefined.
+     */
+    readonly own?: (source: SourceKey) => FilterValueSource | undefined;
+    /**
+     * Under the source-steps experiment, a staged source's rows as a graph of their own, which a
+     * condition made for it is counted over while it waits. Absent, or undefined for a source that is
+     * not staged, a condition is counted over the graph.
+     * @param source - The source.
+     * @returns Its graph and its elements' values, or undefined.
+     */
+    readonly waiting?: (
+        source: SourceKey,
+    ) => { readonly graph: GraphSnapshot; readonly values: FilterValueSource } | undefined;
+    /**
+     * Whether the source-steps experiment is on. Under it, a `source` leaf with `side: "edges"`
+     * also keeps the ends of the listed sources' edges, or for sources that supplied no edges,
+     * their nodes and the edges between them (design 8.6). Absent reads off.
+     */
+    readonly sourceSteps?: () => boolean;
     /**
      * The hovered node, else a lone selected node: what a step's `"hovered-or-selected"` names.
      * Absent refuses that reference.
@@ -654,7 +683,7 @@ function assertComponentFilter(filter: Extract<RuleTree, { kind: "component" }>)
 }
 
 /**
- * Check a "neighborhood" filter's seeds and depth.
+ * Check a "neighborhood" filter's seeds, depth and direction.
  * @param filter - The filter.
  * @throws A `GraphtyError` when either is not one.
  */
@@ -666,6 +695,12 @@ function assertNeighborhoodFilter(filter: Extract<RuleTree, { kind: "neighborhoo
     if (!Number.isInteger(filter.depth) || filter.depth < 0) {
         throw outOfRange('A "neighborhood" filter\'s depth is a whole number of hops, from 0.', {
             depth: filter.depth,
+        });
+    }
+
+    if (filter.direction !== undefined && !["in", "out", "all"].includes(filter.direction)) {
+        throw malformed('A "neighborhood" filter\'s direction is "in", "out" or "all".', {
+            direction: filter.direction,
         });
     }
 }
@@ -1103,8 +1138,11 @@ interface CompileContext {
     readonly unresolvedQueries: Set<Path>;
     /** The step being compiled, inside a `union` leaf: what `"so-far"` names and the populations. */
     readonly step?: StepFrame;
-    /** The edges a structure value (degree) is counted over, outside a step; every edge when absent. */
-    readonly baseEdges?: Bytes;
+    /**
+     * The graph a structure leaf reads outside a step: what the other filter conditions leave, or
+     * the edges a histogram's degree is counted over. The whole graph when absent.
+     */
+    readonly base?: { readonly node: Bytes; readonly edge: Bytes };
 }
 
 /** One filter's two halves, before they are folded together. */
@@ -1254,10 +1292,51 @@ function sourceTests(context: CompileContext, keys: readonly SourceKey[], side: 
     const { nodes, edges } = supplied(keys);
     const { graph } = context;
     const space = edgeSpaceOf(graph);
+    if (side === "edges" && context.sources.sourceSteps?.() === true) {
+        return sourceEdgesSide(graph, space, nodes, edges);
+    }
     return {
         node: side === "edges" ? null : (index) => nodes.has(graph.ids.idOf(index)),
         edge: side === "nodes" ? null : (index) => edges.has(space.idOf(index)),
     };
+}
+
+/**
+ * Under source-steps, the Source scope's halves (design 8.6, the model's `scope()`): the listed
+ * edges and their end nodes; for sources that supplied no edges, their nodes and the edges between
+ * them.
+ * @param graph - The snapshot.
+ * @param space - Its edge id space.
+ * @param nodes - The nodes the sources supplied.
+ * @param edges - The edges the sources supplied.
+ * @returns The halves.
+ */
+function sourceEdgesSide(
+    graph: GraphSnapshot,
+    space: ReturnType<typeof edgeSpaceOf>,
+    nodes: ReadonlySet<NodeId>,
+    edges: ReadonlySet<EdgeId>,
+): CompiledHalves {
+    const ends = new Uint8Array(graph.nodeCount);
+    const kept = new Uint8Array(graph.edgeCount);
+    let any = false;
+    for (let edge = 0; edge < graph.edgeCount; edge++) {
+        if (edges.has(space.idOf(edge))) {
+            any = true;
+            kept[edge] = 1;
+            ends[graph.edgeSource(edge)] = 1;
+            ends[graph.edgeTarget(edge)] = 1;
+        }
+    }
+    if (!any) {
+        for (let node = 0; node < graph.nodeCount; node++) {
+            ends[node] = nodes.has(graph.ids.idOf(node)) ? 1 : 0;
+        }
+        for (let edge = 0; edge < graph.edgeCount; edge++) {
+            kept[edge] = ends[graph.edgeSource(edge)] === 1 && ends[graph.edgeTarget(edge)] === 1 ? 1 : 0;
+        }
+    }
+    return { node: (index) => ends[index] === 1, edge: (index) => kept[index] === 1 };
 }
 
 /**
@@ -1345,7 +1424,7 @@ function compileAttribute(
         context,
         filter.kind,
         filter.attribute,
-        filter.nodes,
+        readingOf(filter),
         accept,
         structureReaders(context, filter.attribute),
     );
@@ -1410,16 +1489,16 @@ function structureReaders(context: CompileContext, path: Path): { readonly node?
  * @returns The base's halves, or undefined.
  */
 function baseOf(context: CompileContext): { readonly node: Bytes; readonly edge: Bytes } | undefined {
-    if (context.baseEdges !== undefined) {
-        return { node: new Uint8Array(context.graph.nodeCount).fill(1), edge: context.baseEdges };
+    const { step } = context;
+    if (step === undefined) {
+        return context.base;
     }
 
-    const { step } = context;
-    if (step?.links !== undefined) {
+    if (step.links !== undefined) {
         return { node: step.base.node, edge: step.links };
     }
 
-    return step === undefined || step.within === "graph" ? undefined : step.base;
+    return step.within === "graph" ? undefined : step.base;
 }
 
 /**
@@ -1518,7 +1597,7 @@ function compileTimeRange(context: CompileContext, filter: Extract<RuleTree, { k
             : (index) => (Number.isNaN(parsed.rows[index]) ? undefined : parsed.rows[index]);
     const accept = (value: unknown): boolean => within(typeof value === "number" ? value : readTimeValue(value, "ms"));
 
-    return compileValueLeaf(context, filter.kind, filter.attribute, filter.nodes, accept, {
+    return compileValueLeaf(context, filter.kind, filter.attribute, readingOf(filter), accept, {
         node: rowsOf(indexed?.node),
         edge: rowsOf(indexed?.edge),
     });
@@ -1543,7 +1622,22 @@ function compileText(context: CompileContext, filter: Extract<RuleTree, { kind: 
         return { node: (index) => accept(ids.idOf(index)), edge: null };
     }
 
-    return compileValueLeaf(context, "text", filter.reads, filter.nodes, accept);
+    return compileValueLeaf(context, "text", filter.reads, readingOf(filter), accept);
+}
+
+/** A leaf's `"ends"` reading that a keep condition gave it ({@link isDefaultEnds}). */
+const DEFAULT_ENDS = "default-ends";
+
+/** A value leaf's node reading, or {@link DEFAULT_ENDS}. */
+type LeafReading = AttributeLeafNodes | typeof DEFAULT_ENDS | undefined;
+
+/**
+ * A value leaf's node reading, telling a keep condition's default `"ends"` from one the rule wrote.
+ * @param filter - The leaf.
+ * @returns The reading.
+ */
+function readingOf(filter: Extract<RuleTree, { kind: "range" | "categories" | "text" }>): LeafReading {
+    return filter.nodes === "ends" && isDefaultEnds(filter) ? DEFAULT_ENDS : filter.nodes;
 }
 
 /**
@@ -1551,7 +1645,8 @@ function compileText(context: CompileContext, filter: Extract<RuleTree, { kind: 
  * @param context - The compile context.
  * @param kind - The leaf kind, for a refusal.
  * @param attribute - The value path.
- * @param nodes - Which nodes the leaf keeps when the value lives on edges.
+ * @param reading - Which nodes the leaf keeps when the value lives on edges, as {@link readingOf}
+ *     reads it.
  * @param accept - The test of one value.
  * @param readers - Reads one element's value instead of the value source, per half.
  * @param readers.node - Reads one node's value.
@@ -1562,7 +1657,7 @@ function compileValueLeaf(
     context: CompileContext,
     kind: string,
     attribute: Path,
-    nodes: AttributeLeafNodes | undefined,
+    reading: LeafReading,
     accept: (value: unknown) => boolean,
     readers: { readonly node?: (index: number) => unknown; readonly edge?: (index: number) => unknown } = {},
 ): CompiledHalves {
@@ -1574,6 +1669,12 @@ function compileValueLeaf(
     const known = values.halvesOf?.(attribute);
     const onNodes = known?.node ?? carries(graph.nodeCount, readNode);
     const onEdges = known?.edge ?? carries(graph.edgeCount, readEdge);
+    // A keep condition's default "ends" is about a value only the edges carry: nodes that carry
+    // the value are judged by their own.
+    let nodes = reading;
+    if (reading === DEFAULT_ENDS) {
+        nodes = onNodes ? undefined : "ends";
+    }
     const test =
         (read: (index: number) => unknown): ElementTest =>
         (index) =>
@@ -1632,6 +1733,20 @@ function degreeTest(
  */
 function isolatedTest(context: CompileContext): ElementTest {
     const { graph } = context;
+    const base = baseOf(context);
+    if (base !== undefined) {
+        const linked = new Uint8Array(graph.nodeCount);
+        const { src, dst } = graph.edgeList();
+        for (let edge = 0; edge < graph.edgeCount; edge++) {
+            if (base.edge[edge] === 1 && src[edge] !== dst[edge]) {
+                linked[src[edge]] = 1;
+                linked[dst[edge]] = 1;
+            }
+        }
+
+        return (index) => linked[index] === 0;
+    }
+
     const reverse = graph.reverse();
     const alone = (rowPtr: U32, colIdx: U32, index: number): boolean => {
         for (let arc = rowPtr[index]; arc < rowPtr[index + 1]; arc++) {
@@ -1658,7 +1773,11 @@ function repeatedEdgeTest(context: CompileContext): ElementTest {
     const n = graph.nodeCount;
     const repeated = new Uint8Array(graph.edgeCount);
     const seen = new Set<number>();
+    const base = baseOf(context);
     for (let edge = 0; edge < graph.edgeCount; edge++) {
+        if (base?.edge[edge] === 0) {
+            continue;
+        }
         const s = graph.edgeSource(edge);
         const t = graph.edgeTarget(edge);
         const pair = graph.directed || s <= t ? s * n + t : t * n + s;
@@ -1732,15 +1851,21 @@ function nextHop(
 /**
  * A test over the nodes within so many hops of a set of seeds.
  *
- * Hops are counted in BOTH directions even on a directed graph: a neighborhood is what surrounds
- * a node, and a predecessor is as much a neighbor as a successor. A caller that wants only one
- * direction wants a traversal, which is an algorithm and not a filter.
+ * By default hops are counted in BOTH directions even on a directed graph: a neighborhood is what
+ * surrounds a node, and a predecessor is as much a neighbor as a successor. `out` follows edges
+ * from source to target only, `in` from target to source only; an undirected graph ignores it.
  * @param context - The compile context.
  * @param seeds - The nodes to start from; ones the graph does not hold are skipped.
  * @param depth - How many hops to take. Zero keeps the seeds alone.
+ * @param direction - Which edges a hop follows; both when absent.
  * @returns The test.
  */
-function neighborhoodTest(context: CompileContext, seeds: readonly NodeId[], depth: number): ElementTest {
+function neighborhoodTest(
+    context: CompileContext,
+    seeds: readonly NodeId[],
+    depth: number,
+    direction: SelectionDirection | undefined,
+): ElementTest {
     const { graph } = context;
     const reached = new Uint8Array(graph.nodeCount);
     let frontier: number[] = [];
@@ -1754,10 +1879,23 @@ function neighborhoodTest(context: CompileContext, seeds: readonly NodeId[], dep
         }
     }
 
-    const reverse = graph.reverse();
+    const way = graph.directed ? direction : undefined;
+    const base = baseOf(context);
+    if (base !== undefined) {
+        const walked = hopsFrom(graph, reached, depth, way, base);
+        return (index) => walked[index] === 1;
+    }
+
+    const views = [];
+    if (way !== "in") {
+        views.push(graph);
+    }
+    if (way !== "out") {
+        views.push(graph.reverse());
+    }
 
     for (let hop = 0; hop < depth && frontier.length > 0; hop++) {
-        frontier = nextHop(frontier, [graph, reverse], reached);
+        frontier = nextHop(frontier, views, reached);
     }
 
     return (index) => reached[index] === 1;
@@ -2044,7 +2182,7 @@ function compileOne(filter: RuleTree, context: CompileContext): CompiledHalves {
         case "component":
             return { node: componentTest(context, filter.id), edge: null };
         case "neighborhood":
-            return { node: neighborhoodTest(context, filter.seeds, filter.depth), edge: null };
+            return { node: neighborhoodTest(context, filter.seeds, filter.depth, filter.direction), edge: null };
         case "isolated":
             return { node: isolatedTest(context), edge: null };
         case "self-loop":
@@ -2124,6 +2262,12 @@ function compileOne(filter: RuleTree, context: CompileContext): CompiledHalves {
  * @throws A `GraphtyError` when this session has no scope resolver.
  */
 function compileMember(context: CompileContext, of: Extract<RuleTree, { kind: "member" }>["of"]): CompiledHalves {
+    const base = context.step === undefined ? context.base : undefined;
+    if (of === "largest-component" && base !== undefined) {
+        const largest = largestIn(context.graph, base);
+        return { node: (index) => largest[index] === 1, edge: null };
+    }
+
     if (context.sources.scope === undefined) {
         throw unsupported("member", "a scope resolver");
     }
@@ -2148,7 +2292,9 @@ function compileGroup(context: CompileContext, filter: Extract<RuleTree, { kind:
         return compileSourceScoped(context, filter);
     }
 
-    const members = filter.of.map((member) => compileOne(member, context));
+    const members = isConditionList(filter)
+        ? compileConditionList(context, filter.of)
+        : filter.of.map((member) => compileOne(member, context));
 
     return {
         node: fold(
@@ -2163,6 +2309,114 @@ function compileGroup(context: CompileContext, filter: Extract<RuleTree, { kind:
 }
 
 /**
+ * Compile the filter conditions: those that read structure read the graph the others leave (their
+ * nodes, and their edges with both ends among those nodes), so a largest-component card counts only
+ * the edges an edge card kept, wherever the two stand in the list. The graph is narrowed only when
+ * some condition reads structure, so a list of value conditions costs nothing more.
+ * @param context - The compile context.
+ * @param of - The members.
+ * @returns Each member's halves, in order.
+ */
+function compileConditionList(context: CompileContext, of: readonly RuleTree[]): CompiledHalves[] {
+    const structural = of.map((member) => readsStructure(member));
+    const values = of.map((member, at) => (structural[at] ? null : compileOne(member, context)));
+    if (!structural.includes(true)) {
+        return values.filter((halves) => halves !== null);
+    }
+
+    const { graph } = context;
+    const { src, dst } = graph.edgeList();
+    const was = context.step === undefined ? context.base : undefined;
+    const node = bytesOf(
+        (index) => (was === undefined || was.node[index] === 1) && values.every((v) => v?.node?.(index) ?? true),
+        graph.nodeCount,
+    );
+    const edge = bytesOf(
+        (index) =>
+            (was === undefined || was.edge[index] === 1) &&
+            node[src[index]] === 1 &&
+            node[dst[index]] === 1 &&
+            values.every((v) => v?.edge?.(index) ?? true),
+        graph.edgeCount,
+    );
+    const left: CompileContext = { ...context, base: { node, edge } };
+    return of.map((member, at) => values[at] ?? compileOne(member, left));
+}
+
+/** The structure values a range or category leaf can read: they count edges. */
+const STRUCTURE_PATHS = new Set<Path>(["graphty.degree", "graphty.inDegree", "graphty.outDegree"]);
+
+/**
+ * Whether a rule reads the graph's structure outside a step, so it answers differently over the
+ * graph earlier conditions leave than over the whole graph.
+ * @param rule - The rule.
+ * @returns True when it does.
+ */
+function readsStructure(rule: RuleTree): boolean {
+    switch (rule.kind) {
+        case "isolated":
+        case "degree":
+        case "neighborhood":
+        case "repeated-edge":
+            return true;
+        case "member":
+            return rule.of === "largest-component";
+        case "all":
+        case "any":
+            return rule.of.some((member) => readsStructure(member));
+        case "not":
+            return readsStructure(rule.of);
+        default:
+            return valuePaths(rule).some((path) => STRUCTURE_PATHS.has(path));
+    }
+}
+
+/**
+ * The largest connected component of a base: its nodes joined by its edges. A tie goes to the
+ * component holding the lowest node index, so two evaluations always agree.
+ * @param graph - The snapshot.
+ * @param base - The nodes and edges.
+ * @param base.node - Its nodes.
+ * @param base.edge - Its edges, each with both ends among its nodes.
+ * @returns One byte per node, 1 in the largest component.
+ */
+function largestIn(graph: GraphSnapshot, base: { readonly node: Bytes; readonly edge: Bytes }): Bytes {
+    const n = graph.nodeCount;
+    // Union-find whose root is always its set's lowest index.
+    const parent = Uint32Array.from({ length: n }, (_, index) => index);
+    const find = (index: number): number => {
+        let at = index;
+        while (parent[at] !== at) {
+            parent[at] = parent[parent[at]];
+            at = parent[at];
+        }
+        return at;
+    };
+    const { src, dst } = graph.edgeList();
+    for (let edge = 0; edge < graph.edgeCount; edge++) {
+        if (base.edge[edge] === 1) {
+            const a = find(src[edge]);
+            const b = find(dst[edge]);
+            parent[Math.max(a, b)] = Math.min(a, b);
+        }
+    }
+
+    const sizes = new Uint32Array(n);
+    let largest = -1;
+    for (let index = 0; index < n; index++) {
+        if (base.node[index] === 1) {
+            const root = find(index);
+            sizes[root]++;
+            if (largest === -1 || sizes[root] > sizes[largest] || (sizes[root] === sizes[largest] && root < largest)) {
+                largest = root;
+            }
+        }
+    }
+
+    return bytesOf((index) => base.node[index] === 1 && find(index) === largest, n);
+}
+
+/**
  * A rule that judges only some loads' elements (a filter condition's `source`): theirs answer as
  * its rule does, every other element answers `outside`. A half the rule is silent about stays
  * silent, so a node rule never touches an edge.
@@ -2171,6 +2425,10 @@ function compileGroup(context: CompileContext, filter: Extract<RuleTree, { kind:
  * @returns Its halves.
  */
 function compileSourceScoped(context: CompileContext, scoped: SourceScopedRule): CompiledHalves {
+    const own = scoped.withinSources.length === 1 ? context.sources.own?.(scoped.withinSources[0]) : undefined;
+    if (own !== undefined) {
+        return compileOwnScoped(context, scoped, own);
+    }
     const inner = compileOne(scoped.of[0], context);
     const within = sourceTests(context, scoped.withinSources, undefined);
     const { outside } = scoped;
@@ -2178,6 +2436,113 @@ function compileSourceScoped(context: CompileContext, scoped: SourceScopedRule):
         test === null || mine === null ? test : (index) => (mine(index) ? test(index) : outside);
 
     return { node: half(inner.node, within.node), edge: half(inner.edge, within.edge) };
+}
+
+/**
+ * The value paths a rule's leaves read, however deep (`range`, `categories` and `text` leaves, a
+ * selection's steps among them).
+ * @param rule - The rule.
+ * @returns The paths.
+ */
+export function valuePaths(rule: RuleTree): Path[] {
+    switch (rule.kind) {
+        case "range":
+        case "categories":
+            return [rule.attribute];
+        case "text":
+            return [rule.reads];
+        case "all":
+        case "any":
+            return rule.of.flatMap((each) => valuePaths(each));
+        case "not":
+            return valuePaths(rule.of);
+        case "union":
+            return rule.branches.flatMap((branch) => branch.steps.flatMap((step) => valuePaths(step.rule)));
+        default:
+            return [];
+    }
+}
+
+/**
+ * Under source-steps, the column a rule is held on (design 8.4, `W_FILTER_HELD`): when it reads
+ * values and no element carries any column it reads, it is held off and judges nothing, so it never
+ * hides every node. A source-scoped rule is judged against that source's own values.
+ * @param graph - The snapshot.
+ * @param rule - The rule, as one filter condition compiles to.
+ * @param sources - The compile sources.
+ * @returns The first column it reads when it is held, else null.
+ */
+export function heldColumn(graph: GraphSnapshot, rule: RuleTree, sources: FilterSources): Path | null {
+    if (isSourceScoped(rule)) {
+        const own = rule.withinSources.length === 1 ? sources.own?.(rule.withinSources[0]) : undefined;
+        return own === undefined ? null : heldColumn(graph, rule.of[0], { ...sources, values: own });
+    }
+    const { values } = sources;
+    const paths = valuePaths(rule);
+    if (values === undefined || paths.length === 0) {
+        return null;
+    }
+    for (const path of paths) {
+        const known = values.halvesOf?.(path);
+        if (
+            (known?.node ?? carries(graph.nodeCount, (index) => values.nodeValue(index, path))) ||
+            (known?.edge ?? carries(graph.edgeCount, (index) => values.edgeValue(index, path)))
+        ) {
+            return null;
+        }
+    }
+    return paths[0];
+}
+
+/**
+ * The filter with its held conditions left out (see {@link heldColumn}): each member of a
+ * top-level `all`, or the filter itself.
+ * @param graph - The snapshot.
+ * @param filter - The filter the masks evaluate.
+ * @param sources - The compile sources.
+ * @returns The filter, or null when all of it is held.
+ */
+function withoutHeld(graph: GraphSnapshot, filter: RuleTree, sources: FilterSources): RuleTree | null {
+    if (filter.kind === "all" && !isSourceScoped(filter)) {
+        const judged = filter.of.filter((member) => heldColumn(graph, member, sources) === null);
+        if (judged.length === filter.of.length) {
+            return filter;
+        }
+        return judged.length === 0 ? null : { kind: "all", of: judged };
+    }
+    return heldColumn(graph, filter, sources) === null ? filter : null;
+}
+
+/**
+ * A source-scoped rule over that source's own values (source-steps, design 3.8 and 8.4): it reads
+ * the source's own value, judges only the elements that carry one for a column it reads (a rule that
+ * reads no column, such as a selection by degree: the elements the source supplied), and answers
+ * `outside` for every other element. A rule whose columns no element carries is held
+ * (`W_FILTER_HELD`): it judges nothing, so it never hides everything.
+ * @param context - The compile context.
+ * @param scoped - The scoped rule.
+ * @param own - The source's own values.
+ * @returns Its halves.
+ */
+function compileOwnScoped(context: CompileContext, scoped: SourceScopedRule, own: FilterValueSource): CompiledHalves {
+    const inner = compileOne(scoped.of[0], { ...context, sources: { ...context.sources, values: own } });
+    const paths = valuePaths(scoped.of[0]);
+    const { outside } = scoped;
+    const carries =
+        (read: (index: number, path: Path) => unknown): ElementTest =>
+        (index) =>
+            paths.some((path) => {
+                const v = read(index, path);
+                return v !== undefined && v !== null && v !== "";
+            });
+    const supplied = paths.length === 0 ? sourceTests(context, scoped.withinSources, undefined) : null;
+    const half = (test: ElementTest | null, mine: ElementTest): ElementTest | null =>
+        test === null ? null : (index) => (mine(index) ? test(index) : outside);
+
+    return {
+        node: half(inner.node, supplied?.node ?? carries((index, path) => own.nodeValue(index, path))),
+        edge: half(inner.edge, supplied?.edge ?? carries((index, path) => own.edgeValue(index, path))),
+    };
 }
 
 /**
@@ -2333,6 +2698,32 @@ export function readUnionLeaf(graph: GraphSnapshot, leaf: UnionLeaf, sources: Fi
     return readUnionIn({ graph, sources, marks: new Map<Path, PathMark>(), unresolvedQueries: new Set<Path>() }, leaf);
 }
 
+/** Some rows as a graph of their own: a staged source's, while it waits. */
+interface WaitingRows {
+    readonly graph: GraphSnapshot;
+    readonly values: FilterValueSource;
+}
+
+/**
+ * Where a filter over a staged source's rows reads them: their own values, every row its source's.
+ * @param base - What the graph's filters read.
+ * @param waiting - The rows.
+ * @param waiting.graph - Them as a graph.
+ * @param waiting.values - Their values.
+ * @returns The sources.
+ */
+export function waitingSources(base: FilterSources, { graph, values }: WaitingRows): FilterSources {
+    const space = edgeSpaceOf(graph);
+    const edges = new Set(Array.from({ length: graph.edgeCount }, (_, at) => space.idOf(at)));
+    return {
+        ...base,
+        values,
+        own: () => values,
+        supplied: () => ({ nodes: new Set(graph.ids), edges }),
+        sourceSteps: () => false,
+    };
+}
+
 /**
  * The readers of one value path over a snapshot, on each half that carries it: a run's field, a
  * structure value (`graphty.degree`), or a data column. Null for a half that carries nothing.
@@ -2354,7 +2745,9 @@ export function readersOf(
             sources,
             marks: new Map<Path, PathMark>(),
             unresolvedQueries: new Set<Path>(),
-            ...(baseEdges === undefined ? {} : { baseEdges }),
+            ...(baseEdges === undefined
+                ? {}
+                : { base: { node: new Uint8Array(graph.nodeCount).fill(1), edge: baseEdges } }),
         },
         path,
         "histogram",
@@ -2866,6 +3259,7 @@ export function compileVisibility(
     sources: FilterSources,
 ): CompiledVisibility {
     assertVisibility(filter, window);
+    const judged = filter !== null && sources.sourceSteps?.() === true ? withoutHeld(graph, filter, sources) : filter;
 
     const context: CompileContext = {
         graph,
@@ -2875,7 +3269,7 @@ export function compileVisibility(
     };
 
     const halves: CompiledHalves[] = [];
-    const compiledFilter = filter === null ? null : compileOne(filter, context);
+    const compiledFilter = judged === null ? null : compileOne(judged, context);
     // Only a slide reads the answers again.
     const filtering =
         window === null || compiledFilter === null
@@ -3042,9 +3436,7 @@ export async function runPassInSlices(
         }
 
         report(completed, total);
-        await new Promise<void>((resume) => {
-            setTimeout(resume, 0);
-        });
+        await nextTask();
 
         if (signal.aborted) {
             throw signal.reason as Error; // rethrows the abort signal's reason, as the platform does

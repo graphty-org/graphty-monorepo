@@ -5,9 +5,11 @@ import { Button, Group, Stack, Text, Tooltip, UnstyledButton } from "@mantine/co
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
-import { isPanelEscape } from "../keys/keys";
-import { OptionsForm } from "../options/OptionsForm";
+import { formatKey, isPanelEscape } from "../keys/keys";
+import { cutOptions, groupName, MAX_ROWS, usePopoverAnchor } from "../options/MoreOptions";
 import { SettingsPopout } from "../options/SettingsPopout";
+import { useKeptEntry } from "../state/useKeptEntry";
+import { AlgorithmOptions } from "./AlgorithmOptions";
 import { PATH_ALGORITHM, PathForm } from "./PathForm";
 import {
     paramsFor,
@@ -21,16 +23,7 @@ import {
     startAll,
     unavailable,
 } from "./run";
-import {
-    costLine,
-    groupAlgorithms,
-    type Heading,
-    HEADINGS,
-    optionWords,
-    RUN_ALL,
-    runRefusalWords,
-    wordsFor,
-} from "./words";
+import { costLine, groupAlgorithms, type Heading, HEADINGS, RUN_ALL, runRefusalWords, wordsFor } from "./words";
 
 /** The type icon of the row a run adds, by heading. */
 const ROW_ICON: Readonly<Record<Heading["id"], React.ReactNode>> = {
@@ -76,7 +69,9 @@ interface AnalyzePopoverProps {
     onStarted: (name: string) => void;
     /** Called with a path search's run as it starts, so its row is selected. */
     onPathStarted?: (run: Run) => void;
-    /** Open straight on the Path form (P, Path between...): Esc then closes, with no way back. */
+    /** Called with any other run Run starts, so its row is selected and its progress shows. */
+    onRunStarted?: (run: Run) => void;
+    /** Open with the Shortest path pop-over open beside the list (P, Path between...). */
     path?: boolean;
     /** An algorithm to open on, for a story. */
     initialPick?: string;
@@ -88,11 +83,12 @@ interface AnalyzePopoverProps {
 
 /**
  * The Analyze popover (tier1-design.md 5.T7): a Filter analyses box, Recent, then the element's
- * algorithm catalog under the app's headings; picking one shows its short form (its key options,
- * the advanced ones behind a closed fold), the cost line and Run. The filter box is a combobox over the
+ * algorithm catalog under the app's headings; picking one marks its row, with its settings behind
+ * the row's gear (the advanced ones behind that pop-over's "..."), the cost line and Run. Shortest
+ * path opens its own pop-over beside the list, which stays. The filter box is a combobox over the
  * list: ArrowDown and ArrowUp move the active entry, Enter opens it, and while there is filter
- * text the first match is active, so Enter on a single match opens it, and so does Tab. Esc steps back one level,
- * and a second Esc closes. Running closes the popover; the new row in the tree is the feedback.
+ * text the first match is active, so Enter on a single match opens it, and so does Tab. Esc closes the
+ * Shortest path pop-over first, and then the list. Running closes the popover; the new row in the tree is the feedback.
  * Each heading ends with Run all (issue #195): its methods as one graphty-element batch, each its
  * own run and row, and Cancel all while that batch runs.
  * @param props - Component props
@@ -104,6 +100,7 @@ interface AnalyzePopoverProps {
  * @param props.initialFilter - The filter text to open with
  * @param props.initialValues - The settings to open the picked algorithm with
  * @param props.onPathStarted - Called with a path search's run as it starts
+ * @param props.onRunStarted - Called with any other run Run starts
  * @param props.path - Open straight on the Path form
  * @returns The popover's body
  */
@@ -113,6 +110,7 @@ export function AnalyzePopover({
     onTab,
     onStarted,
     onPathStarted,
+    onRunStarted,
     path = false,
     initialPick,
     initialFilter = "",
@@ -121,18 +119,32 @@ export function AnalyzePopover({
     const algorithms = session.catalog.algorithms();
     // The approved prototype: a calm list of names, the chosen row with its settings at its end, Run
     // at the bottom. Only Path keeps its form: it picks its ends.
-    const [filter, setFilter] = useState(initialFilter);
-    const [picked, setPicked] = useState<AlgorithmDescriptor | undefined>(() =>
-        algorithms.find((a) => a.key === PATH_ALGORITHM && (path || initialPick === PATH_ALGORITHM)),
-    );
-    const [chosen, setChosen] = useState<AlgorithmDescriptor | undefined>(() =>
-        algorithms.find((a) => a.key === initialPick && a.key !== PATH_ALGORITHM),
-    );
-    const [values, setValues] = useState<Record<string, unknown>>(() => ({ ...initialValues }));
+    // The filter, the chosen row with its settings and the Path pop-over come back on reload; they go
+    // with the popover's body when it closes.
+    const [kept, keep] = useKeptEntry("analyzeWork", "popover");
+    const work = kept ?? {
+        filter: initialFilter,
+        path: path || initialPick === PATH_ALGORITHM,
+        chosen: initialPick === undefined || initialPick === PATH_ALGORITHM ? null : initialPick,
+        values: { ...initialValues },
+    };
+    const update = (change: Partial<typeof work>): void => {
+        keep((was) => ({ ...(was ?? work), ...change }));
+    };
+    const { filter, values } = work;
+    const picked = work.path ? algorithms.find((a) => a.key === PATH_ALGORITHM) : undefined;
+    const chosen = algorithms.find((a) => a.key === work.chosen);
+    const setValues = (next: Record<string, unknown>): void => {
+        update({ values: next });
+    };
     // The entry ArrowUp/Down moved to; null follows the filter (its first match, or none).
+    // on reload: fresh: pointer: the entry the arrows moved to in the list
     const [moved, setMoved] = useState<number | null>(null);
     const listId = useId();
     const listRef = useRef<HTMLDivElement>(null);
+    // The Shortest path pop-over opens beside the whole popover's body.
+    const bodyRef = useRef<HTMLDivElement>(null);
+    const popover = usePopoverAnchor(bodyRef);
     // The list's height as it opened: a filter that shortens it never shortens the popover, which
     // opens upward from the toolbar, so the filter box stays where the reader is typing.
     const floor = useRef<number | undefined>(undefined);
@@ -146,8 +158,7 @@ export function AnalyzePopover({
     });
 
     const pick = (descriptor: AlgorithmDescriptor | undefined): void => {
-        setPicked(descriptor);
-        setValues({});
+        update({ path: descriptor !== undefined, values: {} });
         setMoved(null);
     };
 
@@ -169,19 +180,16 @@ export function AnalyzePopover({
         }
     };
 
-    if (picked?.key === PATH_ALGORITHM) {
-        return (
+    const pathForm =
+        picked?.key === PATH_ALGORITHM ? (
             <PathForm
                 session={session}
                 descriptor={picked}
-                onBack={
-                    path
-                        ? undefined
-                        : () => {
-                              pick(undefined);
-                          }
-                }
-                onClose={onClose}
+                anchor={popover}
+                onBack={() => {
+                    pick(undefined);
+                    listRef.current?.closest(".ws-analyze")?.querySelector<HTMLElement>("input")?.focus();
+                }}
                 onRun={(params) => {
                     // Each From and To is its own run, so its own row.
                     const run = session.runs.start(picked.key, params, {
@@ -194,12 +202,12 @@ export function AnalyzePopover({
                     onClose();
                 }}
             />
-        );
-    }
+        ) : null;
 
     const runIt = (descriptor: AlgorithmDescriptor): void => {
-        startAlgorithm(session, descriptor, values);
+        const run = startAlgorithm(session, descriptor, values);
         onStarted(wordsFor(descriptor).name);
+        onRunStarted?.(run);
         onClose();
     };
 
@@ -258,8 +266,7 @@ export function AnalyzePopover({
             return;
         }
         if (descriptor.key !== PATH_ALGORITHM) {
-            setChosen(descriptor);
-            setValues({});
+            update({ chosen: descriptor.key, values: {} });
             return;
         }
         pick(descriptor);
@@ -301,13 +308,20 @@ export function AnalyzePopover({
         const reason = unavailable(session, descriptor);
         const i = index++;
         const isChosen = chosen?.key === descriptor.key;
+        // A row a key opens says its key, as every hotkey's button does.
+        const tip =
+            descriptor.key === PATH_ALGORITHM && reason === null ? `${words.answers} (${formatKey("P")})` : null;
         return (
             <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- a layout wrapper between the listbox and its option, which no image could be
                 key={`${String(i)}-${descriptor.key}`}
                 className="ws-analyze-row"
                 role="presentation"
             >
-                <Tooltip label={reason ?? words.answers} disabled={(reason ?? words.answers) === ""} openDelay={500}>
+                <Tooltip
+                    label={tip ?? reason ?? words.answers}
+                    disabled={(tip ?? reason ?? words.answers) === ""}
+                    openDelay={500}
+                >
                     <UnstyledButton // eslint-disable-line jsx-a11y/role-supports-aria-props -- aria-description is a global ARIA 1.3 attribute, valid on an option
                         component="div"
                         role="option"
@@ -375,7 +389,7 @@ export function AnalyzePopover({
     return (
         // The settings popover's panels are drawn inside Analyze, so a press in one is not outside it.
         <PopoutManager>
-            <Stack gap={4} className="ws-analyze" onKeyDown={onKeyDown}>
+            <Stack gap={4} className="ws-analyze" onKeyDown={onKeyDown} ref={bodyRef}>
                 <SearchInput
                     aria-label="Filter analyses"
                     placeholder="Filter analyses"
@@ -386,7 +400,7 @@ export function AnalyzePopover({
                     aria-activedescendant={active >= 0 ? optionId(active) : undefined}
                     value={filter}
                     onChange={(text) => {
-                        setFilter(text);
+                        update({ filter: text });
                         setMoved(null);
                     }}
                     onKeyDown={onFilterKeyDown}
@@ -441,6 +455,7 @@ export function AnalyzePopover({
                     />
                 )}
             </Stack>
+            {pathForm}
         </PopoutManager>
     );
 }
@@ -471,6 +486,21 @@ function AnalyzeSettings({
     if (options.length === 0) {
         return null;
     }
+    const form = (shown: readonly (typeof options)[number][]): React.JSX.Element => (
+        <AlgorithmOptions
+            session={session}
+            descriptor={descriptor}
+            options={shown}
+            values={values}
+            onValues={onValues}
+        />
+    );
+    // Its key options in the pop-over, at most six lines; the rest behind its "...".
+    const { shown, groups } = cutOptions(options, descriptor.key, MAX_ROWS);
+    const more = groups.map((group, at) => ({
+        name: groupName(groups.length, at),
+        content: <div data-settings-more={descriptor.key}>{form(group)}</div>,
+    }));
     return (
         // Analyze sits at the window's middle, so the panel opens on the right, clear of the list.
         <span className="ws-analyze-gear">
@@ -481,19 +511,10 @@ function AnalyzeSettings({
                 changed={Object.keys(values).length > 0}
                 width={280}
                 placement="right"
+                more={more}
             >
-                <div className="ws-options-rows ws-analyze-settings" data-settings={descriptor.key}>
-                    <OptionsForm
-                        session={session}
-                        options={options}
-                        values={values}
-                        words={(option) => optionWords(descriptor.key, option)}
-                        weightReads={descriptor.weightMeaning ?? null}
-                        algorithm={descriptor.key}
-                        onChange={(name, value) => {
-                            onValues({ ...values, [name]: value });
-                        }}
-                    />
+                <div className="ws-analyze-settings" data-settings={descriptor.key}>
+                    {form(shown)}
                 </div>
             </SettingsPopout>
         </span>
@@ -573,6 +594,9 @@ function RunBar({
             </Text>
             <Button
                 ref={button}
+                // Opened on this row (Quick actions), the popover's focus trap would put focus on
+                // the filter after the effect above; this tells it to land on Run, so Enter runs it.
+                data-autofocus={ready || undefined}
                 size="xs"
                 disabled={!available}
                 data-disabled={plan.current || undefined}

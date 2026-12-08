@@ -152,14 +152,16 @@ describe("folders, several rows and the draft on the real element", () => {
         assert.match(pill.getAttribute("aria-label") ?? "", /\b3\b/);
         assert.match(pill.getAttribute("aria-label") ?? "", /\b1\b/);
 
-        await userEvent.click(within(size).getByRole("button", { name: "Remove node size from every layer" }));
+        await userEvent.click(
+            page.elementLocator(size).getByRole("button", { name: "Remove node size from every layer", exact: true }),
+        );
         await waitFor(() => {
             assert.isUndefined(written(session, key, "node.size"));
             assert.isUndefined(written(session, degree, "node.size"));
         });
         assert.equal(written(session, ring, "edge.color"), "#FF0000", "the locked row is unwritten");
 
-        await userEvent.click(screen.getByRole("button", { name: /^Undo( |$)/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Undo( |$)/ }));
         await waitFor(() => {
             assert.equal(written(session, key, "node.size"), 3, "one Undo restores both");
             assert.equal(written(session, degree, "node.size"), 1);
@@ -184,14 +186,19 @@ describe("folders, several rows and the draft on the real element", () => {
         await waitFor(() => {
             assert.isNotNull(text.querySelector("input"), "the label the one setting row writes, to edit");
         });
-        const shape = within(tab).getByRole("group", { name: "Shape" });
-        const glow = shape.querySelector<HTMLElement>('.ws-row[data-line="node.glow"]');
+        const effects = within(tab).getByRole("group", { name: "Effects" });
+        const glow = effects.querySelector<HTMLElement>('.ws-row[data-line="node.glow"]');
         assert.equal(
             glow?.querySelector("[data-notes]")?.getAttribute("data-notes"),
-            "1 layer sets glow; not set: Degree",
+            // Under the Glow heading the glow's line is named by what it takes: its color.
+            "1 layer sets color; not set: Degree",
         );
 
-        await userEvent.click(within(shape).getByRole("button", { name: "Remove node glow from every layer" }));
+        await userEvent.click(
+            page
+                .elementLocator(effects)
+                .getByRole("button", { name: "Remove node glow from every layer", exact: true }),
+        );
         await waitFor(() => {
             assert.isUndefined(written(session, key, "node.glow"));
         });
@@ -201,8 +208,8 @@ describe("folders, several rows and the draft on the real element", () => {
     it("Layer from + paints nodes and edges, styles both kinds, and its first value goes on the layer it made", async () => {
         const { session } = await openProject();
         const before = session.styles.list().length;
-        await userEvent.click(screen.getByRole("button", { name: "Add a layer or a folder" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Layer" }));
+        await userEvent.click(page.getByRole("button", { name: "Add a layer or a folder", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Layer", exact: true }));
         await screen.findByRole("textbox", { name: "Layer name" });
         await userEvent.keyboard("{Escape}");
         const tab = await screen.findByTestId("style-tab");
@@ -217,9 +224,9 @@ describe("folders, several rows and the draft on the real element", () => {
         await within(tab).findByRole("button", { name: /^Style Nodes\.\.\./ });
         assert.equal(session.styles.list().length, before + 2, "one row, a node part and an edge part");
 
-        await userEvent.click(within(tab).getByRole("button", { name: "Add to node shape" }));
-        await userEvent.click(await screen.findByRole("menuitem", { name: "Size" }));
-        const size = await screen.findByRole("spinbutton", { name: /^Node size/ });
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
+        const size = page.getByRole("spinbutton", { name: /^Node size/ });
         await userEvent.tripleClick(size);
         await userEvent.keyboard("4{Enter}");
         await waitFor(() => {
@@ -236,5 +243,21 @@ describe("folders, several rows and the draft on the real element", () => {
                 ["Layer 1"],
             );
         });
+    });
+
+    it("two rows that each style only nodes keep the Style nodes switch on, saying why (#9685)", async () => {
+        const { session, key, degree } = await openProject();
+        await userEvent.click(await row("Key people"));
+        await userEvent.keyboard("{Control>}");
+        await userEvent.click(await row("Degree"));
+        await userEvent.keyboard("{/Control}");
+        await screen.findByRole("heading", { level: 2, name: "2 layers" });
+
+        const nodes = await screen.findByRole("checkbox", { name: "Style nodes" });
+        assert.isTrue((nodes as HTMLInputElement).checked);
+        assert.isTrue((nodes as HTMLInputElement).disabled, "no layer can drop its only kind");
+        assert.equal(nodes.getAttribute("aria-description"), "Stays on: style edges first to stop styling nodes");
+        assert.isDefined(session.styles.parts(key)?.node);
+        assert.isDefined(session.styles.parts(degree)?.node);
     });
 });

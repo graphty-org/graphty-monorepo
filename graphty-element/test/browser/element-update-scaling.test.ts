@@ -27,8 +27,13 @@ import type { Node } from "../../src/Node";
 import { dispatcherOf } from "../../src/session/GraphSession";
 import { assertScalesLinearly, type Growth, visitsDuring } from "../helpers/cost";
 
-/** The two graph sizes: big enough that a cost per call that grows with the graph is 4x. */
-const SIZES = [100, 400] as const;
+/**
+ * The two graph sizes, 16x apart: a call that walks every scene mesh grows past the constant bound even on the batched
+ * path, where an arrowed edge adds no mesh, so a fixed cost per call does not hide a walk that grows with the graph.
+ * Disposing a node's instance walks two lists of the scene beside a fixed cost of about 430 for a new mesh, so the
+ * smaller size is large enough for that walk to show (issue #9164).
+ */
+const SIZES = [250, 4000] as const;
 
 /**
  * Wait until every queued operation has run and the pass that derives it has drawn it.
@@ -126,18 +131,10 @@ function everyNode(element: Graphty): Node[] {
     return [...element.graph.getDataManager().nodes.values()];
 }
 
-/**
- * The issue recording that one call still costs the size of the scene: disposing a node's instance
- * takes it out of `scene.meshes` and graph-root's children by Babylon's `indexOf` (#2894 removed
- * the rest).
- */
-const ONE_ELEMENT_WALKS_THE_SCENE = 2938;
-
 const CASES: readonly Case[] = [
     {
         methods: ["Node.applySessionPaint"],
         growth: "constant",
-        superlinear: ONE_ELEMENT_WALKS_THE_SCENE,
         prepare: (element) => {
             const node = middleNode(element);
             const paint = element.graph.getStylePainter().nodePaint(node.index);
@@ -216,7 +213,6 @@ const CASES: readonly Case[] = [
     {
         methods: ["Node.dispose"],
         growth: "constant",
-        superlinear: ONE_ELEMENT_WALKS_THE_SCENE,
         prepare: (element) => {
             const node = middleNode(element);
             return {
@@ -225,6 +221,9 @@ const CASES: readonly Case[] = [
                 },
                 check: () => {
                     assert.isTrue(node.isDisposed());
+                    // hidden at once, freed by the next frame (#2938)
+                    assert.isFalse(node.mesh.isEnabled(), "the node's mesh is hidden");
+                    element.graph.scene.render();
                     assert.isTrue(node.mesh.isDisposed(), "the node's mesh was freed");
                 },
             };
@@ -335,6 +334,8 @@ const CASES: readonly Case[] = [
         growth: "linear",
         prepare: (element) => {
             const edges = everyEdge(element);
+            // a head pulled from the row table has no cap of its own: its line is read where it is drawn instead
+            const lineBefore = edges.map((edge) => edge.drawnLine?.center.clone());
             // Every endpoint moves, so every edge has to be placed again.
             for (const node of everyNode(element)) {
                 node.mesh.position.x += 5;
@@ -349,7 +350,18 @@ const CASES: readonly Case[] = [
                 },
                 check: () => {
                     edges.forEach((edge, at) => {
-                        assert.isFalse(edge.arrowCap?.position.equals(before[at] ?? edge.arrowCap.position), "moved");
+                        if (edge.arrowCap === null) {
+                            assert.isTrue(
+                                edge.drawnCaps.some((cap) => cap.end === "arrowHead"),
+                                "the edge draws its arrowhead from a batch",
+                            );
+                            const was = lineBefore[at];
+                            assert.isDefined(was);
+                            assert.isFalse(edge.drawnLine?.center.equals(was) ?? true, "moved");
+                            return;
+                        }
+
+                        assert.isFalse(edge.arrowCap.position.equals(before[at] ?? edge.arrowCap.position), "moved");
                     });
                 },
             };
@@ -392,7 +404,12 @@ const CASES: readonly Case[] = [
                 },
                 check: () => {
                     for (const edge of edges) {
-                        assert.isFalse(edge.arrowCap?.isDisposed() ?? true, "the edge's arrowhead was rebuilt");
+                        // a head pulled from the row table is a slot in a shared batch, not a cap of the edge's own
+                        const rebuilt =
+                            edge.arrowCap === null
+                                ? edge.drawnCaps.some((cap) => cap.end === "arrowHead" && cap.visibility > 0)
+                                : !edge.arrowCap.isDisposed();
+                        assert.isTrue(rebuilt, "the edge's arrowhead was rebuilt");
                     }
                 },
             };

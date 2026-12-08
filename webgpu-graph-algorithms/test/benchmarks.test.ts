@@ -51,6 +51,7 @@ import {
     LAYOUT_GRID_GROUP,
     RECHECK_RUNGS,
 } from "../benchmarks/layout-grid.bench.js";
+import { communityPurity, parseLayoutProgressArgs } from "../benchmarks/layout-progress.js";
 import { checkLayoutResult, metricsText, parseLayoutRunArgs } from "../benchmarks/layout-run.js";
 import { parseBenchLog, parseClockLog, summarizeClocks } from "../scripts/gpu-report.js";
 
@@ -1138,6 +1139,56 @@ describe("benchmarks/layout-grid.bench.ts (spec 10.4 T-6 / T-7, 7.8; PD-24)", ()
                 { n: 16384, msPerIteration: 0.25 },
             ]),
         ).toThrow(/no rung within 4 ms/);
+    });
+});
+
+describe("benchmarks/layout-progress.ts (issue #10577)", () => {
+    it("parseLayoutProgressArgs: defaults, overrides and refusals", () => {
+        expect(parseLayoutProgressArgs([])).toEqual({
+            nodes: 10_000,
+            edges: 100_000,
+            iterations: 600,
+            every: 100,
+            timeStep: 0.5,
+            gravity: undefined,
+            springCoefficient: undefined,
+            coolingIterations: null,
+        });
+        expect(
+            parseLayoutProgressArgs([
+                "--nodes",
+                "200",
+                "--time-step",
+                "5",
+                "--gravity",
+                "-12",
+                "--cooling-iterations",
+                "300",
+            ]),
+        ).toMatchObject({
+            nodes: 200,
+            edges: 2000,
+            timeStep: 5,
+            coolingIterations: 300,
+            gravity: -12,
+        });
+        expect(() => parseLayoutProgressArgs(["--speed", "1"])).toThrow(/unknown option --speed/);
+        expect(() => parseLayoutProgressArgs(["--nodes", "x"])).toThrow(/--nodes expects a number/);
+        expect(() => parseLayoutProgressArgs(["--nodes", "5"])).toThrow(/integer >= 20/);
+    });
+
+    it("communityPurity: 1 for communities drawn apart, about chance when they are interleaved", () => {
+        const n = 400;
+        const community = Array.from({ length: n }, (_, i) => i % 4);
+        const apart = new Float32Array(3 * n);
+        const mixed = new Float32Array(3 * n);
+        for (let i = 0; i < n; i++) {
+            apart[3 * i] = community[i] * 1000 + Math.floor(i / 4);
+            mixed[3 * i] = i;
+        }
+        expect(communityPurity(apart, community, 50, 10)).toBe(1);
+        // On a line where every 4th node shares a community, 10 nearest hold 2 or 3 of the own community.
+        expect(communityPurity(mixed, community, 50, 10)).toBeLessThan(0.35);
     });
 });
 

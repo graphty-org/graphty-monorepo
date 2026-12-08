@@ -3,8 +3,7 @@ import { assert, describe, it } from "vitest";
 
 import { SEARCH_ALIASES } from "../parts/aliases";
 import { findSettings, itemWord, partWord } from "../parts/find";
-import { homeOf, itemChannels, NOT_OFFERED, PART_WORDS, partChannels, PARTS, partsFor } from "../parts/parts";
-import { experimentChannelsOff } from "../words";
+import { homeOf, itemChannels, NOT_OFFERED, PART_WORDS, partChannels, PARTS } from "../parts/parts";
 
 /** Every place a channel is listed in the map, as "side part item". */
 function placesOf(channel: Channel): string[] {
@@ -108,26 +107,6 @@ describe("the Style panel's parts of the drawing", () => {
                 }
             }
         }
-    });
-
-    it("with the cosmograph experiment off, its settings are nowhere in the panel", () => {
-        const off = experimentChannelsOff({ cosmograph: false });
-        const gated = ["edge.fadeStart", "edge.fadeEnd", "edge.fadeOpacity", "edge.blending"];
-        for (const side of ["node", "edge"] as const) {
-            const parts = partsFor(side, off);
-            const listed = parts.flatMap(partChannels);
-            for (const channel of gated) {
-                assert.notInclude(listed, channel);
-            }
-            for (const query of ["blending", "fade"]) {
-                const found = findSettings(side, query, parts).flatMap((group) => group.channels);
-                assert.isTrue(
-                    found.every((channel) => !gated.includes(channel)),
-                    `${query} finds ${found.join(", ")}`,
-                );
-            }
-        }
-        assert.strictEqual(partsFor("edge", experimentChannelsOff({ cosmograph: true })), PARTS.edge);
     });
 
     it("no two settings of an item read alike under its heading", () => {

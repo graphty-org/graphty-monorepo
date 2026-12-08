@@ -6,7 +6,7 @@
  * graphty-element; every edit goes to the host as a new rule.
  */
 
-import { FieldCaret, SegmentedControl } from "@graphty/compact-mantine";
+import { FieldCaret, SegmentedControl, Slider } from "@graphty/compact-mantine";
 import type {
     GraphSession,
     RuleTree,
@@ -20,6 +20,7 @@ import {
     Button,
     Checkbox,
     Group,
+    Input,
     InputBase,
     NumberInput,
     Select,
@@ -36,7 +37,9 @@ import { formatNumber } from "../inspector/words";
 import { isTypingTarget, printable } from "../keys/keys";
 import { OptionsForm } from "../options/OptionsForm";
 import { SettingsPopout } from "../options/SettingsPopout";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { type Card, cardFields, cardOf, leafOf, type Side } from "../style/cards";
+import { DraftScope } from "../style/draftScope";
 import { AddCondition, CardBody } from "../style/WhichPicker";
 import { ReferencePicker } from "./ReferencePicker";
 import {
@@ -54,6 +57,7 @@ import {
     sideOf,
     stepCard,
     usedPaths,
+    waitingSource,
     WHILE,
     withReference,
 } from "./values";
@@ -109,7 +113,7 @@ function RelativeBody({
     onRule: (rule: RuleTree) => void;
 }>): React.JSX.Element {
     return (
-        <Group gap={4} wrap="nowrap" align="flex-end">
+        <Stack gap={4}>
             <ReferencePicker
                 session={session}
                 host={host}
@@ -120,29 +124,50 @@ function RelativeBody({
                 }}
             />
             {rule.kind === "hops" && rule.max !== undefined && rule.max > 0 && rule.direction === undefined && (
-                <Tooltip label="Hops">
-                    <NumberInput
-                        w={72}
-                        min={1}
-                        max={9}
-                        aria-label="Hops"
-                        rightSection={
-                            <Text size="sm" c="dimmed" span aria-hidden>
-                                hops
-                            </Text>
-                        }
-                        rightSectionWidth={32}
-                        hideControls
-                        value={rule.max}
-                        onChange={(next) => {
-                            if (typeof next === "number" && Number.isInteger(next) && next >= 1) {
-                                onRule({ ...rule, max: next });
-                            }
-                        }}
-                    />
-                </Tooltip>
+                <HopsField
+                    hops={rule.max}
+                    onHops={(max) => {
+                        onRule({ ...rule, max });
+                    }}
+                />
             )}
-        </Group>
+        </Stack>
+    );
+}
+
+/** The most hops a Relative to step reaches, and so the end of its slider. */
+const MAX_HOPS = 9;
+
+/**
+ * How many hops a Relative to step reaches: a slider over 1 to 9 and its number, under the small
+ * label "Hops".
+ * @param props - Component props
+ * @param props.hops - the hops now
+ * @param props.onHops - takes a new count
+ * @returns The field
+ */
+function HopsField({ hops, onHops }: Readonly<{ hops: number; onHops: (hops: number) => void }>): React.JSX.Element {
+    const write = (next: number | string): void => {
+        if (typeof next === "number" && Number.isInteger(next) && next >= 1 && next <= MAX_HOPS && next !== hops) {
+            onHops(next);
+        }
+    };
+    return (
+        <Input.Wrapper label="Hops" labelElement="div">
+            <Group gap="xs" wrap="nowrap">
+                <Slider
+                    style={{ flex: 1 }}
+                    min={1}
+                    max={MAX_HOPS}
+                    step={1}
+                    value={hops}
+                    label={null}
+                    thumbLabel="Hops"
+                    onChange={write}
+                />
+                <NumberInput w={56} min={1} max={MAX_HOPS} aria-label="Hops" value={hops} onChange={write} />
+            </Group>
+        </Input.Wrapper>
     );
 }
 
@@ -274,8 +299,10 @@ function ValueField({
     perAlgorithm?: boolean;
     glyph?: React.ReactNode;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: the picker's list opened for a look
     const [open, setOpen] = useState(false);
     // A letter typed on the field opens the picker with it in the search (ws-polish 3).
+    // on reload: fresh: pointer: the letter that opened the picker
     const [seed, setSeed] = useState("");
     const choose = (stepRule: RuleTree): void => {
         setOpen(false);
@@ -284,7 +311,9 @@ function ValueField({
     return (
         <AddCondition
             // The lists are read only while the picker is open: on a large graph they are not free.
-            fields={open ? pickerFields(session, sideOf(rule), rule.within, perAlgorithm) : []}
+            fields={
+                open ? pickerFields(session, sideOf(rule), rule.within, perAlgorithm, waitingSource(session, rule)) : []
+            }
             used={usedPaths(rule, branch)}
             placeholder="Find attributes, results"
             sections={open ? [...hostPicks, ...pickSections(session, rule, choose, host, perAlgorithm)] : []}
@@ -361,36 +390,21 @@ function LinksChoice({
     where,
     onChoice,
 }: Readonly<{ where: boolean; onChoice: (where: boolean) => void }>): React.JSX.Element {
-    // compact-mantine's SegmentedControl switches on mouse-down, inside the mousedown event (Figma).
-    // Choosing "Edges where ..." closes the settings and focuses the Edge value field before the
-    // browser runs the press's own focus step, which then finds the pressed option gone and clears
-    // focus to the page. A press that makes that choice skips the browser's step, keeping the focus
-    // the choice moves (issue #8920). compact-mantine is locked to Figma, so this sits in its use
-    // until #8927 fixes the control itself; then delete it.
-    const keepMovedFocus = (event: React.MouseEvent<HTMLDivElement>): void => {
-        const option = event.target instanceof Element ? event.target.closest("label")?.control : null;
-        if (!where && option instanceof HTMLInputElement && option.value === "where") {
-            event.preventDefault();
-        }
-    };
     return (
-        // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- not a control: it only keeps the focus a choice below moved
-        <div onMouseDown={keepMovedFocus}>
-            <CaptionedRow>
-                <SegmentedControl
-                    label="Edges"
-                    fullWidth
-                    data={[
-                        { value: "all", label: "All edges" },
-                        { value: "where", label: "Edges where ..." },
-                    ]}
-                    value={where ? "where" : "all"}
-                    onChange={(next) => {
-                        onChoice(next === "where");
-                    }}
-                />
-            </CaptionedRow>
-        </div>
+        <CaptionedRow>
+            <SegmentedControl
+                label="Edges"
+                fullWidth
+                data={[
+                    { value: "all", label: "All edges" },
+                    { value: "where", label: "Edges where ..." },
+                ]}
+                value={where ? "where" : "all"}
+                onChange={(next) => {
+                    onChoice(next === "where");
+                }}
+            />
+        </CaptionedRow>
     );
 }
 
@@ -404,6 +418,7 @@ function LinksChoice({
  * @param props.step - the step
  * @param props.within - the selection's base
  * @param props.toField - the field takes focus as it is drawn
+ * @param props.place - the step's place, which its kept draft is filed under
  * @param props.onLinks - takes the edge condition, or undefined for every link
  * @returns The rows
  */
@@ -412,14 +427,17 @@ function LinksCondition({
     step,
     within,
     toField,
+    place,
     onLinks,
 }: Readonly<{
     session: GraphSession;
     step: UnionStep;
     within: UnionLeaf["within"];
     toField: boolean;
+    place: string;
     onLinks: (links: RuleTree | undefined) => void;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: the edge field list opened for a look
     const [picking, setPicking] = useState(false);
     // Choosing "Links where ..." hands focus to the edge value's field, where Enter opens its list.
     const field = useRef<HTMLButtonElement>(null);
@@ -450,7 +468,11 @@ function LinksCondition({
     );
     // An edge test that makes no condition yet (By position before its count is typed) writes none,
     // so every link counts, but its card stays drawn for the count that comes next.
-    const [draft, setDraft] = useState<Card | null>(null);
+    // Kept in the workspace store while the step is drawn, so a reload puts it back.
+    const [draft = null, keepDraft] = useKeptEntry("stepDrafts", `links:${place}`);
+    const setDraft = (next: Card | null): void => {
+        keepDraft(next ?? undefined);
+    };
     const card = draft ?? (step.links === undefined ? null : cardOf(session, step.links, fields, 0));
     const shown = card === null || card.type === "fixed" ? null : card;
     const name = shown !== null && "field" in shown ? shown.field.name : "";
@@ -496,17 +518,19 @@ function LinksCondition({
             />
             {shown !== null && (
                 <div ref={testBox}>
-                    <CardBody
-                        session={session}
-                        card={shown}
-                        side="edge"
-                        onChange={(next) => {
-                            const leaf = leafOf(next);
-                            setDraft(leaf === null ? next : null);
-                            onLinks(leaf ?? undefined);
-                        }}
-                        variant="step"
-                    />
+                    <DraftScope.Provider value={`links:${place}`}>
+                        <CardBody
+                            session={session}
+                            card={shown}
+                            side="edge"
+                            onChange={(next) => {
+                                const leaf = leafOf(next);
+                                setDraft(leaf === null ? next : null);
+                                onLinks(leaf ?? undefined);
+                            }}
+                            variant="step"
+                        />
+                    </DraftScope.Provider>
                 </div>
             )}
         </>
@@ -576,13 +600,19 @@ export function StepPane({
             ?.focus();
     });
     const side: Side = sideOf(rule);
-    const { value } = rowWords(session, step, side, reading);
+    const waiting = waitingSource(session, rule);
+    const { value } = rowWords(session, step, side, reading, waiting);
     // Typing in a box is held and written when committed (Enter, leaving the box): one undo step.
-    const [draft, setDraft] = useState<Card | null>(null);
+    // Held in the workspace store while the step is drawn, so a reload puts it back.
+    const place = `${host}:${side}:${branch.id ?? ""}/${step.id ?? ""}`;
+    const [draft = null, keepDraft] = useKeptEntry("stepDrafts", place);
+    const setDraft = (next: Card | null): void => {
+        keepDraft(next ?? undefined);
+    };
     // Read once per reading, never per render: it reads the step's values and their spread.
     const read = useMemo(
-        () => stepCard(session, step, reading, side, rule.within),
-        [session, step, reading, side, rule.within],
+        () => stepCard(session, step, reading, side, rule.within, waiting),
+        [session, step, reading, side, rule.within, waiting],
     );
     // A Keep or Except step's checklist counts what comes into the step (spec 5); an Add step's
     // counts the base, since what it adds comes from there.
@@ -719,6 +749,7 @@ export function StepPane({
     };
     // On a card: the settings popover's state (a changed setting's chip opens it), the measure, and
     // the nodes the algorithm reads (node-id options), chosen on the card.
+    // on reload: fresh: pointer: the settings popover opened for a look
     const [settingsOpen, setSettingsOpen] = useState(false);
     const measure = step.rule.kind === "measure" ? step.rule : undefined;
     const references = algorithm?.options.filter((o) => o.internal !== true && o.type === "node-id") ?? [];
@@ -746,14 +777,16 @@ export function StepPane({
                 <>
                     <RunButton session={session} rule={rule} step={step} reading={reading} />
                     {card !== null && (
-                        <CardBody
-                            session={session}
-                            card={card}
-                            side={"field" in card ? card.field.on : side}
-                            onChange={onCard}
-                            variant="step"
-                            bare
-                        />
+                        <DraftScope.Provider value={`step:${place}`}>
+                            <CardBody
+                                session={session}
+                                card={card}
+                                side={"field" in card ? card.field.on : side}
+                                onChange={onCard}
+                                variant="step"
+                                bare
+                            />
+                        </DraftScope.Provider>
                     )}
                     {tieWords !== null && (
                         <Text size="sm" c="dimmed" data-ties="">
@@ -765,7 +798,11 @@ export function StepPane({
         </div>
     );
     // Links: the choice in Advanced; the condition under it in a pane, on the card itself in a card.
-    const [linksWhere, setLinksWhere] = useState(step.links !== undefined);
+    // Links where... picked before its condition is written is kept in the workspace store while
+    // the step is drawn, so a reload puts it back.
+    const [keptWhere, setLinksWhere] = useKeptEntry("linksWhere", place);
+    const linksWhere = keptWhere ?? step.links !== undefined;
+    // on reload: fresh: pointer: focus handed to the links field once
     const [toLinks, setToLinks] = useState(false);
     const chooseLinks = (where: boolean): void => {
         setLinksWhere(where);
@@ -782,6 +819,7 @@ export function StepPane({
             step={step}
             within={rule.within}
             toField={toLinks}
+            place={place}
             onLinks={(links) => {
                 onStep({ links });
             }}
@@ -905,9 +943,9 @@ export function StepPane({
             pending={pending}
             onKeyDown={paneKeys}
             onBlur={paneBlur}
+            verb={adds}
             valueRow={
                 <>
-                    {adds}
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <ValueField
                             session={session}
@@ -980,10 +1018,12 @@ export function StepPane({
                         references.map((option) => (
                             // A node an algorithm reads (Shortest path's From and To) is chosen on
                             // the card, by search or on the canvas, never from a list of every node.
-                            <Group key={option.name} gap={6} wrap="nowrap" className="sel-card-ref">
-                                <Text size="sm" className="sel-card-ref-name">
-                                    {REFERENCE_WORDS[option.name] ?? option.plainName}
-                                </Text>
+                            <Input.Wrapper
+                                key={option.name}
+                                className="sel-card-ref"
+                                label={REFERENCE_WORDS[option.name] ?? option.plainName}
+                                labelElement="div"
+                            >
                                 <ReferencePicker
                                     session={session}
                                     host={host}
@@ -999,16 +1039,13 @@ export function StepPane({
                                         });
                                     }}
                                 />
-                            </Group>
+                            </Input.Wrapper>
                         ))}
                     {card?.type === "yes-no" ? (
-                        // A yes-or-no output is named as the From and To rows are.
-                        <Group gap={6} wrap="nowrap" className="sel-card-ref">
-                            <Text size="sm" className="sel-card-ref-name">
-                                {outputName}
-                            </Text>
+                        // A yes-or-no output is named as the From and To rows are: the small label above.
+                        <Input.Wrapper className="sel-card-ref" label={outputName} labelElement="div">
                             {testBody}
-                        </Group>
+                        </Input.Wrapper>
                     ) : (
                         testBody
                     )}
@@ -1032,6 +1069,7 @@ export function StepPane({
  * @param props.pending - it waits on a run
  * @param props.onKeyDown - the pane's keys
  * @param props.onBlur - the pane's blur
+ * @param props.verb - the step's verb line (Add, Keep, Except), when it says one
  * @param props.valueRow - the value row's controls
  * @param props.state - the state word, or ""
  * @param props.test - the test
@@ -1043,6 +1081,7 @@ function CardStep({
     pending,
     onKeyDown,
     onBlur,
+    verb,
     valueRow,
     state,
     test,
@@ -1052,6 +1091,7 @@ function CardStep({
     pending: boolean;
     onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
     onBlur: (event: React.FocusEvent<HTMLElement>) => void;
+    verb?: React.ReactNode;
     valueRow: React.ReactNode;
     state: string;
     test: React.ReactNode;
@@ -1067,6 +1107,7 @@ function CardStep({
             onBlur={onBlur}
         >
             <Stack gap={6}>
+                {verb}
                 <Group gap={4} wrap="nowrap" className="sel-card-value">
                     {valueRow}
                 </Group>
@@ -1156,7 +1197,7 @@ function SettingChips({
                 const value = params[option.name];
                 const said = `${option.plainName} ${typeof value === "number" ? formatNumber(value) : String(value)}`;
                 return (
-                    <Group key={option.name} gap={0} wrap="nowrap" className="ws-chip sel-setting-chip">
+                    <Group key={option.name} gap={0} wrap="nowrap" className="sel-setting-chip">
                         <UnstyledButton aria-label={`${said}, settings`} onClick={onOpen}>
                             <Text size="sm" span>
                                 {said}

@@ -14,6 +14,8 @@ tools/pipeline-health/cdk.out/
 benchmarks/compare/builds/
 
 # Generated files
+# ngraph.forcelayout's physics code, written by graphty-element/scripts/generate-ngraph-physics.mjs unchanged
+graphty-element/src/layout/ngraphPhysicsCode.generated.js
 # ESLint's bulk suppressions: written by `eslint --suppress-*` / `--prune-suppressions` in its own format
 **/eslint-suppressions.json
 # API reports: written by tools/api-report.mjs (api-extractor), compared byte for byte
@@ -98,6 +100,9 @@ algorithms/benchmark-results/
 
 # The style corpus: real files kept byte for byte, and RESULTS.md, which the style harness compares as written
 graph-io/test/corpus/styles/
+# The sample files from other programs, kept byte for byte, and the app's copies of them
+graph-io/test/corpus/programs/
+graphty/public/samples/programs/
 
 # Style fidelity references: scenes written by graph-io/test/fidelity/regenerate.sh, and the samples
 # they hash byte for byte
@@ -136,3 +141,12 @@ design/githerd/
 /design/webgpu/webgpu-acceleration-plan.md
 /graphty/docs/decisions/G12.md
 /design/webgpu/plan-drafts-and-reviews/draft-B.md
+
+# Demo video data: written compact by tools/demo-video/data/make-*.mjs
+tools/demo-video/data/round2/*.json
+
+# Clickable design mocks: built HTML pages kept as a record of the design options, not hand-edited source.
+design/data/multiple-data-sources-mocks/
+design/data/node-data/mocks/
+# Bad input fixtures: files cut short or of the wrong type on purpose (BadInputEverySurface.real-element.test.tsx).
+graphty/src/test/fixtures/bad-input/

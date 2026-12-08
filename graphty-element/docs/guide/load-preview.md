@@ -202,16 +202,16 @@ Other choices `report`, `load` and `import` take:
   keeps the first row's node; `"merge"` also writes the later row's values onto it, later rows
   winning; `"refuse"` refuses the load with `E_DUPLICATE_ID`, whose `details.id` names the id.
 - `directed`: writes `data.directed` in the same undoable step as the load.
-- `styles`: `"file"` also draws the file's own styles as style layers, in the same step; `"none"`
-  (the default) loads the data alone. `styleOptions` shapes how. See
+- `styles`: `"file"` (the default) also draws the file's own styles as style layers, in the same
+  step; `"none"` loads the data alone. `styleOptions` shapes how. See
   [Styles in the file](#styles-in-the-file).
 - `layout`: `"recommended"` also picks a layout for what was loaded.
 
 ## Styles in the file
 
 `draft.styles` says, before anything loads, whether the file carries styles a load with
-`styles: "file"` would draw. It is null when the format cannot carry styles, the file holds none or
-the `file-styles` experiment is off, and otherwise `{ declared, summary }`:
+`styles: "file"` would draw. It is null when the format cannot carry styles or the file holds none,
+and otherwise `{ declared, summary }`:
 
 - `declared`: true when reading the file's styles found rules to draw;
 - `summary.nodeRules` and `summary.edgeRules`: how many rules there are for nodes and for edges;
@@ -338,15 +338,15 @@ key values match nothing; ask the reader then.
 `joinReport(choices)` counts without changing anything, so a picker can show the counts as the
 reader changes the key or the options:
 
-| Choice         | What it does                                                                          |
-| -------------- | ------------------------------------------------------------------------------------- |
-| `ignoreCase`   | `tp53` matches `TP53`. `extraIgnoringCase` says how many more would match             |
-| `ignoreSpaces` | `"TP53 "` matches `TP53`. `extraIgnoringSpaces` says how many more would match        |
-| `columns`      | The columns to bring; every column but the keys by default                            |
-| `clash`        | Per column the graph already has: `"keep"`, `"overwrite"` or `"both"` (default)       |
-| `repeated`     | Several rows with one key: `"first"` (default) or `"both"` (a list, or one edge each) |
-| `via`          | A joined mapping table whose columns translate the incoming keys to the graph's       |
-| `lookup`       | A mapping table held apart from the graph (`draft.lookup()`), read as `via` reads one |
+| Choice         | What it does                                                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `ignoreCase`   | `tp53` matches `TP53`. `extraIgnoringCase` says how many more would match                                                               |
+| `ignoreSpaces` | `"TP53 "` matches `TP53`. `extraIgnoringSpaces` says how many more would match                                                          |
+| `columns`      | The columns to bring; every column but the keys by default                                                                              |
+| `clash`        | Per column the graph already has, `"*"` for the rest: `"keep"` (default), `"overwrite"`, `"both"`, `"min"`, `"max"`, `"mean"`, `"vote"` |
+| `repeated`     | Several rows with one key: `"first"` (default) or `"both"` (a list, or one edge each)                                                   |
+| `via`          | A joined mapping table whose columns translate the incoming keys to the graph's                                                         |
+| `lookup`       | A mapping table held apart from the graph (`draft.lookup()`), read as `via` reads one                                                   |
 
 Every shape, choice and count, with linking by a shared value, merging and comparing two lists,
 is in [Joining Data](./joins).
@@ -447,7 +447,7 @@ Reading a large file takes a while, and so does loading it. Both report on the
 `progress:changed` session event (`graphty-progress-change` on the element): `prepare` with
 `task: "prepare"`, and the load with `task: "load"`. Each sends a first `phase: "progress"`
 change with `completed: 0` before anything is read, then the rows or records read so far in
-`completed`, then `phase: "end"` with an `outcome` of `"succeeded"`, `"failed"` or `"cancelled"`.
+`completed`, then `phase: "end"` with an `outcome` of `"succeeded"`, `"failed"` or `"canceled"`.
 `source.name` names the file.
 
 ```ts

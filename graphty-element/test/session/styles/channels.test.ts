@@ -42,9 +42,11 @@ const DECLARED = [
     "node.labelFont",
     "node.labelWeight",
     "node.labelItalic",
+    "node.labelUnderline",
     "node.labelWrapWidth",
     "node.labelWrapTrailingSpace",
     "node.labelWrapSkipEndSpace",
+    "node.labelWrapUnkerned",
     "node.labelWrapEllipsis",
     "node.labelWrapAnywhere",
     "node.labelWrapSpaceCount",
@@ -70,12 +72,18 @@ const DECLARED = [
     "node.labelBorderAlign",
     "node.labelBorderStyle",
     "node.labelBackgroundShape",
+    "node.labelImage",
+    "node.labelImageWidth",
+    "node.labelImageHeight",
+    "node.labelImageOffsetX",
+    "node.labelImageOffsetY",
     "node.labelOffsetX",
     "node.labelOffsetY",
     "node.labelShiftX",
     "node.labelShiftY",
     "node.labelShiftOf",
     "node.labelGapOf",
+    "node.labelTurnFirst",
     "node.labelBox",
     "node.labelDeclutter",
     "node.labelMinNodeScreenSize",
@@ -104,6 +112,7 @@ const DECLARED = [
     "node.planar",
     "node.zIndex",
     "node.drawOrder",
+    "node.onTop",
     "node.borderColor",
     "node.borderWidth",
     "node.borderScreenWidth",
@@ -172,6 +181,7 @@ const DECLARED = [
     "node.stripeSize",
     "node.stripeFrame",
     "node.chartKind",
+    "node.chartPlace",
     "node.chartValues",
     "node.chartColors",
     "node.chartMin",
@@ -241,6 +251,7 @@ const DECLARED = [
     "edge.colorFrom",
     "edge.width",
     "edge.minScreenWidth",
+    "edge.drawOrder",
     "edge.opacity",
     "edge.fadeEnd",
     "edge.fadeStart",
@@ -262,6 +273,8 @@ const DECLARED = [
     "edge.gradientColors",
     "edge.gradientStops",
     "edge.gradientKind",
+    "edge.strandColors",
+    "edge.strandSpacing",
     "edge.style",
     "edge.patternCount",
     "edge.waveAmplitude",
@@ -272,6 +285,8 @@ const DECLARED = [
     "edge.curvature",
     "edge.bends",
     "edge.fanSpacing",
+    "edge.fanSlot",
+    "edge.fanFrom",
     "edge.fanned",
     "edge.bendCurve",
     "edge.arcRadius",
@@ -360,6 +375,8 @@ const DECLARED = [
     "edge.animationSpeed",
     "edge.label",
     "edge.labelStyle",
+    "edge.tooltip",
+    "edge.tooltipStyle",
     "edge.labelTextAlign",
     "edge.labelLocation",
     "node.visible",
@@ -370,15 +387,20 @@ const DECLARED = [
     "edge.labelSize",
     "edge.labelColor",
     "edge.labelBackground",
+    "edge.tooltipSize",
+    "edge.tooltipColor",
+    "edge.tooltipBackground",
     "edge.arrowHeadTextBackground",
     "edge.arrowTailTextBackground",
     "edge.labelLetterSize",
     "edge.labelFont",
     "edge.labelWeight",
     "edge.labelItalic",
+    "edge.labelUnderline",
     "edge.labelWrapWidth",
     "edge.labelWrapTrailingSpace",
     "edge.labelWrapSkipEndSpace",
+    "edge.labelWrapUnkerned",
     "edge.labelWrapEllipsis",
     "edge.labelWrapAnywhere",
     "edge.labelWrapSpaceCount",
@@ -403,12 +425,18 @@ const DECLARED = [
     "edge.labelBorderAlign",
     "edge.labelBorderStyle",
     "edge.labelBackgroundShape",
+    "edge.labelImage",
+    "edge.labelImageWidth",
+    "edge.labelImageHeight",
+    "edge.labelImageOffsetX",
+    "edge.labelImageOffsetY",
     "edge.labelOffsetX",
     "edge.labelOffsetY",
     "edge.labelShiftX",
     "edge.labelShiftY",
     "edge.labelShiftOf",
     "edge.labelGapOf",
+    "edge.labelTurnFirst",
     "edge.labelBox",
     "node.shaders",
     "edge.shaders",
@@ -421,6 +449,10 @@ const DECLARED = [
     "node.xlabelOffsetX",
     "node.xlabelOffsetY",
     "node.xlabelTextAlign",
+    "node.xlabelColor",
+    "node.xlabelFont",
+    "node.xlabelWeight",
+    "node.xlabelItalic",
     "edge.labelTable",
     "edge.xlabel",
     "edge.xlabelStyle",
@@ -453,9 +485,9 @@ describe("the channel set", () => {
         }
     });
 
-    it("splits into two hundred and nineteen node channels and one hundred and seventy-nine edge channels", () => {
-        assert.strictEqual(channelsFor("node").length, 219);
-        assert.strictEqual(channelsFor("edge").length, 179);
+    it("splits into two hundred and thirty-three node channels and one hundred and ninety-seven edge channels", () => {
+        assert.strictEqual(channelsFor("node").length, 233);
+        assert.strictEqual(channelsFor("edge").length, 197);
         assert.deepEqual(
             channelsFor("edge").map((descriptor) => descriptor.channel),
             DECLARED.filter((channel) => channel.startsWith("edge.")),
@@ -527,24 +559,21 @@ describe("what the element can really draw", () => {
         assert.notInclude(LABEL_STYLE_FIELDS as string[], "wrap");
     });
 
-    it("says on both tooltip channels that a tooltip is hover-only, and that an edge has none", () => {
-        // Two things a consumer meets as silence otherwise. A tooltip is drawn on hover, so a
-        // layer that writes one changes nothing on a graph at rest -- which looks exactly like a
-        // layer that never landed. And `edge.tooltip` was published through 1.x and withdrawn in
-        // 2.0, so somebody who had one needs to be told where it went by the channels that are
-        // left rather than by a parse error alone.
-        for (const channel of ["node.tooltip", "node.tooltipStyle"] as const) {
+    it("says on every tooltip channel that a tooltip is hover-only, for a node and an edge", () => {
+        // A tooltip is drawn on hover, so a layer that writes one changes nothing on a graph at
+        // rest -- which looks exactly like a layer that never landed.
+        for (const channel of ["node.tooltip", "node.tooltipStyle", "edge.tooltip", "edge.tooltipStyle"] as const) {
             const { caveat } = CHANNEL_DESCRIPTORS[channel];
 
             assert.isDefined(caveat, channel);
             assert.include(caveat, "hover", channel);
-            assert.include(caveat, "edge.tooltip", channel);
         }
 
-        assert.strictEqual(CHANNEL_DESCRIPTORS["node.tooltip"].stylePath, "tooltip.text");
-        assert.strictEqual(CHANNEL_DESCRIPTORS["node.tooltipStyle"].stylePath, "tooltip");
-        assert.strictEqual(CHANNEL_DESCRIPTORS["node.tooltipStyle"].accepts, "labelStyle");
-        assert.isFalse(isChannel("edge.tooltip"));
+        for (const target of ["node", "edge"] as const) {
+            assert.strictEqual(CHANNEL_DESCRIPTORS[`${target}.tooltip`].stylePath, "tooltip.text");
+            assert.strictEqual(CHANNEL_DESCRIPTORS[`${target}.tooltipStyle`].stylePath, "tooltip");
+            assert.strictEqual(CHANNEL_DESCRIPTORS[`${target}.tooltipStyle`].accepts, "labelStyle");
+        }
     });
 
     it("says what a caption at the end of an arrow narrows, on all four of its channels", () => {
@@ -679,8 +708,6 @@ describe("what a style editor needs to draw a row", () => {
     /** The channels whose unset value draws nothing, or is decided per element, so carry no default. */
     const NO_DEFAULT = new Set([
         "edge.fadeEnd",
-        // Unset, the line is drawn in its own `edge.color`.
-        "edge.colorFrom",
         // Unset, a group reaches its largest member's radius past its members.
         "node.groupPadding",
         "node.groupPaddingRatio",
@@ -704,6 +731,10 @@ describe("what a style editor needs to draw a row", () => {
         "node.xlabelOffsetX",
         "node.xlabelOffsetY",
         "node.xlabelTextAlign",
+        "node.xlabelColor",
+        "node.xlabelFont",
+        "node.xlabelWeight",
+        "node.xlabelItalic",
         // Unset, an edge has no external label, and one that has sits beside its middle or where the layout put it.
         "edge.xlabel",
         "edge.xlabelStyle",
@@ -722,6 +753,8 @@ describe("what a style editor needs to draw a row", () => {
         "node.borderScreenWidth",
         // Unset, a node is drawn where it always was, with no order among its neighbors.
         "node.drawOrder",
+        // Unset, a line is drawn over every line with an order, in the order it always was.
+        "edge.drawOrder",
         // Unset, a round-rectangle's corners are a quarter of its shorter side.
         "node.cornerRadius",
         // Unset, a polygon is drawn as its box.
@@ -802,6 +835,8 @@ describe("what a style editor needs to draw a row", () => {
         "edge.bends",
         // Unset, a bundle's curved edges are two node radii apart.
         "edge.fanSpacing",
+        // Unset, a bundle's curved edges spread to alternate sides of its first edge.
+        "edge.fanSlot",
         // Unset, a bundle's curved edges fan apart.
         "edge.fanned",
         // Unset, a curved edge keeps the element's own bow.
@@ -821,6 +856,8 @@ describe("what a style editor needs to draw a row", () => {
         // Unset, a line is painted in its color.
         "edge.gradientColors",
         "edge.gradientStops",
+        // Unset, a line is one strand in its color.
+        "edge.strandColors",
         "edge.arrowHeadText",
         "edge.arrowHeadTextStyle",
         "edge.arrowHeadTextLetterSize",
@@ -843,6 +880,8 @@ describe("what a style editor needs to draw a row", () => {
         "edge.arrowTailTextOffsetY",
         "edge.label",
         "edge.labelStyle",
+        "edge.tooltip",
+        "edge.tooltipStyle",
         // A label, a caption or an edge label is drawn with no panel behind it until a style
         // asks for one; a node tooltip has a white panel by default.
         "node.labelBackground",
@@ -854,9 +893,11 @@ describe("what a style editor needs to draw a row", () => {
         "node.labelFont",
         "node.labelWeight",
         "node.labelItalic",
+        "node.labelUnderline",
         "edge.labelFont",
         "edge.labelWeight",
         "edge.labelItalic",
+        "edge.labelUnderline",
         // Unset, no shader parameter is set and no effect is drawn.
         "node.shaders",
         "edge.shaders",
@@ -864,6 +905,7 @@ describe("what a style editor needs to draw a row", () => {
         "node.labelWrapWidth",
         "node.labelWrapTrailingSpace",
         "node.labelWrapSkipEndSpace",
+        "node.labelWrapUnkerned",
         "node.labelWrapEllipsis",
         "node.labelWrapAnywhere",
         "node.labelWrapSpaceCount",
@@ -891,12 +933,18 @@ describe("what a style editor needs to draw a row", () => {
         "node.labelBorderAlign",
         "node.labelBorderStyle",
         "node.labelBackgroundShape",
+        "node.labelImage",
+        "node.labelImageWidth",
+        "node.labelImageHeight",
+        "node.labelImageOffsetX",
+        "node.labelImageOffsetY",
         "node.labelOffsetX",
         "node.labelOffsetY",
         "node.labelShiftX",
         "node.labelShiftY",
         "node.labelShiftOf",
         "node.labelGapOf",
+        "node.labelTurnFirst",
         "node.labelBox",
         "edge.labelLetterSize",
         "edge.labelTextAlign",
@@ -904,6 +952,7 @@ describe("what a style editor needs to draw a row", () => {
         "edge.labelWrapWidth",
         "edge.labelWrapTrailingSpace",
         "edge.labelWrapSkipEndSpace",
+        "edge.labelWrapUnkerned",
         "edge.labelWrapEllipsis",
         "edge.labelWrapAnywhere",
         "edge.labelWrapSpaceCount",
@@ -928,12 +977,18 @@ describe("what a style editor needs to draw a row", () => {
         "edge.labelBorderAlign",
         "edge.labelBorderStyle",
         "edge.labelBackgroundShape",
+        "edge.labelImage",
+        "edge.labelImageWidth",
+        "edge.labelImageHeight",
+        "edge.labelImageOffsetX",
+        "edge.labelImageOffsetY",
         "edge.labelOffsetX",
         "edge.labelOffsetY",
         "edge.labelShiftX",
         "edge.labelShiftY",
         "edge.labelShiftOf",
         "edge.labelGapOf",
+        "edge.labelTurnFirst",
         "edge.labelBox",
     ]);
 
@@ -1021,7 +1076,7 @@ describe("what a style editor needs to draw a row", () => {
 });
 
 describe("colour channels", () => {
-    it("are the forty-one that carry a colour, and the type says the same forty-one", () => {
+    it("are the forty-three that carry a colour, and the type says the same forty-three", () => {
         const fromTheType: readonly ColorChannel[] = [
             "node.color",
             "node.labelColor",
@@ -1062,10 +1117,13 @@ describe("colour channels", () => {
             "node.tooltipBackground",
             "edge.labelColor",
             "edge.labelBackground",
+            "edge.tooltipColor",
+            "edge.tooltipBackground",
             "edge.arrowHeadTextBackground",
             "edge.arrowTailTextBackground",
             "edge.labelOutline",
             "edge.labelBorder",
+            "node.xlabelColor",
         ];
 
         assert.deepEqual([...COLOR_CHANNELS], fromTheType);

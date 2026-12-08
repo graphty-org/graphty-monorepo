@@ -1,8 +1,10 @@
+import { SegmentedControl } from "@graphty/compact-mantine";
 import type { AiApprovalRequest, AiQuestionRequest } from "@graphty/graphty-element/ai";
-import { Button, Checkbox, Group, Radio, Stack, Text } from "@mantine/core";
-import React, { useState } from "react";
+import { Button, Checkbox, Group, Input, Select, Stack, Text } from "@mantine/core";
+import React from "react";
 
 import type { AssistantChoice } from "../assistant-door/provider";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { ChipRow } from "./Checks";
 import { answerQuestion, decide } from "./connection";
@@ -79,9 +81,15 @@ function ApprovalCard({
     );
 }
 
+/** Fewer choices than this are grouped buttons; this many or more are a drop-down. */
+const GROUPED_MOST = 5;
+/** A choice longer than this stacks the grouped buttons, so each reads whole. */
+const SHORT_CHOICE = 16;
+
 /**
- * One question: its choices as radios, or checkboxes when several may go, with Answer. Typing in the
- * composer answers it too, so these are never the only way.
+ * One question: one answer from fewer than six choices is a row of grouped buttons (a stack when a
+ * choice is long), from more a drop-down; several answers are checkboxes. Answer sends it. Typing in
+ * the composer answers it too, so these are never the only way.
  * @param props - Component props
  * @param props.request - the question
  * @param props.choice - the provider and model
@@ -93,38 +101,59 @@ function QuestionCard({
 }: Readonly<{ request: AiQuestionRequest; choice: AssistantChoice }>): React.JSX.Element {
     const { element, store } = useWorkspace();
     const refused = useWorkspaceState((state) => state.assistantRefused);
-    const [picked, setPicked] = useState<readonly string[]>([]);
-    const options = request.choices.map((value) =>
-        request.multiple ? (
-            <Checkbox key={value} value={value} label={value} />
-        ) : (
-            <Radio key={value} value={value} label={value} />
-        ),
-    );
+    const [kept, keep] = useKeptEntry("questionPicks", request.id);
+    const picked = kept?.picked ?? [];
+    const setPicked = (next: readonly string[]): void => {
+        keep({ picked: next });
+    };
     // The question is the card's title, so it reads as the approval title does, not as a field caption.
-    // Sized on the label alone: a size on the group would grow its radios too.
     const label = (
         <Text span size="sm" fw={600} c="var(--cm-text)">
             {request.question}
         </Text>
     );
-    return (
-        <Stack gap={4}>
-            {request.multiple ? (
-                <Checkbox.Group label={label} value={[...picked]} onChange={setPicked}>
-                    <Stack gap={4}>{options}</Stack>
-                </Checkbox.Group>
-            ) : (
-                <Radio.Group
-                    label={label}
-                    value={picked[0] ?? null}
+    let answers: React.JSX.Element;
+    if (request.multiple) {
+        answers = (
+            <Checkbox.Group label={label} value={[...picked]} onChange={setPicked}>
+                <Stack gap={4}>
+                    {request.choices.map((value) => (
+                        <Checkbox key={value} value={value} label={value} />
+                    ))}
+                </Stack>
+            </Checkbox.Group>
+        );
+    } else if (request.choices.length > GROUPED_MOST) {
+        answers = (
+            <Select
+                label={label}
+                data={[...new Set(request.choices)]}
+                value={picked[0] ?? null}
+                allowDeselect={false}
+                onChange={(value) => {
+                    setPicked(value === null ? [] : [value]);
+                }}
+            />
+        );
+    } else {
+        const long = request.choices.some((value) => value.length > SHORT_CHOICE);
+        answers = (
+            <Input.Wrapper label={label}>
+                <SegmentedControl
+                    fullWidth
+                    orientation={long ? "vertical" : "horizontal"}
+                    data={[...new Set(request.choices)]}
+                    value={picked[0] ?? ""}
                     onChange={(value) => {
                         setPicked([value]);
                     }}
-                >
-                    <Stack gap={4}>{options}</Stack>
-                </Radio.Group>
-            )}
+                />
+            </Input.Wrapper>
+        );
+    }
+    return (
+        <Stack gap={4}>
+            {answers}
             {refused ? <Text size="sm">{WORDS["assistant.waiting.invalid"]}</Text> : null}
             <Group>
                 <Button

@@ -31,30 +31,33 @@ import type { RequestedLayout } from "@graphty/graph-io";
 
 import type { EdgeId, EdgeMember, LayerId, MeasurementDeclaration, NodeId, Path, SourceKey } from "../../catalog/types";
 import type { DeclaredDirection } from "../../data/DataSource";
+import { declaredPinsOf } from "../../data/declaredPins";
+import type { RepeatGroup } from "../../data/edgeIdentity";
 import { searchRecord } from "../../data/endpoints";
 import type { DataLoadingError } from "../../data/ErrorAggregator";
 import { GraphtyError } from "../../errors/GraphtyError";
-import { featureOff } from "../../features/resolve";
 import { GRAPHVIZ_ENGINES, graphvizLayoutId } from "../../layout/graphviz/engines";
 import { POINTS_PER_UNIT } from "../../layout/graphviz/toDot";
 import { GraphtyLogger } from "../../logging/GraphtyLogger.js";
 import { isValueType, VALUE_TYPES } from "../columns";
-import type { UndoableContext, UndoableDefinition } from "../project/Dispatcher";
+import { designateDeclaredKinds } from "../kinds";
+import type { DispatchFunction, UndoableContext, UndoableDefinition } from "../project/Dispatcher";
 import { type Draft, frozenRecord } from "../project/draft";
 import { edgeKey, nodeKey } from "../project/graphOps";
 import { isRowsView } from "../project/recordMap";
 import type { CodedFact } from "../shared";
 import { type Provenance, PROVENANCE_VALUE } from "../sources/provenance";
-import { applyFileStyles, asksFileStyles, type ImportOutcome } from "../styles/fileStyles/apply";
+import { applyFileStyles, type ImportOutcome } from "../styles/fileStyles/apply";
 import type { FileStyleOptions } from "../styles/fileStyles/translate";
 import { deepEquals } from "../styles/predicate";
 import type { Selector } from "../styles/selector";
 import { columnsOf, layersAReloadReplaces } from "../styles/staleLayers";
 import { designateDeclaredTime } from "../time/declared";
 import type {
+    DraftTable,
     HistoryCode,
     JoinRecord,
-    LoadChoices,
+    LoadedChoices,
     LoadedSource,
     LoadedSourceKind,
     LoadMappingRead,
@@ -282,10 +285,21 @@ export interface DataImportCommand {
     readonly source: ImportSource;
     /** `"replace"` (the default) empties the graph first, in the same step; `"merge"` adds to it. */
     readonly mode?: "replace" | "merge";
-    /** `"recommended"` also chooses a layout for what was loaded, in the same step. */
-    readonly layout?: "recommended" | "keep";
+    /**
+     * `"recommended"` also chooses a layout for what was loaded, in the same step; `"placed"` draws
+     * it where its data placed every node (the fixed layout), else with the layout the data asks for
+     * (a DOT file's Graphviz program), else leaves the layout as it is.
+     */
+    readonly layout?: "recommended" | "placed" | "keep";
+    /** `"data"` also pins the nodes the file marks fixed, in the same step; `"keep"` (the default) pins nothing. */
+    readonly pins?: "data" | "keep";
     /** Rows a draft already read: loaded in place of reading the source again, on redo too. */
     readonly held?: HeldRows;
+    /**
+     * The nodes the source marks fixed when no reader parses it (a sample dataset's `fixed`
+     * column); read from the reader when absent.
+     */
+    readonly fixed?: readonly NodeId[];
     /** An edge naming a node no node record holds: made (the default), or left out. */
     readonly unmatched?: "add" | "leave-out";
     /** A node record repeating an id an earlier one gave; see `LoadChoices.duplicateIds`. */
@@ -295,13 +309,14 @@ export interface DataImportCommand {
     /**
      * Count the load instead of refusing it: a limit it passes is recorded in the report, and
      * the graph `present` describes counts as already there. Only a draft's scratch session sends it.
-     * `pairs` holds the graph's edges as `pairKey(source, target)` (both ways on an undirected
-     * graph), so a record repeating one is counted as the real merge counts it.
+     * `pairs` holds the graph's edges by `pairKey(source, target)` (both ways on an undirected
+     * graph), each with its type and weight meaning, so a record repeating one is counted as the
+     * real merge counts it.
      */
     readonly measure?: {
         readonly nodes: ReadonlySet<NodeId>;
         readonly edges: number;
-        readonly pairs?: ReadonlySet<string>;
+        readonly pairs?: ReadonlyMap<string, readonly RepeatGroup[]>;
     };
     /** Declared at construction: while the baseline window is open it becomes the baseline. */
     readonly setup?: boolean;
@@ -316,15 +331,15 @@ export interface DataImportCommand {
     readonly tables?: readonly string[];
     /** What each of `tables` held, in the same order, kept with the load in `data.sources()`. */
     readonly tableRows?: readonly ("nodes" | "edges")[];
+    /** How a CSV load's file was split into columns, kept with the load in `data.sources()`. */
+    readonly delimiter?: DraftTable["delimiter"];
     /**
      * `"file"` draws the file's own styles as layers, in the same step; `"none"` leaves them out.
-     * Absent, the source's `styles` option decides, and without one the file's styles are left out.
-     * @experimental file-styles
+     * Absent, the source's `styles` option decides, and without one the file's styles are drawn.
      */
     readonly styles?: "file" | "none";
     /**
      * How the file's styles are turned into layers; the source's `styleOptions` when absent.
-     * @experimental file-styles
      */
     readonly styleOptions?: FileStyleOptions;
     /** Where the load came from, for its `data.sources()` entry; read from the source's type when absent. */
@@ -335,8 +350,11 @@ export interface DataImportCommand {
     readonly join?: JoinRecord;
     /** The load's key, in place of the next one: a next page or refresh adds to its entry, an edited join keeps it. */
     readonly key?: SourceKey;
-    /** The choices the rows were read with, kept with the load in `data.sources()`. */
-    readonly choices?: LoadChoices;
+    /**
+     * The choices the rows were read with, as given: `data.sources()` lists them with the unmatched
+     * choice resolved, so a load (or a saved one) that named none still says how it was read.
+     */
+    readonly choices?: Partial<LoadedChoices>;
     /** The roles each table was read with, the element's own reading included, kept with the load. */
     readonly mapping?: LoadMappingRead;
     /**
@@ -364,6 +382,15 @@ export interface HeldRows {
     readonly errorLimit: number;
     /** The expression a node record's id is read with; the configured one when absent. */
     readonly idPath?: string;
+    /** The node records named no id and were numbered under `idPath`, a column they did not hold. */
+    readonly numbered?: true;
+    /** The columns of a table whose header named neither an edge's ends nor an id, so its rows are nodes. */
+    readonly unnamed?: readonly string[];
+    /**
+     * The file's own column its node records' ids were read from, which the records carry beside the
+     * `idPath` the reader put them under.
+     */
+    readonly idColumn?: string;
     /** The expression an edge's source is read with; probed when absent. */
     readonly source?: string;
     /** The expression an edge's target is read with; probed when absent. */
@@ -379,7 +406,7 @@ export interface HeldRows {
 /** The load choices a `data.import` command carries. */
 export type ImportChoices = Pick<
     DataImportCommand,
-    "mode" | "layout" | "existing" | "styles" | "styleOptions" | "unmatched" | "duplicateIds"
+    "mode" | "layout" | "pins" | "existing" | "styles" | "styleOptions" | "unmatched" | "duplicateIds"
 >;
 
 /**
@@ -392,7 +419,7 @@ export type ImportChoices = Pick<
  */
 export function importCommand(source: ImportSource, choices: ImportChoices, held?: HeldRows): DataImportCommand {
     const optional = Object.fromEntries(
-        (["layout", "existing", "styles", "styleOptions", "unmatched", "duplicateIds"] as const)
+        (["layout", "pins", "existing", "styles", "styleOptions", "unmatched", "duplicateIds"] as const)
             .filter((key) => choices[key] !== undefined)
             .map((key) => [key, choices[key]]),
     );
@@ -547,6 +574,21 @@ export interface DataService {
      */
     apply(mutation: DataMutation, draft: Draft, after?: UndoableContext["after"]): void;
     /**
+     * Apply one mutation that is large enough to be written as a load is, in slices with a frame
+     * between them and load progress after each; see `Ingest.applyPaced`.
+     * @param mutation - The mutation.
+     * @param draft - The command's draft.
+     * @param signal - Fires when the command is canceled.
+     * @param after - As for {@link DataService.apply}.
+     * @returns Settles once it is written; null when it is not written this way, and `apply` writes it.
+     */
+    applyPaced?(
+        mutation: DataMutation,
+        draft: Draft,
+        signal: AbortSignal,
+        after?: UndoableContext["after"],
+    ): Promise<void> | null;
+    /**
      * Carry out one import, writing through the graph primitives in `draft`.
      * @param command - The import.
      * @param draft - The command's draft.
@@ -561,12 +603,26 @@ export interface DataService {
         after?: UndoableContext["after"],
     ): Promise<ImportOutcome | null | undefined>;
     /**
+     * The weight meaning an edge was stored under, for a draft's report of a merge.
+     * @param counter - The edge's counter.
+     * @returns The meaning, or undefined when unknown.
+     */
+    edgeMeaning?(counter: number): string | null | undefined;
+    /**
      * Set graph-level values through `draft`: what a plugin algorithm wrote to `graphResults`, or
      * the data source's new name.
      * @param values - The values by name.
      * @param draft - The command's draft.
      */
     values?(values: Readonly<Record<string, unknown>>, draft: Draft): void;
+    /**
+     * Take the direction a file declares, as an import of it does: kept only while the graph holds
+     * no edges and the configuration has not settled one.
+     * @param directed - Whether the file declares a directed graph.
+     * @param statedBy - The part of the file that said so.
+     * @param draft - The command's draft.
+     */
+    direct(directed: boolean, statedBy: string, draft: Draft): void;
 }
 
 /** A session's stable edge identity, read from its current snapshot. */
@@ -583,6 +639,13 @@ export interface EdgeIdentityService {
      * @returns One entry per member: its edge's id, or undefined when it binds no single edge.
      */
     idsOf(members: readonly EdgeMember[]): (EdgeId | undefined)[];
+    /**
+     * An edge's own `id` value, as its record arrived: the record a session read gives carries the
+     * element's edge id under `id` instead, so a writer saving the record reads the file's here.
+     * @param id - The session edge id.
+     * @returns The value, or undefined when the record holds none or the graph no such edge.
+     */
+    ownId(id: EdgeId): unknown;
 }
 
 /** The graph value naming where the graph was last loaded from. */
@@ -768,6 +831,8 @@ export interface MovedEndpoints {
  * @param merged - The nodes merged away.
  * @param moved - Their edges' records, with each end already on the kept node.
  * @param endpoints - The keys `moved` names its ends by.
+ * @param ids - Each moved edge's own id, by position in `moved`: an edge keeps its id, so the loads
+ * that supplied it and a run's edge values still find it (issue #11680).
  * @returns The command.
  */
 export function mergeNodesCommand(
@@ -776,6 +841,7 @@ export function mergeNodesCommand(
     merged: readonly NodeId[],
     moved: readonly RecordInput[],
     endpoints: MovedEndpoints,
+    ids: readonly EdgeId[],
 ): BatchCommand {
     const steps: DataApplyCommand[] = [];
     if (values !== undefined && Object.keys(values).length > 0) {
@@ -789,7 +855,13 @@ export function mergeNodesCommand(
     if (moved.length > 0) {
         steps.push({
             op: "data.apply",
-            mutation: { kind: "add-edges", records: moved, source: endpoints.source, target: endpoints.target },
+            mutation: {
+                kind: "add-edges",
+                records: moved,
+                source: endpoints.source,
+                target: endpoints.target,
+                ids,
+            },
         });
     }
 
@@ -837,7 +909,7 @@ function sizeOf(mutation: Exclude<DataMutation, { kind: "clear" }>): number {
  * @param mutation - The mutation.
  * @returns "Added 3 nodes" and the like.
  */
-function labelOf(mutation: DataMutation): string {
+export function labelOf(mutation: DataMutation): string {
     if (mutation.kind === "clear") {
         return "Cleared the graph";
     }
@@ -862,7 +934,7 @@ function labelOf(mutation: DataMutation): string {
  * @param mutation - The mutation.
  * @returns `data.add-nodes` with its count, and the like.
  */
-function factOf(mutation: DataMutation): CodedFact<HistoryCode> {
+export function factOf(mutation: DataMutation): CodedFact<HistoryCode> {
     if (mutation.kind === "clear") {
         return { code: "data.clear", params: {} };
     }
@@ -924,8 +996,18 @@ const dataApply: UndoableDefinition<DataApplyCommand> = {
         return Object.freeze({ ...command, mutation: Object.freeze({ ...mutation, records }) });
     },
     execute: (command, ctx) => {
-        serviceOf(ctx.services.data).apply(command.mutation, ctx.draft, ctx.after);
-        refreshDerivedAfter(ctx);
+        const service = serviceOf(ctx.services.data);
+        // A large edge add is written in slices with a frame between them, so its progress shows (issue #11646).
+        const paced = service.applyPaced?.(command.mutation, ctx.draft, ctx.signal, ctx.after) ?? null;
+        if (paced === null) {
+            service.apply(command.mutation, ctx.draft, ctx.after);
+            refreshDerivedAfter(ctx);
+            return undefined;
+        }
+
+        return paced.then(() => {
+            refreshDerivedAfter(ctx);
+        });
     },
 };
 
@@ -998,21 +1080,51 @@ export function importFact(command: DataImportCommand): CodedFact<"data.import">
  * The import's `layout` choice: the command's own, else the one its source config names (a load
  * call's options and `dataSourceConfig` carry it there, beside the reader's options).
  * @param command - the import
- * @returns `"recommended"` or `"keep"`
+ * @returns `"recommended"`, `"placed"` or `"keep"`
  * @throws A `GraphtyError` with `E_BAD_COMMAND` when the config names any other value.
  */
-function layoutChoiceOf(command: DataImportCommand): "recommended" | "keep" {
+function layoutChoiceOf(command: DataImportCommand): "recommended" | "placed" | "keep" {
     const layout = command.layout ?? command.source.config?.layout ?? "keep";
-    if (layout !== "recommended" && layout !== "keep") {
+    if (layout !== "recommended" && layout !== "placed" && layout !== "keep") {
         throw new GraphtyError({
             code: "E_BAD_COMMAND",
-            message: `A load's layout is "recommended" or "keep", not ${JSON.stringify(layout)}.`,
+            message: `A load's layout is "recommended", "placed" or "keep", not ${JSON.stringify(layout)}.`,
             source: "data",
             details: { reason: "bad-layout-choice", layout: JSON.stringify(layout) },
         });
     }
 
     return layout;
+}
+
+/**
+ * The import's `pins` choice: the command's own, else the one its source config names.
+ * @param command - the import
+ * @returns `"data"` or `"keep"`
+ * @throws A `GraphtyError` with `E_BAD_COMMAND` when it names any other value.
+ */
+function pinsChoiceOf(command: DataImportCommand): "data" | "keep" {
+    const pins = command.pins ?? command.source.config?.pins ?? "keep";
+    if (pins !== "data" && pins !== "keep") {
+        throw new GraphtyError({
+            code: "E_BAD_COMMAND",
+            message: `A load's pins is "data" or "keep", not ${JSON.stringify(pins)}.`,
+            source: "data",
+            details: { reason: "bad-pins-choice", pins: JSON.stringify(pins) },
+        });
+    }
+
+    return pins;
+}
+
+/**
+ * Pin nodes, in the import's step; nothing for none.
+ * @param ids - The nodes the file marks fixed.
+ * @param dispatch - Where to dispatch the pin.
+ * @returns Settles once they are pinned.
+ */
+function pinAll(ids: readonly NodeId[], dispatch: DispatchFunction): Promise<unknown> {
+    return ids.length === 0 ? Promise.resolve() : dispatch({ op: "positions.pin", ids, pinned: true });
 }
 
 export const dataImport: UndoableDefinition<DataImportCommand> = {
@@ -1028,19 +1140,25 @@ export const dataImport: UndoableDefinition<DataImportCommand> = {
     lane: { kind: "queued", category: "data-add", coalesce: (command) => command.coalesce ?? null },
     // The options can carry a `File` and a whole file's text, and a draft's held rows a whole
     // file's records, an error tally and the graph a measured merge counts; none is copied.
-    byReference: ["config", "held", "measure"],
+    byReference: ["config", "held", "measure", "fixed"],
     closesBaseline: true,
     execute: async (command, ctx) => {
-        // Refused before anything is read: drawing a file's styles is the file styles experiment.
-        if (asksFileStyles(command) && ctx.services.fileStyles?.() === false) {
-            throw featureOff("file-styles", "styles");
-        }
-
         // The scene units one unit of the file's lengths is drawn as, once its styles are drawn:
         // the stored drawing a recommended fixed layout keeps takes the same unit (issue #2322).
         let sceneScale: number | null = null;
-        if (layoutChoiceOf(command) === "recommended") {
-            adviseLayout(ctx, () => sceneScale);
+        const choice = layoutChoiceOf(command);
+        const pins = pinsChoiceOf(command);
+        // The nodes the file marks fixed, read once it is loaded. With a layout chosen for the
+        // load they are pinned only once that layout has placed them, in its unit: pinned first,
+        // they would keep the file's raw coordinates while the layout scaled the rest.
+        let fixed: readonly NodeId[] = [];
+        if (choice !== "keep") {
+            adviseLayout(
+                ctx,
+                () => sceneScale,
+                choice === "placed",
+                (dispatch) => pinAll(fixed, dispatch),
+            );
         }
 
         const replacing = command.mode !== "merge" && command.measure === undefined;
@@ -1058,19 +1176,40 @@ export const dataImport: UndoableDefinition<DataImportCommand> = {
 
         // The time field the file declares, designated in this same step.
         await designateDeclaredTime(outcome?.reader?.declaredTime, ctx);
+        // The kind columns the file declares, in this same step.
+        await designateDeclaredKinds(outcome?.reader, ctx);
+        const reader = outcome?.reader;
+        const declared = reader === null || reader === undefined ? [] : declaredPinsOf(reader);
+        fixed = pins === "data" ? (command.fixed ?? declared) : [];
+        if (choice === "keep") {
+            await pinAll(fixed, ctx.inline);
+        }
         // The file's styles, in this same step.
-        sceneScale = await applyFileStyles(command, outcome ?? null, ctx);
+        const applied = await applyFileStyles(command, outcome ?? null, ctx);
+        ({ sceneScale } = applied);
+        requestLayout(applied.layout, ctx);
         if (earlier !== null) {
             await settleEarlierLayers(earlier, ctx);
         }
 
-        if (layoutChoiceOf(command) === "recommended") {
+        if (choice !== "keep") {
             // Whether a Graphviz engine can draw the file is a question for a Worker, so it is
             // asked here, before the step seals and the recommendation is read.
             await ctx.services.layoutPrepare?.();
         }
     },
 };
+
+/**
+ * Records the layout the drawn styles ask for, unless the reader asked for its own.
+ * @param layout - The layout the file's styles ask for, or null.
+ * @param ctx - The import's context.
+ */
+function requestLayout(layout: Awaited<ReturnType<typeof applyFileStyles>>["layout"], ctx: UndoableContext): void {
+    if (layout !== null && !ctx.state.graph.values.has(REQUESTED_LAYOUT_VALUE)) {
+        ctx.services.data?.values?.({ [REQUESTED_LAYOUT_VALUE]: layout }, ctx.draft);
+    }
+}
 
 /** What a replacing load reads of the graph and stack before it loads. */
 interface Earlier {
@@ -1133,7 +1272,7 @@ function pickedEdges(ctx: UndoableContext): PickedEdges[] {
     const picked: PickedEdges[] = [];
     for (const { layer } of ctx.state.styles) {
         const { selector } = layer;
-        if (layer.locked || selector.match !== "ids" || selector.edges === undefined || selector.edges.length === 0) {
+        if (selector.match !== "ids" || selector.edges === undefined || selector.edges.length === 0) {
             continue;
         }
 
@@ -1173,12 +1312,23 @@ async function repickEdges(picked: readonly PickedEdges[], ctx: UndoableContext)
  * @param ctx - The import's context.
  * @param sceneScale - The scene units one unit of the file's lengths was drawn as, read once the
  *     import is done: a fixed layout draws the file's stored positions in the same unit.
+ * @param placedOnly - Apply only the drawing the data gives: the fixed layout, which keeps where it placed every
+ *     node, or the layout it asks for ({@link REQUESTED_LAYOUT_VALUE}: a DOT file's Graphviz program); any other
+ *     advice leaves the layout as it is.
+ * @param then - Work that waits for the layout: run once it is applied, or at once when none is.
  */
-function adviseLayout(ctx: UndoableContext, sceneScale: () => number | null): void {
+function adviseLayout(
+    ctx: UndoableContext,
+    sceneScale: () => number | null,
+    placedOnly: boolean,
+    then: (dispatch: DispatchFunction) => Promise<unknown>,
+): void {
     const advise = ctx.services.layoutAdvice;
     ctx.after("layout:recommended", (dispatch) => {
         const advice = advise?.();
-        if (advice === undefined) {
+        const requested = ctx.state.graph.values.get(REQUESTED_LAYOUT_VALUE) as RequestedLayoutValue | undefined;
+        if (advice === undefined || (placedOnly && advice.id !== "fixed" && advice.id !== requested?.layout)) {
+            void then(dispatch).catch(logUnapplied("none"));
             return;
         }
 
@@ -1210,7 +1360,7 @@ function adviseLayout(ctx: UndoableContext, sceneScale: () => number | null): vo
         });
         // Once the new layout holds the placed nodes, put them back: the layout running before
         // it may have moved them.
-        const applied =
+        const placedAgain =
             unplaced === undefined
                 ? layout
                 : layout.then(() =>
@@ -1224,18 +1374,33 @@ function adviseLayout(ctx: UndoableContext, sceneScale: () => number | null): vo
                           })),
                       }),
                   );
-        void applied.catch((error: unknown) => {
-            // An undo that took the import away cancels this too; anything else is a
-            // layout the import promised and did not apply.
-            if ((error as { name?: unknown } | null)?.name !== "AbortError") {
-                GraphtyLogger.getLogger(["graphty", "data"]).error(
-                    "The layout recommended for the imported data could not be applied",
-                    error instanceof Error ? error : new Error(String(error)),
-                    { layout: advice.id },
-                );
-            }
-        });
+        // A layout computed asynchronously (fixed routing its edges through Graphviz) publishes its
+        // answer after `layout.set` settles: the work waits for it, as a pin made sooner would
+        // hold its node where the layout before put it.
+        void placedAgain
+            .then(() => ctx.services.layout?.answered?.())
+            .then(() => then(dispatch))
+            .catch(logUnapplied(advice.id));
     });
+}
+
+/**
+ * What logs a layout an import promised and did not apply.
+ * @param layout - The layout's id.
+ * @returns The rejection handler.
+ */
+function logUnapplied(layout: string): (error: unknown) => void {
+    return (error) => {
+        // An undo that took the import away cancels this too; anything else is a
+        // layout the import promised and did not apply.
+        if ((error as { name?: unknown } | null)?.name !== "AbortError") {
+            GraphtyLogger.getLogger(["graphty", "data"]).error(
+                "The layout recommended for the imported data could not be applied",
+                error instanceof Error ? error : new Error(String(error)),
+                { layout },
+            );
+        }
+    };
 }
 
 const dataExpand: UndoableDefinition<DataExpandCommand> = {

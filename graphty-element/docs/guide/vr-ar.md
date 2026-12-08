@@ -37,6 +37,11 @@ with `context: "xr"`. The rejection is a `GraphtyError`: `E_UNSUPPORTED` when XR
 browser has no WebXR, `E_XR_SESSION_FAILED` when the browser or headset would not start the session
 (its `cause` is what the browser said). Nothing is left half built, so asking again starts clean.
 
+A running session keeps drawing when something run for one of its frames throws (Babylon.js's own
+XR input, or your code observing the frame): the step is skipped for that frame, and the failure is
+reported once per session as an `error` event with `context: "xr"` and a `GraphtyError` with code
+`E_XR_FRAME_FAILED` (its `cause` is what was thrown).
+
 Changing `element.xr` (or calling `setXRConfig`) during a session leaves the session running: the
 drag settings under `input` apply at once, and the session settings (`vr`, `ar`,
 `input.handTracking`, `input.nearInteraction`) from the next session. Only turning `xr.enabled`
@@ -115,6 +120,35 @@ all of them, the session runs in the `viewer` space, lowered to standing height.
 | `immersive-vr` | Full VR headset experience       |
 | `immersive-ar` | AR with environment pass-through |
 | `inline`       | Non-immersive (in-page preview)  |
+
+## An In-Headset Menu
+
+Inside a headset the page around the graph is out of sight, so the element can draw a menu in the
+scene for you. Give it items; each has an `id` and the `label` drawn on it. When a session starts,
+the menu floats to the reader's left; pointing a controller at an item and pulling the trigger (or
+pinching) fires `xr-menu-select` with that item's `id`. What an item does is up to you:
+
+```javascript
+const element = document.querySelector("graphty-element");
+
+element.xr = {
+    enabled: true,
+    menu: [
+        { id: "circle", label: "Circle layout" },
+        { id: "rank", label: "Rank nodes" },
+        { id: "exit", label: "Leave VR" },
+    ],
+};
+
+element.addEventListener("xr-menu-select", (event) => {
+    if (event.detail.id === "circle") element.layout = "circular";
+    if (event.detail.id === "rank") element.run("degree");
+    if (event.detail.id === "exit") element.setViewMode("3d");
+});
+```
+
+Setting `menu` again during a session redraws it where the reader is now; an empty list, or no
+`menu` at all, draws nothing.
 
 ## Exiting XR
 

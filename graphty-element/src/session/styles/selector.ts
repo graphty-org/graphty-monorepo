@@ -32,6 +32,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
+import { ELEMENT_STATES } from "../../catalog/element-states";
 import { parseScope } from "../../catalog/sets/parse";
 import type {
     EdgeId,
@@ -46,6 +47,7 @@ import type {
 } from "../../catalog/types";
 import { GraphtyError, isGraphtyError } from "../../errors";
 import { pathsRead } from "../sets/dependencies";
+import { TYPE_PATH } from "../sources/steps/paths";
 import {
     columnsFor,
     type CompiledSelector,
@@ -55,6 +57,7 @@ import {
     hasPredicate,
     hoverPredicate,
     idsPredicate,
+    type LiveScope,
     scopePredicate,
     type SelectorSource,
     type SelectorTarget,
@@ -111,13 +114,22 @@ export type Selector =
      * the data the same way. `edges` defaults to `clipped`, the edges between the rule's nodes.
      * "Top N by" any number column is a `threshold` leaf with `top`.
      */
-    | { readonly match: "rule"; readonly where: RuleTree; readonly edges?: EdgeReading }
+    | {
+          /** Selects by a rule tree. */
+          readonly match: "rule";
+          /** The rule tree that decides which nodes are in. */
+          readonly where: RuleTree;
+          /** Which edges come with the rule's nodes. Default `clipped`: the edges between them. */
+          readonly edges?: EdgeReading;
+      }
     /**
      * The elements a reader is pointing at now: in the selection (`"selected"`, nodes and edges as
      * the selection holds them), or under the pointer (`"hovered"`, one node at most; no edge is
-     * ever hovered), drawn while a held filter condition would remove it (`"ghosted"`), outside
-     * the time window (`"outsideWindow"`), or pinned in place (`"pinned"`, nodes only, as
-     * `session.positions.pinned` holds them). View state, never data: the layer follows each
+     * ever hovered), drawn while a held filter condition would remove it (`"ghosted"`), left out
+     * by a filter (`"filteredOut"`, drawn for the layer to hide or ghost), outside
+     * the time window (`"outsideWindow"`), pinned in place (`"pinned"`, nodes only, as
+     * `session.positions.pinned` holds them), or shown by a peek (`"peeked"`, what
+     * `session.selection.peek` names). View state, never data: the layer follows each
      * change without a step.
      * @since 3.26.0
      */
@@ -131,16 +143,46 @@ export type Selector =
           readonly reach?: "node" | "neighbors";
           readonly invert?: boolean;
           readonly orSelected?: boolean;
-      };
-
-/** Every element state, for a refusal that lists what was allowed. */
-const ELEMENT_STATES: readonly ElementState[] = ["selected", "hovered", "ghosted", "outsideWindow", "pinned"];
+      }
+    /**
+     * The elements of some types, under the source-steps experiment: those whose one type
+     * (`graphty.type`, design section 3.7) is listed. Matches nothing while the experiment is off.
+     * Experimental: may change or be removed in a minor release.
+     * @beta
+     */
+    | { readonly match: "type"; readonly types: readonly string[] };
 
 /** The path list every selector that reads no column shares. */
 const EMPTY_PATHS: readonly Path[] = Object.freeze([]);
 
 /** Every selector kind, for a refusal that lists what was allowed. */
-const SELECTOR_KINDS = ["everything", "expression", "has", "ids", "top", "member", "rule", "state", "hover"] as const;
+const SELECTOR_KINDS = [
+    "everything",
+    "expression",
+    "has",
+    "ids",
+    "top",
+    "member",
+    "rule",
+    "state",
+    "hover",
+    "type",
+] as const;
+
+/** The selector kinds while the source-steps experiment is off, which leave out "type". */
+const KINDS_WITHOUT_TYPE = SELECTOR_KINDS.filter((kind) => kind !== "type");
+
+/**
+ * The selector kinds a session accepts, for a refusal that lists them.
+ * @param sourceSteps - Whether the source-steps experiment is on.
+ * @returns The kinds.
+ */
+function kindsFor(sourceSteps: boolean): readonly string[] {
+    return sourceSteps ? SELECTOR_KINDS : KINDS_WITHOUT_TYPE;
+}
+
+/** What a `type` selector reads. */
+const TYPE_PATHS: readonly Path[] = Object.freeze([TYPE_PATH]);
 
 /** The prefix of the only paths a top selector ranks: a run's published fields. */
 const RESULT_PATH_PREFIX = "results.";
@@ -214,8 +256,11 @@ function assertIdList(ids: unknown, field: string): void {
 /**
  * Refuse a value that is not even an object with a "match", such as a legacy selector string.
  * @param given - The value offered as a selector.
+ * @param sourceSteps - Whether the source-steps experiment is on, which decides the kinds named.
  */
-function assertSelectorObject(given: unknown): void {
+function assertSelectorObject(given: unknown, sourceSteps: boolean): void {
+    const kinds = kindsFor(sourceSteps).join(", ");
+
     // Read through `unknown` because these refusals are about a value the type system was
     // told is a Selector and that arrived as something else -- a legacy selector string, most of
     // all, which is the shape every layer in the element carries today.
@@ -225,15 +270,13 @@ function assertSelectorObject(given: unknown): void {
                 ? 'The empty string matched every element, so write { match: "everything" } if that is what it meant.'
                 : `Write { match: "expression", where: ${JSON.stringify(given)} }.`;
 
-        throw badShape(
-            "bare-string",
-            `A selector is an object naming one of ${SELECTOR_KINDS.join(", ")}, not a bare string. ${advice}`,
-            { selector: given },
-        );
+        throw badShape("bare-string", `A selector is an object naming one of ${kinds}, not a bare string. ${advice}`, {
+            selector: given,
+        });
     }
 
     if (typeof given !== "object" || given === null || !("match" in given)) {
-        throw badShape("not-a-selector", `A selector is an object with a "match" of ${SELECTOR_KINDS.join(", ")}.`, {
+        throw badShape("not-a-selector", `A selector is an object with a "match" of ${kinds}.`, {
             selector: given,
         });
     }
@@ -245,10 +288,12 @@ function assertSelectorObject(given: unknown): void {
  * Separate from compiling it so the shape is refused at the call that offered it, which is what
  * lets a form show the mistake where it was typed.
  * @param selector - The selector to check.
- * @throws A `GraphtyError` with code `E_BAD_SELECTOR`, or `E_SELECTOR_EMPTY` for an empty one.
+ * @param sourceSteps - Whether the source-steps experiment is on; off, a `type` selector is refused.
+ * @throws A `GraphtyError` with code `E_BAD_SELECTOR`, `E_SELECTOR_EMPTY` for an empty one, or
+ *     `E_FEATURE_OFF` for a `type` selector while the source-steps experiment is off.
  */
-function assertSelector(selector: Selector): void {
-    assertSelectorObject(selector);
+function assertSelector(selector: Selector, sourceSteps: boolean): void {
+    assertSelectorObject(selector, sourceSteps);
 
     // Kept as a plain string beside the switch so the refusal below can name a kind the union
     // does not contain, which is exactly the case this check exists for.
@@ -280,6 +325,15 @@ function assertSelector(selector: Selector): void {
             return;
         case "member":
         case "rule":
+            if (!sourceSteps && selector.match === "member" && isTypesScope(selector.of)) {
+                throw new GraphtyError({
+                    code: "E_FEATURE_OFF",
+                    message: 'A { types } scope needs the "source-steps" experiment.',
+                    source: "style",
+                    details: { feature: "source-steps", key: "types" },
+                });
+            }
+
             assertScopeSelector(selector);
 
             return;
@@ -287,10 +341,27 @@ function assertSelector(selector: Selector): void {
             assertHoverSelector(selector);
 
             return;
+        case "type":
+            if (!sourceSteps) {
+                throw new GraphtyError({
+                    code: "E_FEATURE_OFF",
+                    message: 'A "type" selector needs the "source-steps" experiment.',
+                    source: "style",
+                    details: { feature: "source-steps", key: "type" },
+                });
+            }
+
+            if (!Array.isArray(selector.types) || !selector.types.every((t) => typeof t === "string")) {
+                throw badShape("bad-types", 'A "type" selector needs a list of type names.', {
+                    types: selector.types,
+                });
+            }
+
+            return;
         default:
             throw badShape("unknown-kind", `"${String(kind)}" is not a selector kind.`, {
                 match: kind,
-                kinds: SELECTOR_KINDS,
+                kinds: kindsFor(sourceSteps),
             });
     }
 }
@@ -312,21 +383,115 @@ function queryPaths(where: Query): readonly Path[] {
  * The scope a `member` or `rule` selector paints: the named scope, or the rule as an inline rule
  * set. The session keeps one live membership per scope, keyed by this value.
  * @param selector - The selector.
+ * @param shownByDefault - Whether the session reads the working graph, under which a Top-N or
+ *     percentile leaf that names no `within` ranks only what is shown (design/working-graph 2).
  * @returns The scope, or null for a selector that names none.
  */
-export function selectorScope(selector: Selector): Scope | null {
+export function selectorScope(selector: Selector, shownByDefault = false): Scope | null {
+    let scope: Scope;
     switch (selector.match) {
         case "member":
-            return selector.of;
+            scope = selector.of;
+            break;
         case "rule":
-            return { define: { kind: "rule", where: selector.where, reading: selector.edges ?? "clipped" } };
+            scope = { define: { kind: "rule", where: selector.where, reading: selector.edges ?? "clipped" } };
+            break;
         default:
             return null;
     }
+
+    return shownByDefault ? rankedWithinShown(scope) : scope;
+}
+
+/**
+ * A scope with every Top-N and percentile leaf of its inline rule that names no `within` ranking
+ * what is shown. Only a style's own rule is read this way: a filter's rule ranks the whole graph,
+ * since what is shown is what it computes, and a saved set keeps the rule it was given.
+ * @param scope - The scope.
+ * @returns The same scope when nothing changes, else a copy.
+ */
+function rankedWithinShown(scope: Scope): Scope {
+    if (typeof scope !== "object" || !("define" in scope) || scope.define.kind !== "rule") {
+        return scope;
+    }
+
+    const { where } = scope.define;
+    if (typeof where === "string") {
+        return scope;
+    }
+
+    const next = withinShown(where);
+    return next === where ? scope : { define: { ...scope.define, where: next } };
+}
+
+/**
+ * A rule with each threshold leaf that names no `within` given `within: "visible"`, outside union
+ * steps (a step ranks within its own frame).
+ * @param rule - The rule.
+ * @returns The same rule when nothing changes, else a copy.
+ */
+function withinShown(rule: RuleTree): RuleTree {
+    switch (rule.kind) {
+        case "threshold":
+            return rule.within === undefined && (rule.top !== undefined || rule.percentile !== undefined)
+                ? { ...rule, within: "visible" }
+                : rule;
+        case "all":
+        case "any": {
+            const of = rule.of.map((each) => withinShown(each));
+            return of.every((each, index) => each === rule.of[index]) ? rule : { ...rule, of };
+        }
+        case "not": {
+            const of = withinShown(rule.of);
+            return of === rule.of ? rule : { ...rule, of };
+        }
+        default:
+            return rule;
+    }
+}
+
+/**
+ * A layer's live membership: while the working graph is on, a rule whose Top-N or percentile names
+ * no `within` reads the membership that ranks what is shown, made on first use; else the scope's
+ * as written. The switch is read at each call, so turning the working graph on or off needs no
+ * compile.
+ * @param written - The selector's scope as written.
+ * @param scope - The session's scope reader.
+ * @param workingGraph - Whether the session reads the working graph, or undefined when it cannot say.
+ * @returns The membership to test.
+ */
+function shownOrWhole(
+    written: Scope | null,
+    scope: (scope: Scope) => LiveScope,
+    workingGraph: (() => boolean) | undefined,
+): LiveScope {
+    const whole = scope(parseScope(written));
+    const shown = written === null ? null : rankedWithinShown(written);
+    if (shown === written || shown === null || workingGraph === undefined) {
+        return whole;
+    }
+
+    let shownLive: LiveScope | undefined;
+    const current = (): LiveScope => {
+        if (!workingGraph()) {
+            return whole;
+        }
+
+        shownLive ??= scope(parseScope(shown));
+        return shownLive;
+    };
+
+    return { bits: (target) => current().bits(target), problem: () => current().problem() };
 }
 
 /** A selector in its rule form, which an editor of rules reads and writes. */
-export type RuleSelector = Extract<Selector, { readonly match: "rule" }>;
+export type RuleSelector = Extract<
+    Selector,
+    {
+        /** Selects by a rule tree. */
+        readonly match: "rule";
+    }
+>;
 
 /**
  * Read any layer's selector as an editable rule, so an editor draws a run's layer the way it draws
@@ -336,7 +501,7 @@ export type RuleSelector = Extract<Selector, { readonly match: "rule" }>;
  * ```ts
  * import { selectorRule } from "@graphty/graphty-element/session";
  *
- * const route = session.styles.list().find((layer) => layer.source.by === "run" && layer.kind === "highlight");
+ * const route = session.styles.list().find((layer) => layer.source.by === "run" && layer.source.exclusive === true);
  * selectorRule(route.selector);
  * // { match: "rule", where: { kind: "text", reads: "results.route.onPath", mode: "exact", text: "true", caseSensitive: true } }
  * ```
@@ -521,6 +686,15 @@ function assertScopeSelector(selector: Extract<Selector, { match: "member" | "ru
 }
 
 /**
+ * Whether a scope is the `{ types }` form.
+ * @param scope - The scope.
+ * @returns True for `{ types }`.
+ */
+function isTypesScope(scope: unknown): boolean {
+    return typeof scope === "object" && scope !== null && "types" in scope;
+}
+
+/**
  * Check a "hover" selector's fields.
  * @param selector - The selector.
  */
@@ -549,6 +723,29 @@ function assertHoverSelector(selector: Extract<Selector, { match: "hover" }>): v
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * A compiled `{match:"state"}` selector, listing its rows when the session can.
+ * @param state - Which state.
+ * @param target - Nodes or edges.
+ * @param inState - Tests one element.
+ * @param inStateRows - Lists the rows in the state, when the session can.
+ * @returns The compiled selector.
+ */
+function stateSelector(
+    state: ElementState,
+    target: SelectorTarget,
+    inState: NonNullable<SelectorSource["inState"]>,
+    inStateRows: SelectorSource["inStateRows"],
+): CompiledSelector {
+    return {
+        match: "state",
+        target,
+        test: (index) => inState(state, target, index),
+        paths: EMPTY_PATHS,
+        ...(inStateRows === undefined ? {} : { members: () => inStateRows(state, target) }),
+    };
+}
+
+/**
  * Turn a selector into the predicate a repaint runs.
  *
  * Call it once, when a layer is added or updated, and hold what comes back on the layer. Calling
@@ -564,7 +761,7 @@ function assertHoverSelector(selector: Extract<Selector, { match: "hover" }>): v
  *     or a `top` selector to one that cannot rank a run's column.
  */
 export function compileSelector(selector: Selector, target: SelectorTarget, source: SelectorSource): CompiledSelector {
-    assertSelector(selector);
+    assertSelector(selector, source.sourceSteps?.() === true);
 
     const columns = columnsFor(source, target);
 
@@ -616,7 +813,7 @@ export function compileSelector(selector: Selector, target: SelectorTarget, sour
                 });
             }
 
-            return { match: "state", target, test: (index) => inState(state, target, index), paths: EMPTY_PATHS };
+            return stateSelector(state, target, inState, source.inStateRows);
         }
         case "member":
         case "rule": {
@@ -631,7 +828,7 @@ export function compileSelector(selector: Selector, target: SelectorTarget, sour
             }
 
             const scope = selectorScope(selector);
-            const live = source.scope(parseScope(scope));
+            const live = shownOrWhole(scope, source.scope, source.workingGraph);
 
             return {
                 match: selector.match,
@@ -659,6 +856,15 @@ export function compileSelector(selector: Selector, target: SelectorTarget, sour
                 target,
                 test: hoverPredicate(hover, target, selector.reach ?? "node", selector.invert === true),
                 paths: EMPTY_PATHS,
+            };
+        }
+        case "type": {
+            const types = new Set(selector.types);
+            return {
+                match: "type",
+                target,
+                test: (index) => types.has(String(columns.value(index, TYPE_PATH))),
+                paths: TYPE_PATHS,
             };
         }
         default: {

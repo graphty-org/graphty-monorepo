@@ -1,5 +1,6 @@
 import type { AbstractActionManager, Node as SceneNode } from "@babylonjs/core";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import {
     type DerivedGraph,
@@ -12,6 +13,7 @@ import {
 import type { EdgeId } from "../catalog/types";
 import type { AdHocData } from "../config";
 import { createEdgeCounter, edgeCounterOf, edgeIdOf, EdgeIdRows } from "../data/edgeIdentity";
+import { EdgeSetLog } from "../data/edgeSetLog";
 import { GraphStore } from "../data/GraphStore";
 import { GROUPS_VALUE, groupsOf, type NodeGroup, RANK_SETS_VALUE, type RankSet, rankSetsOf } from "../data/groups";
 import { readonlyPositions, WRITABLE_LANE } from "../data/lane";
@@ -19,17 +21,27 @@ import { otherIdSpelling } from "../data/nodeIdSpelling";
 import type { ElementPositions } from "../data/positions";
 import type { ImportReport, LoadReport } from "../data/report";
 import { RowEdges, RowIdRecords } from "../data/RowMap";
-import { adoptEdgeRecord, Edge, placeEdgeRow } from "../Edge";
+import { adoptEdgeRecord, Edge, edgeBuildSerial, placeEdgeRow, setEdgeBuildSerial } from "../Edge";
 import { GraphtyError } from "../errors/GraphtyError";
-import { D3GraphEngine } from "../layout/D3GraphLayoutEngine";
 import { type EdgeRow, type LayoutEngine, layoutEngineInternals } from "../layout/LayoutEngine";
-import { NGraphEngine } from "../layout/NGraphLayoutEngine";
 import { isEdgeLineBatchMesh } from "../meshes/EdgeLineBatch";
+import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
+import { disposeSwappedTogether, whileListsSetAside } from "../meshes/handOverTogether";
 import { disposeLabelsTogether } from "../meshes/LabelBatch";
 import { MeshCache } from "../meshes/MeshCache";
+import { NodeShaderDrawing } from "../meshes/NodeShaderDrawing";
+import { LabelAnchor } from "../meshes/NodeShapeGeometry";
 import { armPoolReserve, clearPoolReserve } from "../meshes/poolReserve";
 import { SupportPoints } from "../meshes/supportPoints";
-import { adoptNodeRecord, Node, NodeIdType, nodeRebuildsFor, placeNodeRow, releaseNodeMesh } from "../Node";
+import {
+    adoptNodeRecord,
+    Node,
+    NodeIdType,
+    nodeRebuildsFor,
+    nodeResizedFrom,
+    placeNodeRow,
+    releaseNodeMesh,
+} from "../Node";
 import { inputCountersOf } from "../session/attributes";
 import { legacyScopeOf } from "../session/commands/algo";
 import {
@@ -40,6 +52,7 @@ import {
     replaceNodesCommand,
 } from "../session/commands/data";
 import type { FreezeFollower, LaneStore } from "../session/GraphSession";
+import { fullDetailOverBudget } from "../session/limits";
 import { loadLineOf, supersededError } from "../session/loadLine";
 import type { SessionCommand } from "../session/planning";
 import type { Dispatcher, UndoableContext } from "../session/project/Dispatcher";
@@ -56,16 +69,22 @@ import {
 import { fromColumns } from "../session/project/recordMap";
 import type { GraphSlice } from "../session/project/state";
 import { readonlyMapView } from "../session/sealed";
+import type { ProgressChange } from "../session/shared";
 import type { ImportOutcome } from "../session/styles/fileStyles/apply";
 import type { DirectionProvenance, HistoryCause, ReadonlyElementPositions } from "../session/types";
 import type { Styles } from "../Styles";
+import { pushAll } from "../utils/pushAll";
 import type { EventManager } from "./EventManager";
 import type { GraphContext } from "./GraphContext";
 import type { Manager } from "./interfaces";
-import { bootstrapEdgePaint, bootstrapNodePaint, type NodePaint } from "./StylePainter";
+import { loadSlicer } from "./loadFrames";
+import { RowRenumbering } from "./RowRenumbering";
+import { bootstrapEdgePaint, bootstrapNodePaint, type EdgePaint, type NodePaint } from "./StylePainter";
 
 /** The graph value a plugin algorithm's graph-level results are kept under. */
 const GRAPH_RESULTS = "graphResults";
+/** Torn-down `Edge`s the filing queue may hold beyond twice the live ones before it is swept of them. */
+const DEAD_QUEUE_SLACK = 1024;
 
 /**
  * Kept for a row whose record the graph slice holds as columns (row-renderer.md 4.6, "Records into
@@ -81,10 +100,13 @@ export interface EdgeBundle {
     readonly rank: number;
     /** How many edges the bundle holds. */
     readonly count: number;
-    /** The bundle's first edge, whose direction the fan is measured from. */
-    readonly first: Edge;
-    /** Every edge of the bundle, in bundle order. */
-    readonly members: readonly Edge[];
+    /** The source node of the bundle's first edge, whose direction the fan is measured from. */
+    readonly firstSource: NodeIdType;
+    /**
+     * Every edge of the bundle, in bundle order: its `Edge`, or, under "batched", the row of an edge stored with none,
+     * which a row line draws straight and so never fans.
+     */
+    readonly members: readonly (Edge | number)[];
 }
 
 /**
@@ -119,11 +141,18 @@ export interface EdgeBundle {
  * @param nodes - The nodes `teardown` disposes.
  * @param edges - The edges `teardown` disposes.
  * @param teardown - Disposes them.
+ * @param keep - Meshes of those nodes that `teardown` keeps, losing only what hangs from them (a
+ *     2D/3D switch, `keepNodeMeshForDimension`): they stay in the scene lists where they were.
  * @returns What `teardown` returns.
  */
-export function disposeReleased<T>(nodes: Iterable<Node>, edges: Iterable<Edge>, teardown: () => T): T {
+export function disposeReleased<T>(
+    nodes: Iterable<Node>,
+    edges: Iterable<Edge>,
+    teardown: () => T,
+    keep?: ReadonlySet<AbstractMesh>,
+): T {
     // The labels go together too, after the lists below are restored: see LabelBatch (issue #2804).
-    return disposeLabelsTogether(() => setAsideAndDispose(nodes, edges, teardown));
+    return disposeLabelsTogether(() => setAsideAndDispose(nodes, edges, teardown, keep));
 }
 
 /**
@@ -131,11 +160,20 @@ export function disposeReleased<T>(nodes: Iterable<Node>, edges: Iterable<Edge>,
  * @param nodes - The nodes `teardown` disposes.
  * @param edges - The edges `teardown` disposes.
  * @param teardown - Disposes them.
+ * @param keep - The meshes it keeps.
  * @returns What `teardown` returns.
  */
-function setAsideAndDispose<T>(nodes: Iterable<Node>, edges: Iterable<Edge>, teardown: () => T): T {
-    const doomed = new Set<AbstractMesh>();
+function setAsideAndDispose<T>(
+    nodes: Iterable<Node>,
+    edges: Iterable<Edge>,
+    teardown: () => T,
+    keep?: ReadonlySet<AbstractMesh>,
+): T {
+    const doomed = new Set<TransformNode>();
     collectDoomed(nodes, edges, doomed);
+    for (const mesh of keep ?? []) {
+        doomed.delete(mesh);
+    }
 
     // Only the parents that are not going themselves: a label's node mesh is, and its child list
     // is a handful long anyway.
@@ -144,7 +182,7 @@ function setAsideAndDispose<T>(nodes: Iterable<Node>, edges: Iterable<Edge>, tea
     for (const mesh of doomed) {
         scene ??= mesh.getScene();
         const { parent } = mesh;
-        if (parent !== null && !doomed.has(parent as AbstractMesh)) {
+        if (parent !== null && !doomed.has(parent as TransformNode)) {
             parents.add(parent);
         }
     }
@@ -154,17 +192,7 @@ function setAsideAndDispose<T>(nodes: Iterable<Node>, edges: Iterable<Edge>, tea
     }
 
     dropAll(scene.meshes, doomed);
-    // An action manager goes with its mesh only when no mesh that stays uses it (AbstractMesh.dispose).
-    const kept = new Set(scene.meshes.map((mesh) => mesh.actionManager));
-    const managers = new Set<AbstractActionManager>();
-    for (const mesh of doomed) {
-        const manager = mesh.actionManager;
-        if (manager && kept.has(manager)) {
-            mesh.actionManager = null;
-        } else if (manager?.disposeWhenUnowned) {
-            managers.add(manager);
-        }
-    }
+    const managers = unownedManagers(scene, doomed);
 
     // Read through a plain shape: `Scene` declares this list itself, undeprecated, but also inherits
     // the deprecation `IAssetContainer` puts on it for asset containers, and lint sees only that.
@@ -185,15 +213,62 @@ function setAsideAndDispose<T>(nodes: Iterable<Node>, edges: Iterable<Edge>, tea
 
     const meshes = scene.meshes.splice(0);
     const owned = actionManagers.splice(0);
+    // Each dispose also frees the rendering groups, a visit to every texture (one per label): setting the
+    // block frees them once, and nothing is drawn until it lifts (issue #10018).
+    const blocked = scene.blockfreeActiveMeshesAndRenderingGroups;
+    scene.blockfreeActiveMeshesAndRenderingGroups = true;
     try {
-        return teardown();
+        return whileListsSetAside(teardown);
     } finally {
+        scene.blockfreeActiveMeshesAndRenderingGroups = blocked;
         restore(scene.meshes, meshes, (mesh) => !mesh.isDisposed());
         restore(actionManagers, owned, () => true);
         for (const [parent, children, kept] of families) {
             restore(children, kept, (child) => child.parent === parent && !child.isDisposed());
         }
     }
+}
+
+/**
+ * The action managers the doomed meshes take with them: an action manager goes with its mesh only when no mesh that
+ * stays uses it (AbstractMesh.dispose). One a surviving mesh shares is unhooked from the doomed mesh instead.
+ * @param scene - The scene, its meshes already less the doomed.
+ * @param doomed - What is about to be disposed.
+ * @returns The managers to drop from the scene's list.
+ */
+function unownedManagers(scene: Scene, doomed: ReadonlySet<TransformNode>): Set<AbstractActionManager> {
+    const kept = new Set(scene.meshes.map((mesh) => mesh.actionManager));
+    const managers = new Set<AbstractActionManager>();
+    for (const mesh of doomed) {
+        // a batched row's label anchor is no mesh and has no action manager
+        const manager = mesh instanceof AbstractMesh ? mesh.actionManager : null;
+        if (manager && kept.has(manager)) {
+            (mesh as AbstractMesh).actionManager = null;
+        } else if (manager?.disposeWhenUnowned) {
+            managers.add(manager);
+        }
+    }
+
+    return managers;
+}
+
+/**
+ * Release, in one teardown, the meshes of the nodes whose new paint rebuilds them.
+ * @param painted - Each node and the paint it is about to take.
+ * @returns The nodes whose mesh was released.
+ */
+export function releaseRebuiltMeshes(painted: readonly [Node, NodePaint][]): Node[] {
+    const rebuilt = painted.filter(([node, paint]) => nodeRebuildsFor(node, paint)).map(([node]) => node);
+    if (rebuilt.length === 0) {
+        return rebuilt;
+    }
+
+    disposeReleased(rebuilt, [], () => {
+        for (const node of rebuilt) {
+            releaseNodeMesh(node);
+        }
+    });
+    return rebuilt;
 }
 
 /**
@@ -222,11 +297,12 @@ function restore<T>(list: T[], survivors: readonly T[], alive: (item: T) => bool
  * @param edges - The edges about to be disposed.
  * @param doomed - Receives the meshes.
  */
-function collectDoomed(nodes: Iterable<Node>, edges: Iterable<Edge>, doomed: Set<AbstractMesh>): void {
+function collectDoomed(nodes: Iterable<Node>, edges: Iterable<Edge>, doomed: Set<TransformNode>): void {
     // Anything that is not a live Babylon mesh is skipped: a patterned line, whose segments go by
-    // their own dispose.
+    // their own dispose. A batched row's label anchor is no mesh but hangs from the graph root like one, its label
+    // plane under it, so it goes the same way (issue #10978).
     const add = (mesh: unknown): void => {
-        if (mesh instanceof AbstractMesh && !mesh.isDisposed()) {
+        if ((mesh instanceof AbstractMesh || mesh instanceof LabelAnchor) && !mesh.isDisposed()) {
             doomed.add(mesh);
             for (const child of mesh.getChildMeshes(false)) {
                 doomed.add(child);
@@ -241,8 +317,10 @@ function collectDoomed(nodes: Iterable<Node>, edges: Iterable<Edge>, doomed: Set
         // A line drawn as a slot in a shared batch (instanced, or one plain mesh on a software
         // renderer) points `edge.mesh` at the batch, which still draws every other edge in it: the batch disposes itself with its last slot. Arrowheads
         // are always such slots (ArrowCap), so they own no mesh here.
-        if (!(edge.mesh instanceof AbstractMesh && (edge.mesh.hasThinInstances || isEdgeLineBatchMesh(edge.mesh)))) {
-            add(edge.mesh);
+        // An edge that has drawn nothing yet has no line to collect, and reading `mesh` would build one.
+        const mesh = edge.builtMesh;
+        if (!(mesh instanceof AbstractMesh && (mesh.hasThinInstances || isEdgeLineBatchMesh(mesh)))) {
+            add(mesh);
         }
     }
 }
@@ -261,6 +339,21 @@ function dropAll(list: unknown[], doomed: ReadonlySet<unknown>): void {
     }
 
     list.length = kept;
+}
+
+/**
+ * Paint `Node`s just built for rows a batch drew with no `Node`, releasing every mesh the paint
+ * rebuilds in one teardown: `disposeReleased` passes over every scene list whatever it is handed,
+ * so one call per node made building N rows cost N times the scene (issue #9184).
+ * @param painted - Each new `Node` and its paint.
+ */
+function paintBuilt(painted: readonly [Node, NodePaint][]): void {
+    releaseRebuiltMeshes(painted);
+    for (const [node, paint] of painted) {
+        node.applySessionPaint(paint);
+        // and at its place, which a frame's update would otherwise write only at the next frame
+        node.update();
+    }
 }
 
 /** One pending edge: in the store already, waiting for both endpoints to have a render object. */
@@ -340,9 +433,9 @@ export function laneStoreOf(manager: DataManager): LaneStore {
 interface ExistingEdge {
     /** The edge's index in the builder. */
     readonly edgeIndex: number;
-    /** The render object, or null while it is still pending. */
+    /** The render object, or null while it is still pending or stored with none (`storeUnbuiltEdge`). */
     readonly edge: Edge | null;
-    /** The pending entry, or null once the render object exists. */
+    /** The pending entry, or null once the render object exists or the edge is stored with none. */
     readonly pending: PendingEdge | null;
 }
 
@@ -393,8 +486,17 @@ export const dataManagerInternals = {} as {
     edgesLive(manager: DataManager): number;
     /** The `Edge`s built so far by id, building none: what a check of the drawn edges walks. */
     builtEdges(manager: DataManager): ReadonlyMap<string, Edge>;
+    /**
+     * An edge's row (the index the style painter paints it at) and its two ends' node rows, building no `Edge`;
+     * undefined for an id not held.
+     */
+    edgeRowOf(manager: DataManager, id: EdgeId): { row: number; ends: readonly [number, number] } | undefined;
     /** A stored node id's row in the store, read with no `Node`; `INVALID_INDEX` for an id it does not hold. */
     rowOf(manager: DataManager, id: NodeIdType): number;
+    /** Run work that changes no setting with the store's direction setting read once; see `GraphStore.withSettingHeld`. */
+    withSettingHeld(manager: DataManager, work: () => void): void;
+    /** The `Node` built for a row, building none; undefined when the row has none. */
+    builtNodeAtRow(manager: DataManager, row: number): Node | undefined;
     /** The `Node`s built so far, walked without building one for a row that has none. */
     builtNodes(manager: DataManager): IterableIterator<Node>;
     /** The rows stored with no `Node` yet (see `LazyView`), by row number. */
@@ -417,12 +519,41 @@ export const dataManagerInternals = {} as {
     builtNode(manager: DataManager, id: NodeIdType): Node | undefined;
     /** See `DataManager.incidentEdgeIds`, by id, so a row with no `Node` is not given one. */
     incidentEdgeIds(manager: DataManager, id: NodeIdType): EdgeId[];
+    /** The built `Edge`s at a node, building none. */
+    builtEdgesAt(manager: DataManager, id: NodeIdType): Iterable<Edge>;
+    /**
+     * How many built `Edge`s {@link builtEdgesAt} has looked at, ever: the edges of the stored nodes asked about, never
+     * every built edge (issue #10028).
+     */
+    edgesWalkedByEnd(manager: DataManager): number;
+    /**
+     * The edges at a node row, building nothing: its built `Edge`s and the rows of every live edge attached to it,
+     * read from the store's incidence lists, so O(degree).
+     */
+    edgesAtRow(manager: DataManager, row: number): { built: Iterable<Edge>; rows: number[] };
     /** The id of a row stored with no `Node` yet, or undefined when a `Node` draws it or none is stored there. */
     unbuiltAt(manager: DataManager, index: number): NodeIdType | undefined;
+    /** How many rows are stored with no `Node` yet: 0 on the `"objects"` path, where every row has its `Node`. */
+    unbuiltCount(manager: DataManager): number;
     /** The record of a row stored with no `Node` yet, or undefined when a `Node` draws it or none is stored there. */
     unbuiltRecord(manager: DataManager, index: number): Record<string | number, unknown> | undefined;
-    /** Build the `Node` of a row stored with no `Node` yet, and hand it back. */
-    buildRow(manager: DataManager, id: NodeIdType): Node | undefined;
+    /**
+     * Build the `Node` of a row stored with no `Node` yet, and hand it back. `paintedNow` says the caller paints the
+     * row on this frame (a repaint batch that took it), so it is not queued to be painted again; `paint` is the row's
+     * paint that caller already read, so it is not built again.
+     */
+    buildRow(manager: DataManager, id: NodeIdType, paintedNow?: boolean, paint?: NodePaint): Node | undefined;
+    /**
+     * Run work that builds many rows' `Node`s (`buildRow`), and release the meshes their paint
+     * rebuilds in one teardown when it ends, not one per row (issue #9184). Each `Node` is painted
+     * when the work returns.
+     */
+    buildRowsTogether<T>(manager: DataManager, work: () => T): T;
+    /**
+     * Inside {@link buildRowsTogether}: paint the rows built so far now, rather than when the work returns, so a
+     * caller that watches the clock sees what their paint cost. What their paint lets go is still disposed together.
+     */
+    paintBuiltSoFar(manager: DataManager): void;
     /** Build the `Node` of every row stored with no `Node` yet, then the `Edge` of every edge stored with none. */
     buildAll(manager: DataManager): void;
     /**
@@ -430,6 +561,8 @@ export const dataManagerInternals = {} as {
      * the order `nodes` walks them.
      */
     nodeList(manager: DataManager): Node[];
+    /** Every edge as an array, building none until its element is read, as {@link nodeList} does for nodes. */
+    edgeList(manager: DataManager): Edge[];
     /**
      * How the current layout engine is handed a row stored with no `Node`: a function given the
      * ids of each arrival's such rows (a no-op for an engine that reads every row of the
@@ -447,6 +580,13 @@ export const dataManagerInternals = {} as {
      * the row or none is stored there.
      */
     unbuiltEdgeEnds(manager: DataManager, row: number): readonly [number, number] | undefined;
+    /**
+     * How many edges join two node rows, in either direction, read from the store with no object built: a curve in a
+     * bundle of more than one fans (`Edge.fanOf`).
+     */
+    edgesJoining(manager: DataManager, u: number, v: number): number;
+    /** The id of an edge stored with no `Edge`, building none; undefined when an `Edge` draws the row or none is stored there. */
+    unbuiltEdgeId(manager: DataManager, row: number): EdgeId | undefined;
     /**
      * Build the `Edge` of an edge row stored with no `Edge` yet, and hand it back; its paint is queued
      * unless the caller paints it now (`paintingNow`).
@@ -512,6 +652,8 @@ interface UnbuiltRows<K, V> {
     /** Their ids, as a fresh array. */
     ids(): K[];
     build(id: K): V | undefined;
+    /** Run a walk that builds many rows, when building them together is cheaper than one by one. */
+    together?<T>(work: () => T): T;
 }
 
 /**
@@ -551,6 +693,41 @@ function lazyArray<K, V>(built: V[], ids: readonly K[], make: (id: K) => V | und
             return Reflect.getOwnPropertyDescriptor(t, key);
         },
     });
+}
+
+/**
+ * One key for a pair of node ids, the same either way round.
+ * @param a - One id.
+ * @param b - The other.
+ * @returns The key.
+ */
+function pairKey(a: NodeIdType, b: NodeIdType): string {
+    const x = `${typeof a}:${String(a)}`;
+    const y = `${typeof b}:${String(b)}`;
+    return x < y ? `${x}|${y}` : `${y}|${x}`;
+}
+
+/**
+ * The rows of every edge joining two node rows in either direction (a self-loop's when they are one), read from a
+ * snapshot's arcs.
+ * @param snapshot - The snapshot.
+ * @param u - One node's row.
+ * @param v - The other's.
+ * @returns The edge rows.
+ */
+function snapshotRowsBetween(snapshot: GraphSnapshot, u: number, v: number): Set<number> {
+    const rows = new Set<number>();
+    for (const [from, to] of [
+        [u, v],
+        [v, u],
+    ]) {
+        const [lo, hi] = snapshot.arcsBetween(from, to);
+        for (let arc = lo; arc < hi; arc++) {
+            rows.add(snapshot.arcToEdge[arc]);
+        }
+    }
+
+    return rows;
 }
 
 /**
@@ -631,8 +808,15 @@ class LazyView<K, V> extends Map<K, V> {
     #buildAll(): void {
         const rows = this.#rows;
         if (rows !== null) {
-            for (const id of rows.ids()) {
-                rows.build(id);
+            const buildEach = (): void => {
+                for (const id of rows.ids()) {
+                    rows.build(id);
+                }
+            };
+            if (rows.together) {
+                rows.together(buildEach);
+            } else {
+                buildEach();
             }
         }
     }
@@ -723,6 +907,7 @@ export class DataManager implements Manager {
         count: () => this.unbuilt.size,
         ids: () => [...this.unbuilt.values()].map((row) => row.id),
         build: (id) => this.buildRow(id),
+        together: (work) => this.buildRowsTogether(work),
     };
     private readonly nodeMap = new LazyView<NodeIdType, Node>().lazy(this.unbuiltRows);
     /**
@@ -743,24 +928,53 @@ export class DataManager implements Manager {
         ids: () => [...this.unbuiltEdgeIds.keys()],
         build: (id) => this.buildEdgeRow(this.unbuiltEdgeIds.get(id) ?? INVALID_INDEX),
     });
-    private readonly edgeRows: (Edge | undefined)[] = [];
+    private edgeRows: (Edge | undefined)[] = [];
+
+    /** The built `Edge`s at each node, filed under both ends; see {@link DataManager.dropRenderNodes}. */
+    private readonly builtEdgesAt = new Map<NodeIdType, Set<Edge>>();
+    /**
+     * `Edge`s built since {@link builtEdgesAt} was last read, filed under their ends on the next read or
+     * teardown: a restyle under "batched" builds half a million and reads none of them by end.
+     */
+    private unfiledEdges: Edge[] = [];
+
+    /** The renumberings of the edge rows each `Edge` brings its row forward through; see {@link walkEdgeRemap}. */
+    private readonly edgeRenumbering = new RowRenumbering();
     /** Who else holds rows by index (the session's selection), told after the render objects. */
     private readonly renumberFollowers = new Set<FreezeFollower>();
     /** See `dataManagerInternals.nodesBuilt`. */
     private builtNodes = 0;
     /** See `dataManagerInternals.edgesBuilt`. */
     private builtEdges = 0;
+    /** See `dataManagerInternals.edgesWalkedByEnd`. */
+    private walkedByEnd = 0;
+    /** The store degrees {@link builtEdgesOf} has walked since the queue was last filed. */
+    private walkedUnfiled = 0;
 
     static {
         dataManagerInternals.nodesBuilt = (manager) => manager.builtNodes;
         dataManagerInternals.loadIds = (manager) => manager.loadIds;
         dataManagerInternals.styles = (manager) => manager.styles;
         dataManagerInternals.edgesBuilt = (manager) => manager.builtEdges;
+        dataManagerInternals.edgesWalkedByEnd = (manager) => manager.walkedByEnd;
         dataManagerInternals.nodesLive = (manager) => manager.nodeMap.builtView().size;
         dataManagerInternals.edgesLive = (manager) => manager.edgeMap.builtView().size;
         dataManagerInternals.builtEdges = (manager) => manager.edgeMap.builtView();
+        dataManagerInternals.edgeRowOf = (manager, id) => {
+            const row = manager.edgeMap.builtView().get(id)?.index ?? manager.unbuiltEdgeIds.get(id);
+            const { reads } = manager.store;
+            return row === undefined || !reads.hasEdge(row) ? undefined : { row, ends: reads.edgeEndpoints(row) };
+        };
         dataManagerInternals.rowOf = (manager, id) => manager.store.reads.indexOf(id);
+        dataManagerInternals.withSettingHeld = (manager, work) => {
+            manager.store.withSettingHeld(work);
+        };
         dataManagerInternals.builtNodes = (manager) => manager.nodeMap.built();
+        dataManagerInternals.builtNodeAtRow = (manager, row) => {
+            const id = manager.nodeIdAtRow(row);
+            const node = id === undefined ? undefined : manager.nodeMap.builtOf(id);
+            return node?.index === row ? node : undefined;
+        };
         dataManagerInternals.unbuiltRows = (manager) => [...manager.unbuilt.keys()];
         dataManagerInternals.pairIndexSources = (manager) => manager.ingest.pairIndexSources;
         dataManagerInternals.lateNodeVersions = (manager) => manager.lateNodeVersions;
@@ -775,17 +989,44 @@ export class DataManager implements Manager {
         };
         dataManagerInternals.builtNode = (manager, id) => manager.nodeMap.builtOf(id);
         dataManagerInternals.incidentEdgeIds = (manager, id) => manager.incidentEdgeIdsOf(id);
+        dataManagerInternals.builtEdgesAt = (manager, id) => manager.builtEdgesOf(id);
+        dataManagerInternals.edgesAtRow = (manager, row) => {
+            const id = manager.nodeIdAtRow(row);
+            if (id === undefined) {
+                return { built: [], rows: [] };
+            }
+
+            const rows: number[] = [];
+            for (const counter of manager.store.incidentEdgeIds([id])) {
+                const edgeRow = manager.store.edgeIndexOf(counter);
+                if (edgeRow !== INVALID_INDEX) {
+                    rows.push(edgeRow);
+                }
+            }
+
+            return { built: manager.builtEdgesOf(id), rows };
+        };
         dataManagerInternals.unbuiltAt = (manager, index) => manager.unbuilt.get(index)?.id;
+        dataManagerInternals.unbuiltCount = (manager) => manager.unbuilt.size;
         dataManagerInternals.unbuiltRecord = (manager, index) => {
             const row = manager.unbuilt.get(index);
             return row === undefined ? undefined : manager.recordOf(row.id, row.record);
         };
-        dataManagerInternals.buildRow = (manager, id) => manager.buildRow(id);
-        dataManagerInternals.nodeList = (manager) => manager.nodeMap.lazyValues();
-        dataManagerInternals.buildAll = (manager) => {
-            for (const id of manager.unbuiltRows.ids()) {
-                manager.buildRow(id);
+        dataManagerInternals.buildRow = (manager, id, paintedNow, paint) => manager.buildRow(id, paintedNow, paint);
+        dataManagerInternals.buildRowsTogether = (manager, work) => manager.buildRowsTogether(work);
+        dataManagerInternals.paintBuiltSoFar = (manager) => {
+            if (manager.builtTogether !== null) {
+                paintBuilt(manager.builtTogether.splice(0));
             }
+        };
+        dataManagerInternals.nodeList = (manager) => manager.nodeMap.lazyValues();
+        dataManagerInternals.edgeList = (manager) => manager.edgeMap.lazyValues();
+        dataManagerInternals.buildAll = (manager) => {
+            manager.buildRowsTogether(() => {
+                for (const id of manager.unbuiltRows.ids()) {
+                    manager.buildRow(id);
+                }
+            });
 
             // Only a row line draws an edge stored with no `Edge`, and the objects path has none.
             for (const row of [...manager.unbuiltEdges.keys()]) {
@@ -797,6 +1038,11 @@ export class DataManager implements Manager {
         };
         dataManagerInternals.storeEdgesUnbuilt = (manager, on) => {
             manager.edgesUnbuilt = on;
+        };
+        dataManagerInternals.edgesJoining = (manager, u, v) => manager.edgesJoining(u, v);
+        dataManagerInternals.unbuiltEdgeId = (manager, row) => {
+            const counter = manager.unbuiltEdges.edgeIdAt(row);
+            return counter === undefined ? undefined : edgeIdOf(counter);
         };
         dataManagerInternals.unbuiltEdgeEnds = (manager, row) => {
             const edges = manager.unbuiltEdges;
@@ -844,8 +1090,12 @@ export class DataManager implements Manager {
             manager.flushReleasing();
         };
         dataManagerInternals.adoptEdge = (manager, edge) => {
+            manager.noteBuilt(edge);
+            // On its row as it is, following the renumberings of the edge rows from now on.
+            placeEdgeRow(edge, edge.index, manager.edgeRenumbering);
             manager.edgeMap.set(edge.id, edge);
-            manager.edgeVersion++;
+            manager.indexBuiltEdge(edge);
+            manager.edgeSetChanged(edge.srcId, edge.dstId);
             if (edge.index !== INVALID_INDEX) {
                 manager.edgeRows[edge.index] = edge;
             }
@@ -879,12 +1129,69 @@ export class DataManager implements Manager {
     /** {@link DataManager.edges}: the edge map with no writer. */
     private readonly edgeView = readonlyMapView(this.edgeMap);
 
-    /** Goes up on every edge added or removed, so a cache over the edge set knows it is stale. */
+    /**
+     * Goes up on every edge added or removed, so a cache over the edge set knows it is stale. Most
+     * changes also say which pair of nodes they touched (`edgeSetChangesSince`).
+     */
     edgeVersion = 0;
+
+    /** How many `Edge`s were ever put in the edge map: the counter of {@link edgeBuildSerial}. */
+    private builtSerial = 0;
+
+    /**
+     * Note where an `Edge` about to enter the edge map falls in its order: last, or where the edge it
+     * replaces under the same id stood, as a `Map` keeps a key's place.
+     * @param edge - The edge.
+     * @param counter - Its counter when the caller holds it: one above every counter built before has no `Edge` to
+     *   replace, so the edge map is not asked. A load of a million edges asked it once per edge, 5.8 s (issue #11647).
+     */
+    private noteBuilt(edge: Edge, counter = edgeCounterOf(edge.id)): void {
+        if (counter !== INVALID_INDEX && counter > this.highestBuiltCounter) {
+            this.highestBuiltCounter = counter;
+            setEdgeBuildSerial(edge, ++this.builtSerial);
+            return;
+        }
+
+        const prior = this.edgeMap.builtOf(edge.id);
+        setEdgeBuildSerial(edge, prior === undefined ? ++this.builtSerial : edgeBuildSerial(prior));
+    }
+
+    /** The highest edge counter an `Edge` was ever built for; see {@link noteBuilt}. */
+    private highestBuiltCounter = -1;
+
+    /** The pairs each tracked {@link edgeVersion} change touched. */
+    private readonly edgeSetLog = new EdgeSetLog();
+
+    /**
+     * Count one edge between two nodes added or removed, and say which pair it joined.
+     * @param source - One end.
+     * @param target - The other.
+     */
+    private edgeSetChanged(source: NodeIdType, target: NodeIdType): void {
+        const before = this.edgeVersion;
+        this.edgeVersion++;
+        this.edgeSetLog.record(before, this.edgeVersion, [source, target], this.edgeMap.size);
+    }
+
+    /**
+     * The node pairs whose edges came or went since an {@link edgeVersion}: what a cache over the
+     * edge set updates instead of walking every edge.
+     * @param version - The version the caller last followed.
+     * @returns The pairs, repeats included; or null when the caller has to walk the whole set.
+     * @internal
+     */
+    edgeSetChangesSince(version: number): readonly (readonly [NodeIdType, NodeIdType])[] | null {
+        return this.edgeSetLog.since(version, this.edgeVersion);
+    }
     /** Goes up on every node added or removed, so a cache over the node set knows it is stale. */
     nodeVersion = 0;
     /** See `dataManagerInternals.lateNodeVersions`. */
     private lateNodeVersions = 0;
+    /**
+     * The graph's nodes by id, as render objects. It also answers for nodes stored without one yet,
+     * building a node's object the first time it is read, so `get(id)` always finds a node the graph
+     * holds. Read it; add and remove nodes through the data API, never through this map.
+     */
     nodeCache: Map<NodeIdType, Node> = new LazyView<NodeIdType, Node>().lazy(this.unbuiltRows);
     /** See `dataManagerInternals.setLayoutRows`; no engine yet needs no hand-over. */
     private layoutRows: ((ids: readonly NodeIdType[]) => void) | null = noLayoutRows;
@@ -983,11 +1290,17 @@ export class DataManager implements Manager {
         scope.graph(this.graph.slice.values)[GRAPH_RESULTS] = value;
     }
 
-    // Mesh cache for performance
+    /**
+     * The meshes shared between nodes and edges that look the same, keyed by their appearance, so
+     * a graph of many alike elements builds each geometry once. Emptied when the graph is cleared.
+     */
     meshCache: MeshCache;
 
     // GraphContext for creating nodes and edges
     private graphContext: GraphContext | null = null;
+
+    /** The pause a load takes between chunks, so its first nodes are drawn before it ends. */
+    private readonly loadPause = loadSlicer();
 
     // State management flags
     private shouldStartLayout = false;
@@ -1024,7 +1337,17 @@ export class DataManager implements Manager {
         objectEdges?(): number;
         /** Rows past a budget are drawn plain: `wanted` rows asked for an object, `cap` were given one. */
         objectCap?(of: "nodes" | "edges", wanted: number, cap: number): void;
+        /** The most triangles full-detail nodes draw before nodes are drawn at low detail (`limits.fullDetailTriangleBudget`). */
+        fullDetailTriangleBudget?(): number;
+        /** A write is about to bring the graph to `total` nodes, before its ceiling is checked: the graph may switch path. */
+        nodesComing?(total: number): void;
     } | null = null;
+
+    /**
+     * How many nodes the graph holds once the batch being stored is in, while one is; 0 otherwise. A node of that
+     * batch is built at the detail the pass after it paints the whole graph at, or that pass rebuilds every one.
+     */
+    private nodesOnceArrived = 0;
 
     /**
      * The graph primitives every write goes through. A data manager on its own has nothing to
@@ -1179,6 +1502,16 @@ export class DataManager implements Manager {
     }
 
     /**
+     * The undirected view of a snapshot if one was derived, deriving none.
+     * @param snapshot - a snapshot this manager produced
+     * @returns the derived graph, or undefined when none was derived
+     * @internal
+     */
+    peekUndirected(snapshot: GraphSnapshot): DerivedGraph | undefined {
+        return this.store.peekUndirected(snapshot);
+    }
+
+    /**
      * The element-owned node coordinates: a stride-3 Float32Array indexed by `Node.index`.
      *
      * The element owns these, not the snapshot -- every freeze lends the array to the new snapshot
@@ -1257,6 +1590,16 @@ export class DataManager implements Manager {
     }
 
     /**
+     * Publish a change of progress as the session's `progress:changed`, once a session is bound;
+     * nothing before.
+     * @param change - The change.
+     * @internal
+     */
+    publishProgress(change: ProgressChange): void {
+        this.dispatcher?.services.progress?.(change);
+    }
+
+    /**
      * Write through the session from here on: the data doors dispatch `data.apply` and
      * `data.import`, and the session carries both out through this manager's ingest, over this
      * manager's store.
@@ -1279,6 +1622,7 @@ export class DataManager implements Manager {
         this.graph = dispatcher.graph;
         dispatcher.services.data = {
             loading: () => this.ingest.settling,
+            edgeMeaning: (counter) => this.ingest.meaningAt(counter),
             apply: (mutation, draft, after) => {
                 if (mutation.kind === "remove-nodes") {
                     hooks.removing(mutation.ids, []);
@@ -1291,8 +1635,32 @@ export class DataManager implements Manager {
                     hooks.rowsAdded(after);
                 }
             },
+            applyPaced: (mutation, draft, signal, after) => {
+                // As `importOne` does, the cause is the command's for the whole write, pauses included.
+                const { cause } = this;
+                this.cause = "command";
+                const paced = this.ingest.applyPaced(mutation, this.graph.writer(draft, this.store), signal);
+                if (paced === null) {
+                    this.cause = cause;
+                    return null;
+                }
+
+                return paced.then(
+                    () => {
+                        this.cause = cause;
+                        hooks.rowsAdded(after);
+                    },
+                    (error: unknown) => {
+                        this.cause = cause;
+                        throw error;
+                    },
+                );
+            },
             values: (values, draft) => {
                 this.graph.writer(draft, this.store).setGraphValues(values);
+            },
+            direct: (directed, statedBy, draft) => {
+                this.graph.writer(draft, this.store).setDirected(directed, statedBy);
             },
             import: (command, draft, signal, after) => {
                 // One import at a time (the ingest's `oneAtATime`, issue #3535): this manager's load
@@ -1486,7 +1854,16 @@ export class DataManager implements Manager {
      * @param cause - What moved the state, for the events.
      * @returns How many rows were built and torn down.
      */
-    reconcile(slice: GraphSlice, dirty: ReadonlySet<string>, cause: HistoryCause): { added: number; removed: number } {
+    reconcile(
+        slice: GraphSlice,
+        dirty: ReadonlySet<string>,
+        cause: HistoryCause,
+    ): {
+        /** How many nodes and edges were built. */
+        added: number;
+        /** How many nodes and edges were torn down. */
+        removed: number;
+    } {
         const removedNodes: NodeIdType[] = [];
         const removedEdges: EdgeId[] = [];
         let addedNodes = 0;
@@ -1510,8 +1887,8 @@ export class DataManager implements Manager {
         // Torn down together: one pass over the edges for all of them, not one per node, and the
         // nodes in the order they were built, which is the order the scene holds their meshes in.
         if (doomed.size > 0) {
-            removedEdges.push(...this.dropRenderNodes(doomed, slice));
-            removedNodes.push(...doomed);
+            pushAll(removedEdges, this.dropRenderNodes(doomed, slice));
+            pushAll(removedNodes, doomed);
         }
 
         // Edges after nodes: an edge is built only once both its endpoints are drawn. The waiting
@@ -1628,23 +2005,31 @@ export class DataManager implements Manager {
      * the waiting queue, or hand it (drawn or waiting) its new record.
      * @param id - The edge.
      * @param slice - The slice to draw.
-     * @param waiting - The waiting edges, by counter.
+     * @param waiting - The waiting edges, by counter; loses the edge when its ends moved.
      * @param removedEdges - Receives the edge when it is torn down or dropped from the queue.
      * @returns 1 when the edge was built, else 0.
      */
     private reconcileEdge(
         id: EdgeId,
         slice: GraphSlice,
-        waiting: ReadonlyMap<number, PendingEdge>,
+        waiting: Map<number, PendingEdge>,
         removedEdges: EdgeId[],
     ): number {
         const record = slice.edges.get(id);
+        if (record !== undefined) {
+            this.dropIfEndsMoved(id, waiting);
+        }
+
         if (this.reconcileUnbuiltEdge(id, record, removedEdges)) {
             return 0;
         }
 
-        const edge = this.edges.get(id);
         const counter = edgeCounterOf(id);
+        // A stored edge's `Edge` from its row: a forward add of a million edges reconciles each one it already drew, and
+        // asking the edge map by id string for each took 1.8 s (issue #11656).
+        const row = record === undefined ? INVALID_INDEX : this.store.edgeIndexOf(counter);
+        const atRow = row === INVALID_INDEX ? undefined : this.edgeRows[row];
+        const edge = atRow?.id === id ? atRow : this.edges.get(id);
         const pending = waiting.get(counter);
         if (record === undefined) {
             if (edge !== undefined) {
@@ -1661,7 +2046,7 @@ export class DataManager implements Manager {
 
         if (edge !== undefined) {
             adoptEdgeRecord(edge, record as AdHocData);
-            this.placeKept("edge", edge, this.store.edgeIndexOf(counter));
+            this.placeKept("edge", edge, row);
             return 0;
         }
 
@@ -1670,7 +2055,6 @@ export class DataManager implements Manager {
             return 0;
         }
 
-        const row = this.store.edgeIndexOf(counter);
         if (row === INVALID_INDEX) {
             return 0;
         }
@@ -1684,6 +2068,52 @@ export class DataManager implements Manager {
             edgeId: counter,
         });
         return 1;
+    }
+
+    /**
+     * Tear down an edge's render object, built, stored or waiting, when its row in the store no
+     * longer joins the nodes it was drawn between, so it is built again between the ones it joins
+     * now. An edge keeps its id when a merge moves it onto the kept node, and undoing the merge
+     * moves it back (issue #11680); removing the merged node on redo queues it to wait for that
+     * node. It stays in the graph, so nothing reports it removed.
+     * @param id - The edge.
+     * @param waiting - The waiting edges, by counter; loses the edge when it waits between old ends.
+     */
+    private dropIfEndsMoved(id: EdgeId, waiting: Map<number, PendingEdge>): void {
+        const counter = edgeCounterOf(id);
+        const row = this.store.edgeIndexOf(counter);
+        if (row === INVALID_INDEX) {
+            return;
+        }
+
+        const [source, target] = this.store.reads.edgeEndpoints(row);
+        const sourceId = this.store.reads.idOf(source);
+        const targetId = this.store.reads.idOf(target);
+        const pending = waiting.get(counter);
+        if (pending !== undefined && (pending.sourceId !== sourceId || pending.targetId !== targetId)) {
+            this.forgetPending(pending);
+            this.pendingEdges.splice(this.pendingEdges.indexOf(pending), 1);
+            waiting.delete(counter);
+        }
+
+        const built = this.edgeMap.builtView().get(id);
+        if (built !== undefined) {
+            if (built.srcId !== sourceId || built.dstId !== targetId) {
+                this.teardownEdge(built, built.index);
+            }
+
+            return;
+        }
+
+        const from = this.unbuiltEdgeIds.get(id);
+        const stored = from === undefined ? undefined : this.unbuiltEdges.get(from);
+        if (
+            from !== undefined &&
+            stored !== undefined &&
+            (stored.sourceId !== sourceId || stored.targetId !== targetId)
+        ) {
+            this.forgetUnbuiltEdge(from);
+        }
     }
 
     /**
@@ -1748,7 +2178,7 @@ export class DataManager implements Manager {
             placeNodeRow(element, row);
             this.nodeVersion++;
         } else {
-            placeEdgeRow(element, row);
+            placeEdgeRow(element, row, this.edgeRenumbering);
             if (row !== INVALID_INDEX) {
                 this.edgeRows[row] = element;
             }
@@ -1768,7 +2198,10 @@ export class DataManager implements Manager {
         // An edge stored with no `Edge` goes the same way, with nothing to tear down: reading it
         // would build one.
         const removed = this.dropUnbuiltEdgesOf(ids, slice);
-        const edges = [...this.edgeMap.built()];
+        // The built edges of the nodes going, from the index by end and one scan of the edges not yet filed in it:
+        // a scan of every built edge was a walk of a million edges on each redo of a removal (issue #9164), and
+        // filing them all first took half a second after a restyle built a million (issue #10028).
+        const edges = this.builtEdgesAtAny(ids);
         disposeReleased(
             // Built ones only: a row removed with no `Node` has none to release, and is not given one.
             [...ids].flatMap((id) => this.nodeMap.builtOf(id) ?? []),
@@ -1940,6 +2373,8 @@ export class DataManager implements Manager {
         this.disposeNodesAndEdges();
         this.nodeMap.clear();
         this.edgeMap.clear();
+        this.builtEdgesAt.clear();
+        this.unfiledEdges = [];
         this.nodeVersion++;
         this.edgeVersion++;
         this.nodeCache.clear();
@@ -2028,6 +2463,8 @@ export class DataManager implements Manager {
                     adoptEdgeRecord(known.edge, record as AdHocData);
                 } else if (known.pending) {
                     known.pending.record = record;
+                } else {
+                    this.replaceUnbuiltRecord(known.edgeIndex, record);
                 }
             },
             rowsRemoved: (nodes, edges) => {
@@ -2057,9 +2494,16 @@ export class DataManager implements Manager {
                     armPoolReserve(this.graphContext.getScene(), count, ["caps"]);
                 }
             },
+            nodesArriving: (count) => {
+                this.nodesOnceArrived = this.nodes.size + count;
+            },
             ceilings: () => this.renderLimits?.ceilings(),
             batched: () => this.renderLimits?.batched() ?? false,
+            nodesComing: (total) => {
+                this.renderLimits?.nodesComing?.(total);
+            },
             nodesArrived: (count) => {
+                this.nodesOnceArrived = 0;
                 this.layOutArrivedRows();
 
                 // Request layout start and zoom to fit
@@ -2109,7 +2553,18 @@ export class DataManager implements Manager {
                     this.heldLoadEvents = emit;
                 }
             },
-            progress: (change) => this.dispatcher?.services.progress?.(change),
+            progress: (change) => {
+                this.publishProgress(change);
+            },
+            betweenChunks: (chunks) => {
+                const engine = this.graphContext?.getScene().getEngine();
+                const lane = this.dispatcher?.lane;
+                return this.loadPause(chunks, {
+                    rendering: (engine?.activeRenderLoops.length ?? 0) > 0,
+                    ...(lane === undefined ? {} : { painted: () => lane.settled() }),
+                    held: () => this.drawHeld,
+                });
+            },
             loadFailed: (format, error, progress) => {
                 if (this.graphContext) {
                     const { loadId } = this;
@@ -2223,24 +2678,31 @@ export class DataManager implements Manager {
      * @param remap - the freeze report's edgeRemap: old index -> new index, or INVALID_INDEX
      */
     private walkEdgeRemap(remap: U32): void {
-        const unbuilt = [...this.unbuiltEdges.values()];
-        this.unbuiltEdges.clear();
-        this.unbuiltEdgeIds.clear();
-        for (const stored of unbuilt) {
-            const moved = remap[stored.edgeIndex] ?? INVALID_INDEX;
-            if (moved !== INVALID_INDEX) {
-                this.unbuiltEdges.set(moved, { ...stored, edgeIndex: moved });
-                this.unbuiltEdgeIds.set(stored.edgeId, moved);
-            }
+        // In place, column by column: reading a million stored edges out as objects and setting each again
+        // was most of a removal's cost (issue #9164).
+        this.unbuiltEdges.remap(
+            remap,
+            (edgeId, row) => {
+                this.unbuiltEdgeIds.set(edgeId, row);
+            },
+            (edgeId) => {
+                this.unbuiltEdgeIds.delete(edgeId);
+            },
+        );
+
+        // An order-keeping renumbering -- every removal -- is kept as runs, and each `Edge` brings its
+        // row forward when it is next read: a removal from a million edges places none of them
+        // (issue #9164). Only the row-indexed list is renumbered here, in one pass with no `Edge` read.
+        const renumbering = this.edgeRenumbering;
+        if (renumbering.full) {
+            // Every `Edge` is brought forward once in so many renumberings, so the kept runs stay few.
+            this.restampEdges(null);
         }
 
-        this.edgeRows.length = 0;
-        for (const edge of this.edgeMap.built()) {
-            const moved = remap[edge.index] ?? INVALID_INDEX;
-            placeEdgeRow(edge, moved);
-            if (moved !== INVALID_INDEX) {
-                this.edgeRows[moved] = edge;
-            }
+        if (renumbering.record(remap)) {
+            this.edgeRows = RowRenumbering.remapRows(this.edgeRows, remap);
+        } else {
+            this.restampEdges(remap);
         }
 
         const survivors: PendingEdge[] = [];
@@ -2258,6 +2720,24 @@ export class DataManager implements Manager {
         }
 
         this.pendingEdges = survivors;
+    }
+
+    /**
+     * Place every `Edge` on its row again, through a renumbering that cannot be kept as runs, and
+     * let go of the runs kept: a walk of every edge, once in many renumberings.
+     * @param remap - The renumbering, or null to bring each forward to the rows it has now.
+     */
+    private restampEdges(remap: U32 | null): void {
+        const before = Array.from(this.edgeMap.built(), (edge) => [edge, edge.index] as const);
+        this.edgeRenumbering.restart();
+        this.edgeRows = [];
+        for (const [edge, row] of before) {
+            const moved = remap === null ? row : (remap[row] ?? INVALID_INDEX);
+            placeEdgeRow(edge, moved, this.edgeRenumbering);
+            if (moved !== INVALID_INDEX) {
+                this.edgeRows[moved] = edge;
+            }
+        }
     }
 
     /**
@@ -2312,12 +2792,40 @@ export class DataManager implements Manager {
      * @returns the existing edges, oldest first; empty when the pair is new
      */
     private existingBetween(sourceId: NodeIdType, targetId: NodeIdType): ExistingEdge[] {
-        const built = this.getEdgesBetween(sourceId, targetId);
+        // Builds no `Edge`: an edge stored with none is built when its row is painted, in row order, as the objects
+        // path builds every one. Building the first of a pair when its repeat arrives drew it under the rows before it.
+        const found: ExistingEdge[] = [];
+        if (isStorableId(sourceId) && isStorableId(targetId)) {
+            const { builder } = this.store;
+            const u = builder.indexOf(sourceId);
+            const v = builder.indexOf(targetId);
+            if (u !== INVALID_INDEX && v !== INVALID_INDEX) {
+                for (const e of builder.findEdges(u, v)) {
+                    // A row with neither is pending, and is found below by its pair.
+                    const edge = this.edgeRows[e] ?? null;
+                    const source = edge?.srcId ?? this.unbuiltEdges.sourceAt(e);
+                    if (source !== undefined && builder.indexOf(source) === u) {
+                        found.push({ edgeIndex: e, edge, pending: null });
+                    }
+                }
+            }
+        }
+
         const pending = this.pendingByPair.get(sourceId)?.get(targetId) ?? [];
-        return [
-            ...built.map((edge) => ({ edgeIndex: edge.index, edge, pending: null })),
-            ...pending.map((entry) => ({ edgeIndex: entry.edgeIndex, edge: null, pending: entry })),
-        ];
+        return [...found, ...pending.map((entry) => ({ edgeIndex: entry.edgeIndex, edge: null, pending: entry }))];
+    }
+
+    /**
+     * Hand an edge stored with no `Edge` the record a repeat policy replaced its own with, which its `Edge` is built
+     * from.
+     * @param row - Its row.
+     * @param record - The record.
+     */
+    private replaceUnbuiltRecord(row: number, record: Record<string | number, unknown>): void {
+        const stored = this.unbuiltEdges.get(row);
+        if (stored !== undefined && stored.record !== IN_SLICE) {
+            this.unbuiltEdges.set(row, { ...stored, record });
+        }
     }
 
     /**
@@ -2422,6 +2930,8 @@ export class DataManager implements Manager {
         // Clear all collections
         this.nodeMap.clear();
         this.edgeMap.clear();
+        this.builtEdgesAt.clear();
+        this.unfiledEdges = [];
         // Rows stored under "batched" with no `Node`: the node map counts them, so a disposed graph held them.
         this.unbuilt.clear();
         this.unbuiltIds.clear();
@@ -2539,7 +3049,7 @@ export class DataManager implements Manager {
      */
     private builtUnpainted(key: string, target: "node" | "edge", index: number): void {
         this.unpainted.add(key);
-        this.graphContext?.getStylePainter?.()?.queue(target, index);
+        this.graphContext?.getStylePainter?.()?.queue(target, index, true);
     }
 
     /**
@@ -2559,7 +3069,7 @@ export class DataManager implements Manager {
             this.unpaintedEdgeCount++;
         }
 
-        this.graphContext?.getStylePainter?.()?.queue("edge", index);
+        this.graphContext?.getStylePainter?.()?.queue("edge", index, true);
     }
 
     /**
@@ -2644,6 +3154,15 @@ export class DataManager implements Manager {
     }
 
     /**
+     * Hold the frames until a frame's update has applied the paint queued so far: rows queued to be
+     * painted again onto new sources (a switch between 2D and 3D) are drawn whole, never part way.
+     * @internal
+     */
+    notePaintQueued(): void {
+        this.paintUndrawn = true;
+    }
+
+    /**
      * Whether a frame drawn now would show an element in the defaults: one was built from them
      * and its style is not painted, or painted and not yet applied.
      * @returns True while the frames should wait.
@@ -2659,18 +3178,25 @@ export class DataManager implements Manager {
      * @param node - the raw record
      * @param index - the row the store gave it; INVALID_INDEX for an id graph-format will not
      *     take, and the node renders anyway. See the class comment.
-     * @param announce - emit `node-add-before` and hold the draw for the pass that paints the row;
-     *     false for a row stored earlier, which already did both
-     * @param look - What a batch drew the row as: the `Node` is built from the same source and takes
-     *     the paint it had, as the row's `Node` would have had them built at store time.
+     * @param late - For a row stored earlier, which already emitted `node-add-before` and held the
+     *     draw: `look` is what a batch drew it as, for the `Node` to be built from the same source and
+     *     take the paint it had, as the row's `Node` would have had them built at store time, and
+     *     `paint` is the paint it is about to take. Null for a new row, which announces itself and
+     *     holds the draw for the pass that paints it.
+     * @param late.look - What a batch drew the row as, or null.
+     * @param late.paint - The row's paint, or null with no session painter.
+     * @param late.paintedNow - Whether the caller paints the row on this frame, so its paint is not queued.
      * @returns the `Node`
      */
     private buildNode(
         nodeId: NodeIdType,
         node: Record<string | number, unknown>,
         index: number,
-        announce = true,
-        look: { sourcePaint: NodePaint; paint: NodePaint } | null = null,
+        late: {
+            look: { sourcePaint: NodePaint; paint: NodePaint } | null;
+            paint: NodePaint | null;
+            paintedNow?: boolean;
+        } | null = null,
     ): Node {
         if (!this.graphContext) {
             throw new Error("GraphContext not set. Call setGraphContext before adding nodes.");
@@ -2681,20 +3207,54 @@ export class DataManager implements Manager {
         // and no frame is drawn before then. A row stored earlier with no Node keeps its key
         // among the unpainted until a pass paints it; once painted, no pass will come for it,
         // so its paint is queued and only the next frame's update is waited for.
+        const announce = late === null;
         if (announce) {
             this.builtUnpainted(`n:${JSON.stringify(nodeId)}`, "node", index);
         } else {
-            this.graphContext.getStylePainter?.()?.queue("node", index);
-            this.paintUndrawn = true;
+            // Not for a row a repaint batch took and paints on this frame: queued again, it was painted a second time
+            // once the batch had gone round every row, so turning labels on at 10,000 nodes left the queue at 9,999
+            // for 30 frames of label builds and then went over every row again (issue #11649).
+            if (late.paintedNow !== true) {
+                this.graphContext.getStylePainter?.()?.queue("node", index);
+            }
+
+            // A `Node` built with its row's paint is painted before any frame (`paintBuiltRow`), so no frame need wait
+            // for it. Held until the painter's queue empties, a label build spread over frames under "batched" (each
+            // labeled row builds its `Node`) drew no frame until its last row: 0.5-1 s at 1,000-5,000 nodes.
+            this.paintUndrawn ||= late.paint === null;
         }
 
-        const n = new Node(this.graphContext, nodeId, look?.sourcePaint ?? bootstrapNodePaint(), node as AdHocData, {
-            pinOnDrag: this.graphContext.getConfig().pinOnDrag,
-        });
+        // A row stored earlier is built from the paint it is about to take, so that paint keeps the
+        // mesh: built from the defaults, a fallback style (a border, a glow) rebuilt it at once, and
+        // a mesh rebuilt outside a bulk teardown costs a pass over every scene list.
+        const rowPaint = late?.paint ?? null;
+        const look = late?.look ?? null;
+        // A row stored earlier arrived then, not now: a node a layer's style pass builds plays no
+        // entrance for that layer's add (design/rendering/shader-styles.md section 3.2, issue #9447).
+        // With no drawing yet, the row arrived before there was one, so it arrived into none.
+        const arrivedAt = announce
+            ? undefined
+            : (NodeShaderDrawing.peek(this.graphContext.getScene())?.rowArrivalOf(nodeId) ?? Number.NEGATIVE_INFINITY);
+        const n = new Node(
+            this.graphContext,
+            nodeId,
+            look?.sourcePaint ?? rowPaint ?? bootstrapNodePaint(this.arrivesAtLowDetail()),
+            node as AdHocData,
+            {
+                pinOnDrag: this.graphContext.getConfig().pinOnDrag,
+                ...(arrivedAt === undefined ? {} : { arrivedAt }),
+                // painted below, before any frame, and synced to its batch then: no instance for the batch to drop
+                ...(rowPaint !== null && this.graphContext.getNodeBatches?.()?.drawsBuilt(rowPaint) === true
+                    ? { drawnByBatch: true }
+                    : {}),
+            },
+        );
         if (look !== null) {
             n.takeDrawnPaint(look.paint);
         }
         this.builtNodes++;
+        // A Node built where its row already is moves no row, and only a walk of every Node finds it (#9739).
+        this.graphContext.getRowTable?.()?.moveLog.nodeMoved();
         placeNodeRow(n, index);
         this.nodeCache.set(nodeId, n);
         this.nodeMap.set(nodeId, n);
@@ -2704,10 +3264,11 @@ export class DataManager implements Manager {
         if (this.layoutEngine) {
             layoutEngineInternals.addNode(this.layoutEngine, n);
         }
+        this.graphContext.getUpdateManager?.().placeBuiltNode(n);
 
         // after the engine has it: drawing reads its place from the engine
-        if (!announce) {
-            this.paintBuiltRow(n, index);
+        if (rowPaint !== null) {
+            this.paintBuiltRow(n, rowPaint);
         }
 
         // Emit node added event
@@ -2722,26 +3283,53 @@ export class DataManager implements Manager {
     }
 
     /**
+     * Whether a node built now is drawn at low detail by the pass that first paints it: the graph's nodes, the batch
+     * being stored included, pass `limits.fullDetailTriangleBudget` (`StylePainter`'s `coarsened`).
+     * @returns True to build it from the low-detail bootstrap paint.
+     */
+    private arrivesAtLowDetail(): boolean {
+        const budget = this.renderLimits?.fullDetailTriangleBudget?.();
+        return budget !== undefined && fullDetailOverBudget(Math.max(this.nodes.size, this.nodesOnceArrived), budget);
+    }
+
+    /**
      * Draw a `Node` built for a row a batch drew with no `Node` as that row was drawn, at once: a
      * caller that asked for the `Node` reads its mesh and place before the next frame paints it.
      * @param node - The new `Node`.
-     * @param index - Its row.
+     * @param paint - Its row's paint.
      */
-    private paintBuiltRow(node: Node, index: number): void {
-        const paint = this.graphContext?.getStylePainter?.()?.nodePaint(index) ?? null;
-        if (paint === null) {
-            return;
+    private paintBuiltRow(node: Node, paint: NodePaint): void {
+        if (this.builtTogether === null) {
+            paintBuilt([[node, paint]]);
+        } else {
+            this.builtTogether.push([node, paint]);
+        }
+    }
+
+    /** The rows built while {@link buildRowsTogether} runs, with their paint; null outside it. */
+    private builtTogether: [Node, NodePaint][] | null = null;
+
+    /**
+     * See `dataManagerInternals.buildRowsTogether`. Nested calls join the outermost one.
+     * @param work - Builds the rows.
+     * @returns What `work` returns.
+     */
+    private buildRowsTogether<T>(work: () => T): T {
+        if (this.builtTogether !== null) {
+            return work();
         }
 
-        if (nodeRebuildsFor(node, paint)) {
-            disposeReleased([node], [], () => {
-                releaseNodeMesh(node);
-            });
-        }
-
-        node.applySessionPaint(paint);
-        // and at its place, which a frame's update would otherwise write only at the next frame
-        node.update();
+        const built: [Node, NodePaint][] = [];
+        this.builtTogether = built;
+        // A built row a batch draws trades its new mesh for an anchor when painted: those go together too (#10018).
+        return disposeSwappedTogether(() => {
+            try {
+                return work();
+            } finally {
+                this.builtTogether = null;
+                paintBuilt(built);
+            }
+        });
     }
 
     /**
@@ -2755,6 +3343,10 @@ export class DataManager implements Manager {
         this.graphContext?.getNodeBatches?.()?.prepareSource(bootstrapNodePaint());
         this.unbuilt.set(index, { id, record: fromColumns(record) ? IN_SLICE : record });
         this.unbuiltIds.set(id, index);
+        if (this.graphContext !== null) {
+            NodeShaderDrawing.peek(this.graphContext.getScene())?.rowArrived(id);
+        }
+
         this.arrivedRows.push(id);
         this.builtUnpainted(`n:${JSON.stringify(id)}`, "node", index);
         this.nodeVersion++;
@@ -2801,9 +3393,12 @@ export class DataManager implements Manager {
     /**
      * Build the `Node` of a row stored with no `Node`, which then draws the row in its place.
      * @param id - The id.
+     * @param paintedNow - Whether the caller paints the row on this frame, so its paint is not queued.
+     * @param paint - The row's paint, when the caller read it already outside a pass: read again here, every row a
+     *     label build built was read twice, about 0.07 ms a row at 50,000 nodes (issue #11695).
      * @returns The `Node`, or undefined for an id with no such row.
      */
-    private buildRow(id: NodeIdType): Node | undefined {
+    private buildRow(id: NodeIdType, paintedNow = false, paint?: NodePaint): Node | undefined {
         const index = this.unbuiltRowOf(id);
         const row = this.unbuilt.get(index);
         if (row === undefined) {
@@ -2813,10 +3408,38 @@ export class DataManager implements Manager {
         this.unbuilt.delete(index);
         this.unbuiltIds.delete(id);
         const batches = this.graphContext?.getNodeBatches?.();
-        const look = batches?.lookOf(index) ?? null;
+        // The `Node` is built from the source the batch drew the row from only while the row's
+        // paint keeps that source; under a paint that does not (a restyle that borders it) it is
+        // built from that paint, which keeps the mesh: built from the old source, the paint would
+        // rebuild it at once, and each such rebuild is a pass over every scene list.
+        //
+        // Not while a pass is painting (`StylePainter.settledNodePaint`): the row is queued, so the
+        // frame after the pass draws it; until then the `Node` keeps the look the batch drew it with.
+        //
+        // Nor for a row no frame has drawn yet whose paint is waiting for one: it is built from the defaults, as the
+        // objects path built it, and that frame paints it among the other rows, in row order. Painted at once, it made
+        // its look's meshes before every other look's, and drew under them where the objects path draws it over
+        // (issue #9185).
+        const painter = this.graphContext?.getStylePainter?.();
+        const drawn = batches?.lookOf(index) ?? null;
+        const undrawn = drawn === null && painter?.isNodePending(index) === true;
+        const rowPaint = undrawn ? null : (paint ?? painter?.settledNodePaint(index) ?? null);
+        const look = rowPaint !== null && batches?.keepsLook(index, rowPaint) === false ? null : drawn;
         batches?.unpaintRow(index);
         const before = this.nodeVersion;
-        const node = this.buildNode(id, this.recordOf(id, row.record), index, false, look);
+        const node = this.buildNode(id, this.recordOf(id, row.record), index, { look, paint: rowPaint, paintedNow });
+        // Built at its new size, its paint sees no resize, and the batch it left no longer draws it to
+        // see one: what that paint would have told the layout and the node's edges is told here.
+        if (drawn !== null && look === null && rowPaint !== null) {
+            nodeResizedFrom(node, drawn.paint.style, rowPaint.style);
+        }
+
+        // Not painted yet, but placed: paintBuilt places a node it paints, and with no paint nothing else put this one
+        // where its layout has it before the frames that paint it, which left it at the mesh template's place.
+        if (undrawn) {
+            node.update();
+        }
+
         this.lateNodeVersions += this.nodeVersion - before;
         this.graphContext?.getUpdateManager?.().adoptBuiltNode(node);
         return node;
@@ -2835,10 +3458,10 @@ export class DataManager implements Manager {
         }
 
         this.graphContext?.getNodeBatches?.()?.unpaintRow(index);
-        // A d3 or ngraph engine holds a body for the row; one left behind keeps pushing the rest.
+        // An engine that takes rows as bodies holds one for the row; one left behind keeps pushing the rest.
         const engine = this.layoutEngine;
-        if (row !== undefined && (engine instanceof D3GraphEngine || engine instanceof NGraphEngine)) {
-            engine.removeRows([row.id]);
+        if (row !== undefined) {
+            layoutEngineInternals.rowTaker(engine)?.removeRows([row.id]);
         }
     }
 
@@ -2936,7 +3559,7 @@ export class DataManager implements Manager {
             record as AdHocData,
             opts,
         );
-        this.registerEdge(e, edgeIndex);
+        this.registerEdge(e, edgeIndex, edgeId);
         this.builtUnpainted(`e:${edgeIdOf(edgeId)}`, "edge", edgeIndex);
 
         // Add to layout engine if it exists
@@ -2950,13 +3573,152 @@ export class DataManager implements Manager {
      * @param edge - the new render object
      * @param edgeIndex - the index the builder gave this edge. Never INVALID_INDEX: an edge whose
      *     endpoint ids graph-format will not store is rejected before it reaches here
+     * @param counter - the edge's counter, the number its id prints
      */
-    private registerEdge(edge: Edge, edgeIndex: number): void {
+    private registerEdge(edge: Edge, edgeIndex: number, counter: number): void {
         this.builtEdges++;
-        placeEdgeRow(edge, edgeIndex);
+        placeEdgeRow(edge, edgeIndex, this.edgeRenumbering);
         this.edgeRows[edgeIndex] = edge;
+        this.noteBuilt(edge, counter);
         this.edgeMap.set(edge.id, edge);
-        this.edgeVersion++;
+        this.indexBuiltEdge(edge);
+        this.edgeSetChanged(edge.srcId, edge.dstId);
+    }
+
+    /**
+     * Queue a built `Edge` to be filed under its ends; see {@link unfiledEdges}. Torn-down `Edge`s left in the queue
+     * are dropped once they outnumber the live ones, so builds and teardowns with no read between keep it bounded.
+     * @param edge - The edge.
+     */
+    private indexBuiltEdge(edge: Edge): void {
+        this.unfiledEdges.push(edge);
+        if (this.unfiledEdges.length > 2 * this.edgeMap.builtView().size + DEAD_QUEUE_SLACK) {
+            this.unfiledEdges = this.unfiledEdges.filter((queued) => this.isLive(queued));
+        }
+    }
+
+    /**
+     * Whether a built `Edge` has not been torn down since.
+     * @param edge - The edge.
+     * @returns Whether the edge map still holds it.
+     */
+    private isLive(edge: Edge): boolean {
+        return this.edgeMap.builtOf(edge.id) === edge;
+    }
+
+    /**
+     * A node's built `Edge`s, building none, and filing the queued ones only once that is cheap.
+     *
+     * Filing every queued `Edge` costs the whole queue: after a restyle under "batched" turned a million arrowed
+     * edges into `Edge`s, the first hover filed them all and took half a second (issue #10028). So while the queue
+     * is long, a stored node's edges are read from the store's incidence lists in O(degree), and a node the store no
+     * longer holds (a reconcile tearing it down) has the queue scanned for it. The degrees walked are counted, and once
+     * they reach the queue's length the queue is filed and the index answers again: a single hover never pays for the
+     * whole queue, and a pass over many nodes (a running layout, a node-size restyle) pays for it at most twice.
+     * @param id - The node's id.
+     * @returns They.
+     */
+    private builtEdgesOf(id: NodeIdType): Iterable<Edge> {
+        if (this.edgeMap.builtView().size === 0) {
+            return [];
+        }
+
+        if (this.unfiledEdges.length > 0 && this.store.reads.indexOf(id) === INVALID_INDEX) {
+            return this.builtEdgesAtAny(new Set([id]));
+        }
+
+        if (this.unfiledEdges.length > 0) {
+            const counters = this.store.incidentEdgeIds([id]);
+            this.walkedUnfiled += counters.length;
+            if (this.walkedUnfiled < this.unfiledEdges.length) {
+                const edges: Edge[] = [];
+                for (const counter of counters) {
+                    const edge = this.edgeMap.builtOf(edgeIdOf(counter));
+                    if (edge !== undefined) {
+                        edges.push(edge);
+                    }
+                }
+
+                this.walkedByEnd += edges.length;
+                return edges;
+            }
+        }
+
+        this.fileBuiltEdges();
+        const filed = this.builtEdgesAt.get(id);
+        this.walkedByEnd += filed?.size ?? 0;
+        return filed ?? [];
+    }
+
+    /**
+     * The built `Edge`s at any of some nodes, filing none: the filed ones from the index, the queued ones by one scan
+     * of the queue, which costs far less than filing it.
+     * @param ids - The nodes.
+     * @returns The edges, each once.
+     */
+    private builtEdgesAtAny(ids: ReadonlySet<NodeIdType>): Edge[] {
+        const edges = new Set<Edge>();
+        for (const id of ids) {
+            for (const edge of this.builtEdgesAt.get(id) ?? []) {
+                edges.add(edge);
+            }
+        }
+
+        for (const edge of this.unfiledEdges) {
+            if ((ids.has(edge.srcId) || ids.has(edge.dstId)) && this.isLive(edge)) {
+                edges.add(edge);
+            }
+        }
+
+        this.walkedByEnd += edges.size;
+        return [...edges];
+    }
+
+    /** File every queued `Edge` that is still built under each of its ends, in the order they were built. */
+    private fileBuiltEdges(): void {
+        this.walkedUnfiled = 0;
+        if (this.unfiledEdges.length === 0) {
+            return;
+        }
+
+        const edges = this.unfiledEdges;
+        this.unfiledEdges = [];
+        this.walkedByEnd += edges.length;
+        for (const edge of edges) {
+            if (this.isLive(edge)) {
+                this.indexBuiltEdgeAt(edge.srcId, edge);
+                this.indexBuiltEdgeAt(edge.dstId, edge);
+            }
+        }
+    }
+
+    /**
+     * File a built `Edge` under one of its ends.
+     * @param end - The end's id.
+     * @param edge - The edge.
+     */
+    private indexBuiltEdgeAt(end: NodeIdType, edge: Edge): void {
+        const at = this.builtEdgesAt.get(end);
+        if (at === undefined) {
+            this.builtEdgesAt.set(end, new Set([edge]));
+        } else {
+            at.add(edge);
+        }
+    }
+
+    /**
+     * Take a torn-down `Edge` out of {@link builtEdgesAt}. One still queued is left there, and filing and the scan
+     * skip it, since the edge map no longer holds it: filing the whole queue here made the first removal after a
+     * restyle that built a million `Edge`s take half a second (issue #10028).
+     * @param edge - The edge.
+     */
+    private unindexBuiltEdge(edge: Edge): void {
+        for (const end of [edge.srcId, edge.dstId]) {
+            const at = this.builtEdgesAt.get(end);
+            if (at?.delete(edge) === true && at.size === 0) {
+                this.builtEdgesAt.delete(end);
+            }
+        }
     }
 
     /**
@@ -3112,7 +3874,10 @@ export class DataManager implements Manager {
      */
     private teardownEdge(edge: Edge, edgeIndex: number): void {
         this.edgeMap.delete(edge.id);
-        this.edgeVersion++;
+        this.unindexBuiltEdge(edge);
+        // Its bundle's other members are worked out again from the pair; this one has no answer left.
+        this.bundles?.byEdge.delete(edge);
+        this.edgeSetChanged(edge.srcId, edge.dstId);
         this.edgeRows[edgeIndex] = undefined;
         placeEdgeRow(edge, INVALID_INDEX);
 
@@ -3225,10 +3990,14 @@ export class DataManager implements Manager {
         const { edgeIndex, edgeId } = stored;
         this.unbuiltEdges.set(edgeIndex, fromColumns(stored.record) ? { ...stored, record: IN_SLICE } : stored);
         this.unbuiltEdgeIds.set(edgeId, edgeIndex);
+        if (this.graphContext !== null) {
+            EdgeShaderDrawing.peek(this.graphContext.getScene())?.rowArrived(edgeIndex);
+        }
+
         // ponytail: one hand-over per edge; buffer them as `arrivedRows` does if a profile shows the calls.
         this.layoutEdgeRows?.add([edgeRowOf(stored)]);
         this.storedUnpainted(edgeId, edgeIndex);
-        this.edgeVersion++;
+        this.edgeSetChanged(stored.sourceId, stored.targetId);
     }
 
     /**
@@ -3256,25 +4025,30 @@ export class DataManager implements Manager {
      * @param announce - False for an edge stored earlier with no `Edge`, whose key a pass may have painted
      *   already, so only its paint is queued (as `buildNode` does for a row with no `Node`).
      * @param queue - With `announce` false: false when the caller paints it now, so it is not painted twice.
+     * @param paint - What to build it from, when the caller already holds the paint it is about to draw; the
+     *   placeholder ({@link bootstrapEdgePaint}) otherwise.
      * @returns The `Edge`.
      */
-    private makeEdge(stored: StoredEdge, announce = true, queue = true): Edge {
+    private makeEdge(stored: StoredEdge, announce = true, queue = true, paint: EdgePaint | null = null): Edge {
         const { record: edge, sourceId: srcNodeId, targetId: dstNodeId, edgeIndex, edgeId } = stored;
-        const opts = {};
         if (!this.graphContext) {
             throw new Error("GraphContext not set. Call setGraphContext before adding edges.");
         }
 
+        // An edge stored earlier arrived then, not now: an edge a layer's style pass builds plays no
+        // entrance for that layer's add (design/rendering/shader-styles.md section 3.2, issue #9438).
+        const drawing = announce ? undefined : EdgeShaderDrawing.peek(this.graphContext.getScene());
+        const opts = drawing === undefined ? {} : { arrivedAt: drawing.rowArrivalOf(edgeIndex) };
         const e = new Edge(
             this.graphContext,
             srcNodeId,
             dstNodeId,
             edgeId,
-            bootstrapEdgePaint(this.store.directed),
+            paint ?? bootstrapEdgePaint(this.store.directed),
             edge as AdHocData,
             opts,
         );
-        this.registerEdge(e, edgeIndex);
+        this.registerEdge(e, edgeIndex, edgeId);
         if (announce) {
             this.builtUnpainted(`e:${edgeIdOf(edgeId)}`, "edge", edgeIndex);
         } else if (queue) {
@@ -3303,7 +4077,7 @@ export class DataManager implements Manager {
             return undefined;
         }
 
-        // A row line's paint is one an `Edge` pulls as a straight line, which needs no placement: the `Edge` takes it
+        // A row line's paint is one an `Edge` pulls (a straight line, or a lone curve placed below): the `Edge` takes it
         // now, so reading the edge map never shows its placeholder look until the frame loop paints it.
         const lined = queue && this.graphContext?.getEdgeRowLines?.()?.has(row) === true;
         // The layout keeps the row's place for the `Edge` (`adopt`), so it is not dropped here.
@@ -3312,14 +4086,35 @@ export class DataManager implements Manager {
             stored.record === IN_SLICE
                 ? (this.graph.slice.edges.get(edgeIdOf(stored.edgeId)) ?? IN_SLICE)
                 : stored.record;
-        const edge = this.makeEdge({ ...stored, record }, false, queue);
-        const paint = queue ? (this.graphContext?.getStylePainter?.()?.edgePaint(row) ?? null) : null;
+        const painter = this.graphContext?.getStylePainter?.();
+        // Not while a pass is painting (`StylePainter.settledEdgePaint`): the row is queued, so the frame after the
+        // pass draws it; until then the `Edge` keeps the defaults it is built with.
+        const paint = painter?.settledEdgePaint(row) ?? null;
+        // A row a pass is still to paint takes that paint then, once: painted now as well, it was painted twice.
+        const owed = painter?.isEdgePending(row) === true;
+        // Painted in this pass (`queue` false): built from that paint, not from the placeholder the paint would
+        // replace at once. Built from the placeholder, each such edge took a cap and a line slot and gave them
+        // straight back, and a batch whose last slot leaves is disposed: on "batched", where edges are built one
+        // at a time as they are painted, every edge built and disposed whole batches (issue #9181).
+        const edge = this.makeEdge({ ...stored, record }, false, queue, queue ? null : paint);
         // A row a style hides draws no line to pull, but its `Edge` must not read as drawn until the next frame.
-        if (paint !== null && (lined || paint.style.visible === false)) {
+        if (queue && !owed && paint !== null && (lined || paint.style.visible === false)) {
             edge.applySessionPaint(paint);
+        } else if (queue && !lined && paint === null && painter?.isPainting === true) {
+            // Mid-pass, a row with no row line was not on screen (a row a style hides draws none), and the pass's paint
+            // cannot say yet whether it is hidden: its `Edge` stays hidden until the frame after the pass paints it.
+            // Shown with the defaults, a row a style hides drew as a plain line until then.
+            const placeholder = bootstrapEdgePaint();
+            edge.applySessionPaint({ ...placeholder, style: { ...placeholder.style, visible: false } });
         }
 
         this.graphContext?.getUpdateManager?.().adoptBuiltEdge(edge);
+        // ...but a row line drawn as a curve is placed from its rows (`EdgeRowLines.placeCurves`): its `Edge` is placed
+        // now too, so a read of its drawn curve finds it at once, as it found the curve of an `Edge` that drew it before
+        if (lined && !owed && paint?.style.line?.bezier === true) {
+            edge.update();
+        }
+
         return edge;
     }
 
@@ -3342,7 +4137,11 @@ export class DataManager implements Manager {
             }
         }
 
-        this.edgeVersion++;
+        if (stored === undefined) {
+            this.edgeVersion++;
+        } else {
+            this.edgeSetChanged(stored.sourceId, stored.targetId);
+        }
     }
 
     /**
@@ -3351,9 +4150,13 @@ export class DataManager implements Manager {
      * @returns the existing edge, or null when the row is not one this manager holds
      */
     private existingAt(edgeIndex: number): ExistingEdge | null {
-        const edge = this.edgesByIndex[edgeIndex] ?? this.buildEdgeRow(edgeIndex);
+        const edge = this.edgesByIndex[edgeIndex];
         if (edge) {
             return { edgeIndex, edge, pending: null };
+        }
+
+        if (this.unbuiltEdges.edgeIdAt(edgeIndex) !== undefined) {
+            return { edgeIndex, edge: null, pending: null };
         }
 
         // A linear scan, and deliberately so: it is reached only when `edgeIdPath` is configured
@@ -3361,6 +4164,32 @@ export class DataManager implements Manager {
         // not arrived. The pending queue is empty in every load that supplies nodes before edges.
         const pending = this.pendingEdges.find((entry) => entry.edgeIndex === edgeIndex);
         return pending ? { edgeIndex, edge: null, pending } : null;
+    }
+
+    /**
+     * {@link dataManagerInternals.edgesJoining}: the builder's incidence lists, or the snapshot's arcs once the builder
+     * is let go, as {@link getEdgesBetween} reads them.
+     * @param u - One node's row.
+     * @param v - The other's.
+     * @returns The count.
+     */
+    private edgesJoining(u: number, v: number): number {
+        if (this.store.builderRelease.released) {
+            return snapshotRowsBetween(this.getSnapshot(), u, v).size;
+        }
+
+        const rows = new Set<number>();
+        const { builder } = this.store;
+        for (const [from, to] of [
+            [u, v],
+            [v, u],
+        ]) {
+            for (const e of builder.findEdges(from, to)) {
+                rows.add(e);
+            }
+        }
+
+        return rows.size;
     }
 
     /**
@@ -3382,11 +4211,15 @@ export class DataManager implements Manager {
      * @returns Its bundle; a lone edge is a bundle of one.
      */
     drawnBundle(edge: Edge): EdgeBundle {
+        if (this.bundles !== null && this.bundles.version !== this.edgeVersion) {
+            this.followBundles(this.bundles);
+        }
+
         if (this.bundles?.version !== this.edgeVersion) {
             const byEdge = new Map<Edge, EdgeBundle>();
             // By id, not by `Node`: reading an end's `Node` would build one for a row drawn with none.
-            // An edge stored with no `Edge` joins by its row, and is built only when it shares its
-            // pair with another edge: a fan is drawn by `Edge`s, a lone edge needs none.
+            // An edge stored with no `Edge` joins by its row and stays unbuilt: a row line is straight, so it holds its
+            // place in the fan without fanning, and building it here took its draw slot after every row painted before.
             const pairs = new Map<NodeIdType, Map<NodeIdType, (Edge | number)[]>>();
             const join = (a: NodeIdType, b: NodeIdType, each: Edge | number): void => {
                 let group = pairs.get(a)?.get(b) ?? pairs.get(b)?.get(a);
@@ -3419,15 +4252,141 @@ export class DataManager implements Manager {
             this.bundles = { version: this.edgeVersion, byEdge };
         }
 
-        return this.bundles.byEdge.get(edge) ?? { rank: 0, count: 1, first: edge, members: [edge] };
+        return this.bundles.byEdge.get(edge) ?? { rank: 0, count: 1, firstSource: edge.srcId, members: [edge] };
     }
 
     /**
-     * Record one fan of {@link drawnBundle}'s, building the `Edge` of each member stored with none.
+     * Bring {@link drawnBundle}'s answers up to the edge set by working out again only the bundles
+     * of the pairs whose edges came or went since, found in the snapshot: one edit costs its pairs'
+     * edges, not a pass over a million (issue #9164). Leaves them stale when the log cannot say
+     * what changed, for the whole pass.
+     * @param bundles - The answers, worked out at an earlier version.
+     * @param bundles.version - That version.
+     * @param bundles.byEdge - The answers by edge.
+     */
+    private followBundles(bundles: { version: number; byEdge: Map<Edge, EdgeBundle> }): void {
+        const changed = this.edgeSetLog.since(bundles.version, this.edgeVersion);
+        // Never a freeze from inside a frame's edge walk: with a change still to be frozen, the
+        // whole pass works the bundles out from the edge map, as it always has.
+        if (changed === null || this.store.stale) {
+            return;
+        }
+
+        const byRow = this.renderLimits?.batched() === true;
+        for (const { members: joined } of this.membersOfPairs(changed)) {
+            // The bundles as they stood: an edge that left keeps no answer, and one left alone is lone.
+            for (const each of joined) {
+                const stood = typeof each === "number" ? undefined : bundles.byEdge.get(each);
+                (stood?.members ?? []).forEach((member) => typeof member !== "number" && bundles.byEdge.delete(member));
+            }
+
+            if (joined.length > 1) {
+                this.joinBundle(joined, byRow, bundles.byEdge);
+            }
+        }
+
+        // Building a member's `Edge` above moved the version; what it moved is answered.
+        bundles.version = this.edgeVersion;
+    }
+
+    /**
+     * The `Edge`s joining each of some pairs of nodes, in either direction, building none: the edges
+     * an edit between them can move. Each pair once, whichever way round and however often it is
+     * named. Read off the snapshot the graph is drawn from. A caller in the middle of placing edges
+     * passes `freeze: false`, so no freeze (and the renumbering it can announce) lands under it:
+     * while a change is still to be frozen it then answers null, and the caller walks every edge.
+     * @param pairs - The pairs, repeats allowed.
+     * @param freeze - Whether a change still to be frozen may be frozen now, at a frame's boundary.
+     * @returns Each pair's two ends and edges; or null while the snapshot is behind the graph.
+     * @internal
+     */
+    builtEdgesOfPairs(
+        pairs: Iterable<readonly [NodeIdType, NodeIdType]>,
+        freeze: boolean,
+    ): { readonly a: NodeIdType; readonly b: NodeIdType; readonly edges: Edge[]; readonly rows: number[] }[] | null {
+        if (!freeze && this.store.stale) {
+            return null;
+        }
+
+        return this.membersOfPairs(pairs).map(({ a, b, members }) => ({
+            a,
+            b,
+            edges: members.filter((each): each is Edge => typeof each !== "number"),
+            rows: members.filter((each): each is number => typeof each === "number"),
+        }));
+    }
+
+    /**
+     * Each of some pairs of nodes once, whichever way round and however often it is named, with
+     * {@link pairMembers}'s edges between them, off the current snapshot.
+     * @param pairs - The pairs, repeats allowed.
+     * @returns Each pair's two ends and members.
+     */
+    private membersOfPairs(
+        pairs: Iterable<readonly [NodeIdType, NodeIdType]>,
+    ): { readonly a: NodeIdType; readonly b: NodeIdType; readonly members: (Edge | number)[] }[] {
+        const snapshot = this.getSnapshot();
+        // Stored pairs by their rows, as one number: a frame after a slice of a paced load reads hundreds of thousands of
+        // pairs, and a string key for each took most of the 8 s those reads cost (issue #11656).
+        const seenRows = new Set<number>();
+        const seen = new Set<string>();
+        const found: { readonly a: NodeIdType; readonly b: NodeIdType; readonly members: (Edge | number)[] }[] = [];
+        for (const [a, b] of pairs) {
+            const u = isStorableId(a) ? snapshot.ids.indexOf(a) : INVALID_INDEX;
+            const v = isStorableId(b) ? snapshot.ids.indexOf(b) : INVALID_INDEX;
+            if (u === INVALID_INDEX || v === INVALID_INDEX) {
+                const key = pairKey(a, b);
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    found.push({ a, b, members: [] });
+                }
+            } else {
+                const key = Math.min(u, v) * snapshot.nodeCount + Math.max(u, v);
+                if (!seenRows.has(key)) {
+                    seenRows.add(key);
+                    found.push({ a, b, members: this.pairMembers(snapshot, u, v) });
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /**
+     * Every edge joining two nodes, in either direction (a self-loop's when they are one), as
+     * {@link drawnBundle} gathers them: the `Edge` of each that has one, in build order on the
+     * objects path, and the row of each stored with none.
+     * @param snapshot - The current snapshot.
+     * @param u - One node's row.
+     * @param v - The other's.
+     * @returns The members.
+     */
+    private pairMembers(snapshot: GraphSnapshot, u: number, v: number): (Edge | number)[] {
+        const rows = snapshotRowsBetween(snapshot, u, v);
+        const built: Edge[] = [];
+        const unbuilt: number[] = [];
+        for (const row of rows) {
+            const edge = this.edgeRows[row];
+            if (edge !== undefined) {
+                built.push(edge);
+            } else if (this.unbuiltEdges.edgeIdAt(row) !== undefined) {
+                unbuilt.push(row);
+            }
+        }
+
+        unbuilt.sort((x, y) => x - y);
+
+        // The whole pass meets the built edges in the order the map holds them, the order they were built.
+        built.sort((x, y) => edgeBuildSerial(x) - edgeBuildSerial(y));
+        return [...built, ...unbuilt];
+    }
+
+    /**
+     * Record one fan of {@link drawnBundle}'s.
      * @param joined - Its members: `Edge`s, and the rows of edges stored with no `Edge`.
      * @param byRow - Under "batched": order it by row, oldest first, so an `Edge` built late (from a row
      *   stored with none) is not last in its fan for that. The objects path keeps its build order.
-     * @param byEdge - Where each member's place is recorded.
+     * @param byEdge - Where each `Edge` member's place is recorded.
      */
     private joinBundle(joined: (Edge | number)[], byRow: boolean, byEdge: Map<Edge, EdgeBundle>): void {
         if (byRow) {
@@ -3435,9 +4394,12 @@ export class DataManager implements Manager {
             joined.sort((x, y) => rowOf(x) - rowOf(y));
         }
 
-        const group = joined.flatMap((each) => (typeof each === "number" ? (this.buildEdgeRow(each) ?? []) : each));
-        group.forEach((each, rank) => {
-            byEdge.set(each, { rank, count: group.length, first: group[0], members: group });
+        const [first] = joined;
+        const firstSource = typeof first === "number" ? (this.unbuiltEdges.sourceAt(first) as NodeIdType) : first.srcId;
+        joined.forEach((each, rank) => {
+            if (typeof each !== "number") {
+                byEdge.set(each, { rank, count: joined.length, firstSource, members: joined });
+            }
         });
     }
 
@@ -3470,6 +4432,11 @@ export class DataManager implements Manager {
             return [];
         }
 
+        // A let-go builder is not brought back for a read: the snapshot holds the same rows.
+        if (this.store.builderRelease.released) {
+            return this.snapshotEdgesBetween(srcNodeId, dstNodeId);
+        }
+
         const { builder } = this.store;
         const u = builder.indexOf(srcNodeId);
         const v = builder.indexOf(dstNodeId);
@@ -3481,6 +4448,38 @@ export class DataManager implements Manager {
         for (const e of builder.findEdges(u, v)) {
             const edge = this.edgeRows[e] ?? this.buildEdgeRow(e);
             if (edge !== undefined && builder.indexOf(edge.srcId) === u) {
+                found.push(edge);
+            }
+        }
+
+        return found;
+    }
+
+    /**
+     * {@link getEdgesBetween} answered from the snapshot, as the builder answers it: the edges from
+     * one node to the other, oldest first.
+     * @param srcNodeId - Source node identifier
+     * @param dstNodeId - Destination node identifier
+     * @returns the edges
+     */
+    private snapshotEdgesBetween(srcNodeId: NodeIdType, dstNodeId: NodeIdType): readonly Edge[] {
+        const snapshot = this.getSnapshot();
+        const u = snapshot.ids.indexOf(srcNodeId);
+        const v = snapshot.ids.indexOf(dstNodeId);
+        if (u === INVALID_INDEX || v === INVALID_INDEX) {
+            return [];
+        }
+
+        const [lo, hi] = snapshot.arcsBetween(u, v);
+        const rows = new Set<number>();
+        for (let arc = lo; arc < hi; arc++) {
+            rows.add(snapshot.arcToEdge[arc]);
+        }
+
+        const found: Edge[] = [];
+        for (const row of [...rows].sort((x, y) => x - y)) {
+            const edge = this.edgeRows[row] ?? this.buildEdgeRow(row);
+            if (edge !== undefined && snapshot.ids.indexOf(edge.srcId) === u) {
                 found.push(edge);
             }
         }
@@ -3505,7 +4504,12 @@ export class DataManager implements Manager {
      * counted, and so is an edge still waiting for an endpoint.
      * @returns the node and edge counts the graph holds
      */
-    heldCounts(): { nodes: number; edges: number } {
+    heldCounts(): {
+        /** How many nodes the graph holds. */
+        nodes: number;
+        /** How many edges the graph holds. */
+        edges: number;
+    } {
         return this.ingest.heldCounts();
     }
 
@@ -3650,7 +4654,8 @@ export class DataManager implements Manager {
         signal?.addEventListener("abort", cancel, { once: true });
         this.inFlight.add(load);
         try {
-            await this.dispatcher.dispatch(command, { signal: load.controller.signal });
+            // A load's own step, not a reader's: its journal entry says so (`JournalEntry.trigger`).
+            await this.dispatcher.dispatch(command, { signal: load.controller.signal, trigger: "load" });
         } catch (error) {
             // Withdrawn because a newer load took the graph: that, not the abort, is the answer.
             this.throwIfSuperseded(generation, type);
@@ -3744,8 +4749,11 @@ export class DataManager implements Manager {
      *     stats panel give -- and the cached mesh count
      */
     getStats(): {
+        /** How many nodes the graph holds. */
         nodeCount: number;
+        /** How many edges the graph holds. */
         edgeCount: number;
+        /** How many shared meshes the mesh cache holds. */
         cachedMeshes: number;
     } {
         const { nodes, edges } = this.heldCounts();

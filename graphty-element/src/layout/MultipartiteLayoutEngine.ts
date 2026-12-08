@@ -3,9 +3,10 @@ import { multipartite } from "@graphty/layout";
 import { z } from "zod";
 
 import { defineOptions, type OptionsSchema } from "../config";
+import { columnLayoutConfigShape, columnLayoutOptions, drawLayers } from "./columnOptions";
 import { groupRows } from "./groupBy";
 import { SimpleLayoutConfig } from "./LayoutEngine";
-import { sceneUnits, SnapshotLayoutEngine, type SnapshotLayoutInput } from "./SnapshotLayoutEngine";
+import { SnapshotLayoutEngine, type SnapshotLayoutInput } from "./SnapshotLayoutEngine";
 
 /**
  * Zod-based options schema for Multipartite Layout
@@ -26,21 +27,10 @@ const multipartiteLayoutOptionsSchema = defineOptions({
             advanced: true,
         },
     },
-    align: {
-        schema: z.enum(["vertical", "horizontal"]).default("vertical"),
-        meta: {
-            label: "Alignment",
-            description: "Direction of multipartite partitions",
-        },
-    },
-    scale: {
-        schema: z.number().positive().default(1),
-        meta: {
-            label: "Scale",
-            description: "Scale factor for the layout",
-            step: 0.1,
-        },
-    },
+    ...columnLayoutOptions(
+        "vertical: each group is a column, the first on the left; horizontal: a row, the first on top",
+        "Width to height ratio the columns are spread to",
+    ),
 });
 
 const MultipartiteLayoutConfig = z.strictObject({
@@ -48,9 +38,7 @@ const MultipartiteLayoutConfig = z.strictObject({
     scalingFactor: z.number().default(40),
     subsetKey: z.record(z.string(), z.array(z.string().or(z.number()))).optional(),
     groupBy: z.string().nullable().default(null),
-    align: z.enum(["vertical", "horizontal"]).default("vertical"),
-    scale: z.number().positive().default(1),
-    center: z.array(z.number()).length(2).or(z.null()).default(null),
+    ...columnLayoutConfigShape,
 });
 type MultipartiteLayoutConfigType = z.infer<typeof MultipartiteLayoutConfig>;
 type MultipartiteLayoutOpts = Partial<MultipartiteLayoutConfigType>;
@@ -116,14 +104,8 @@ export class MultipartiteLayout extends SnapshotLayoutEngine {
             );
         }
 
-        return sceneUnits(
-            multipartite(input.graph, {
-                subsets,
-                align: this.config.align,
-                scale: this.config.scale,
-                center: this.config.center ?? undefined,
-            }),
-            this.config.scalingFactor,
+        return drawLayers(this.config, (common) =>
+            multipartite(input.graph, { subsets, ...common, aspectRatio: this.config.aspectRatio }),
         );
     }
 }

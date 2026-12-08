@@ -28,6 +28,7 @@ import { isStyleValue } from "../vocabulary.js";
 import { readCytoscapeCharts } from "./charts.js";
 import { readCytoscapeGradientsAndImages } from "./custom-graphics.js";
 import {
+    arrowBack,
     arrowGap,
     arrowProportion,
     arrowSizeParser,
@@ -144,6 +145,9 @@ function withoutKey(m: ReadonlyMap<string, unknown>, key: string): ReadonlyMap<s
 }
 /** Desktop's `EDGE_STACKING_DENSITY` default. */
 const EDGE_STACKING_DENSITY_DEFAULT = 0.5;
+/** Desktop's `EDGE_WIDTH` and `EDGE_*_ARROW_SIZE` defaults. */
+const EDGE_WIDTH_DEFAULT = 2;
+const ARROW_SIZE_DEFAULT = 6;
 
 /**
  * A graph's edge ends for `CytoscapeElements.ends`, with each node's larger side from the nodes' resolved `width`
@@ -604,9 +608,8 @@ export function resolveCytoscape(
             out.bends = bends;
         }
         // before the tool's defaults: an edge the style leaves unset is curved as Cytoscape's EDGE_CURVED default is
-        const curvedAsSet = out.curved?.slice();
         straightenBendless(out, one, n, elements.ends);
-        loopHandles(out, one, curvedAsSet, elements.ends);
+        loopHandles(out, one, elements.ends);
         arrowProportions(out, column);
     }
     fillToolDefaults(target, out, n, options.defaults ?? null);
@@ -978,7 +981,21 @@ function straightenBendless(
         const density = Math.min(1, typeof read === "number" ? read : EDGE_STACKING_DENSITY_DEFAULT);
         return size * density;
     });
-    fanAnchors(out, ends, place);
+    // how far back from its node's outline desktop ends an edge's line under the arrow at one end
+    const back = (i: number, end: "SOURCE" | "TARGET"): number => {
+        const shape = one(`EDGE_${end}_ARROW_SHAPE`, arrowBack, "fanSpacing", i);
+        if (typeof shape !== "number" || shape === 0) {
+            return 0;
+        }
+        const size = one(`EDGE_${end}_ARROW_SIZE`, arrowSizeParser, "fanSpacing", i);
+        const width = one("EDGE_WIDTH", sizeParser, "fanSpacing", i);
+        return (
+            shape *
+            ((typeof size === "number" ? size * ARROW_SIZE_DEFAULT : ARROW_SIZE_DEFAULT) +
+                (typeof width === "number" ? width : EDGE_WIDTH_DEFAULT))
+        );
+    };
+    fanAnchors(out, ends, place, back);
 }
 
 /**
@@ -1036,62 +1053,95 @@ function viewOrder(count: number, ends: NonNullable<CytoscapeElements["ends"]>):
 }
 
 /**
+ * How far a Cytoscape desktop fan's middle lies from its ends' middle toward its anchor: sqrt 2 - 1, the middle of
+ * the cubic whose control points lie 4 (sqrt 2 - 1) / 3 of the way from each end to the anchor.
+ */
+const FAN_CUBIC_BOW = Math.SQRT2 - 1;
+
+/**
  * Gives each fanned edge its place in desktop's fan as a bend, when the order desktop created the nodes in is known:
- * the fan's side is then desktop's, not graphty's. Desktop measures each pair's fan from the node whose view it made
+ * the fan's side is then desktop's, not graphty's. Without the nodes' centers, as a `fanSlot`: the same side and
+ * distance in fan spacings, the curve then drawn between the centers. Desktop measures each pair's fan from the node whose view it made
  * first, and it makes views newest node first (`DEdgeDetails.getAnchors`: the pair's lower view SUID is its source;
  * `SimpleNetwork.getNodeList` lists the newest node first); the `k`-th fanned edge bows `ceil(k / 2)` fan spacings
  * off the middle of the line, to the right of the fan's direction (y down) for odd `k`, to the left for even.
- * Desktop draws a quadratic Bezier through an anchor twice as far off, from where the lines to it leave the two nodes'
- * outlines (an ellipse's; see `outlineToward()`); the bend is the control point of graphty's Bezier between the
- * centers with the same middle (cx2-signor-aml 10->97 bows 0.283 of its length in desktop's drawing, 0.287 by this
- * and 0.231 for an anchor between the centers).
+ * Desktop draws a cubic Bezier bent toward an anchor twice as far off, from where the lines to it leave the two nodes'
+ * outlines (see `outlineToward()`), each control point 4 (sqrt 2 - 1) / 3 of the way from its end to the
+ * anchor (the share graphty-element's `line.fanFrom` "outlines" draws by), an end under an arrow moved from the
+ * outline to the arrow's back on the line to the anchor. The bends are the two control points of
+ * graphty's cubic between the centers that leaves each center toward the anchor, as desktop's curve leaves each
+ * outline, and has desktop's middle (cx-lianhe-affiliation's 85 fans within 0.1 px of their middles in desktop's SVG).
  * @param out - the values per property, with `fanSpacing` set; changed in place
  * @param ends - the edges' ends, their nodes' centers and creation order
  * @param place - each fanned edge's place in its pair's walk, from 1
+ * @param back - how far back from its node's outline desktop ends an edge's line under the arrow at one end
  */
 function fanAnchors(
     out: Partial<Record<string, StyleColumn>>,
     ends: NonNullable<CytoscapeElements["ends"]>,
     place: ReadonlyMap<number, number>,
+    back: (i: number, end: "SOURCE" | "TARGET") => number,
 ): void {
     const { created, nodeAt, source, target } = ends;
     const spacing = out.fanSpacing?.slice();
-    if (created === undefined || nodeAt === undefined || spacing === undefined) {
+    if (created === undefined || spacing === undefined) {
         return;
     }
+    // the fan's direction: from the node desktop made a view of first, the one created last
+    const sign = (i: number): number => (created.node[source[i]] > created.node[target[i]] ? 1 : -1);
     const bends = out.bends?.slice() ?? new Array<StyleValue | null>(source.length).fill(null);
     const bendCurve = out.bendCurve?.slice() ?? new Array<StyleValue | null>(source.length).fill(null);
+    const unplaced = new Map<number, number>();
     let changed = false;
     for (const [i, k] of place) {
         const [s, t] = [source[i], target[i]];
-        const [ps, pt, f] = [itemAt(nodeAt, s), itemAt(nodeAt, t), spacing[i]];
-        if (ps === null || ps === undefined || pt === null || pt === undefined || typeof f !== "number") {
+        const [ps, pt, f] = [nodeAt && itemAt(nodeAt, s), nodeAt && itemAt(nodeAt, t), spacing[i]];
+        if (typeof f !== "number") {
+            continue;
+        }
+        if (ps === null || ps === undefined || pt === null || pt === undefined) {
+            unplaced.set(i, k * sign(i));
             continue;
         }
         const len = Math.hypot(pt[0] - ps[0], pt[1] - ps[1]);
         if (len === 0) {
             continue;
         }
-        // the fan's direction: from the node desktop made a view of first, the one created last
-        const sign = created.node[s] > created.node[t] ? 1 : -1;
-        const [nx, ny] = [(sign * (pt[0] - ps[0])) / len, (sign * (pt[1] - ps[1])) / len];
+        const [nx, ny] = [(sign(i) * (pt[0] - ps[0])) / len, (sign(i) * (pt[1] - ps[1])) / len];
         const offset = Math.ceil(k / 2) * (k % 2 === 0 ? 1 : -1) * 2 * f;
         const anchor = [(ps[0] + pt[0]) / 2 + offset * ny, (ps[1] + pt[1]) / 2 - offset * nx] as const;
-        // desktop's curve runs from where the line from each node's center to the anchor leaves its outline, so its
-        // middle is (outS + 2 * anchor + outT) / 4; graphty's runs between the centers, so its control point is the
-        // one that puts its middle there
-        const end = (at: readonly [number, number], node: number): readonly [number, number] =>
-            outlineToward(at, ends.nodeBox?.[node], ends.nodeShape?.[node], anchor);
-        const [os, ot] = [end(ps, s), end(pt, t)];
-        const [wx, wy] = [
-            (os[0] + 2 * anchor[0] + ot[0] - ps[0] - pt[0]) / 2 - ps[0],
-            (os[1] + 2 * anchor[1] + ot[1] - ps[1] - pt[1]) / 2 - ps[1],
+        // desktop's cubic runs from where the line from each node's center to the anchor leaves its outline, so its
+        // middle is (outS + 3 c1 + 3 c2 + outT) / 8, the ends' middle moved FAN_CUBIC_BOW of the way to the anchor;
+        // graphty's cubic runs between the centers, with control points ps + a (anchor - ps) and pt + b (anchor - pt),
+        // whose middle is the centers' middle plus 3 / 8 of a (anchor - ps) + b (anchor - pt): a and b put it there.
+        // An end under an arrow is the arrow's back, that far on from the outline toward the anchor (cx2-signor-aml's
+        // fans end at their heads' backs in desktop's SVG within 0.001 px)
+        const end = (at: readonly [number, number], node: number, pull: number): readonly [number, number] => {
+            const o = outlineToward(at, ends.nodeBox?.[node], ends.nodeShape?.[node], anchor);
+            const span = Math.hypot(anchor[0] - o[0], anchor[1] - o[1]);
+            const f = span > pull && pull > 0 ? pull / span : 0;
+            return [o[0] + f * (anchor[0] - o[0]), o[1] + f * (anchor[1] - o[1])];
+        };
+        const [os, ot] = [end(ps, s, back(i, "SOURCE")), end(pt, t, back(i, "TARGET"))];
+        const shift = [0, 1].map(
+            (c) =>
+                (8 / 3) *
+                (((1 - FAN_CUBIC_BOW) * (os[c] + ot[c] - ps[c] - pt[c])) / 2 +
+                    FAN_CUBIC_BOW * (anchor[c] - (ps[c] + pt[c]) / 2)),
+        );
+        const [us, ut] = [
+            [anchor[0] - ps[0], anchor[1] - ps[1]],
+            [anchor[0] - pt[0], anchor[1] - pt[1]],
         ];
+        const det = us[0] * ut[1] - us[1] * ut[0];
+        const [a, b] = [(shift[0] * ut[1] - shift[1] * ut[0]) / det, (us[0] * shift[1] - us[1] * shift[0]) / det];
         const [dx, dy] = [pt[0] - ps[0], pt[1] - ps[1]];
         // along source -> target, and to the left of it (y up), as fractions of the length; to 1e-4, as every other
         // bend is read, so a format that writes bends that finely reads it back the same
         const fraction = (v: number): string => String(Math.round(v * 1e4) / 1e4 || 0);
-        bends[i] = `${fraction((wx * dx + wy * dy) / (len * len))},${fraction((wx * dy - wy * dx) / (len * len))}`;
+        const bend = (wx: number, wy: number): string =>
+            `${fraction((wx * dx + wy * dy) / (len * len))},${fraction((wx * dy - wy * dx) / (len * len))}`;
+        bends[i] = `${bend(a * us[0], a * us[1])} ${bend(dx + b * ut[0], dy + b * ut[1])}`;
         bendCurve[i] = "bezier";
         spacing[i] = null;
         changed = true;
@@ -1101,14 +1151,51 @@ function fanAnchors(
         out.bendCurve = bendCurve;
         out.fanSpacing = spacing;
     }
+    unplacedFans(out, ends, unplaced);
 }
 
 /**
- * Where the line from a node's center toward a point leaves the node's outline, when the node is an ellipse (the end
- * desktop draws a fanned edge from); the point itself when it lies inside the node. The center for a node without a
- * size or of another shape: desktop's drawings of fans off diamonds bow as a curve between the centers does
- * (cx-lianhe-affiliation 311->264 0.225 of its length, 0.224 between the centers, 0.257 from the diamond's outline).
- * ponytail: boxes and the other shapes are drawn from their centers until a drawing shows otherwise.
+ * Gives each fanned edge whose nodes have no centers to place a bend by its place in desktop's fan as a `fanSlot`:
+ * the same side and distance, in fan spacings left of the edge's own direction, drawn from the nodes' outlines where
+ * both are ellipses or boxes, which desktop draws a fan from (cx-repro-unplaced-boxes 8->12 leaves its boxes where the
+ * line to its anchor does), else between the centers.
+ * @param out - the values per property; changed in place
+ * @param ends - the edges' ends and their nodes' shapes
+ * @param unplaced - each such edge's place in its pair's walk, from 1, negative when the fan runs target to source
+ */
+function unplacedFans(
+    out: Partial<Record<string, StyleColumn>>,
+    ends: NonNullable<CytoscapeElements["ends"]>,
+    unplaced: ReadonlyMap<number, number>,
+): void {
+    if (unplaced.size === 0) {
+        return;
+    }
+    const { source, target } = ends;
+    const outlined = (node: number): boolean => OUTLINED.has(String(ends.nodeShape?.[node]));
+    const slot = new Array<StyleValue | null>(source.length).fill(null);
+    const from = new Array<StyleValue | null>(source.length).fill(null);
+    for (const [i, signed] of unplaced) {
+        const k = Math.abs(signed);
+        slot[i] = Math.sign(signed) * Math.ceil(k / 2) * (k % 2 === 0 ? 1 : -1);
+        from[i] = outlined(source[i]) && outlined(target[i]) ? "outlines" : null;
+    }
+    out.fanSlot = slot;
+    if (from.includes("outlines")) {
+        out.fanFrom = from;
+    }
+}
+
+/** The node shapes desktop draws a fanned edge from the outline of, rather than the center. */
+const OUTLINED: ReadonlySet<string> = new Set(["ellipse", "rectangle"]);
+
+/**
+ * Where the line from a node's center toward a point leaves the node's outline (the end desktop draws a fanned edge
+ * from: its SVG's curves start on the outline of the ellipses of cx-ddram, the diamonds of cx-lianhe-affiliation and
+ * the boxes of xgmml-basicdataviz, within 0.01 px); the point itself when it lies inside the node. The center for a
+ * node without a size.
+ * ponytail: shapes other than an ellipse or a diamond leave their bounding box, exact for a rectangle; trace a round
+ * rectangle's corners or a hexagon's sides when a drawing's fan off one misses.
  * @param at - the node's center, y down
  * @param box - the node's width, height and border width, or null
  * @param shape - the node's shape
@@ -1122,10 +1209,18 @@ function outlineToward(
     toward: readonly [number, number],
 ): readonly [number, number] {
     const [vx, vy] = [toward[0] - at[0], toward[1] - at[1]];
-    if (shape !== "ellipse" || box === null || box === undefined || box[0] <= 0 || box[1] <= 0) {
+    if (box === null || box === undefined || box[0] <= 0 || box[1] <= 0) {
         return at;
     }
-    const t = Math.min(1, 1 / Math.hypot(vx / (box[0] / 2), vy / (box[1] / 2)));
+    // how many times the outline's reach toward the point the point lies off the center
+    const [rx, ry] = [Math.abs(vx) / (box[0] / 2), Math.abs(vy) / (box[1] / 2)];
+    let reach = Math.max(rx, ry);
+    if (shape === "ellipse") {
+        reach = Math.hypot(rx, ry);
+    } else if (shape === "diamond") {
+        reach = rx + ry;
+    }
+    const t = Math.min(1, 1 / reach);
     return [at[0] + t * vx, at[1] + t * vy];
 }
 
@@ -1134,17 +1229,16 @@ function outlineToward(
  * (`DEdgeDetails.getAnchors`): one left of the node's center and one above it, each `(i + 3) / 2` of the node's
  * size times twice `EDGE_STACKING_DENSITY` away, where the size is the larger side of the node with its border
  * (its extents in desktop's spatial index) and `i` counts the node's earlier loops without bends, newest first as
- * desktop walks them. A loop is curved through them unless `EDGE_CURVED` says false. Measured on Cytoscape
- * 3.10.5's SVG of the edges-lines specimen sheet (within 0.3 px of its loops).
+ * desktop walks them. A loop is curved through them whatever `EDGE_CURVED` says, as a fanned edge is: desktop draws
+ * the two loops of xgmml-aracne-mycccnd1, whose edges say `cy:curved="STRAIGHT_LINES"`, as curves. Measured on
+ * Cytoscape 3.10.5's SVG of the edges-lines specimen sheet (within 0.3 px of its loops) and of that sample.
  * @param out - the values per property, changed in place
  * @param one - reads one visual property of one element
- * @param curvedAsSet - each edge's `curved` as the style set it, before bendless edges were straightened
  * @param ends - each edge's source and target node index, in creation order, and each node's box, when known
  */
 function loopHandles(
     out: Partial<Record<string, StyleColumn>>,
     one: Resolver["one"],
-    curvedAsSet: readonly (StyleValue | null)[] | undefined,
     ends: CytoscapeElements["ends"],
 ): void {
     const box = ends?.nodeBox;
@@ -1172,7 +1266,7 @@ function loopHandles(
         const reach = (((rank + 3) * (Math.max(b[0], b[1]) + b[2])) / 2) * 2 * density;
         // as `x,y` fractions of the node's half width and half height, y up: left of the center, then above it
         bends[i] = `${fraction(-reach / (b[0] / 2))},0 0,${fraction(reach / (b[1] / 2))}`;
-        curved[i] = curvedAsSet?.[i] !== false;
+        curved[i] = true;
         changed = true;
     }
     if (changed) {

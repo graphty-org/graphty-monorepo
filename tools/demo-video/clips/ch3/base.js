@@ -1,0 +1,44 @@
+// Chapter 3's shared starting state (a .js file, so record.mjs does not take it for a clip): Les
+// Miserables in 2D, colored by Louvain group, with layout changes set to glide. Setup only, never
+// recorded, and only through the app's own UI.
+import { analyze, stage } from "../ch2/stage.js";
+
+export { nodeBox } from "../ch2/stage.js";
+
+/** Glide time for a layout change, so the move is seen. */
+const GLIDE_SECONDS = "1.6";
+
+/**
+ * Open a layout's form from the toolbar's Layout list (setup pace).
+ * @param page - the Playwright page
+ * @param row - the row's accessible name, from its start (e.g. /^Circle Places/)
+ */
+async function openLayout(page, row) {
+    await page.getByRole("button", { name: "Layout", exact: true }).click();
+    await page.getByRole("option", { name: row }).first().click();
+}
+
+/**
+ * Les Miserables in 2D, fitted, colored by Louvain group; the graph's layout Transition set to
+ * Glide (a graph setting the Layout form writes at once, so nothing is applied here).
+ * @param h - the hand
+ */
+export async function base(h) {
+    const { page } = h;
+    await stage(h);
+    await analyze(h, "Louvain", "Louvain");
+    await openLayout(page, /^Circle Places/);
+    await page.getByRole("combobox", { name: "Transition" }).click();
+    await page.getByRole("option", { name: "Glide", exact: true }).click();
+    await page
+        .getByRole("textbox", { name: "Seconds" })
+        .or(page.getByRole("spinbutton", { name: "Seconds" }))
+        .fill(GLIDE_SECONDS);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Layout", exact: true }).waitFor({ state: "hidden" });
+    await h.app.settled();
+}
+
+export { pickLayout } from "../r2-5b-and-more/more.js";

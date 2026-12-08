@@ -11,17 +11,17 @@
 import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { act } from "react";
 import { assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import FRIENDS from "../../../../../design/ui/studio/tool/files/friends.csv?raw";
 import FRIENDS_V2 from "../../../../../design/ui/studio/tool/files/friends-v2.csv?raw";
-import { render, screen, waitFor } from "../../../test/test-utils";
+import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { openDataPage } from "../request";
 import { repeatsWords } from "../words";
+import { assertNoLoadSentences, modelCount } from "./pageGroups";
 
 /**
  * The Load button's accessible description, read from its aria-describedby ids.
@@ -75,6 +75,14 @@ describe("Add a file whose edges the graph already holds", () => {
             openDataPage(store, { intent: "add", files: [new File(["source,target\nZed,Yan\n"], "others.csv")] });
         });
         await screen.findByTestId("model-strip", {});
+        // An addition's counts are the graph's and what the file adds ("20 + 0"), as stat rows, never
+        // a sentence and never the total under the file's name.
+        const graph = live.data.statistics();
+        await waitFor(() => {
+            assert.match(modelCount("Nodes"), new RegExp(`^${String(graph.nodeCount)} \\+ \\d+$`));
+        });
+        assert.match(modelCount("Edges"), new RegExp(`^${String(graph.edgeCount)} \\+ \\d+$`));
+        assertNoLoadSentences();
         assert.isNull(screen.queryByTestId("repeats"));
         assert.isNull(screen.queryByRole("button", { name: "Replace friends.csv" }));
         // What the load makes and the blocked reason, if any, describe Load: no warning.
@@ -84,7 +92,7 @@ describe("Add a file whose edges the graph already holds", () => {
                 .filter((words) => words !== undefined && words !== null)
                 .join(" "),
         );
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
 
         // One edge repeats and one is new: Replace is offered, Load stays the primary.
         act(() => {
@@ -96,13 +104,18 @@ describe("Add a file whose edges the graph already holds", () => {
         await screen.findByTestId("repeats", {});
         assert.equal(screen.getByRole("button", { name: "Replace friends.csv" }).dataset.variant, "default");
         assert.equal(screen.getByRole("button", { name: "Load" }).dataset.variant, "filled");
-        await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
 
         act(() => {
             openDataPage(store, { intent: "add", files: [new File([FRIENDS_V2], "friends-v2.csv")] });
         });
         const line = await screen.findByTestId("repeats", {});
-        assert.equal(line.textContent, repeatsWords(41, "friends"));
+        // A stat row, never a sentence: the sentence is Load's description only.
+        assert.equal(
+            within(line).getByRole("group", { name: "Already in friends" }).textContent,
+            "Already in friends41",
+        );
+        assertNoLoadSentences();
         assert.include(loadDescription(), repeatsWords(41, "friends"), "Load's description carries the warning");
         // Every edge repeats: Replace is the primary, and a ready file's focus goes to it.
         const replace = screen.getByRole("button", { name: "Replace friends.csv" });
@@ -111,7 +124,7 @@ describe("Add a file whose edges the graph already holds", () => {
         await waitFor(() => {
             assert.strictEqual(document.activeElement, replace);
         });
-        await userEvent.click(screen.getByRole("button", { name: "Replace friends.csv" }));
+        await userEvent.click(page.getByRole("button", { name: "Replace friends.csv", exact: true }));
 
         // Replace replaces at once, with no second page asking again (a load can be undone).
         await waitFor(() => {
@@ -136,12 +149,12 @@ describe("Add a file whose edges the graph already holds", () => {
         });
         await screen.findByTestId("repeats", {});
         // The element reads weight as the edges' weight; the reader makes it a plain attribute.
-        await userEvent.click(screen.getByRole("combobox", { name: "Role of weight" }));
-        await userEvent.click(await screen.findByRole("option", { name: "Attribute" }));
+        await userEvent.click(page.getByRole("combobox", { name: "Role of weight", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Attribute", exact: true }));
         await waitFor(() => {
             assert.equal(screen.getByRole<HTMLInputElement>("combobox", { name: "Role of weight" }).value, "Attribute");
         });
-        await userEvent.click(screen.getByRole("button", { name: "Replace friends.csv" }));
+        await userEvent.click(page.getByRole("button", { name: "Replace friends.csv", exact: true }));
 
         await waitFor(() => {
             assert.match(store.get().notice?.message ?? "", /^Replaced friends\.csv with friends-v2\.csv/);

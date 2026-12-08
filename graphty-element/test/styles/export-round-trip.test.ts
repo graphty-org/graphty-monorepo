@@ -23,11 +23,9 @@ import { type ExportResult, exportSession } from "../../src/data/export";
 import { GraphtyError } from "../../src/errors";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
+import { floorLayerIds } from "../../src/session/styles/defaultLook";
 import type { ExplainTarget } from "../../src/session/styles/explain";
-import { fileStylesOn } from "../helpers/file-styles-on";
 import { loadedLayers } from "../helpers/loaded-layers";
-
-fileStylesOn();
 
 const CORPUS = join(__dirname, "..", "..", "..", "graph-io", "test", "corpus", "styles");
 
@@ -69,6 +67,8 @@ const PROPERTIES: Readonly<Record<string, readonly string[]>> = {
     "node.size": ["width", "height"],
     "node.opacity": ["opacity", "fillOpacity"],
     "node.shape": ["shape"],
+    "node.visible": ["visible"],
+    "edge.visible": ["visible"],
     "node.label": ["label"],
     "node.tooltip": ["tooltip"],
     "node.xlabel": ["xlabel"],
@@ -90,6 +90,7 @@ const PROPERTIES: Readonly<Record<string, readonly string[]>> = {
     "edge.sourcePort": ["sourcePort"],
     "edge.targetPort": ["targetPort"],
     "edge.label": ["label"],
+    "edge.tooltip": ["tooltip"],
     "edge.arrowHeadText": ["targetLabel"],
     "edge.arrowTailText": ["sourceLabel"],
     "edge.xlabel": ["xlabel"],
@@ -105,6 +106,7 @@ const LABEL_PROPERTIES = [
     "labelWrapWidth",
     "labelWrapTrailingSpace",
     "labelWrapSkipEndSpace",
+    "labelWrapUnkerned",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -241,7 +243,7 @@ const STACK: readonly LayerSpec[] = [
 ];
 
 /**
- * A chain of eight nodes with the stack above, a degree run, and node `n7` and edge `n2 -> n3` hidden.
+ * A chain of eight nodes with the stack above, a degree run, and node `n7` and the edges of kind `a` drawn hidden.
  * @returns The session.
  */
 async function handMade(): Promise<GraphSession> {
@@ -261,12 +263,18 @@ async function handMade(): Promise<GraphSession> {
         await session.styles.add(spec);
     }
 
-    await session.visibility.set({
-        kind: "all",
-        of: [
-            { kind: "not", of: { kind: "expression", where: "data.w == `8`" } },
-            { kind: "not", of: { kind: "edges", where: "data.source == 'n2'" } },
-        ],
+    // Hidden by style: a file's `visible: false` is a look, drawn hidden and kept in the graph (issue #9949).
+    await session.styles.add({
+        name: "hidden node",
+        target: "node",
+        selector: { match: "expression", where: "data.w == `8`" },
+        set: { "node.visible": false },
+    });
+    await session.styles.add({
+        name: "hidden edge",
+        target: "edge",
+        selector: { match: "expression", where: "data.kind == 'a'" },
+        set: { "edge.visible": false },
     });
     await session.styles.settled();
     return session;
@@ -469,27 +477,24 @@ function anyNamespace(value: unknown): unknown {
  * @returns The specs, bottom first.
  */
 function specs(session: GraphSession): unknown[] {
-    return session.styles
-        .list()
-        .filter((layer) => layer.source.by !== "element")
-        .map((layer) => {
-            let { selector } = layer;
-            if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
-                selector = { match: "everything" };
-            } else if (selector.match === "expression") {
-                const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
-                selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
-            }
+    return session.styles.list().map((layer) => {
+        let { selector } = layer;
+        if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
+            selector = { match: "everything" };
+        } else if (selector.match === "expression") {
+            const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
+            selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
+        }
 
-            return anyNamespace({
-                name: layer.name,
-                target: layer.target,
-                kind: layer.kind,
-                selector,
-                set: layer.set ?? {},
-                encode: layer.encode ?? {},
-            });
+        return anyNamespace({
+            name: layer.name,
+            target: layer.target,
+            kind: layer.kind,
+            selector,
+            set: layer.set ?? {},
+            encode: layer.encode ?? {},
         });
+    });
 }
 
 /** A note of an export or a load, as the coverage check reads it. */
@@ -513,7 +518,7 @@ function names(note: AnyNote, kind: "node" | "edge", channel: string): boolean {
     const property = String(note.params.property);
     // a label's style is one channel merged and several in a layer's contribution
     const properties =
-        /\.label(?:Style|Color|Size|LetterSize|Font|Weight|Italic|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|Location)$/.test(
+        /\.label(?:Style|Color|Size|LetterSize|Font|Weight|Italic|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|WrapUnkerned|Location)$/.test(
             channel,
         )
             ? LABEL_PROPERTIES
@@ -685,13 +690,8 @@ async function roundTrip(source: GraphSession, writer: (typeof WRITERS)[number],
 
     if (!writer.rules) {
         // A format with no style slots and no block: every channel a layer draws is named as not
-        // written. The element's own base layers are not: loading the file draws them again.
-        const base = new Set(
-            source.styles
-                .list()
-                .filter((layer) => layer.source.by === "element" && layer.source.reason === "default")
-                .map((layer) => layer.id),
-        );
+        // written. The floor (the base look) is not: loading the file draws it again.
+        const base = floorLayerIds(source.styles.list());
         const drawnBy = (target: ExplainTarget): string[] =>
             source.styles
                 .explain(target)

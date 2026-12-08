@@ -13,7 +13,7 @@ import { type ResolvedExportOptions, resolveExportOptions } from "../../common/o
 import { type ExplicitWeights, explicitWeights } from "../../common/weights.js";
 import { encodeChunks, joinText } from "../../common/writer.js";
 import { STYLE_ISSUE } from "../../styles/codes.js";
-import { nonEmpty } from "../../styles/columns.js";
+import { hideEdgesAtHiddenEnds, nonEmpty } from "../../styles/columns.js";
 import {
     type CytoscapeDialect,
     type CytoscapeEmitted,
@@ -37,6 +37,7 @@ import {
     resolveCytoscape,
 } from "../../styles/cytoscape/resolve.js";
 import { cytoscapeRules } from "../../styles/cytoscape/translate.js";
+import { cytoscapeProgramReading } from "../../styles/cytoscape/web.js";
 import { STYLE_BLOCK_NAME } from "../../styles/io/block.js";
 import type { ExporterStyleInput, ExporterStyleOptions } from "../../styles/io/writer.js";
 import { lossOf, StyleNotes } from "../../styles/notes.js";
@@ -111,6 +112,8 @@ export interface Cx2StyleSource {
     readonly visualEditorProperties: unknown;
     /** The edge attribute the import read as the weight (its `weightFrom`), or null. */
     readonly weightFrom?: string | null;
+    /** The program the style is read as drawn by (the importer's `program` option); unset, Cytoscape desktop. */
+    readonly program?: "cytoscape" | "cytoscape-web";
 }
 
 /**
@@ -150,6 +153,7 @@ function bypassesOf(table: Table, n: number, namespace: string): { maps: Cytosca
  * @param read.dialect - the Cytoscape dialect the file is written in
  * @param read.weightFrom - the edge attribute the import read as the weight, or null
  * @param read.weights - the weights a mapping over that attribute reads when no column holds them, or null
+ * @param read.web - whether Cytoscape Web draws the file, which reads a mapping's column only as named
  */
 function fitMappingsToColumns(
     style: CytoscapeStyle,
@@ -160,10 +164,14 @@ function fitMappingsToColumns(
         readonly dialect: CytoscapeDialect;
         readonly weightFrom: string | null;
         readonly weights: ExplicitWeights | null;
+        readonly web?: boolean;
     },
 ): void {
     const { notes } = read;
-    sharedColumnFallback(style[target], (column) => table.has(column));
+    // Cytoscape Web reads a mapping's column as named, with no fallback to the plain column (web.ts)
+    if (read.web !== true) {
+        sharedColumnFallback(style[target], (column) => table.has(column));
+    }
     if (target === "edge") {
         weightColumnFallback(style.edge, read.weightFrom, table);
     }
@@ -270,6 +278,7 @@ function fileOrder(
  * @param read.weightFrom - the weight attribute, or null
  * @param read.hashOrder - whether desktop creates the elements in hash order
  * @param read.fileOrder - whether desktop creates the elements in the order the file lists them (CX2)
+ * @param read.program - the program the style is read as drawn by: Cytoscape desktop unless `"cytoscape-web"`
  * @returns the styles
  */
 export function readDeclaredStyles(
@@ -279,10 +288,18 @@ export function readDeclaredStyles(
     namespace: string,
     notes: StyleNotes,
     dialect: CytoscapeDialect = "desktop",
-    read: { readonly weightFrom?: string | null; readonly hashOrder?: boolean; readonly fileOrder?: boolean } = {},
+    read: {
+        readonly weightFrom?: string | null;
+        readonly hashOrder?: boolean;
+        readonly fileOrder?: boolean;
+        readonly program?: "cytoscape" | "cytoscape-web";
+    } = {},
 ): ImporterStyles {
     const weightFrom = read.weightFrom ?? null;
-    const created = read.hashOrder === true ? (hashCreationOrder(snapshot) ?? undefined) : fileOrder(snapshot, read);
+    const program = cytoscapeProgramReading(read.program);
+    program.style(style);
+    // Cytoscape Web fans and loops edges as Cytoscape.js does, whatever order the elements were made in
+    const created = program.sharedFallback ? creationOrder(snapshot, read) : undefined;
     const out: Record<StyleTarget, ReaderOutput> = { node: { values: {} }, edge: { values: {} } };
     const readFrom: Record<StyleTarget, string[]> = { node: [], edge: [] };
     for (const target of ["node", "edge"] as const) {
@@ -290,23 +307,24 @@ export function readDeclaredStyles(
         const table = target === "node" ? snapshot.nodes : snapshot.edges;
         const n = target === "node" ? snapshot.nodeCount : snapshot.edgeCount;
         const weights = target === "edge" ? keptWeights(snapshot, weightFrom) : null;
-        fitMappingsToColumns(style, target, table, { notes, dialect, weightFrom, weights });
+        fitMappingsToColumns(style, target, table, {
+            notes,
+            dialect,
+            weightFrom,
+            weights,
+            web: !program.sharedFallback,
+        });
         const { maps, names } = bypassesOf(table, n, namespace);
         readFrom[target] = names;
         const elements: CytoscapeElements = {
             count: n,
-            value: (column, i) => {
-                if (weights !== null && column === weightFrom) {
-                    return weights.isExplicit(i) ? weights.value(i) : null;
-                }
-                return table.has(column) ? plainCell(table.value(column, i)) : null;
-            },
-            bypasses: maps,
-            ...(target === "edge"
-                ? { ends: { ...edgeEnds(snapshot, out.node.values), ...(created === undefined ? {} : { created }) } }
-                : {}),
+            value: cellReader(table, weights, weightFrom),
+            bypasses: program.bypasses(target, maps),
+            ...(target === "edge" ? { ends: endsOf(snapshot, out.node.values, created, program.tool) } : {}),
         };
         const values = resolveCytoscape(target, style, elements, { notes, budget: context.budget });
+        program.values(target, values, elements.ends);
+        hideAsDesktop(snapshot, target, out.node.values.visible, values);
         // a file graphty wrote: a value its style writes as the nearest Cytoscape value is the block's
         exactFromBlock(snapshot, target, values, dialect, created);
         const { rules, columns } = cytoscapeRules(target, style, elements, { notes, budget: context.budget });
@@ -316,7 +334,7 @@ export function readDeclaredStyles(
     return {
         canonical: true,
         dialect: "cytoscape",
-        tool: "cytoscape",
+        tool: program.tool,
         units: "px",
         node: out.node,
         edge: out.edge,
@@ -324,6 +342,83 @@ export function readDeclaredStyles(
         notes: notes.list(),
         readFrom,
     };
+}
+
+/**
+ * The order desktop creates the elements in: hash order for a CX version 1 file without subnetworks, else file order
+ * where the reader says so.
+ * @param snapshot - the graph
+ * @param read - what the import read
+ * @param read.hashOrder - whether desktop creates the elements in hash order
+ * @param read.fileOrder - whether desktop creates the elements in file order
+ * @returns each node's and edge's rank, or undefined
+ */
+function creationOrder(
+    snapshot: GraphSnapshot,
+    read: { readonly hashOrder?: boolean; readonly fileOrder?: boolean },
+): NonNullable<CytoscapeElements["ends"]>["created"] | undefined {
+    return read.hashOrder === true ? (hashCreationOrder(snapshot) ?? undefined) : fileOrder(snapshot, read);
+}
+
+/**
+ * Reads an element's value of a column, the weights a mapping over the weight attribute reads where no column holds
+ * them.
+ * @param table - the node or edge table
+ * @param weights - the kept weights, or null
+ * @param weightFrom - the attribute read as the weight, or null
+ * @returns the reader
+ */
+function cellReader(
+    table: Table,
+    weights: ExplicitWeights | null,
+    weightFrom: string | null,
+): CytoscapeElements["value"] {
+    return (column, i) => {
+        if (weights !== null && column === weightFrom) {
+            return weights.isExplicit(i) ? weights.value(i) : null;
+        }
+        return table.has(column) ? plainCell(table.value(column, i)) : null;
+    };
+}
+
+/**
+ * The edges' ends as the resolver reads them: for Cytoscape Web without the node sizes and boxes and the creation
+ * order, which only desktop's own fans and loops are placed by (Cytoscape Web fans its edges as Cytoscape.js does).
+ * @param snapshot - the graph
+ * @param nodes - the nodes' values per property
+ * @param created - the order desktop creates the elements in, or undefined
+ * @param tool - the program that draws the file
+ * @returns the ends
+ */
+function endsOf(
+    snapshot: GraphSnapshot,
+    nodes: Partial<Record<string, StyleColumn>>,
+    created: NonNullable<CytoscapeElements["ends"]>["created"] | undefined,
+    tool: "cytoscape" | "cytoscape-web",
+): NonNullable<CytoscapeElements["ends"]> {
+    const ends = edgeEnds(snapshot, nodes);
+    if (tool === "cytoscape-web") {
+        return { source: ends.source, target: ends.target, nodeShape: ends.nodeShape, nodeAt: ends.nodeAt };
+    }
+    return created === undefined ? ends : { ...ends, created };
+}
+
+/**
+ * Cytoscape desktop draws no edge of a node it hides; a file graphty wrote holds graphty's drawing.
+ * @param snapshot - the graph
+ * @param target - nodes or edges (only edges change)
+ * @param shown - the nodes' `visible` values
+ * @param values - the target's values per property, changed in place
+ */
+function hideAsDesktop(
+    snapshot: GraphSnapshot,
+    target: StyleTarget,
+    shown: StyleColumn | undefined,
+    values: Partial<Record<string, StyleColumn>>,
+): void {
+    if (target === "edge" && !snapshot.graph.has(STYLE_BLOCK_NAME)) {
+        hideEdgesAtHiddenEnds(snapshot, shown, values);
+    }
 }
 
 /**

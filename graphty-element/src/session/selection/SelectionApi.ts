@@ -36,6 +36,7 @@ import { type GraphSnapshot, INVALID_INDEX, maskTest, type U8, type U32 } from "
 
 import type { EdgeId, NodeId, Path, Query, ScopeId, ScopeInput, Selector } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
+import { edgeAttributeOf } from "../edgeAttribute";
 import { deepFreeze } from "../project/draft";
 import { arrayColumn, computeColumnStatistics } from "../results/statistics";
 import type { ResultsApi } from "../results/types";
@@ -139,7 +140,20 @@ export interface SelectionDelta {
     readonly skipped?: number;
     /** Who asked. */
     readonly cause: SelectionCause;
+    /**
+     * How the canvas input that caused this change was made: `"click"` (a click or tap on a node,
+     * an edge or empty canvas), `"box"` (a region drawn on the canvas) or `"keys"` (a graph key,
+     * such as Escape through `attachKeymap`). Absent for an API call, including one made with
+     * `cause: "user"`.
+     *
+     * OPEN UNION: values may be added in a minor release; handle one you do not know.
+     * @since 3.40.0
+     */
+    readonly via?: "click" | "box" | "keys";
 }
+
+/** How a reader's canvas input changed the selection: {@link SelectionDelta.via}. */
+export type SelectionVia = NonNullable<SelectionDelta["via"]>;
 
 /**
  * A path a rule reads that nothing in this session answers, and the readable values it may have
@@ -199,7 +213,12 @@ export interface SelectionAttributeStatistics {
      * first. Absent for a numeric attribute, and for one with more distinct values than a legend
      * could hold.
      */
-    readonly distribution?: readonly { readonly value: string; readonly count: number }[];
+    readonly distribution?: readonly {
+        /** One value of the attribute, as text. */
+        readonly value: string;
+        /** How many selected nodes hold it. */
+        readonly count: number;
+    }[];
     /** The same average across every node in the graph, so the selection can be compared to it. */
     readonly graphMean?: number;
     /** Whether the selection sits above, below or exactly on the graph's average. */
@@ -242,7 +261,12 @@ export interface SelectionStatistics {
      * The lowest and highest degree among the selected nodes: how many edges touch each, the
      * value a rule reads as `graphty.degree`. Absent while no node is selected.
      */
-    readonly degree?: { readonly min: number; readonly max: number };
+    readonly degree?: {
+        /** The lowest degree of a selected node. */
+        readonly min: number;
+        /** The highest degree of a selected node. */
+        readonly max: number;
+    };
 }
 
 /**
@@ -357,7 +381,12 @@ export interface SelectionApi {
      * @throws The same `GraphtyError` as `apply` for a target it refuses, such as `E_BAD_SELECTOR`
      *   for a rule it cannot read.
      */
-    count(target: SelectionTarget): Promise<{ readonly nodes: number; readonly edges: number }>;
+    count(target: SelectionTarget): Promise<{
+        /** How many nodes the target names. */
+        readonly nodes: number;
+        /** How many edges the target names. */
+        readonly edges: number;
+    }>;
     /**
      * Which nodes and edges `apply(target)` would select, without changing the selection: the ids
      * behind {@link SelectionApi.count}, read the same way, so a consumer can list or narrow to a
@@ -372,7 +401,12 @@ export interface SelectionApi {
      * @throws The same `GraphtyError` as `apply` for a target it refuses.
      * @since 3.36.0
      */
-    members(target: SelectionTarget): Promise<{ readonly nodes: readonly NodeId[]; readonly edges: readonly EdgeId[] }>;
+    members(target: SelectionTarget): Promise<{
+        /** The ids of the nodes the target names. */
+        readonly nodes: readonly NodeId[];
+        /** The ids of the edges the target names. */
+        readonly edges: readonly EdgeId[];
+    }>;
     /**
      * Which paths a rule reads that nothing in this session answers, before it is applied: a rule
      * over a misspelt column matches nothing, which reads like a correct answer of zero. Each
@@ -414,7 +448,12 @@ export interface SelectionApi {
      * @returns The node ids and edge ids, or null.
      * @since 3.40.0
      */
-    previous(): { readonly nodes: readonly NodeId[]; readonly edges: readonly EdgeId[] } | null;
+    previous(): {
+        /** The ids of the nodes the last emptying took away that are still in the graph. */
+        readonly nodes: readonly NodeId[];
+        /** The ids of the edges the last emptying took away that are still in the graph. */
+        readonly edges: readonly EdgeId[];
+    } | null;
     /**
      * Select {@link SelectionApi.previous} again, in place of whatever is selected now: the "bring
      * it back" after a clear. Like every selection change it adds no undo step. With nothing to
@@ -464,14 +503,19 @@ export interface SelectionApi {
     previewHover(on: boolean): void;
     /**
      * The elements a {@link SelectionApi.peek} is showing now, or null.
-     * @experimental assistant
      */
-    readonly peeked: { readonly nodes: number; readonly edges: number } | null;
+    readonly peeked: {
+        /** How many nodes the peek shows. */
+        readonly nodes: number;
+        /** How many edges the peek shows. */
+        readonly edges: number;
+    } | null;
     /**
-     * Point at some elements for a moment: a neutral halo on them, drawn by a style layer the element
-     * holds above every other, while the rest of the picture stays as it is. It adds no undo step,
-     * changes neither the selection nor the camera, and is never saved. `null` clears it; so does a
-     * change to the graph, and the session's end.
+     * Point at some elements for a moment: they are in the state `"peeked"` until it clears, and an
+     * ordinary layer selecting `{ match: "state", state: "peeked" }` draws them (the default rows'
+     * Peeked row, a slate halo and band, with the `startingRows` setting on). It adds no undo
+     * step, changes neither the selection nor the camera, and is never saved. `null` clears it; so
+     * does a change to the graph, and the session's end.
      *
      * ```ts
      * await session.selection.peek({ where: "data.group == `3`" });
@@ -479,11 +523,14 @@ export interface SelectionApi {
      * ```
      * @param target - What to point at, read as `apply` reads it; null for nothing.
      * @returns How many nodes and edges it names.
-     * @throws A `GraphtyError` coded `E_FEATURE_OFF` while the `assistant` experiment is off, or the
-     *   same error as `apply` for a target it refuses.
-     * @experimental assistant
+     * @throws The same error as `apply` for a target it refuses.
      */
-    peek(target: SelectionTarget | null): Promise<{ readonly nodes: number; readonly edges: number }>;
+    peek(target: SelectionTarget | null): Promise<{
+        /** How many nodes the peek shows; 0 after a clear. */
+        readonly nodes: number;
+        /** How many edges the peek shows; 0 after a clear. */
+        readonly edges: number;
+    }>;
     /**
      * Keep this selection under a name, as a kept set created from the selection, so it can be
      * named as `{ set: id }` later.
@@ -540,6 +587,14 @@ export interface SelectionOwner extends SelectionApi {
      * @param cause - Who asked.
      */
     applyAtNextRead(target: SelectionTarget, op: SelectionOp, cause: SelectionCause): void;
+    /**
+     * Run `fn` as the handling of one canvas input: every change it makes with `cause: "user"`,
+     * synchronously, carries `via` on its delta.
+     * @param via - How the input was made.
+     * @param fn - The input's handling.
+     * @returns What `fn` returned.
+     */
+    byInput<T>(via: SelectionVia, fn: () => T): T;
     /**
      * Whether taking edges out of the selection would change nothing: no edge is selected (or,
      * given the edges, none of them is), no change is waiting, and the cap has truncated nothing.
@@ -686,8 +741,6 @@ export interface SelectionSources {
         dirty: { readonly node: readonly number[]; readonly edge: readonly number[] },
         peeked: { readonly nodes: readonly NodeId[]; readonly edges: readonly EdgeId[] } | null,
     ) => void;
-    /** Whether peeking is on: the `assistant` experiment. Absent, it is off. */
-    readonly canPeek?: () => boolean;
     /**
      * Called when the hover preview turns on or off, with the nodes whose hovered state it moved.
      * @param nodes - The selected nodes.
@@ -925,6 +978,9 @@ class Selection implements SelectionOwner {
 
     /** What the last emptying took away, by id; see {@link SelectionApi.previous}. */
     #previous: { readonly nodes: readonly NodeId[]; readonly edges: readonly EdgeId[] } | null = null;
+
+    /** The canvas input being handled, while {@link Selection.byInput} runs. */
+    #via: SelectionVia | undefined = undefined;
 
     /** A change {@link Selection.applyAtNextRead} is holding for the next read. */
     #pending: { readonly target: SelectionTarget; readonly op: SelectionOp; readonly cause: SelectionCause } | null =
@@ -1239,6 +1295,16 @@ class Selection implements SelectionOwner {
         this.#pending = { target, op, cause };
     }
 
+    byInput<T>(via: SelectionVia, fn: () => T): T {
+        const outer = this.#via;
+        this.#via = via;
+        try {
+            return fn();
+        } finally {
+            this.#via = outer;
+        }
+    }
+
     edgeRemovalChangesNothing(ids?: readonly EdgeId[]): boolean {
         if (this.#pending !== null || this.#truncated) {
             return false;
@@ -1305,17 +1371,6 @@ class Selection implements SelectionOwner {
     }
 
     peek(target: SelectionTarget | null): Promise<{ readonly nodes: number; readonly edges: number }> {
-        if (this.#sources.canPeek?.() !== true) {
-            return Promise.reject(
-                new GraphtyError({
-                    code: "E_FEATURE_OFF",
-                    message: `Peeking needs the "assistant" experiment.`,
-                    source: "run",
-                    details: { feature: "assistant", key: "selection.peek" },
-                }),
-            );
-        }
-
         try {
             this.#sync();
             const members = target === null ? null : resolveTarget(target, this.#context());
@@ -1568,9 +1623,11 @@ class Selection implements SelectionOwner {
                 ? {}
                 : {
                       edgeValue: (edge: number, path: Path): unknown =>
-                          records.edgeAttributes(edge)?.[
-                              path.startsWith(ATTRIBUTE_PREFIX) ? path.slice(ATTRIBUTE_PREFIX.length) : path
-                          ],
+                          edgeAttributeOf(
+                              records,
+                              edge,
+                              path.startsWith(ATTRIBUTE_PREFIX) ? path.slice(ATTRIBUTE_PREFIX.length) : path,
+                          ),
                   }),
         };
     }
@@ -1688,6 +1745,7 @@ class Selection implements SelectionOwner {
             unresolvedPaths: Object.freeze([...unresolvedPaths]),
             ...(skipped === undefined ? {} : { skipped }),
             cause,
+            ...(cause === "user" && this.#via !== undefined ? { via: this.#via } : {}),
         });
 
         if (added.length > 0 || removed.length > 0) {
@@ -1892,4 +1950,17 @@ function assertOp(op: SelectionOp): void {
  */
 export function createSelectionApi(sources: SelectionSources): SelectionOwner {
     return new Selection(sources);
+}
+
+/**
+ * Run `fn` as the handling of one canvas input on a session's selection, so its reader changes
+ * carry `via`: {@link SelectionOwner.byInput} when the selection is a session's own, else `fn`
+ * as it is.
+ * @param selection - The selection, as a public session hands it out.
+ * @param via - How the input was made.
+ * @param fn - The input's handling.
+ * @returns What `fn` returned.
+ */
+export function selectByInput<T>(selection: SelectionApi, via: SelectionVia, fn: () => T): T {
+    return selection instanceof Selection ? selection.byInput(via, fn) : fn();
 }

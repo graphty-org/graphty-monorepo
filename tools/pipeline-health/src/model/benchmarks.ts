@@ -153,5 +153,20 @@ export function trend(all: BenchPoint[]): BenchTrend {
  * @returns the live benchmark items
  */
 export async function readBenches(store: Store, now: number): Promise<BenchItem[]> {
-    return ((await store.query(BENCH_PK)) as BenchItem[]).filter((b) => isLive(b, now));
+    return ((await store.query(BENCH_PK, { eventual: true })) as BenchItem[]).filter((b) => isLive(b, now));
+}
+
+/** The input latency suite's benchmarks (tools/interaction-latency.mjs): `interaction-latency: <tier> | <input>`. */
+export const LATENCY_PREFIX = "interaction-latency: ";
+
+/**
+ * The newest recorded input latency run's slowest input: each benchmark of the suite is one input's slowest cell
+ * (95th percentile) in a run, and the newest run is the one whose result is newest of all of them.
+ * @param benches - every benchmark's item
+ * @returns the slowest input's time in ms, or undefined when no run is recorded
+ */
+export function slowestInput(benches: BenchItem[]): number | undefined {
+    const last = benches.filter((b) => b.benchmark.startsWith(LATENCY_PREFIX)).flatMap((b) => b.points.slice(-1));
+    const newest = last.reduce<BenchPoint | undefined>((n, p) => (!n || p.at > n.at ? p : n), undefined);
+    return newest && Math.max(...last.filter((p) => p.run === newest.run).map((p) => p.v));
 }

@@ -4,6 +4,7 @@ import "@graphty/graphty-element";
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
+import { fixWallClock } from "../../test/fixedWallClock";
 import { Workspace } from "../Workspace";
 
 type GraphtyElement = HTMLElementTagNameMap["graphty-element"];
@@ -72,6 +73,9 @@ const meta: Meta<typeof Workspace> = {
     title: "Workspace/Toolbar",
     component: Workspace,
     parameters: { layout: "fullscreen" },
+    // A run Analyze starts opens in the inspector, whose header shows its start to the second,
+    // so runs start on a fixed clock. Its cleanup puts the real clock back when the story ends.
+    beforeEach: fixWallClock,
 };
 
 export default meta;
@@ -174,7 +178,7 @@ export const CameraMenu2D: Story = {
     },
 };
 
-/** The Camera menu in 3D: the starting cameras, Fit, Fit selection, Auto-rotate and Focus selected, each with its key. */
+/** The Camera menu in 3D: the starting cameras, Fit, Fit selection and Auto-rotate, each with its key. */
 export const CameraMenu3D: Story = {
     args: { initialState: OPEN },
     play: async ({ canvasElement }) => {
@@ -221,7 +225,7 @@ export const CameraMenuOwnCameras: Story = {
     },
 };
 
-/** The Camera menu in 2D with cameras saved in 3D: the 3D-only cameras say "3D only", the reader's "Saved in 3D" */
+/** The Camera menu in 2D with cameras saved in 3D: the 3D-only cameras, the reader's saved in 3D and Auto-rotate are not listed */
 export const CameraMenu2DDisabledRows: Story = {
     args: { initialState: OPEN },
     play: async ({ canvasElement }) => {
@@ -249,7 +253,7 @@ export const TourPlayingCameraIsStop: Story = {
     },
 };
 
-/** The Mode menu in 2D: the square face, 2D checked, 3D with key 5, VR and AR a row each, Not available. */
+/** The Mode pop-over: one line of grouped buttons, 2D, 3D, VR and AR, the current mode checked, VR and AR disabled. */
 export const ModeMenu: Story = {
     args: { initialState: OPEN },
     play: async ({ canvasElement }) => {

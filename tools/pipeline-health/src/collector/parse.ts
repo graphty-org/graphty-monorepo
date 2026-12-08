@@ -26,6 +26,7 @@ import {
     type WorkflowState,
 } from "../model/snapshots.js";
 import { failureGroups } from "./snapshots.js";
+import type { CloudflareRate } from "./usage.js";
 
 // ---------------------------------------------------------------------------------------------------------------
 // The REST shapes the collector reads (only the fields it uses).
@@ -133,7 +134,7 @@ export function family(name: string): string | undefined {
 }
 
 /**
- * Which runner limit a job counts against (section 4.3): every GitHub-hosted job the 60, macOS also its 5.
+ * Which runner limit a job counts against (section 4.3): every GitHub-hosted job the shared pool (config/slas.json runnerLimits.linux_windows), macOS also its own.
  * @param labels - the job's runner labels
  * @returns the pool the job counts against
  */
@@ -448,7 +449,7 @@ export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number
             use.running[p]++;
             if (p === "macos") {
                 use.running.linux_windows++;
-            } // a macOS job counts against the 60 too
+            } // a macOS job counts against the shared pool too
         } else if (j.status === "queued" || j.status === "waiting" || j.status === "pending") {
             countWaiting(use, j, p, nowMs, newestRunning);
         }
@@ -1369,6 +1370,10 @@ export interface Rates {
         paidConclusions: string[];
     };
     fixedMonthly: Record<string, { usd: number } | null>;
+    /** Cloudflare's usage past the Workers Paid plan (collector/usage.ts cloudflareOverage), by usage metric. */
+    cloudflareUsage?: Record<string, CloudflareRate>;
+    /** Each AWS usage metric's daily allowance (collector/usage.ts allowances). */
+    awsUsage?: Record<string, { perDay: number }>;
 }
 
 const dayOf = (msTime: number): number => Math.floor(msTime / DAY) * DAY;

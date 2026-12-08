@@ -19,3 +19,35 @@
     overflow: auto;
     box-shadow: var(--mantine-shadow-md);
 }
+
+/* The workspace's corner for both cards (Workspace.tsx): the usage data card (or the line confirming
+   an answer just given) and the survey stack upward from the window's foot, so neither is ever drawn
+   over the other or hidden while the other is up. The corner lets clicks through between them. */
+.ws-usage-corner {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    max-width: min(420px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    pointer-events: none;
+}
+
+/* While the Data page is open its footer (Cancel, Load) and the status bar below it hold the
+   window's foot: the corner (or the card on its own) rises above both, so it never covers or takes
+   a click meant for Load (#11258). */
+:root:has(.dp-footer) :is(.ws-usage-corner, .ws-usage-notice) {
+    bottom: 96px;
+    max-height: calc(100vh - 112px);
+}
+
+.ws-usage-corner > .ws-usage-notice {
+    position: static;
+    min-height: 0;
+    flex-shrink: 1;
+    pointer-events: auto;
+}

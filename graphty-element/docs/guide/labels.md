@@ -99,7 +99,9 @@ an edge is there. Turn on `layoutBehavior.labels.avoidNodesAndEdges` and the ele
 that would cover one: it tries the label's own place first, then above, below, right, left and the
 four corners of its node, and draws it at the first place that covers no other label, node or edge.
 When every place covers something, it takes the one that covers least (another label is worst, then
-a node, then an edge).
+a node, then an edge). A label its style puts on its node -- `location: "center"` or one of the
+`"inside-*"` places -- stays on its node, and a label whose place a style layer states (`node.labelLocation`, as a
+file's styles state a label below its node) stays at that place.
 
 ```typescript
 element.layoutBehavior = { labels: { declutter: true, avoidNodesAndEdges: true } }; // both off by default
@@ -115,6 +117,34 @@ element.layoutBehavior = { labels: { declutter: true, avoidNodesAndEdges: true }
 - It costs more than `declutter` alone, because every node and edge is placed on screen as well:
   about 5 ms a pass at 1,000 nodes and 60 to 80 ms at 10,000, on a workstation. A pass runs only on
   a frame where something above changed.
+
+### A label behind a node or an edge
+
+A label is a flat panel in the 3D scene, and by default it is drawn by depth like the nodes and
+edges around it. Where a node, an edge or an arrowhead nearer the camera stands in front of part of
+a label, that part is hidden behind it and the rest shows, so the label looks cut. This is the
+default on purpose: it is how the scene itself sorts what is in front, and it keeps a label behind
+the graph from covering nodes nearer the reader.
+
+In 2D nothing is in front of anything else, so there every label is drawn over the graph by
+default: a node, a thick edge or an arrowhead under a label never cuts it.
+
+Set `onTop` in the label's style (`node.labelOnTop`, `edge.labelOnTop`) and the label is drawn
+after the rest of the graph with depth cleared, whole and over every node, edge and arrowhead,
+wherever it hangs:
+
+```typescript
+await element.session.styles.add({
+    name: "names over the graph",
+    target: "node",
+    selector: { match: "everything" },
+    set: { "node.labelOnTop": true },
+});
+```
+
+- A node set `node.onTop` is drawn in the same pass, so it and an `onTop` label sort by depth
+  between themselves.
+- A tooltip is always drawn on top.
 
 ## A label on every node of a large graph
 
@@ -240,7 +270,28 @@ await element.session.styles.add({
 Louvain numbers its groups by id, not from 1, so `rank` and `count` are what give "Community 2 of
 5". Every word is yours; the element adds none. A value is drawn as written: a name holding
 `<bold>` shows the tag, and only the template's own markup is read. Templates work on `node.label`,
-`edge.label` (where `count` and `rank` are taken across the edges) and `node.tooltip`.
+`edge.label` and `edge.tooltip` (where `count` and `rank` are taken across the edges) and `node.tooltip`.
+
+A `format` on the template writes every number a `{path}` reads the way `Intl.NumberFormat`
+would. Name on one line, PageRank below it with two decimals and thousands grouped:
+
+```typescript
+await element.session.styles.add({
+    name: "Name and rank",
+    target: "node",
+    selector: { match: "everything" },
+    encode: {
+        "node.label": {
+            template: ["{data.name}", "{results.pagerank.value}"],
+            format: { maximumFractionDigits: 2, useGrouping: true, locale: "en-US" },
+        },
+    },
+});
+```
+
+The lines are one label: they are drawn stacked, never overlapping, and decluttered together. Text,
+`count` and `rank` are written as before; `locale` chooses the decimal and grouping marks, the
+runtime's own when absent. The same `format` works on a `by` binding to a text channel.
 
 ## One node's label
 

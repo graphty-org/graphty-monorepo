@@ -34,7 +34,7 @@ async function startCondition(scope?: HTMLElement): Promise<void> {
     const where = scope ?? document.querySelector<HTMLElement>(".sel-ws") ?? document.body;
     const row = within(where).queryByRole("treeitem", { name: /^(And|Add)\.\.\.$/ });
     if (row !== null) {
-        await userEvent.click(row);
+        await userEvent.click(page.elementLocator(where).getByRole("treeitem", { name: /^(And|Add)\.\.\.$/ }));
         return;
     }
     if (document.querySelector(".sel-ws") === null) {
@@ -65,9 +65,10 @@ const BEFORE_2005: RuleTree = { kind: "range", attribute: "data.installed", max:
  * set as the time.
  * @param place - where it opens.
  * @param timed - whether `installed` is set as the time.
+ * @param parseZone - the zone the time field reads dates in.
  * @returns the session.
  */
-async function openWithDates(place: "data" | "graph", timed = true): Promise<GraphSession> {
+async function openWithDates(place: "data" | "graph", timed = true, parseZone?: string): Promise<GraphSession> {
     const store = createWorkspaceStore({ project: { name: "Gauges", id: 1 }, place });
     render(<Workspace store={store} registrations={REGISTRATIONS} />);
     const session = await waitFor(() => {
@@ -85,8 +86,12 @@ async function openWithDates(place: "data" | "graph", timed = true): Promise<Gra
     );
     await session.data.setType({ kind: "node", name: "installed" }, "date");
     if (timed) {
-        await session.time.setField({ nodes: { start: "installed" } });
+        await session.time.setField({
+            nodes: { start: "installed", ...(parseZone === undefined ? {} : { parseZone }) },
+        });
     }
+    // The panels hear these edits after the frame that draws them: let them catch up before a click.
+    await session.afterFrame();
     return session;
 }
 
@@ -99,7 +104,9 @@ async function typeBefore2005(card: HTMLElement): Promise<void> {
         within(card).getByRole("combobox", { name: "installed: how to match" }).getAttribute("value"),
         "Before",
     );
-    const box = within(card).getByRole("combobox", { name: "installed before, a date or a year" });
+    const box = page
+        .elementLocator(card)
+        .getByRole("combobox", { name: "installed before, a date or a year", exact: true });
     await userEvent.click(box);
     assert.isNull(screen.queryByRole("listbox"), "focus alone lists no dates over the card");
     await userEvent.keyboard("2005");
@@ -121,21 +128,23 @@ describe("the date condition card", () => {
 
     it("with no time field: a typed date writes the filter", async () => {
         const session = await openWithDates("data", false);
-        await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
-        await userEvent.click(await screen.findByRole("button", { name: "Value" }));
-        await userEvent.click(await screen.findByRole("option", { name: /^installed(,|$)/ }));
+        await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Value", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: /^installed(,|$)/ }));
         // The new card's step is edited in the selection workspace (selection spec 3.0), written on Done.
         const card = await waitFor(() => {
             const found = document.querySelector<HTMLElement>(".sel-ws");
             assert.isNotNull(found);
             return found;
         });
-        const box = await within(card ?? document.body).findByRole("combobox", {
-            name: "installed before, a date or a year",
-        });
+        const box = page
+            .elementLocator(card ?? document.body)
+            .getByRole("combobox", { name: "installed before, a date or a year", exact: true });
         await userEvent.click(box);
         await userEvent.keyboard("Jan 1, 2005{Enter}");
-        await userEvent.click(within(card ?? document.body).getByRole("button", { name: "Done" }));
+        await userEvent.click(
+            page.elementLocator(card ?? document.body).getByRole("button", { name: "Done", exact: true }),
+        );
         await waitFor(() => {
             assert.deepEqual(
                 session.visibility.conditions.map((each) => stepOf(each.rule)),
@@ -146,11 +155,11 @@ describe("the date condition card", () => {
 
     it("in Filters: installed is listed as a date, and Before 2005 keeps the three put in before", async () => {
         const session = await openWithDates("data");
-        await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
-        await userEvent.click(await screen.findByRole("button", { name: "Value" }));
+        await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Value", exact: true }));
         const option = await screen.findByRole("option", { name: /^installed(,|$)/ });
         assert.isNotNull(option.querySelector("svg.lucide-calendar"), "listed with the calendar glyph");
-        await userEvent.click(option);
+        await userEvent.click(page.getByRole("option", { name: /^installed(,|$)/ }));
         // The new card's step is edited in the selection workspace (selection spec 3.0).
         const card = await waitFor(() => {
             const found = document.querySelector<HTMLElement>(".sel-ws");
@@ -159,7 +168,9 @@ describe("the date condition card", () => {
         });
         await typeBefore2005(card);
         await userEvent.keyboard("{Enter}");
-        await userEvent.click(within(card ?? document.body).getByRole("button", { name: "Done" }));
+        await userEvent.click(
+            page.elementLocator(card ?? document.body).getByRole("button", { name: "Done", exact: true }),
+        );
         // A card says what stays: All nodes, then Keep the range.
         await waitFor(() => {
             assert.deepEqual(
@@ -182,11 +193,11 @@ describe("the date condition card", () => {
         });
         await session.styles.settled();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Old, / }));
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Old, / }));
         await startCondition();
         const option = await screen.findByRole("option", { name: /^installed(,|$)/ });
         assert.isNotNull(option.querySelector("svg.lucide-calendar"), "listed with the calendar glyph");
-        await userEvent.click(option);
+        await userEvent.click(page.getByRole("option", { name: /^installed(,|$)/ }));
         const card = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-step-pane]");
             assert.isNotNull(found);
@@ -207,7 +218,7 @@ describe("the date condition card", () => {
         async (_where, features) => {
             await siteFeatures(features);
             await openWithDates("data");
-            await userEvent.click(await screen.findByRole("button", { name: "Add filter" }));
+            await userEvent.click(page.getByRole("button", { name: "Add filter", exact: true }));
             // The selection workspace opens on an empty card: its Value field lists the attributes.
             const list = await waitFor(() => {
                 const found =
@@ -219,7 +230,7 @@ describe("the date condition card", () => {
             if (list?.getAttribute("role") !== "option") {
                 await userEvent.click(list ?? document.body);
             }
-            await userEvent.click(await screen.findByRole("option", { name: /^installed(,|$)/ }));
+            await userEvent.click(page.getByRole("option", { name: /^installed(,|$)/ }));
             const card = await waitFor(() => {
                 const found = document.querySelector<HTMLElement>("[data-card-body]");
                 assert.isNotNull(found);
@@ -234,13 +245,75 @@ describe("the date condition card", () => {
             assert.notInclude(said, "left out", "no sentence");
             assert.include(said, "Not measured: 2");
             await userEvent.click(
-                within(card ?? document.body).getByRole("combobox", { name: "installed before, a date or a year" }),
+                page
+                    .elementLocator(card ?? document.body)
+                    .getByRole("combobox", { name: "installed before, a date or a year", exact: true }),
             );
             await userEvent.keyboard("abc{Enter}");
             const alert = await within(card ?? document.body).findByRole("alert");
             assert.strictEqual(alert.textContent, "Not a date");
         },
     );
+
+    it("writes the boxes back in the time field's zone, across a daylight-saving change", async () => {
+        const session = await openWithDates("graph", true, "America/New_York");
+        const layer = await session.styles.add({
+            name: "Zoned",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.color": "#d55e00" },
+        });
+        await session.styles.settled();
+        const tree = await screen.findByRole("tree", { name: "Style layers" });
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Zoned, / }));
+        await startCondition();
+        await userEvent.click(page.getByRole("option", { name: /^installed(,|$)/ }));
+        const card = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>("[data-step-pane]");
+            assert.isNotNull(found);
+            return found;
+        });
+        const boxValue = (name: string): string =>
+            within(card).getByRole<HTMLInputElement>("combobox", { name: `installed ${name}, a date or a year` }).value;
+        const rule = (): { min?: number; max?: number } | undefined => {
+            const selector = session.styles.get(layer.id)?.selector;
+            return selector?.match === "rule" && selector.where.kind === "union"
+                ? (selector.where.branches[0]?.steps[0]?.rule as { min?: number; max?: number })
+                : undefined;
+        };
+        // Before 2005 in New York ends at its midnight there, 05:00 UTC, and reads back as "2005".
+        await typeBefore2005(card);
+        await userEvent.keyboard("{Enter}");
+        await waitFor(() => {
+            assert.strictEqual(rule()?.max, Date.UTC(2005, 0, 1, 5) - 1);
+        });
+        assert.strictEqual(boxValue("before"), "2005");
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "installed: how to match", exact: true }),
+        );
+        await userEvent.click(page.getByRole("option", { name: "Between", exact: true }));
+        await waitFor(() => {
+            assert.strictEqual(boxValue("to"), "2005");
+        });
+        // The day the clocks went forward in 2005 is 23 hours long; "to" it still reads as that day.
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "installed to, a date or a year", exact: true }),
+        );
+        await userEvent.keyboard("{Control>}a{/Control}2005-04-03{Enter}");
+        await waitFor(() => {
+            assert.strictEqual(rule()?.max, Date.UTC(2005, 3, 4, 4) - 1);
+        });
+        assert.strictEqual(boxValue("to"), "Apr 3, 2005");
+        // A typed minute reads back as that minute in the zone.
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "installed to, a date or a year", exact: true }),
+        );
+        await userEvent.keyboard("{Control>}a{/Control}2005-04-03 08:59{Enter}");
+        await waitFor(() => {
+            assert.strictEqual(rule()?.max, Date.UTC(2005, 3, 3, 13) - 1);
+        });
+        assert.strictEqual(boxValue("to"), "2005-04-03 08:59");
+    });
 
     it("keeps the mode picked, and the date typed, across Before, After and Between", async () => {
         const session = await openWithDates("graph");
@@ -252,9 +325,9 @@ describe("the date condition card", () => {
         });
         await session.styles.settled();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(await within(tree).findByRole("treeitem", { name: /^Span, / }));
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Span, / }));
         await startCondition();
-        await userEvent.click(await screen.findByRole("option", { name: /^installed(,|$)/ }));
+        await userEvent.click(page.getByRole("option", { name: /^installed(,|$)/ }));
         const card = await waitFor(() => {
             const found = document.querySelector<HTMLElement>("[data-step-pane]");
             assert.isNotNull(found);
@@ -263,7 +336,7 @@ describe("the date condition card", () => {
         const mode = (): HTMLInputElement => within(card).getByRole("combobox", { name: "installed: how to match" });
         const pick = async (label: string): Promise<void> => {
             await userEvent.click(mode());
-            await userEvent.click(await screen.findByRole("option", { name: label }));
+            await userEvent.click(page.getByRole("option", { name: label, exact: true }));
         };
         const step = (): { rule?: RuleTree; mode?: string } | undefined => {
             const selector = session.styles.get(layer.id)?.selector;
@@ -299,7 +372,9 @@ describe("the date condition card", () => {
         assert.strictEqual(step()?.mode, "between");
         await session.styles.settled();
         assert.strictEqual(session.styles.counts(layer.id).matched, 4, "through the end of 2005");
-        await userEvent.click(within(card).getByRole("combobox", { name: "installed from, a date or a year" }));
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "installed from, a date or a year", exact: true }),
+        );
         await userEvent.keyboard("2000{Enter}");
         await waitFor(() => {
             const rule = step()?.rule as { min?: number; max?: number };
@@ -307,6 +382,15 @@ describe("the date condition card", () => {
         });
         await session.styles.settled();
         assert.strictEqual(session.styles.counts(layer.id).matched, 3, "2003, 2004 and 2005");
+        // A typed time is the minute it names: "to 08:59" takes in 08:59 itself.
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "installed to, a date or a year", exact: true }),
+        );
+        await userEvent.keyboard("{Control>}a{/Control}2005-01-01 08:59{Enter}");
+        await waitFor(() => {
+            const rule = step()?.rule as { min?: number; max?: number };
+            assert.deepEqual([rule.min, rule.max], [Date.UTC(2000, 0, 1), Date.UTC(2005, 0, 1, 9) - 1]);
+        });
         // Back to After: Between's "from" is After's date.
         await pick("After");
         await waitFor(() => {

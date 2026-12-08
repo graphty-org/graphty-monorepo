@@ -6,7 +6,7 @@
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { GraphSession, LegendBlock, ProgressChange, RunPainting } from "@graphty/graphty-element/session";
 import { assert, describe, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { act, render, screen, within } from "../../../test/test-utils";
 import { type Command, createRegistry, defineRegistration } from "../../commands/registry";
@@ -97,6 +97,7 @@ function standIn(facts: StandInFacts = {}): {
             }),
             edge: (id: string) => (id === "e1" ? { id, source: "a", target: "b" } : undefined),
             source: () => undefined,
+            lastImport: () => null,
             attributes: () => Object.entries(facts.columns ?? {}).map(([path, plainName]) => ({ path, plainName })),
             readableValues: () =>
                 Object.entries(facts.columns ?? {}).map(([path, plainName]) => ({
@@ -109,6 +110,9 @@ function standIn(facts: StandInFacts = {}): {
         },
         status: { directed: true },
         selection: { nodes: [], edges: [] },
+        // The navigation pad reads the view and whether a headset presents it.
+        layout: { dimension: "3d" },
+        capabilities: { xr: { active: null } },
     } as unknown as GraphSession;
     const emit = (event: string, payload: unknown): void => {
         listeners.get(event)?.forEach((listener) => {
@@ -221,6 +225,58 @@ describe("the canvas's state cards", () => {
         assert.isNull(screen.queryByRole("status"));
     });
 
+    it("keeps a change of layout's card when an analysis run ends, and clears it on its own end", () => {
+        const { session, progress } = standIn({ runs: { "run-1": "pagerank" } });
+        renderOver(session);
+        const long = { completed: 0, total: null, fraction: null } as const;
+        act(() => {
+            progress({ ...long, task: "layout", phase: "progress" });
+        });
+        assert.isNotNull(screen.getByRole("region", { name: "Arranging the graph" }));
+
+        // A run that started before the change of layout and ends during it.
+        act(() => {
+            progress({ ...long, task: "run", run: "run-1", phase: "end" });
+        });
+        assert.isNotNull(screen.getByRole("region", { name: "Arranging the graph" }), "a run's end left it");
+
+        act(() => {
+            progress({ ...long, task: "layout", phase: "end", outcome: "succeeded" });
+        });
+        assert.isNull(screen.queryByRole("region", { name: "Arranging the graph" }));
+    });
+
+    it("shows the card of the work still running when the last one started ends first", () => {
+        const { session, progress } = standIn({ runs: { "run-1": "pagerank" } });
+        renderOver(session);
+        const long = { completed: 0, total: null, fraction: null } as const;
+        act(() => {
+            progress({ ...long, task: "run", run: "run-1", phase: "progress", fraction: 0.25 });
+            progress({ ...long, task: "layout", phase: "progress" });
+        });
+        assert.isNotNull(screen.getByRole("region", { name: "Arranging the graph" }));
+
+        act(() => {
+            progress({ ...long, task: "layout", phase: "end", outcome: "succeeded" });
+        });
+        assert.isNull(screen.queryByRole("region", { name: "Arranging the graph" }));
+        assert.isNotNull(screen.getByRole("region", { name: /^Running / }), "the run's card is back");
+    });
+
+    it("shows a change of layout's card from its first frame, with no fade-in", () => {
+        const { session, progress } = standIn();
+        renderOver(session);
+        const long = { completed: 0, total: null, fraction: null } as const;
+        act(() => {
+            progress({ ...long, task: "layout", phase: "progress" });
+        });
+        const layoutCard = screen.getByRole("region", { name: "Arranging the graph" });
+        assert.strictEqual(getComputedStyle(layoutCard).opacity, "1");
+        act(() => {
+            progress({ ...long, task: "layout", phase: "end", outcome: "succeeded" });
+        });
+    });
+
     it("shows No nodes to draw over an empty graph, with the Sources doors File... and Samples...", () => {
         renderOver(standIn({ nodeCount: 0 }).session);
         assert.isNotNull(screen.getByRole("region", { name: "No nodes to draw" }));
@@ -235,7 +291,7 @@ describe("the canvas's state cards", () => {
         renderOver(standIn({ nodeCount: 0 }).session, {}, [command]);
         const button = screen.getByRole("button", { name: "Samples..." });
         assert.notEqual(button.getAttribute("aria-disabled"), "true");
-        await userEvent.click(button);
+        await userEvent.click(page.getByRole("button", { name: "Samples...", exact: true }));
         assert.equal(vi.mocked(command.run).mock.calls.length, 1);
     });
 
@@ -245,9 +301,9 @@ describe("the canvas's state cards", () => {
         const button = screen.getByRole("button", { name: "Samples..." });
         assert.equal(button.getAttribute("aria-disabled"), "true");
         // force: a reader can still press a disabled control, and it must do nothing
-        await userEvent.click(button, { force: true });
+        await userEvent.click(page.getByRole("button", { name: "Samples...", exact: true }), { force: true });
         assert.equal(vi.mocked(command.run).mock.calls.length, 0);
-        await userEvent.hover(button);
+        await userEvent.hover(page.getByRole("button", { name: "Samples...", exact: true }));
         assert.isNotNull(await screen.findByText("Close the dialog first"));
     });
 });
@@ -506,7 +562,7 @@ describe("the notice a held-back run gives", () => {
 
     it("names the layer and hands an encoding back to the element", () => {
         const { session, encode } = standIn({ painting: suppressed("encoding"), layers: { mine: "My gray" } });
-        const notice = runNotice(session, "run-1");
+        const notice = runNotice(session, "run-1", "PageRank");
         assert.equal(notice?.message, "Hidden by your layer My gray");
         notice?.action?.run();
         assert.equal(encode.mock.calls.length, 1);
@@ -514,27 +570,27 @@ describe("the notice a held-back run gives", () => {
 
     it("hands a highlight back as a highlight", () => {
         const { session, encode, highlight } = standIn({ painting: suppressed("highlight"), layers: { mine: "Mine" } });
-        runNotice(session, "run-1")?.action?.run();
+        runNotice(session, "run-1", "PageRank")?.action?.run();
         assert.equal(highlight.mock.calls.length, 1);
         assert.equal(encode.mock.calls.length, 0);
     });
 
     it("hands an algorithm's mark back as a mark, never as a highlight", () => {
         const { session, highlight, mark } = standIn({ painting: suppressed("mark"), layers: { mine: "Mine" } });
-        runNotice(session, "run-1")?.action?.run();
+        runNotice(session, "run-1", "PageRank")?.action?.run();
         assert.equal(mark.mock.calls.length, 1);
         assert.equal(highlight.mock.calls.length, 0);
     });
 
     it("still says what happened when the layer is gone", () => {
         const { session } = standIn({ painting: suppressed("encoding") });
-        assert.equal(runNotice(session, "run-1")?.message, "Hidden by your layer above it");
+        assert.equal(runNotice(session, "run-1", "PageRank")?.message, "Hidden by your layer above it");
     });
 
     it("gives no notice for a run that painted or is not decided", () => {
         const added = { state: "decided", suggestions: [{ outcome: "added" }] } as unknown as RunPainting;
-        assert.isNull(runNotice(standIn({ painting: added }).session, "run-1"));
+        assert.isNull(runNotice(standIn({ painting: added }).session, "run-1", "PageRank"));
         const pending = { state: "pending", suggestions: [] } as RunPainting;
-        assert.isNull(runNotice(standIn({ painting: pending }).session, "run-1"));
+        assert.isNull(runNotice(standIn({ painting: pending }).session, "run-1", "PageRank"));
     });
 });

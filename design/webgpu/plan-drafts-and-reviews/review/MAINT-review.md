@@ -396,7 +396,7 @@ options?: ForceAtlas2Options)`), 2459 (element config `behavior.layout.maxInFlig
 
 ### MAINT-18 (minor) -- an undeclared departure from the design's injection spelling, and one result shape that breaks the "one result-writing loop"
 
-- Lines 207 ("Everything else in sections 10, 14.3-14.6, 15 and 16 is honoured as written"), 2401-2409
+- Lines 207 ("Everything else in sections 10, 14.3-14.6, 15 and 16 is honored as written"), 2401-2409
   (adapters call `accelerated(this.graph.accelerator).pageRank(s, opts)`), 2273 / 2296
   (`SsspResultLike { dist, predArc }`), 2508-2509 (adapter does "`isInPath` via `pathTo()`
   reconstruction on the CPU from `predArc`"), versus design 14.5 lines 4239-4240 ("graphty-element

@@ -26,7 +26,7 @@ import type {
 import { GraphtyError } from "../../errors";
 import { channelDescriptor } from "./channels";
 import type { CompiledLayer, PathDirectory } from "./Layer";
-import type { SelectorTarget } from "./predicate";
+import { ruleValuePath, type SelectorTarget } from "./predicate";
 import { selectorRule } from "./selector";
 
 /** What a row paints: nodes, edges, or both. */
@@ -246,17 +246,31 @@ export function partPatch(
 /** The template id a default row's layers carry: data saved with the row, read by nothing that re-adds it. */
 type StartingRowId =
     | "graphty:starting-everything"
+    | typeof FILTERED_OUT_ROW_ID
     | "graphty:starting-selected"
     | "graphty:starting-hovered"
     | typeof PINNED_ROW_ID
     | typeof TIMELINE_HIDDEN_ROW_ID;
 
+/** The template id the Filtered Out row carries. */
+const FILTERED_OUT_ROW_ID = "graphty:filtered-out";
+
 /** The template id the Pinned row carries. */
 const PINNED_ROW_ID = "graphty:starting-pinned";
 
-/** One default row: its template id, where it is pinned, and what it is written with. */
+/**
+ * The template id the Draft row carried while new projects under the source-steps experiment got
+ * one. A project saved then still names it; nothing reads it differently from any other layer's
+ * source, and the join preview is drawn by `styles.showDraft` now.
+ */
+export const LEGACY_DRAFT_ROW_ID = "graphty:source-draft";
+
+/**
+ * One default row: its template id (none for a row added since the ids stopped being written),
+ * where it is pinned, and what it is written with.
+ */
 export interface StartingRow {
-    readonly templateId: StartingRowId;
+    readonly templateId?: StartingRowId;
     readonly pin: "top" | "bottom";
     readonly spec: RowSpec;
 }
@@ -285,22 +299,41 @@ export const STARTING_GHOST_LOOK = {
 } as const;
 
 /**
+ * What the Peeked row starts drawing on what `session.selection.peek` shows: a slate halo and band,
+ * in no hue the data draws with, dark enough to read on the element's light canvas.
+ */
+const STARTING_PEEK_LOOK = {
+    "node.haloColor": "#334155",
+    "node.haloScale": 1.6,
+    "node.haloOpacity": 1,
+    "edge.bandColor": "#334155",
+    "edge.bandWidth": 2.5,
+    "edge.bandOpacity": 1,
+} as const;
+
+/**
  * The default rows a project starts with, as plain data written once: each is an ordinary row
- * selecting on a calculated value (`everything`, or the state `selected`, `hovered`, `pinned`,
- * `outsideWindow`), and nothing keeps it in step with a setting afterwards.
+ * selecting on a calculated value (`everything`, or the state `filteredOut`, `selected`,
+ * `hovered`, `peeked`, `pinned`, `outsideWindow`), and nothing keeps it in step with a setting
+ * afterwards.
  * @param look - What the rows are written with.
  * @param look.selection - The selection settings' node halo and edge band, which Selected draws.
  * @param look.selection.color - The halo's color.
  * @param look.selection.scale - The halo's size, as a multiple of the node's drawn radius.
  * @param look.selection.edgeColor - The band's color.
  * @param look.selection.edgeScale - The band's width, as a multiple of twice the line's width.
- * @param look.everything - The values Everything holds (the base look while `editableBase` is on).
+ * @param look.everything - The values Everything holds (the base look).
  * @param look.pinned - The halo Pinned draws; no Pinned row when absent.
  * @param look.pinned.color - The halo's color.
  * @param look.pinned.scale - The halo's size.
  * @param look.pinned.opacity - How solid the halo is.
- * @returns The rows, in the order they are added: Everything (pinned to the bottom), then Pinned,
- *   Selected and Hovered, each pinned to the top above the one before. Given `timelineHidden`
+ * @param look.hovered - The halo Hovered draws; Hovered writes nothing when absent.
+ * @param look.hovered.color - The halo's color.
+ * @param look.hovered.scale - The halo's size.
+ * @param look.hovered.opacity - How solid the halo is.
+ * @returns The rows, in the order they are added: Everything (pinned to the bottom), then Filtered
+ *   Out (hides what the filters leave out; give it a faint look to ghost it instead), Pinned,
+ *   Selected, Hovered and Peeked, each pinned to the top above the one before. Given `timelineHidden`
  *   instead, the timeline's one row, Timeline Hidden, pinned to the top: `"hidden"` sets
  *   `visible: false`; `"ghost"` draws what lies outside the time window gray and faint.
  */
@@ -315,6 +348,7 @@ export function startingRows(
               };
               readonly everything?: StaticStyle;
               readonly pinned?: { readonly color: string; readonly scale: number; readonly opacity: number };
+              readonly hovered?: { readonly color: string; readonly scale: number; readonly opacity: number };
           }
         | { readonly timelineHidden: TimelineHiddenLook },
 ): readonly StartingRow[] {
@@ -341,7 +375,7 @@ export function startingRows(
         ];
     }
 
-    const { selection, pinned } = look;
+    const { selection, pinned, hovered } = look;
 
     return [
         {
@@ -353,6 +387,17 @@ export function startingRows(
                 selector: { match: "everything" },
                 ...(look.everything === undefined ? {} : { set: look.everything }),
                 source: source("graphty:starting-everything"),
+            },
+        },
+        {
+            templateId: FILTERED_OUT_ROW_ID,
+            pin: "top",
+            spec: {
+                name: "Filtered Out",
+                target: "both",
+                selector: { match: "state", state: "filteredOut" },
+                set: { "node.visible": false, "edge.visible": false },
+                source: source(FILTERED_OUT_ROW_ID),
             },
         },
         ...(pinned === undefined
@@ -399,7 +444,25 @@ export function startingRows(
                 name: "Hovered",
                 target: "node",
                 selector: { match: "state", state: "hovered" },
+                ...(hovered === undefined
+                    ? {}
+                    : {
+                          set: {
+                              "node.haloColor": hovered.color,
+                              "node.haloScale": hovered.scale,
+                              "node.haloOpacity": hovered.opacity,
+                          },
+                      }),
                 source: source("graphty:starting-hovered"),
+            },
+        },
+        {
+            pin: "top",
+            spec: {
+                name: "Peeked",
+                target: "both",
+                selector: { match: "state", state: "peeked" },
+                set: STARTING_PEEK_LOOK,
             },
         },
     ];
@@ -416,25 +479,6 @@ function source(templateId: StartingRowId): RowSpec["source"] {
 
 /** Rule leaves that always read nodes: their degree, component, neighborhood or isolation. */
 const NODE_LEAVES: ReadonlySet<string> = new Set(["degree", "component", "neighborhood", "isolated"]);
-
-/**
- * The value a leaf reads, when it reads one: the id is no kind's value.
- * @param leaf - The leaf.
- * @returns The path, or undefined.
- */
-function leafPath(leaf: RuleTree): Path | undefined {
-    switch (leaf.kind) {
-        case "range":
-        case "categories":
-            return leaf.attribute;
-        case "text":
-            return leaf.reads === "id" ? undefined : leaf.reads;
-        case "threshold":
-            return leaf.path;
-        default:
-            return undefined;
-    }
-}
 
 /**
  * A rule with every leaf passed through a change.
@@ -483,7 +527,7 @@ export function retargetSelector(
 
     if (to === "edge") {
         mapLeaves(rule.where, (leaf) => {
-            changed ||= NODE_LEAVES.has(leaf.kind) || onlyOn(leafPath(leaf), "node");
+            changed ||= NODE_LEAVES.has(leaf.kind) || onlyOn(ruleValuePath(leaf), "node");
             return leaf;
         });
         return changed ? { ...rule, edges: "incident" } : selector;
@@ -493,7 +537,7 @@ export function retargetSelector(
     const where = mapLeaves(rule.where, (leaf) => {
         const ends =
             (leaf.kind === "range" || leaf.kind === "categories" || leaf.kind === "text") &&
-            onlyOn(leafPath(leaf), "edge");
+            onlyOn(ruleValuePath(leaf), "edge");
         changed ||= ends;
         return ends ? { ...leaf, nodes: "ends" } : leaf;
     });

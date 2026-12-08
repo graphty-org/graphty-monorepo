@@ -2,11 +2,13 @@
 // rollups are recomputed from what they stored (rollup.ts), so nothing here counts anything.
 
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import {
     copyKey,
     type CursorItem,
     cursorKey,
+    DAILY_READ_LIMIT,
     DAILY_ROW_LIMIT,
     DAY,
     dirtyKey,
@@ -14,14 +16,18 @@ import {
     homeKey,
     indexKeys,
     KEEP_DAYS,
+    MIN,
+    type QuotaItem,
     quotaKey,
     type RawItem,
     type SourceItem,
     sourceKey,
     TIME_FIELDS,
     ttlAt,
+    utcDay,
 } from "./items.js";
-import type { BatchOp, Condition, Item, Key, Store } from "./store.js";
+import { FOLDED } from "./metrics.js";
+import type { BatchOp, Condition, Item, Key, ReadOptions, Store } from "./store.js";
 
 /**
  * A test's rows, written in one transaction on the condition that its home row is still what `old` was (its write id
@@ -80,8 +86,8 @@ const timesOf = (r: RawItem): [string, number][] =>
 
 /**
  * Stores raw items idempotently: the same id and attempt replaces what was there. Each item is written to its home
- * and copied into the 5-minute bucket of each of its times; every bucket touched (and any a changed time left) is
- * marked dirty. Returns the number of items written.
+ * and copied into the 5-minute bucket of each of its times; every bucket a rollup folds that the write changed (and any
+ * a changed time left) is marked dirty. Returns the number of items written.
  * @param store - the table
  * @param items - raw records to store
  * @param nowMs - current time
@@ -98,6 +104,7 @@ export async function putRaw(
     opts: { merge?: boolean; markSince?: number } = {},
 ): Promise<number> {
     const ops: BatchOp[] = [];
+    const homes: BatchOp[] = [];
     const dirty = new Set<number>();
     items.forEach(check);
     // The old copies are read 25 at a time: one by one, a 500-row post outlived the 10 s Lambda.
@@ -114,7 +121,9 @@ export async function putRaw(
         if (r.kind === "test") {
             tests.set(`${home.pk}\u0000${home.sk}`, () => putTest(store, merged, olds[i], nowMs, dirty));
         } else {
-            ops.push(...writesFor(merged, olds[i], nowMs, dirty));
+            const [home, ...rest] = writesFor(merged, olds[i], nowMs, dirty, true) as [BatchOp, ...BatchOp[]];
+            homes.push(home);
+            ops.push(...rest);
         }
     });
     // Before the batch, which holds the dirty marks: a recompute never runs on a bucket before its rows are in.
@@ -136,6 +145,10 @@ export async function putRaw(
         ops.push({ put: { ...dirtyKey(start), start, markedAt: nowMs } });
     }
     await store.batch(ops);
+    // The home rows last, once their copies and marks are in: an unchanged item marks nothing (writesFor), so a home
+    // row stored by a post that failed before its marks would leave its buckets stale for good. With this order a
+    // failed post leaves the old home row, and the next write of the item differs from it and marks again.
+    await store.batch(homes);
     if (failure) {
         throw failure;
     }
@@ -184,9 +197,17 @@ export function check(r: RawItem): void {
  * @param old - its stored copy, if any
  * @param nowMs - current time, the expiry base of a record with no times
  * @param dirty - collects the 5-minute buckets touched
- * @returns the puts and deletes
+ * @param skipSame - mark nothing when `old` already holds `r`; only for a caller that stores the home row after
+ *   the marks (putRaw's batch), so a stored home row always had its marks written
+ * @returns the home put first, then the other puts and deletes
  */
-function writesFor(r: RawItem, old: RawItem | undefined, nowMs: number, dirty: Set<number>): BatchOp[] {
+function writesFor(
+    r: RawItem,
+    old: RawItem | undefined,
+    nowMs: number,
+    dirty: Set<number>,
+    skipSame = false,
+): BatchOp[] {
     const keep = KEEP_DAYS[r.kind];
     const times = timesOf(r);
     const first = times.length ? Math.min(...times.map(([, t]) => t)) : nowMs;
@@ -202,6 +223,15 @@ function writesFor(r: RawItem, old: RawItem | undefined, nowMs: number, dirty: S
     for (const k of fresh) {
         ops.push({ put: { ...body, ...k } });
     }
+    // #11357: a re-ingest of an unchanged item (an old issue, run or job written again) used to mark its months-old
+    // buckets, and so did a write to a bucket no metric reads (an issue's createdAt); neither changes a rollup. A
+    // test's rows go in one transaction before its marks, so a test still marks every folded bucket it writes.
+    const same = skipSame && old !== undefined && sameRecord(r, old);
+    const mark = (f: string, t: number): void => {
+        if (!same && FOLDED.has(`${r.kind}#${f}`)) {
+            dirty.add(floorTo(t, "5m"));
+        }
+    };
     const now = new Map(times);
     for (const [f, t] of old ? timesOf(old) : []) {
         const moved = now.get(f);
@@ -209,13 +239,25 @@ function writesFor(r: RawItem, old: RawItem | undefined, nowMs: number, dirty: S
             continue;
         }
         ops.push({ delete: copyKey(r, f, t) });
-        dirty.add(floorTo(t, "5m"));
+        mark(f, t);
     }
     for (const [f, t] of times) {
         ops.push({ put: { ...body, ...copyKey(r, f, t), field: f } });
-        dirty.add(floorTo(t, "5m"));
+        mark(f, t);
     }
     return ops;
+}
+
+/**
+ * True when the stored home row holds exactly `r`: the same fields and values, ignoring its keys, expiry and write
+ * id, and the fields `r` leaves undefined (the store drops them).
+ * @param r - the record about to be written
+ * @param old - its stored home row
+ * @returns whether writing `r` changes nothing a rollup reads
+ */
+function sameRecord(r: RawItem, old: RawItem): boolean {
+    const { pk: _pk, sk: _sk, ttl: _ttl, wid: _wid, ...stored } = old as unknown as Item;
+    return isDeepStrictEqual(Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)), stored);
 }
 
 /**
@@ -240,23 +282,85 @@ export async function takeQuota(store: Store, rows: number, nowMs: number, limit
 }
 
 /**
- * Rows counted against today's write budget.
+ * Rows written and read request units spent today, against the write and read budgets.
  * @param store - the table
  * @param nowMs - current time, which picks the day
- * @returns the rows written today, 0 when none
+ * @returns the day's rows and reads, 0 when none
  */
-export async function quotaUsed(store: Store, nowMs: number): Promise<number> {
-    return ((await store.get(quotaKey(nowMs)))?.rows as number | undefined) ?? 0;
+export async function quotaUsed(store: Store, nowMs: number): Promise<{ rows: number; reads: number }> {
+    const q = (await store.get(quotaKey(nowMs))) as QuotaItem | undefined;
+    return { rows: q?.rows ?? 0, reads: q?.reads ?? 0 };
+}
+
+/** A warm Lambda's view of today's read budget (readMeter). */
+export interface ReadMeter {
+    /** True once today's budget is spent. The first call of a day reads the count (one get). Never throws. */
+    spent(store: Store, nowMs: number): Promise<boolean>;
+    /** Adds units; writes what is pending to today's count once a minute, or sooner past `flushUnits`. Never throws. */
+    charge(store: Store, units: number, nowMs: number): Promise<void>;
+}
+
+/**
+ * The daily read budget for a Lambda that serves public reads: units are counted in memory and written to the
+ * day's QUOTA item at most once a minute per warm instance, so the counter costs one write a minute, not one per
+ * request. Instances learn the day's total when they write, so the budget can be passed by what each instance
+ * serves in its minute (5 reserved instances per Lambda bound that).
+ * @param limit - the day's read request units
+ * @param flushUnits - pending units that write at once
+ * @returns the meter
+ */
+export function readMeter(limit = DAILY_READ_LIMIT, flushUnits = 5_000): ReadMeter {
+    let day: string | undefined;
+    let total = 0;
+    let pending = 0;
+    let flushedAt = 0;
+    return {
+        async spent(store, nowMs) {
+            if (day !== utcDay(nowMs)) {
+                // ponytail: units pending from yesterday are charged to today; at most a minute's worth.
+                try {
+                    total = (await quotaUsed(store, nowMs)).reads;
+                    day = utcDay(nowMs);
+                    flushedAt = nowMs;
+                } catch (error) {
+                    // A table that cannot be read fails the request itself; the budget does not add a refusal.
+                    console.error(JSON.stringify({ readBudget: "unread", error: String(error) }));
+                    return false;
+                }
+            }
+            return total + pending >= limit;
+        },
+        async charge(store, units, nowMs) {
+            pending += units;
+            if (pending <= 0 || (nowMs - flushedAt < MIN && pending < flushUnits)) {
+                return;
+            }
+            const add = pending;
+            pending = 0;
+            flushedAt = nowMs;
+            try {
+                const item = (await store.update(quotaKey(nowMs), {
+                    add: { reads: add },
+                    set: { ttl: ttlAt(nowMs + 8 * DAY) },
+                })) as QuotaItem | undefined;
+                total = item?.reads ?? total + add;
+            } catch (error) {
+                total += add;
+                console.error(JSON.stringify({ readBudget: "unwritten", units: add, error: String(error) }));
+            }
+        },
+    };
 }
 
 /**
  * Reads a named cursor.
  * @param store - the table
  * @param name - cursor name
+ * @param opts - `eventual` for a snapshot read long after its write (readSnapshot)
  * @returns the cursor's value, or undefined when unset
  */
-export async function getCursor(store: Store, name: string): Promise<string | undefined> {
-    return ((await store.get(cursorKey(name))) as CursorItem | undefined)?.value;
+export async function getCursor(store: Store, name: string, opts?: ReadOptions): Promise<string | undefined> {
+    return ((await store.get(cursorKey(name), opts)) as CursorItem | undefined)?.value;
 }
 
 /**

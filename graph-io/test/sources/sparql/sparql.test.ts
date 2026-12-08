@@ -5,9 +5,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { type Server } from "node:http";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
     expandFromSource,
@@ -16,11 +15,12 @@ import {
     probeSource,
     type Recording,
     replayFetch,
+    SOURCE_DEGREE_ATTR,
     type SourceCursor,
     validateSource,
 } from "../../../src/index.js";
 import { sparqlSource } from "../../../src/sources/sparql/index.js";
-import { localName, parseNTriples } from "../../../src/sources/sparql/ntriples.js";
+import { graphTriples, localName, parseNTriples } from "../../../src/sources/sparql/ntriples.js";
 import { pagedQuery, readQuery } from "../../../src/sources/sparql/query.js";
 import { runSourceConformance } from "../harness.js";
 import { rejection } from "../helpers.js";
@@ -38,7 +38,7 @@ const wikidata = JSON.parse(
 const ADVISORS = `PREFIX wdt: <http://www.wikidata.org/prop/direct/>
 CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }`;
 
-let fixture: { server: Server; endpoint: string; queries: string[] };
+let fixture: Awaited<ReturnType<typeof startFixture>>;
 
 beforeAll(async () => {
     fixture = await startFixture();
@@ -95,6 +95,24 @@ describe("N-Triples and queries", () => {
         expect(localName("http://www.wikidata.org/prop/direct/P184")).toBe("P184");
         expect(localName("urn:isbn:123")).toBe("123");
         expect(localName("http://a/")).toBe("http://a/");
+    });
+
+    it("gives each resource its first rdf:type class as a type column, beside the edge (#11395)", () => {
+        const rdfType = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+        const { triples } = parseNTriples(
+            [
+                `<http://e/Ada> ${rdfType} <http://e/Person> .`,
+                `<http://e/Ada> ${rdfType} <http://e/Mathematician> .`,
+                `<http://e/Notes> ${rdfType} <http://e/Work> .`,
+                `<http://e/Ada> <http://e/wrote> <http://e/Notes> .`,
+                `_:b0 ${rdfType} _:b1 .`,
+            ].join("\n"),
+        );
+        const { nodes, edges } = graphTriples(triples, "");
+        expect(nodes.get("http://e/Ada")).toEqual({ type: "Person" });
+        expect(nodes.get("http://e/Notes")).toEqual({ type: "Work" });
+        expect(nodes.get("_:b0")).toEqual({});
+        expect(edges.map((e) => e.type)).toEqual(["type", "type", "type", "wrote", "type"]);
     });
 
     it("orders a CONSTRUCT by its template variables and leaves a query with its own LIMIT alone", () => {
@@ -292,6 +310,126 @@ describe("the sparql source against a local endpoint", () => {
             { endpoint: fixture.endpoint },
         );
         expect(typed.snapshot.edgeCount).toBe(0);
+    });
+
+    it("narrows the query by relationship types, so the limit counts only those edges", async () => {
+        const ex = "http://example.org/";
+        const around = (p: string, n: number): string[] =>
+            Array.from({ length: n }, (_, i) => `<${ex}Ada> <${ex}${p}> <${ex}${p}${String(i)}> .`);
+        const ada = [
+            `<${ex}Ada> <${ex}name> "Ada" .`,
+            ...around("influenced", 12),
+            ...around("knows", 25),
+            ...around("wrote", 15),
+        ];
+        const endpoint = await startFixture(ada);
+        try {
+            for (const type of ["wrote", `${ex}wrote`]) {
+                const { snapshot } = await expandFromSource(
+                    sparqlSource,
+                    { params: {}, ids: [`${ex}Ada`], relationshipTypes: [type], limit: 20 },
+                    { endpoint: endpoint.endpoint },
+                );
+                expect(snapshot.edgeCount).toBe(15);
+                expect(snapshot.ids.has(`${ex}wrote14`)).toBe(true);
+                expect(attr({ snapshot } as ImportGraphResult, `${ex}Ada`, "name")).toBe("Ada");
+            }
+        } finally {
+            await new Promise((resolve) => {
+                endpoint.server.close(resolve);
+            });
+        }
+    });
+
+    it("reports each resource's degree, so Expand knows how many neighbors are still on the server (#11541)", async () => {
+        const ex = "http://example.org/";
+        const ada = [
+            `<${ex}Ada> <${ex}name> "Ada" .`,
+            ...Array.from({ length: 60 }, (_, i) => `<${ex}Ada> <${ex}knows> <${ex}p${String(i)}> .`),
+        ];
+        const query = `CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } LIMIT 25`;
+        const degreeOf = (result: ImportGraphResult, id: string): unknown => attr(result, id, SOURCE_DEGREE_ATTR);
+        const withDegrees = await startFixture(ada);
+        const refusing = await startFixture(ada, true);
+        try {
+            const loaded = await loadFromSource(sparqlSource, { query }, { endpoint: withDegrees.endpoint });
+            expect(loaded.snapshot.edgeCount).toBe(24);
+            expect(degreeOf(loaded, `${ex}Ada`)).toBe(60);
+            expect(degreeOf(loaded, `${ex}p0`)).toBe(1);
+            expect(withDegrees.degreeQueries).toHaveLength(1);
+            expect(withDegrees.degreeQueries[0]).toContain(`VALUES ?s { <${ex}Ada> <${ex}p0>`);
+
+            const around = await expandFromSource(
+                sparqlSource,
+                { params: {}, ids: [`${ex}Ada`], limit: 10, direction: "out" },
+                { endpoint: withDegrees.endpoint },
+            );
+            expect(degreeOf(around, `${ex}Ada`)).toBe(60);
+            expect(withDegrees.degreeQueries).toHaveLength(2);
+
+            // asked for no degrees, or refused by the endpoint: the load still completes, without them
+            const skipped = await loadFromSource(
+                sparqlSource,
+                { query, degree: false },
+                { endpoint: withDegrees.endpoint },
+            );
+            expect(skipped.snapshot.edgeCount).toBe(24);
+            expect(withDegrees.degreeQueries).toHaveLength(2);
+            const refused = await loadFromSource(
+                sparqlSource,
+                { mode: "all", pageSize: 20 },
+                { endpoint: refusing.endpoint },
+            );
+            expect(refused.snapshot.edgeCount).toBe(60);
+            expect(refused.snapshot.nodes.has(SOURCE_DEGREE_ATTR)).toBe(false);
+            expect(refused.report.errorCount).toBe(0);
+            expect(refusing.queries.length).toBeGreaterThan(2);
+            expect(refusing.degreeQueries).toHaveLength(1);
+        } finally {
+            for (const { server } of [withDegrees, refusing]) {
+                await new Promise((resolve) => {
+                    server.close(resolve);
+                });
+            }
+        }
+    });
+
+    it("loads a page's nodes and edges when its degree query never answers (#11812)", async () => {
+        const degreeAsks: string[] = [];
+        let asked: () => void = () => undefined;
+        const degreeAsked = new Promise<void>((resolve) => {
+            asked = resolve;
+        });
+        // the page is answered at once; the degree query never is, and only its signal ends it
+        const fetch: typeof globalThis.fetch = async (input, init) => {
+            const request = new Request(input, init);
+            const query = new URLSearchParams(await request.text()).get("query") ?? "";
+            if (!query.includes("urn:graphty:degree")) {
+                const { status, body } = answer(query);
+                return new Response(body, { status, headers: { "Content-Type": "application/n-triples" } });
+            }
+            degreeAsks.push(query);
+            asked();
+            return new Promise<Response>((_, reject) => {
+                request.signal.addEventListener("abort", () => {
+                    reject(request.signal.reason as Error);
+                });
+            });
+        };
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            const loading = loadFromSource(sparqlSource, { query: ADVISORS }, { endpoint: fixture.endpoint, fetch });
+            await degreeAsked;
+            await vi.runOnlyPendingTimersAsync();
+            const { snapshot, report } = await loading;
+            expect(snapshot.nodeCount).toBe(7);
+            expect(snapshot.edgeCount).toBeGreaterThan(0);
+            expect(snapshot.nodes.has(SOURCE_DEGREE_ATTR)).toBe(false);
+            expect(report.errorCount).toBe(0);
+            expect(degreeAsks).toHaveLength(1);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("validates by the first page's hash", async () => {

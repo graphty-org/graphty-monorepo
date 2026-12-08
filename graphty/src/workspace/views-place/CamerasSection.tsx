@@ -6,10 +6,10 @@
  * which is being renamed.
  */
 
-import { ActionRow, CardList, type CardListItem, ControlSection, DataRow } from "@graphty/compact-mantine";
+import { ActionRow, CardList, type CardListItem, ControlSection, DataRow, FieldRow } from "@graphty/compact-mantine";
 import type { CameraState, Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { GraphSession, SavedView } from "@graphty/graphty-element/session";
-import { ActionIcon, Button, Select, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Checkbox, Select, Text, Tooltip } from "@mantine/core";
 import React, { useEffect } from "react";
 
 import { GLYPHS } from "../glyphs";
@@ -18,7 +18,7 @@ import { ariaKey, formatKey } from "../keys/keys";
 import { RowMore, type SelectionMenuItem } from "../selection/SelectionMenu";
 import type { WorkspaceStore } from "../state/store";
 import { type CommandDoor, useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { goToSavedView } from "../toolbar/commands";
+import { goToSavedView, refusedInThisMode } from "../toolbar/commands";
 import { nothingDrawn } from "../toolbar/disabledReasons";
 import { cameraViewPhrase, modeListWords } from "../toolbar/viewWords";
 import { CAMERA_KEYS, cameraReason, copyName } from "./commands";
@@ -62,19 +62,27 @@ function degrees(radians: number): string {
 }
 
 /**
- * The read-only rows of an unfolded camera: Kind, Mode and its values as they resolve now.
- * @param session - the element's session.
- * @param element - the element.
- * @param name - the camera.
- * @param saved - the camera.
+ * The read-only rows of an unfolded camera: Kind, Mode and its values as they resolve now. A
+ * component, so a folded card, whose body is never drawn, never resolves its camera: resolving a
+ * following one measures every node (#10801).
+ * @param props - Component props
+ * @param props.session - the element's session.
+ * @param props.element - the element.
+ * @param props.name - the camera.
+ * @param props.saved - the camera.
  * @returns the rows.
  */
-function inspectRows(
-    session: GraphSession,
-    element: GraphtyElement | null,
-    name: string,
-    saved: SavedView,
-): React.JSX.Element[] {
+function InspectRows({
+    session,
+    element,
+    name,
+    saved,
+}: Readonly<{
+    session: GraphSession;
+    element: GraphtyElement | null;
+    name: string;
+    saved: SavedView;
+}>): React.JSX.Element {
     const followed =
         saved.follows === undefined ? undefined : session.catalog.cameras().find(({ id }) => id === saved.follows);
     const kind =
@@ -97,9 +105,13 @@ function inspectRows(
     } catch {
         state = saved.camera ?? null;
     }
-    return [...rows, ...valueRows(state)].map(([label, value]) => (
-        <DataRow key={label} name={label} value={value} stat />
-    ));
+    return (
+        <>
+            {[...rows, ...valueRows(state)].map(([label, value]) => (
+                <DataRow key={label} name={label} value={value} stat />
+            ))}
+        </>
+    );
 }
 
 /**
@@ -169,19 +181,27 @@ function keyChoices(session: GraphSession, name: string): { value: string; label
 export function CamerasSection({ session, element, store }: CamerasProps): React.JSX.Element {
     const workspace = useWorkspace();
     const save = useCommand("camera.save");
+    const follow = useCommand("view.follow-selection");
+    const followSelection = useWorkspaceState((state) => state.followSelection);
     const opened = useWorkspaceState((state) => state.viewsCamerasOpen);
     const lastView = useWorkspaceState((state) => state.lastView);
     const asked = useWorkspaceState((state) => state.viewsRename);
     const { names, setOpen, setRenaming, wrapper, deleteItems, listProps, cards } = useNamedList(
         session.views,
+        "views:cameras:open",
         store,
         // The camera last gone to keeps its mark under its new name.
         (from, to) => {
             store.set((state) => (state.lastView === from ? { lastView: to } : {}));
         },
     );
-    // Reordered by the grip alone: a drag is one move, Alt+Up and Alt+Down one move each.
-    const drag = useDragOrder(names, (name, to) => orRefusal(store, `move ${name}`, session.views.move(name, to)));
+    // A camera the drawing mode refuses (3D only in 2D) is not drawn in this mode; it is back in the other.
+    const shown = names.filter((name) => !refusedInThisMode(element, name));
+    // Reordered by the grip alone: a drag is one move, Alt+Up and Alt+Down one move each. A move
+    // among the cards shown lands next to the same neighbor in the whole list.
+    const drag = useDragOrder(shown, (name, to) =>
+        orRefusal(store, `move ${name}`, session.views.move(name, wholeIndex(names, shown, name, to))),
+    );
     // Save camera (V, or the section's +) asks for its new card unfolded with its name open.
     useEffect(() => {
         if (asked !== null && session.views.has(asked)) {
@@ -284,7 +304,7 @@ export function CamerasSection({ session, element, store }: CamerasProps): React
             menu: <RowMore name={name} items={items} />,
             children: (
                 <div className="vp-inspect">
-                    {inspectRows(session, element, name, saved)}
+                    <InspectRows session={session} element={element} name={name} saved={saved} />
                     <Select
                         className="vp-key-select"
                         size="xs"
@@ -332,7 +352,7 @@ export function CamerasSection({ session, element, store }: CamerasProps): React
                 }}
                 actions={save === null ? null : <SaveCameraButton save={save} />}
             >
-                {names.length === 0 ? (
+                {shown.length === 0 ? (
                     <ActionRow state="No cameras" />
                 ) : (
                     <div onPointerDownCapture={drag.onPointerDownCapture}>
@@ -344,9 +364,42 @@ export function CamerasSection({ session, element, store }: CamerasProps): React
                         />
                     </div>
                 )}
+                {/* Focus selected is camera management, so it lives here and not on the toolbar's
+                    Camera menu (owner, 2026-11-18). */}
+                {follow === null ? null : (
+                    <FieldRow>
+                        <Checkbox
+                            size="xs"
+                            label={follow.command.label}
+                            checked={followSelection}
+                            disabled={follow.disabledReason !== null}
+                            aria-description={follow.disabledReason ?? undefined}
+                            onChange={follow.run}
+                        />
+                    </FieldRow>
+                )}
             </ControlSection>
         </div>
     );
+}
+
+/**
+ * Where a card moved among the cards shown goes in the whole list: just before the shown card it
+ * now precedes, or just after the last shown one.
+ * @param names - every camera, in order.
+ * @param shown - the cameras shown, in order.
+ * @param name - the camera moved.
+ * @param to - its new index among the shown cards.
+ * @returns its new index in the whole list.
+ */
+function wholeIndex(names: readonly string[], shown: readonly string[], name: string, to: number): number {
+    const rest = names.filter((each) => each !== name);
+    const shownRest = shown.filter((each) => each !== name);
+    if (to < shownRest.length) {
+        return rest.indexOf(shownRest[to]);
+    }
+    const last = shownRest.at(-1);
+    return last === undefined ? 0 : rest.indexOf(last) + 1;
 }
 
 /**

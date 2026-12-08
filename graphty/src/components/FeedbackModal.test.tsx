@@ -1,10 +1,18 @@
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
 
 import type { captureUserFeedback } from "../lib/sentry";
+import { measureSurface } from "../test/input-rules";
 import { render, screen, waitFor } from "../test/test-utils";
 import { FeedbackModal } from "./FeedbackModal";
+
+declare module "vitest/browser" {
+    interface BrowserCommands {
+        /** Answers the next file picker with this file (graphty/vitest.config.ts). */
+        chooseNextFile: (name: string, mimeType: string, text: string) => Promise<void>;
+    }
+}
 
 /** Where the modal sends the feedback, in place of Sentry. */
 const mockCaptureUserFeedback = vi.fn<typeof captureUserFeedback>();
@@ -37,7 +45,7 @@ describe("FeedbackModal", () => {
 
     it("enables submit when message is provided", async () => {
         render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={vi.fn()} />);
-        const textarea = screen.getByPlaceholderText(/Describe the issue/);
+        const textarea = page.getByPlaceholder(/Describe the issue/);
         await userEvent.fill(textarea, "Bug report");
         expect(screen.getByRole("button", { name: /Send Feedback/i })).not.toBeDisabled();
     });
@@ -45,7 +53,7 @@ describe("FeedbackModal", () => {
     it("calls onClose when Cancel is clicked", async () => {
         const onClose = vi.fn();
         render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={onClose} />);
-        await userEvent.click(screen.getByRole("button", { name: /Cancel/i }));
+        await userEvent.click(page.getByRole("button", { name: /Cancel/i }));
         expect(onClose).toHaveBeenCalled();
     });
 
@@ -61,25 +69,51 @@ describe("FeedbackModal", () => {
         expect(screen.getByText(/What happened\?/)).toBeInTheDocument();
     });
 
-    it("renders file attachment field", () => {
+    it("attaches files through the file picker button and sends them", async () => {
         render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={vi.fn()} />);
         expect(screen.getByText("Attachments (optional)")).toBeInTheDocument();
-        // FileInput renders a hidden file input
-        const fileInput = document.querySelector("input[type='file']");
-        expect(fileInput).toBeInTheDocument();
+        await commands.chooseNextFile("steps.txt", "text/plain", "1. open\n");
+        await userEvent.click(page.getByRole("button", { name: "Choose file", exact: true }));
+        await waitFor(() => {
+            expect(screen.getByText("steps.txt")).toBeInTheDocument();
+        });
+        await userEvent.fill(page.getByPlaceholder(/Describe the issue/), "With a file");
+        await userEvent.click(page.getByRole("button", { name: /Send Feedback/i }));
+        await waitFor(() => {
+            expect(mockCaptureUserFeedback).toHaveBeenCalled();
+        });
+        const sent = mockCaptureUserFeedback.mock.calls[0][0];
+        assert.deepEqual(
+            sent.attachments?.map((file) => file.filename),
+            ["steps.txt"],
+        );
+    });
+
+    it("meets the input rules: Name and Email on one line, labels above, the file picker", () => {
+        render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={vi.fn()} defaultName="Ada" />);
+        const dialog = screen.getByRole("dialog");
+        const measured = measureSurface(dialog, { ignore: ".mantine-Modal-close" });
+        // Name and Email, What happened?, Choose file, Cancel and Send.
+        assert.strictEqual(measured.rows, 4);
+        assert.lengthOf(measured.labelsLeftOfInput, 0);
+        assert.deepEqual(measured.rawMantine, []);
+        assert.isNull(document.querySelector(".mantine-FileInput-root"));
+        // The default name is shown; the label carries one required mark.
+        expect(screen.getByRole("textbox", { name: "Name (optional)" })).toHaveValue("Ada");
+        assert.strictEqual(screen.getByText(/What happened\?/).closest("label")?.textContent, "What happened? *");
     });
 
     it("updates name field when typed into", async () => {
         render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={vi.fn()} />);
         const nameInput = screen.getByPlaceholderText("Your name");
-        await userEvent.fill(nameInput, "John Doe");
+        await userEvent.fill(page.getByPlaceholder("Your name", { exact: true }), "John Doe");
         expect(nameInput).toHaveValue("John Doe");
     });
 
     it("updates email field when typed into", async () => {
         render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={vi.fn()} />);
         const emailInput = screen.getByPlaceholderText("your.email@example.com");
-        await userEvent.fill(emailInput, "john@example.com");
+        await userEvent.fill(page.getByPlaceholder("your.email@example.com", { exact: true }), "john@example.com");
         expect(emailInput).toHaveValue("john@example.com");
     });
 
@@ -88,11 +122,11 @@ describe("FeedbackModal", () => {
         render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={onClose} />);
 
         // Fill in message
-        const textarea = screen.getByPlaceholderText(/Describe the issue/);
+        const textarea = page.getByPlaceholder(/Describe the issue/);
         await userEvent.fill(textarea, "Test feedback message");
 
         // Click submit
-        await userEvent.click(screen.getByRole("button", { name: /Send Feedback/i }));
+        await userEvent.click(page.getByRole("button", { name: /Send Feedback/i }));
 
         await waitFor(() => {
             expect(mockCaptureUserFeedback).toHaveBeenCalledWith({
@@ -113,16 +147,16 @@ describe("FeedbackModal", () => {
         render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={onClose} />);
 
         // Fill in name
-        await userEvent.fill(screen.getByPlaceholderText("Your name"), "John Doe");
+        await userEvent.fill(page.getByPlaceholder("Your name", { exact: true }), "John Doe");
 
         // Fill in email
-        await userEvent.fill(screen.getByPlaceholderText("your.email@example.com"), "john@example.com");
+        await userEvent.fill(page.getByPlaceholder("your.email@example.com", { exact: true }), "john@example.com");
 
         // Fill in message
-        await userEvent.fill(screen.getByPlaceholderText(/Describe the issue/), "Test feedback");
+        await userEvent.fill(page.getByPlaceholder(/Describe the issue/), "Test feedback");
 
         // Click submit
-        await userEvent.click(screen.getByRole("button", { name: /Send Feedback/i }));
+        await userEvent.click(page.getByRole("button", { name: /Send Feedback/i }));
 
         await waitFor(() => {
             expect(mockCaptureUserFeedback).toHaveBeenCalledWith({
@@ -139,11 +173,11 @@ describe("FeedbackModal", () => {
         render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={onClose} />);
 
         // Fill in fields
-        await userEvent.fill(screen.getByPlaceholderText("Your name"), "John");
-        await userEvent.fill(screen.getByPlaceholderText(/Describe the issue/), "Test");
+        await userEvent.fill(page.getByPlaceholder("Your name", { exact: true }), "John");
+        await userEvent.fill(page.getByPlaceholder(/Describe the issue/), "Test");
 
         // Click submit
-        await userEvent.click(screen.getByRole("button", { name: /Send Feedback/i }));
+        await userEvent.click(page.getByRole("button", { name: /Send Feedback/i }));
 
         await waitFor(() => {
             expect(onClose).toHaveBeenCalled();
@@ -180,13 +214,13 @@ describe("FeedbackModal", () => {
         }
         render(<Harness />);
 
-        await userEvent.fill(screen.getByPlaceholderText(/Describe the issue/), "First report");
-        await userEvent.click(screen.getByRole("button", { name: /Send Feedback/i }));
+        await userEvent.fill(page.getByPlaceholder(/Describe the issue/), "First report");
+        await userEvent.click(page.getByRole("button", { name: /Send Feedback/i }));
         await waitFor(() => {
             expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
         });
 
-        await userEvent.click(screen.getByRole("button", { name: "Open feedback" }));
+        await userEvent.click(page.getByRole("button", { name: "Open feedback", exact: true }));
         await waitFor(() => {
             expect(screen.getByRole("dialog")).toBeInTheDocument();
         });
@@ -205,10 +239,10 @@ describe("FeedbackModal", () => {
             render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={onClose} />);
 
             // Fill in message
-            await userEvent.fill(screen.getByPlaceholderText(/Describe the issue/), "Test feedback");
+            await userEvent.fill(page.getByPlaceholder(/Describe the issue/), "Test feedback");
 
             // Click submit
-            await userEvent.click(screen.getByRole("button", { name: /Send Feedback/i }));
+            await userEvent.click(page.getByRole("button", { name: /Send Feedback/i }));
 
             // Should show error alert
             await waitFor(() => {
@@ -229,12 +263,12 @@ describe("FeedbackModal", () => {
             render(<FeedbackModal send={mockCaptureUserFeedback} opened onClose={vi.fn()} />);
 
             // Fill in all fields
-            await userEvent.fill(screen.getByPlaceholderText("Your name"), "John Doe");
-            await userEvent.fill(screen.getByPlaceholderText("your.email@example.com"), "john@example.com");
-            await userEvent.fill(screen.getByPlaceholderText(/Describe the issue/), "My feedback message");
+            await userEvent.fill(page.getByPlaceholder("Your name", { exact: true }), "John Doe");
+            await userEvent.fill(page.getByPlaceholder("your.email@example.com", { exact: true }), "john@example.com");
+            await userEvent.fill(page.getByPlaceholder(/Describe the issue/), "My feedback message");
 
             // Click submit
-            await userEvent.click(screen.getByRole("button", { name: /Send Feedback/i }));
+            await userEvent.click(page.getByRole("button", { name: /Send Feedback/i }));
 
             // Wait for error alert
             await waitFor(() => {

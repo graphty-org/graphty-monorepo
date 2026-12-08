@@ -188,8 +188,8 @@ await time.seek("end"); // to the last window
 await time.window(null); // clear it
 ```
 
-Each of these is undoable, and the window is saved in the project. Moves made in quick succession
-merge into one undo step, as a drag does; `await time.commit()` always records its own step. `play`
+Each of these is undoable, and the window is saved in the project. Consecutive moves merge into
+one undo step, as a drag does; `await time.commit()` always records its own step. `play`
 records one step for the whole play. It takes `step`, `mode` (`"sliding"`, or `"cumulative"` to grow from the start),
 `interval` (milliseconds per step, default 1000), `loop`, `motion`, `timeZone` and `waitForRender`.
 
@@ -222,7 +222,14 @@ await time.setSettings({ step: "week", mode: "cumulative", results: "rerun", mis
 - `mode`: `"sliding"` (the default) or `"cumulative"`, a window that grows from the start of the data.
 - `results`: what a window move does to algorithm results computed over the visible graph.
   `"stale"` (the default) marks them out of date, `"keep"` leaves them current, and `"rerun"` runs
-  them again over each new window, a play waiting for them at every step.
+  them again over each new window. A step or a window set waits for them; a play keeps its pace and
+  does not: one re-run runs at a time, and the steps that came while it ran are caught up by one
+  more over the newest window, so a slow algorithm such as Betweenness runs at most once per
+  finished re-run instead of once per step, and is out of date only while it catches up. A run the
+  window re-ran (a play, a step, a window drag, or switching to `"rerun"`) publishes `run:changed` with
+  `trigger: "time-window"`, so a listener can tell it from a run a caller started, which has no
+  `trigger`. A re-run that fails publishes `time:rerun-failed` with the run and the error's
+  `{ code, params }`; one canceled with `run.cancel()` is not a failure and publishes nothing.
 - `missing`: `"inside"` (the default) keeps elements with no time in every window; `"outside"` hides
   them.
 - `outside`: `"hide"` or `"ghost"`, read from and written to the style layers. See [What lies outside the window](#what-lies-outside-the-window).
@@ -231,8 +238,10 @@ await time.setSettings({ step: "week", mode: "cumulative", results: "rerun", mis
 ## What lies outside the window
 
 The window only changes how the graph is drawn. It never takes anything out of the graph: what lies
-outside it stays visible, so `visibility.summary`, the selection, an export of what is shown,
-algorithm runs and the layout are the same with or without a window. An element outside the window
+outside it stays visible, so `visibility.summary`, the selection, an export of what is shown and
+the layout are the same with or without a window. An algorithm run over the visible graph is the
+exception: it reads what every filter keeps inside the window, so Degree run on one day's window
+counts that day's edges, and `results` above says what moving the window does to it. An element outside the window
 is in the `"outsideWindow"` element state, and style layers that select that state decide how it
 looks, as they decide how a selected or a pinned node looks. With no such layer, the window draws
 nothing differently. `time.inside` counts what every filter keeps inside the window, by kind
@@ -244,7 +253,7 @@ directly below Selected, the first time the project's timeline turns on (a time 
 data that declares one is loaded). The project setting `timelineHiddenLook` picks how it starts:
 
 - `"hidden"` (the default): `visible: false`, so what lies outside the window is not drawn at all;
-- `"ghost"`: `visible: true`, grey at low opacity, so it stays on screen as context.
+- `"ghost"`: `visible: true`, gray at low opacity, so it stays on screen as context.
 
 ```js
 await g.session.config.set({ startingRows: true, timelineHiddenLook: "ghost" });

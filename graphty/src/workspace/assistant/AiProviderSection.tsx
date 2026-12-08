@@ -1,6 +1,6 @@
 import "./assistant.css";
 
-import { Popout, PopoutManager } from "@graphty/compact-mantine";
+import { AdvancedButton, Popout, PopoutManager } from "@graphty/compact-mantine";
 import {
     AI_PROVIDER_DESCRIPTORS,
     type AiProviderDescriptor,
@@ -15,10 +15,13 @@ import {
     Checkbox,
     Group,
     Input,
+    Menu,
     PasswordInput,
     Select,
     Stack,
+    Tabs,
     Text,
+    Tooltip,
 } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
@@ -26,8 +29,6 @@ import type { PageCommit } from "../assistant-door/AssistantPlace";
 import { goToComposer } from "../assistant-door/commands";
 import {
     type AssistantChoice,
-    type EffortLevel,
-    effortLevels,
     effortOf,
     providerDescriptor,
     useAssistantChoice,
@@ -37,7 +38,7 @@ import { GLYPHS } from "../glyphs";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { failureOf, link, linked, unlink } from "./connection";
 import { PROVIDER_PAGES } from "./providerPages";
-import { effortRows, endWords, keyHelpWords, keyShapeWords, providerWords, WORDS } from "./words";
+import { endWords, keyHelpWords, keyShapeWords, providerWords, WORDS } from "./words";
 
 /** What a reader can pick: the test stand-in and the in-browser model, not drawn until it works, stay out. */
 const PROVIDERS = AI_PROVIDER_DESCRIPTORS.filter((entry) => !entry.testOnly && entry.id !== "webllm");
@@ -72,7 +73,8 @@ function modelRows(provider: AiProviderDescriptor): readonly { value: string; la
 }
 
 /**
- * The key field's (?) button: a click popover with the steps to make a key and the key page's link.
+ * The key field's (?) button: a click popover with the steps to make a key and the key page's link,
+ * the page's one link to it.
  * A click, not a hover, so touch and the keyboard open it; Escape closes it.
  * @param props - Component props
  * @param props.id - the provider's id
@@ -108,9 +110,11 @@ function KeyHelp({
         <PopoutManager>
             <Popout onOpenChange={onOpenChange}>
                 <Popout.Trigger>
-                    <ActionIcon variant="subtle" color="gray" size="xs" aria-label={help.name}>
-                        <GLYPHS.unknown size={12} aria-hidden />
-                    </ActionIcon>
+                    <Tooltip label={help.name}>
+                        <ActionIcon variant="subtle" color="gray" size="xs" aria-label={help.name}>
+                            <GLYPHS.unknown size={12} aria-hidden />
+                        </ActionIcon>
+                    </Tooltip>
                 </Popout.Trigger>
                 <Popout.Panel
                     width={260}
@@ -158,22 +162,35 @@ export default function AiProviderSection({
     const { store, element } = useWorkspace();
     const links = useWorkspaceState((state) => state.assistantLinks);
     const saved = useAssistantChoice();
+    // on reload: fresh: derived: starts at the saved choice; a provider picked and not saved is one menu pick
     const [provider, setProvider] = useState<AiProviderId>(
         PROVIDERS.find((entry) => entry.id === saved?.provider)?.id ?? FIRST_PROVIDER,
     );
     const descriptor = providerDescriptor(provider);
+    // on reload: fresh: derived: starts at the saved choice; a model picked and not saved is one menu pick
     const [model, setModel] = useState(
         saved?.provider === provider ? saved.model : startingModel(providerDescriptor(FIRST_PROVIDER)),
     );
-    const [effort, setEffort] = useState<EffortLevel | undefined>(
-        saved?.provider === provider && saved.model === model ? saved.effort : undefined,
-    );
-    const levels = effortLevels({ provider, model });
-    const shownEffort = effortOf({ provider, model, effort });
+    // Effort's one home is the composer's options: Save keeps the level picked there for the same
+    // model, and a new provider or model starts at the model's default.
+    const kept = saved?.provider === provider && saved.model === model ? saved.effort : undefined;
+    const shownEffort = effortOf({ provider, model, effort: kept });
+    // on reload: fresh: secret: an API key typed and not saved is never written to storage
     const [key, setKey] = useState("");
+    // on reload: fresh: derived: starts at the saved choice
     const [remember, setRemember] = useState(saved?.remember ?? false);
+    // on reload: fresh: notice: why the last Save failed
     const [problem, setProblem] = useState<string | null>(null);
+    // on reload: fresh: pointer: an open confirm closes
     const [confirming, setConfirming] = useState(false);
+    // on reload: fresh: pointer: an open menu closes
+    const [menuOpen, setMenuOpen] = useState(false);
+    // The "..." menu and its confirm each hold Esc while open. Mantine closes the menu after its
+    // item opened the confirm, so the two are told to Settings together, never one after the other.
+    useEffect(() => {
+        onPopoutOpen?.(menuOpen || confirming);
+    }, [menuOpen, confirming, onPopoutOpen]);
+    // on reload: fresh: read: whether graphty-element holds a key for the provider, read again
     const [keySaved, setKeySaved] = useState(false);
     const keyField = useRef<HTMLInputElement>(null);
     const keyFieldId = useId();
@@ -192,6 +209,7 @@ export default function AiProviderSection({
         setKeySaved(element?.getApiKeyManager()?.hasKey(provider) === true);
     }, [element, provider, links, saved]);
     const words = providerWords(descriptor.plainName);
+    const more = useRef<HTMLButtonElement>(null);
     const keyPage = PROVIDER_PAGES[provider]?.key;
     const outOfCredit =
         ended?.code === "AI_PROVIDER_ERROR" && (ended.params.provider ?? saved?.provider) === provider
@@ -273,175 +291,186 @@ export default function AiProviderSection({
         }
         await element.clearAiHistory();
         store.set({ assistantEnded: null });
-        setConfirming(false);
+        confirm(false);
+    };
+    // The confirm is its own pop-over beside "...", and holds Esc for itself as the key help does.
+    const confirm = (open: boolean): void => {
+        setConfirming(open);
     };
 
     return (
-        <Stack gap="sm">
-            <Select
-                label={WORDS["assistant.provider.provider"]}
-                size="xs"
-                allowDeselect={false}
-                value={provider}
-                data={PROVIDERS.map((entry) => ({ value: entry.id, label: entry.plainName }))}
-                onChange={(picked) => {
-                    const next = PROVIDERS.find((entry) => entry.id === picked);
-                    if (next !== undefined) {
-                        setProvider(next.id);
-                        setModel(startingModel(next));
-                        setEffort(undefined);
-                        setKey("");
-                        setProblem(null);
-                    }
-                }}
-            />
-            <Select
-                label={WORDS["assistant.provider.model"]}
-                size="xs"
-                allowDeselect={false}
-                value={model}
-                data={modelRows(descriptor)}
-                onChange={(picked) => {
-                    if (picked !== null) {
-                        setModel(picked);
-                        setEffort(undefined);
-                    }
-                }}
-            />
-            {levels.length > 0 ? (
-                <Select
-                    label={WORDS["assistant.provider.effort"]}
-                    description={WORDS["assistant.effort.tooltip"]}
-                    size="xs"
-                    allowDeselect={false}
-                    value={shownEffort ?? null}
-                    data={effortRows(levels)}
-                    onChange={(picked) => {
-                        const next = levels.find((level) => level === picked);
-                        if (next !== undefined) {
-                            setEffort(next);
-                        }
-                    }}
-                />
-            ) : null}
-            {outOfCredit?.billing === undefined ? null : (
-                <Alert color="yellow" role="note" p="xs" icon={<GLYPHS.warning size={14} aria-hidden />}>
-                    <Stack gap={4} align="flex-start">
-                        <Text size="xs">{outOfCredit.line}</Text>
-                        <Anchor href={outOfCredit.billing} target="_blank" rel="noreferrer" size="xs">
-                            {WORDS["assistant.add-credit"]}
-                        </Anchor>
-                    </Stack>
-                </Alert>
-            )}
-            <Stack gap={4}>
-                {/* The label sits beside the (?) button, not around it, so the field's name stays "API key". */}
-                <Group gap={2} wrap="nowrap">
-                    <Input.Label htmlFor={keyFieldId} size="xs">
-                        {WORDS["assistant.provider.key"]}
-                    </Input.Label>
-                    {keyPage === undefined || !descriptor.requiresKey ? null : (
-                        <KeyHelp
-                            id={provider}
-                            provider={descriptor.plainName}
-                            page={keyPage}
-                            onOpenChange={onPopoutOpen}
-                        />
-                    )}
-                </Group>
-                <PasswordInput
-                    ref={keyField}
-                    id={keyFieldId}
-                    visibilityToggleButtonProps={{ tabIndex: 0 }}
-                    size="xs"
-                    autoComplete="off"
-                    placeholder={keySaved ? WORDS["assistant.provider.key-saved"] : undefined}
-                    value={key}
-                    error={problem}
-                    onChange={(event) => {
-                        setKey(event.currentTarget.value);
-                        setProblem(null);
-                    }}
-                    onBlur={(event) => {
-                        // Save checks the key itself: a line drawn on the way to Save moves Save from under the press.
-                        if (key.trim() !== "" && event.relatedTarget !== saveButton.current) {
-                            setProblem(checkKey(key.trim()));
-                        }
-                    }}
-                />
-                {keyPage === undefined ? null : (
-                    <Anchor href={keyPage} target="_blank" rel="noreferrer" size="xs">
-                        {words.link}
-                    </Anchor>
-                )}
-            </Stack>
-            <Checkbox
-                label={WORDS["assistant.provider.remember"]}
-                description={WORDS["assistant.provider.remember-note"]}
-                checked={remember}
-                onChange={(event) => {
-                    setRemember(event.currentTarget.checked);
-                }}
-            />
-            <Stack gap={4}>
-                <Text size="xs">{words.disclosure}</Text>
-                <Text size="xs">{WORDS["assistant.provider.history-note"]}</Text>
-            </Stack>
-            {confirming ? (
-                <Group gap={6}>
-                    <Text size="xs">{WORDS["assistant.provider.delete-all-confirm"]}</Text>
-                    <Button
-                        size="compact-xs"
-                        variant="default"
-                        onClick={() => {
-                            void deleteAll();
-                        }}
-                    >
-                        {WORDS["assistant.provider.delete-all-yes"]}
-                    </Button>
-                    <Button
-                        size="compact-xs"
-                        variant="default"
-                        onClick={() => {
-                            setConfirming(false);
-                        }}
-                    >
-                        {WORDS["assistant.provider.delete-all-no"]}
-                    </Button>
-                </Group>
-            ) : (
-                <Group gap={6}>
-                    <Button
-                        ref={saveButton}
+        // The provider is the page's defining one-of: each changes the models, the key and its help,
+        // so it is a tab strip at the top (the input rules). ponytail: three providers; at six or
+        // more the rules want a drop-down here.
+        <Tabs
+            value={provider}
+            onChange={(picked) => {
+                const next = PROVIDERS.find((entry) => entry.id === picked);
+                if (next !== undefined) {
+                    setProvider(next.id);
+                    setModel(startingModel(next));
+                    setKey("");
+                    setProblem(null);
+                }
+            }}
+        >
+            <Tabs.List aria-label={WORDS["assistant.provider.provider"]} mb="sm">
+                {PROVIDERS.map((entry) => (
+                    <Tabs.Tab key={entry.id} value={entry.id}>
+                        {entry.plainName}
+                    </Tabs.Tab>
+                ))}
+            </Tabs.List>
+            <Tabs.Panel value={provider}>
+                <Stack gap="sm">
+                    <Select
+                        label={WORDS["assistant.provider.model"]}
                         size="xs"
-                        onClick={() => {
-                            void save();
+                        allowDeselect={false}
+                        value={model}
+                        data={modelRows(descriptor)}
+                        onChange={(picked) => {
+                            if (picked !== null) {
+                                setModel(picked);
+                            }
                         }}
-                    >
-                        {WORDS["assistant.provider.save"]}
-                    </Button>
-                    {keySaved ? (
-                        <Button
+                    />
+                    {outOfCredit?.billing === undefined ? null : (
+                        <Alert color="yellow" role="note" p="xs" icon={<GLYPHS.warning size={14} aria-hidden />}>
+                            <Stack gap={4} align="flex-start">
+                                <Text size="xs">{outOfCredit.line}</Text>
+                                <Anchor href={outOfCredit.billing} target="_blank" rel="noreferrer" size="xs">
+                                    {WORDS["assistant.add-credit"]}
+                                </Anchor>
+                            </Stack>
+                        </Alert>
+                    )}
+                    <Stack gap={4}>
+                        {/* The label sits beside the (?) button, not around it, so the field's name stays "API key". */}
+                        <Group gap={2} wrap="nowrap">
+                            <Input.Label htmlFor={keyFieldId} size="xs">
+                                {WORDS["assistant.provider.key"]}
+                            </Input.Label>
+                            {keyPage === undefined || !descriptor.requiresKey ? null : (
+                                <KeyHelp
+                                    id={provider}
+                                    provider={descriptor.plainName}
+                                    page={keyPage}
+                                    onOpenChange={onPopoutOpen}
+                                />
+                            )}
+                        </Group>
+                        <PasswordInput
+                            ref={keyField}
+                            id={keyFieldId}
+                            visibilityToggleButtonProps={{ tabIndex: 0 }}
                             size="xs"
-                            variant="default"
+                            autoComplete="off"
+                            placeholder={keySaved ? WORDS["assistant.provider.key-saved"] : undefined}
+                            value={key}
+                            error={problem}
+                            onChange={(event) => {
+                                setKey(event.currentTarget.value);
+                                setProblem(null);
+                            }}
+                            onBlur={(event) => {
+                                // Save checks the key itself: a line drawn on the way to Save moves Save from under the press.
+                                if (key.trim() !== "" && event.relatedTarget !== saveButton.current) {
+                                    setProblem(checkKey(key.trim()));
+                                }
+                            }}
+                        />
+                    </Stack>
+                    <Checkbox
+                        label={WORDS["assistant.provider.remember"]}
+                        description={WORDS["assistant.provider.remember-note"]}
+                        checked={remember}
+                        onChange={(event) => {
+                            setRemember(event.currentTarget.checked);
+                        }}
+                    />
+                    <Stack gap={4}>
+                        <Text size="xs">{words.disclosure}</Text>
+                        <Text size="xs">{WORDS["assistant.provider.history-note"]}</Text>
+                    </Stack>
+                    <Group gap={6}>
+                        <Button
+                            ref={saveButton}
+                            size="xs"
                             onClick={() => {
-                                void forget();
+                                void save();
                             }}
                         >
-                            {WORDS["assistant.provider.forget"]}
+                            {WORDS["assistant.provider.save"]}
                         </Button>
-                    ) : null}
-                    <Button
-                        size="xs"
-                        variant="default"
-                        onClick={() => {
-                            setConfirming(true);
-                        }}
-                    >
-                        {WORDS["assistant.provider.delete-all"]}
-                    </Button>
-                </Group>
-            )}
-        </Stack>
+                        {/* The less common actions, under "..." (the input rules); its confirm opens beside it. */}
+                        <Menu position="right-start" onChange={setMenuOpen}>
+                            <Menu.Target>
+                                <AdvancedButton
+                                    ref={more}
+                                    label={WORDS["assistant.provider.more"]}
+                                    icon={<GLYPHS.more size={14} aria-hidden />}
+                                />
+                            </Menu.Target>
+                            <Menu.Dropdown>
+                                {keySaved ? (
+                                    <Menu.Item
+                                        onClick={() => {
+                                            void forget();
+                                        }}
+                                    >
+                                        {WORDS["assistant.provider.forget"]}
+                                    </Menu.Item>
+                                ) : null}
+                                <Menu.Item
+                                    onClick={() => {
+                                        confirm(true);
+                                    }}
+                                >
+                                    {`${WORDS["assistant.provider.delete-all"]}...`}
+                                </Menu.Item>
+                            </Menu.Dropdown>
+                        </Menu>
+                        {/* Delete all asks in its own pop-over beside "...", never in place of the Save line. */}
+                        <PopoutManager>
+                            <Popout opened={confirming} onOpenChange={confirm}>
+                                <Popout.Panel
+                                    width={220}
+                                    anchorX={more}
+                                    anchorY={more}
+                                    placement="right"
+                                    alignment="end"
+                                    header={{ variant: "title", title: WORDS["assistant.provider.delete-all-confirm"] }}
+                                    closeLabel={WORDS["assistant.close"]}
+                                >
+                                    <Popout.Content>
+                                        <Group gap={6}>
+                                            <Button
+                                                size="compact-xs"
+                                                variant="default"
+                                                onClick={() => {
+                                                    void deleteAll();
+                                                }}
+                                            >
+                                                {WORDS["assistant.provider.delete-all-yes"]}
+                                            </Button>
+                                            <Button
+                                                size="compact-xs"
+                                                variant="default"
+                                                onClick={() => {
+                                                    confirm(false);
+                                                }}
+                                            >
+                                                {WORDS["assistant.provider.delete-all-no"]}
+                                            </Button>
+                                        </Group>
+                                    </Popout.Content>
+                                </Popout.Panel>
+                            </Popout>
+                        </PopoutManager>
+                    </Group>
+                </Stack>
+            </Tabs.Panel>
+        </Tabs>
     );
 }

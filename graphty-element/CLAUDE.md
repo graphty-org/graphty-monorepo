@@ -199,7 +199,7 @@ These apply to every consumer of graphty-element's styling, acceleration and API
       Scope the layer with a selector that matches only the elements carrying a result
       (``algorithmResults.graphty.dijkstra.isInPath == `true` ``), so a non-result element is never
       visited at all
-- Dimming, fading, greying or hiding what an algorithm did NOT select is a READER's choice, not
+- Dimming, fading, graying or hiding what an algorithm did NOT select is a READER's choice, not
   the algorithm's. It belongs to the caller -- a story, the app, a user-added layer -- and MUST
   NOT ship in `suggestedStyles`
 - Why: layers stack bottom to top, and `applySuggestedStyles(["a", "b"])` appends a's layers and
@@ -227,6 +227,10 @@ string-literal union of codes or a `CodedFact` `{ code, params }` instead. Ident
 consumer's data and catalog names are allowed by `PLAIN_STRING_ALLOWLIST` in `tools/api-report.mjs`.
 A descriptor's English `description` is deprecated, not catalog data: describe a catalog entry with a
 `descriptionId` (`algorithm.<key>`, `layout.<id>`, ...) the application words. Fields that already exist never fail.
+
+A member added to a closed object of the save file's data or recipe section (spec/README.md section 10) must be
+judged for `ignorable`: list it there only when a reader that ignores it builds the same graph or runs the same
+command.
 
 ### Module System
 

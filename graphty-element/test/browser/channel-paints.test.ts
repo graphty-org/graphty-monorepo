@@ -53,9 +53,11 @@ import { afterAll, assert, beforeAll, describe, it } from "vitest";
 import type { LabelStyle, LayerSpec } from "../../src/catalog/types";
 import { UNPAINTED_CHANNELS } from "../../src/catalog/unreachable";
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { labelPlanesOf } from "../../src/meshes/RichTextLabel";
 import type { GraphSession } from "../../src/session";
 import { CHANNEL_DESCRIPTORS, type ChannelDescriptor } from "../../src/session/styles/channels";
-import { pixelsOverBar, readCanvas } from "../helpers/whole-canvas";
+import type { GraphSceneMetadata } from "../../src/types/sceneMetadata";
+import { assertSameFrame, pixelsOverBar, readCanvas } from "../helpers/whole-canvas";
 
 /** Two nodes and the edge between them: enough for every channel, small enough to be quick. */
 const NODES = [{ id: "alpha" }, { id: "omega" }];
@@ -79,6 +81,8 @@ const SUPPORTED = { "edge.curvature": true, "edge.supportModel": "barnesHut", "e
 const PREREQUISITES: Readonly<Partial<Record<string, Record<string, unknown>>>> = {
     "edge.fanSpacing": { "edge.curvature": true },
     "edge.fanned": { "edge.curvature": true },
+    "edge.fanSlot": { "edge.curvature": true },
+    "edge.fanFrom": { "edge.curvature": true },
     // An arc radius bends only a curved edge that does not fan out of its bundle, and a bend curve only a
     // curved edge that has a bend to curve through: the table's own caveats say each ignores a straight edge.
     "edge.arcRadius": { "edge.curvature": true, "edge.fanned": false },
@@ -151,6 +155,10 @@ const PREREQUISITES: Readonly<Partial<Record<string, Record<string, unknown>>>> 
     "node.xlabelOffsetY": { "node.xlabel": "OUT" },
     // and how its lines line up shows only on lines of different widths
     "node.xlabelTextAlign": { "node.xlabel": "OUT\nOUTSIDE" },
+    "node.xlabelColor": { "node.xlabel": "OUT" },
+    "node.xlabelFont": { "node.xlabel": "OUT" },
+    "node.xlabelWeight": { "node.xlabel": "OUT" },
+    "node.xlabelItalic": { "node.xlabel": "OUT" },
     "edge.xlabelStyle": { "edge.xlabel": "OUT" },
     "edge.xlabelLocation": { "edge.xlabel": "OUT" },
     "edge.xlabelOffsetX": { "edge.xlabel": "OUT" },
@@ -376,7 +384,7 @@ describe("every channel the table says is renderable", () => {
                         "edge.arrowHead": "normal",
                         "edge.arrowTail": "normal",
                         // Big caps on purpose: at the default size an arrow is a few dozen
-                        // pixels, which is too near the threshold for a cap COLOUR to be
+                        // pixels, which is too near the threshold for a cap COLOR to be
                         // measurable at all. Three times that is a few hundred.
                         "edge.arrowHeadSize": 3,
                         "edge.arrowTailSize": 3,
@@ -416,6 +424,22 @@ describe("every channel the table says is renderable", () => {
                 const meshes = [...scene.meshes]
                     .map((mesh) => describeMesh(mesh as unknown as Record<string, unknown>))
                     .sort();
+                // A label the label atlas draws has a plane that is a scene node, not a mesh (issue #11745): read its
+                // name, size and switches as a mesh's are read.
+                const planes = [...(labelPlanesOf(scene) ?? [])]
+                    .map((plane) =>
+                        [
+                            plane.name,
+                            String(plane.isEnabled()),
+                            String(plane.isVisible),
+                            String(plane.visibility),
+                            String(plane.renderingGroupId),
+                            String(plane.scaling),
+                            String(plane.width),
+                            String(plane.height),
+                        ].join("|"),
+                    )
+                    .sort();
                 const layers = scene.effectLayers
                     .map((layer) => `${layer.name}:${String((layer as unknown as { intensity?: number }).intensity)}`)
                     .sort();
@@ -432,7 +456,7 @@ describe("every channel the table says is renderable", () => {
                     histogram[bucket]++;
                 }
 
-                return { structure: [...meshes, `effects:${layers.join(",")}`].join("\n"), histogram };
+                return { structure: [...meshes, ...planes, `effects:${layers.join(",")}`].join("\n"), histogram };
             }
 
             for (const descriptor of channels.filter((entry) => entry.target === target && entry.renderable)) {
@@ -544,6 +568,35 @@ describe("every channel the table says is renderable", () => {
     });
 });
 
+/**
+ * What a read frame was drawn from: every mesh with its position and readiness, and the glow
+ * layer's per-mesh opacities and strengths. Logged only when the two paths' frames differ: #10091
+ * failed twice in CI with one node's glow about 1% weaker on the objects read, and the frames
+ * alone could not say which mesh the glow pass drew differently.
+ * @param graph - The graph just read.
+ * @returns The state, one mesh per line.
+ */
+function drawnState(graph: Graph): string {
+    const scene = graph.getScene();
+    const { glowLayer, glowStrengths } = (scene.metadata ?? {}) as GraphSceneMetadata;
+    const meshes = scene.meshes.map((mesh) => {
+        const shown = mesh.isEnabled() && mesh.isVisible ? "" : " hidden";
+        const ready = mesh.isReady(true) ? "" : " unready";
+        return `  ${mesh.name}#${String(mesh.uniqueId)}${shown}${ready} at ${mesh.getAbsolutePosition().toString()}`;
+    });
+    const strengths = [...(glowStrengths ?? [])].map(
+        ([mesh, { strength, alpha }]) =>
+            `${mesh.name}#${String(mesh.uniqueId)} x${String(mesh.instances.length)} strength ${String(strength)} alpha ${String(alpha)}`,
+    );
+    const alphas = [...(glowLayer?.alphas ?? new Map<number, number>())].map(
+        ([id, alpha]) => `#${String(id)}=${String(alpha)}`,
+    );
+    return [
+        ...meshes,
+        `  glow: ${glowLayer ? `blur ${String(glowLayer.blurHorizontalSize)}` : "none"}; strengths ${strengths.join(", ")}; alphas ${alphas.join(", ")}`,
+    ].join("\n");
+}
+
 describe("every node channel on a batched row", () => {
     /** What a batch draws itself: each of these must keep its rows batched and change the picture. */
     const DRAWN_BY_THE_BATCH = new Set([
@@ -597,10 +650,12 @@ describe("every node channel on a batched row", () => {
                 set: { [descriptor.channel]: probeFor(descriptor) },
             });
             const batched = await readCanvas(graph);
+            const batchedDrawn = drawnState(graph);
             const { batchedNodes } = graph.rowCounts;
 
             graph.setRenderPath("objects");
             const objects = await readCanvas(graph);
+            const objectsDrawn = drawnState(graph);
             graph.setRenderPath("batched");
 
             await session.styles.remove(added.id);
@@ -611,7 +666,12 @@ describe("every node channel on a batched row", () => {
                 assert.isAbove(pixelsOverBar(before, batched), 0, `${descriptor.channel} changed nothing`);
             }
 
-            assert.equal(pixelsOverBar(batched, objects), 0, `${descriptor.channel} differs between the paths`);
+            if (pixelsOverBar(batched, objects) > 0) {
+                console.log(
+                    `${descriptor.channel}: the batched read drew\n${batchedDrawn}\nthe objects read drew\n${objectsDrawn}`,
+                );
+            }
+            assertSameFrame(batched, objects, `${descriptor.channel} differs between the paths`);
             assert.equal(pixelsOverBar(before, restored), 0, `removing ${descriptor.channel} left the picture changed`);
         });
     }

@@ -24,7 +24,7 @@
 #    committed images and the Figma lock;
 #    tools/check-quick.test.mjs fails when the Checks job gains a `pnpm run` step this script lacks;
 # 9. only with --with-dry-run: the graphty app's build, then its dry run (graphty/acceptance/run.mjs, every
-#    route, on this machine's NVIDIA card). Never by default: the agent that owns a long-lived branch
+#    route, on this machine's NVIDIA card), its canvas test and the selection workspace's test. Never by default: the agent that owns a long-lived branch
 #    asks for it before opening the pull request (CLAUDE.md, "Shipping a change", step 2; issue #3269).
 #
 # Left to CI, which runs them on every pull request that needs them (issue #8052): the documentation site
@@ -190,7 +190,16 @@ for lane in tests gpu checks; do
 done
 rm -rf "$LANES"
 # The dry run walks graphty/dist, so it never runs on a build the app step failed to refresh.
-dry_run() { pnpm exec nx run graphty:build && node graphty/acceptance/run.mjs; }
+# Each walk exits 1 on its own failures.
+SW_UAT=(tools/with-browser.sh node graphty/acceptance/selection-workspace-uat.mjs --dist graphty/dist --browser chromium)
+dry_run() {
+    pnpm exec nx run graphty:build || return 1
+    local rc=0
+    node graphty/acceptance/run.mjs || rc=1
+    node graphty/acceptance/canvas-uat.mjs || rc=1
+    "${SW_UAT[@]}" --out tmp/selection-workspace-uat --report tmp/selection-workspace-uat/report.json || rc=1
+    return "$rc"
+}
 if [ "$DRY_RUN" = 1 ]; then
     step "Dry run of the graphty app (NVIDIA GPU)" dry_run
 fi

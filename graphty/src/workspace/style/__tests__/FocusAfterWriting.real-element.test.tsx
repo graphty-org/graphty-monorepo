@@ -16,17 +16,12 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
-import { act, render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { INSPECTOR_TITLE_ID } from "../../frame/focus";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { colorName } from "../words";
 import { showKind } from "./kindTab";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Les Miserables in the workspace with the starting rows.
@@ -45,7 +40,7 @@ async function openScene(): Promise<GraphSession> {
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     return session;
 }
 
@@ -55,11 +50,11 @@ async function openScene(): Promise<GraphSession> {
  */
 async function openStyle(name: string): Promise<void> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
-    await userEvent.click(await within(tree).findByRole("treeitem", { name: new RegExp(`^${name}, `) }));
+    await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: new RegExp(`^${name}, `) }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const style = await within(inspector).findByRole("tab", { name: "Style" });
     if (style.getAttribute("aria-selected") !== "true") {
-        await userEvent.click(style);
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     await screen.findByTestId("style-tab");
 }
@@ -86,7 +81,7 @@ async function lineOf(channel: Channel): Promise<HTMLElement> {
  * @returns the new line.
  */
 async function addLine(kind: "node" | "edge", title: string, item: string, channel: Channel): Promise<HTMLElement> {
-    await userEvent.click(await screen.findByRole("button", { name: `Add to ${kind} ${title}` }));
+    await userEvent.click(page.getByRole("button", { name: `Add to ${kind} ${title}`, exact: true }));
     const menu = await waitFor(() => {
         const found = screen.queryByRole("menuitem", { name: item });
         const line = document.querySelector(`[data-testid="style-tab"] .ws-row[data-line="${channel}"]`);
@@ -108,6 +103,8 @@ async function drawn(session: GraphSession): Promise<void> {
     await session.styles.settled();
     await document.querySelector("graphty-element")?.waitForStableFrame();
     await new Promise((done) => requestAnimationFrame(done));
+    // A line just added reads as set only once the panel redraws, after the frame (`afterFrame`).
+    await panelsCaughtUp(session);
 }
 
 /**
@@ -173,7 +170,7 @@ describe("focus after a style line is written or removed", () => {
         await session.styles.settled();
         await openStyle("Paint");
         await showKind("node");
-        await addLine("node", "fill", "Color", "node.color");
+        await addLine("node", "fill", "Solid", "node.color");
         await typeColor(session, "node.color", "purple", "#800080");
         const line = await lineOf("node.color");
         const box = within(line).getByRole("textbox", { name: /^Node color(,|$)/ });
@@ -214,9 +211,9 @@ describe("focus after a style line is written or removed", () => {
         // Everything starts with a color; a layer of the reader's own adds it.
         const set = document.querySelector<HTMLElement>('[data-testid="style-tab"] .ws-row[data-line="node.color"]');
         if (set === null) {
-            await addLine("node", "fill", "Color", "node.color");
+            await addLine("node", "fill", "Solid", "node.color");
         } else {
-            await userEvent.click(within(set).getByRole("textbox", { name: /^Node color(,|$)/ }));
+            await userEvent.click(page.elementLocator(set).getByRole("textbox", { name: /^Node color(,|$)/ }));
             await userEvent.keyboard("{Control>}a{/Control}");
         }
         await userEvent.keyboard("red{Enter}");
@@ -228,7 +225,11 @@ describe("focus after a style line is written or removed", () => {
             );
         });
         await drawn(session);
-        await userEvent.click(within(await lineOf("node.color")).getByRole("button", { name: "Remove node color" }));
+        await userEvent.click(
+            page
+                .elementLocator(await lineOf("node.color"))
+                .getByRole("button", { name: "Remove node color", exact: true }),
+        );
         await waitFor(() => {
             assert.isNull(document.querySelector('[data-testid="style-tab"] .ws-row[data-line="node.color"]'));
         });
@@ -361,7 +362,7 @@ describe("focus after a style line is written or removed", () => {
         });
         await session.styles.settled();
         await openStyle("Paint");
-        await userEvent.click(await screen.findByRole("button", { name: "Stop varying node color by data" }));
+        await userEvent.click(page.getByRole("button", { name: "Stop varying node color by data", exact: true }));
         await waitFor(() => {
             assert.lengthOf(written(session, "node.color"), 1, "one color again");
         });
@@ -386,7 +387,7 @@ describe("focus after a style line is written or removed", () => {
         await act(async () => {
             await session.selection.apply({ nodes: [valjean] });
         });
-        await userEvent.click(await screen.findByRole("tab", { name: "Values" }));
+        await userEvent.click(page.getByRole("tab", { name: "Values", exact: true }));
         const memberships = await screen.findByRole("heading", { name: "Memberships" });
         const section = memberships.closest("section") ?? document.body;
         const entry = within(section).getByRole("button", { name: /^Louvain/ });

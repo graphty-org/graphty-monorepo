@@ -111,6 +111,7 @@ graph.setLayout("ngraph", {
     seed: 7, // Starting positions; unset, they differ on every load
     nodeGap: 2, // Space kept between nodes' drawn surfaces; unset, nodes may overlap
     nodeGapFront: false, // In 3D, measure that space as seen from the front
+    packComponents: false, // Set separate pieces of the graph in rows once it settles
 });
 ```
 
@@ -141,6 +142,18 @@ and on a hardware accelerator alike; `nodeGapFront` on all of them but `d3`. `fo
 fit a graph to `scalingFactor`, so a graph whose nodes do not fit in that radius is published wider
 rather than left overlapping. In a very crowded graph a run may end with a few pairs still overlapping
 by a small share of their size.
+
+### Keeping separate pieces together
+
+A graph in several pieces -- groups of nodes joined to nothing else -- is spread by the forces until
+the small pieces drift far from the rest, and the drawing is framed so wide that each node is small.
+Set `packComponents: true` on `ngraph` and, once the layout settles, each piece keeps the shape the
+forces gave it and the pieces are set in rows, largest first from the top. Off (the default), the
+pieces stay where the forces left them. A graph with a pinned node, or a group, is left unpacked.
+
+```typescript
+element.layoutConfig = { packComponents: true };
+```
 
 ### Pulling communities together
 
@@ -181,6 +194,15 @@ element.edgeData = edges;
 
 // Or seed it by name. A different seed gives a different, equally repeatable drawing.
 await element.setLayout("force", { seed: 7 });
+```
+
+A source refreshed, replaced or reloaded with more rows starts a seeded layout over, so every node
+moves to where the seed draws the grown graph. To keep the nodes the reader has been watching where
+they are instead, turn on `holdDrawnNodes`: the new nodes are laid out round the drawn ones, which
+stay put. Applying the layout again lays out every node.
+
+```typescript
+element.layoutBehavior = { layout: { holdDrawnNodes: true } };
 ```
 
 ### d3 (Force-Directed)
@@ -239,8 +261,8 @@ graph.setLayout("radial", {
 
 ### hierarchical
 
-Puts nodes in rows by how many steps they are from a starting node, so the graph reads as a tree
-growing away from it. It runs the `bfs` engine, and `start` is required: without it the layout is
+Puts nodes in layers by how many steps they are from a starting node, so the graph reads as a tree
+growing away from it: columns from the left by default, or rows from the top with `align: "horizontal"`. It runs the `bfs` engine, and `start` is required: without it the layout is
 refused with `E_OPTION_RANGE`.
 
 ```typescript
@@ -395,9 +417,11 @@ last kind away (`setRole(column, null)`) turns the search off. Before any kind i
   draws a glow of air around the globe's rim, clears the canvas to a color while the globe is drawn,
   and lights one side from where the sun is overhead. Each part is off unless set; a view
   setting, not saved with the project.
-- **No location.** A node with no usable location goes to a row below the map (`unplaced: "tray"`)
-  or stays where it was (`"leave"`), never to latitude 0, longitude 0, and the element emits a
-  `layout-warning` with code `W_LOCATION_UNPARSED` and `params: { missing, unparsed, total, samples }`.
+- **No location.** A node with no usable location goes to a row below the map (`unplaced: "tray"`),
+  stays where it was (`"leave"`), or is not drawn, with its edges, while the map is the layout
+  (`"hide"`); never to latitude 0, longitude 0. Whichever you choose, `element.mapFrame.unplaced`
+  lists those nodes and the element emits a `layout-warning` with code `W_LOCATION_UNPARSED` and
+  `params: { missing, unparsed, unplaced, total, samples }`.
 - **The map.** The layout's `map` option picks the picture, on the 2D map and wrapped onto the
   globe alike: unset (`null`), the bundled Natural Earth world image (no network);
   `{ source: "openstreetmap" }` or another named keyless source (`BASEMAP_SOURCE_DESCRIPTORS` in
@@ -662,6 +686,25 @@ element.pinnedNodes; // a Set of the pinned node ids
 
 Turn the drag behavior off with `pinOnDrag: false` in the graph's behavior configuration; the
 verbs above still work.
+
+### Pinning the nodes a file marks fixed
+
+Some files say which nodes must not move: Graphviz writes `pos="x,y!"` or `pin=true`, Cytoscape.js
+writes `"locked": true`, a sample dataset can carry a `fixed` column, and a network source can
+answer with any of these. Load with `pins: "data"` and those nodes arrive pinned where the file put
+them; the layout places every other node around them. Without the option (`pins: "keep"`, the
+default) a load pins nothing.
+
+```typescript
+await element.loadFromUrl("network.dot", { pins: "data" });
+// or, on a session
+await session.data.import({ type: "dot", config: { data: dotText } }, { pins: "data" });
+await session.data.loadDataset(name, { baseUrl, pins: "data" });
+await session.data.import({ source: "my-source", config: params }, { pins: "data" });
+element.pinnedNodes; // the nodes the file marked fixed
+```
+
+The pins are part of the load's undo step, and `unpin` releases any of them.
 
 ## Laying out part of the graph
 

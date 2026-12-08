@@ -1,8 +1,9 @@
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
+import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
-import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
@@ -11,15 +12,31 @@ import isEqual from "lodash/isEqual.js";
 import type { Rgba } from "../catalog/types";
 import { drawnText } from "../config/RichTextStyle";
 import { RowMap } from "../data/RowMap";
-import { batchableOf, type BatchView, isPlainPaint, type NodePaint, shaderPartOf } from "../managers/StylePainter";
+import {
+    batchableOf,
+    type BatchView,
+    isPlainPaint,
+    type NodePaint,
+    shaderPartOf,
+    withoutHalo,
+} from "../managers/StylePainter";
 import type { Node } from "../Node";
 import type { RowMeasure } from "../render/RowTable";
 import { batchUploadFrames } from "./FrameRoster";
 import { handOverTogether } from "./handOverTogether";
+import { blendsRows, sourceDrawOrder, viewDepth } from "./instanceRowOrder";
 import type { MeshCache } from "./MeshCache";
-import { NodeMesh, styleOpacity } from "./NodeMesh";
-import { attachRowPull } from "./RowPullPlugin";
-import type { Point2 } from "./shapeOutlines";
+import {
+    batchLookOf,
+    borderReachAlong,
+    boundingRadiusOf,
+    halfExtentsOf,
+    repaintEffect,
+    roundRadiusOf,
+} from "./nodeMeasures";
+import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
+import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
+import { isFlatShape, type Point2 } from "./shapeOutlines";
 
 /**
  * @file Draw the rows of one source mesh in one draw call (design/rendering/row-renderer.md 4.2).
@@ -40,7 +57,7 @@ export const renderPathDefault: { value: RenderPath } = { value: "objects" };
 export interface RowCounts {
     /** Nodes drawn by a batch. */
     readonly batchedNodes: number;
-    /** Nodes drawn as a mesh of their own. */
+    /** Nodes drawn as a mesh of their own. A row drawn by neither is in neither count. */
     readonly objectNodes: number;
     /** Edges drawn from the row tables. */
     readonly pulledEdges: number;
@@ -50,17 +67,69 @@ export interface RowCounts {
 
 const FIRST_CAPACITY = 16;
 const HOLE = -1;
+/**
+ * A slot's `graphtyRow` at or below this is a row drawn from its own matrix ({@link NodeBatch.own}):
+ * row r is written -r - 2, and the shader reads only its hidden flag from the table.
+ */
+const OWNED = -2;
 const NO_SLOT = -1;
 const MATRIX_FLOATS = 16;
+/** Floats a row takes in the row table's `rowPosition`: x, y, z and w. */
+const ROW_POSITION_FLOATS = 4;
 const COLOR_FLOATS = 4;
 /** Rows a slot's draw key orders under one source rank: `graphtyRow` is exact to 2^24. */
 const ROWS_PER_RANK = 2 ** 24;
 /** The share of a batch's slots that may be holes before a repaint compacts them. */
 const MOST_HOLES = 0.25;
 
+/** Scratch matrices for {@link NodeBatches.mirror}. */
+const TO_BATCH = new Matrix();
+const SCALE = new Matrix();
+const WORLD = new Matrix();
+const OWN = new Matrix();
+
+/** The last few pairs {@link sameDeep} compared, and its answer for each. */
+const SAME_DEEP: { a: unknown; b: unknown; same: boolean }[] = [];
+/** How many pairs {@link SAME_DEEP} keeps: a row's paint compares its style, color, shape and border. */
+const SAME_DEEP_KEPT = 4;
+
+/**
+ * Deep equality of two parts of a paint, remembered for the last few pairs of objects. A restyle
+ * paints every row of a look from the same paint objects, so 50,000 rows ask the same few
+ * questions, and a deep compare per row was about 35 ms of a 50,000-node resize (issue #10557).
+ * A paint is not changed once made, so an answer for the same two objects stands.
+ * @param a - One part.
+ * @param b - The other.
+ * @returns True when they are deep-equal.
+ */
+function sameDeep(a: unknown, b: unknown): boolean {
+    if (a === b) {
+        return true;
+    }
+
+    const kept = SAME_DEEP.find((pair) => pair.a === a && pair.b === b);
+    if (kept !== undefined) {
+        return kept.same;
+    }
+
+    const same = isEqual(a, b);
+    SAME_DEEP.unshift({ a, b, same });
+    SAME_DEEP.length = Math.min(SAME_DEEP.length, SAME_DEEP_KEPT);
+    return same;
+}
+
 /** The rows a batch reads its places from. */
 interface RowPlaces {
     readonly positionTexture: RawTexture;
+}
+
+/**
+ * The row a slot's `graphtyRow` names.
+ * @param value - The value: a row, or one drawn from its own matrix ({@link OWNED}).
+ * @returns The row.
+ */
+function rowOf(value: number): number {
+    return value <= OWNED ? OWNED - value : value;
 }
 
 /** One look's thin instances: a slot per row, in draw order (source rank, then row). */
@@ -86,6 +155,9 @@ export class NodeBatch {
     private rowsDirty = false;
     private colorsDirty = false;
     private matricesDirty = false;
+    /** The first and last slot whose own matrix ({@link NodeBatch.own}) changed since the last upload. */
+    private ownedFrom = Infinity;
+    private ownedTo = -1;
 
     /**
      * Build the mesh: a sibling of the source, since a mesh with thin instances ignores ordinary
@@ -105,13 +177,23 @@ export class NodeBatch {
         this.mesh.doNotSyncBoundingInfo = true;
         this.mesh.isPickable = false;
         this.mesh.renderingGroupId = source.renderingGroupId;
+        // blended in its source's place among translucent looks (NODE_BODY_ALPHA_INDEX)
+        this.mesh.alphaIndex = source.alphaIndex;
         this.mesh.hasVertexAlpha = source.hasVertexAlpha;
         this.mesh.useVertexColors = source.useVertexColors;
         this.mesh.sideOrientation = source.sideOrientation;
         this.mesh.setEnabled(false);
         if (source.material) {
             attachRowPull(source.material);
+            // The batch draws the rows, so the source itself is first drawn when a row gets a mesh of its own: the
+            // first selection, which paid for that shader's compile (issue #10124). Compile it now, in the load.
+            const subMesh = source.subMeshes?.[0];
+            if (subMesh !== undefined) {
+                source.material.isReadyForSubMesh(source, subMesh, true);
+            }
         }
+
+        glowRowsInPlace(this.mesh);
 
         this.setBuffers();
     }
@@ -131,8 +213,10 @@ export class NodeBatch {
      * @param scale - Its size against the source the batch was built from.
      * @param rank - Where its source draws among the sources the batch draws, which the objects
      *   path draws one after another: a depth tie between two rows goes to the later draw.
+     * @param matrix - Its matrix against its table place, 16 floats, in place of `scale`: a halo's stretch and lift.
+     * @param depth - Its scale along z, when not `scale`: a 2D view leaves the view's scale out of it.
      */
-    put(row: number, color: Rgba | null, scale = 1, rank = 0): void {
+    put(row: number, color: Rgba | null, scale = 1, rank = 0, matrix?: ArrayLike<number>, depth = scale): void {
         let slot = this.slotOfRow(row);
         if (slot === NO_SLOT) {
             slot = this.slots;
@@ -166,12 +250,89 @@ export class NodeBatch {
             this.colorsDirty = true;
         }
 
+        // A row drawn from its own matrix keeps it; any other slot's is its scale alone.
         const m = slot * MATRIX_FLOATS;
-        const matrices = this.matrices ?? (Math.fround(scale) === 1 ? undefined : this.scaleRows());
-        if (matrices !== undefined && matrices[m] !== Math.fround(scale)) {
-            matrices[m] = matrices[m + 5] = matrices[m + 10] = scale;
+        if (matrix !== undefined) {
+            const matrices = this.matrices ?? this.scaleRows();
+            for (let i = 0; i < MATRIX_FLOATS; i++) {
+                if (matrices[m + i] !== Math.fround(matrix[i] ?? 0)) {
+                    matrices.set(matrix, m);
+                    this.matricesDirty = true;
+                    break;
+                }
+            }
+
+            return;
+        }
+
+        const unit = Math.fround(scale) === 1 && Math.fround(depth) === 1;
+        const matrices = this.matrices ?? (unit ? undefined : this.scaleRows());
+        if (matrices !== undefined && (this.rows[slot] ?? 0) > OWNED && !isScale(matrices, m, scale, depth)) {
+            matrices.fill(0, m, m + MATRIX_FLOATS);
+            matrices[m] = matrices[m + 5] = scale;
+            matrices[m + 10] = depth;
+            matrices[m + 15] = 1;
             this.matricesDirty = true;
         }
+    }
+
+    /**
+     * Draw a row of a slot from a matrix of its own, not from its table place: a node whose mesh a
+     * consumer holds, drawn as that mesh is, in the row's place in the batch's draw order. Only the
+     * table's hidden flag still applies. The matrix goes up alone ({@link NodeBatch.flushOwned}).
+     * @param row - The row, which has a slot.
+     * @param matrix - Its matrix against the batch mesh, 16 floats.
+     */
+    own(row: number, matrix: ArrayLike<number>): void {
+        const slot = this.slotOfRow(row);
+        if (slot === NO_SLOT || this.rows[slot] === HOLE) {
+            return;
+        }
+
+        if (this.rows[slot] !== OWNED - row) {
+            this.rows[slot] = OWNED - row;
+            this.ownedChanged(slot);
+        }
+
+        const matrices = this.matrices ?? this.scaleRows();
+        const m = slot * MATRIX_FLOATS;
+        for (let i = 0; i < MATRIX_FLOATS; i++) {
+            if (matrices[m + i] !== Math.fround(matrix[i] ?? 0)) {
+                matrices.set(matrix, m);
+                this.ownedChanged(slot);
+                break;
+            }
+        }
+    }
+
+    /**
+     * Note a slot {@link NodeBatch.own} changed.
+     * @param slot - The slot.
+     */
+    private ownedChanged(slot: number): void {
+        this.ownedFrom = Math.min(this.ownedFrom, slot);
+        this.ownedTo = Math.max(this.ownedTo, slot);
+    }
+
+    /**
+     * Upload the slots {@link NodeBatch.own} changed, from the first to the last in one write: a held
+     * row moves every frame a layout does, and the whole buffer would cost the size of the batch.
+     * @returns Whether the batch started or stopped drawing, as {@link NodeBatch.flush} says.
+     */
+    flushOwned(): boolean {
+        if (this.rowsDirty || this.matricesDirty) {
+            return this.flush();
+        }
+
+        if (this.ownedTo >= this.ownedFrom) {
+            const count = this.ownedTo - this.ownedFrom + 1;
+            this.mesh.thinInstancePartialBufferUpdate("graphtyRow", count, this.ownedFrom);
+            this.mesh.thinInstancePartialBufferUpdate("matrix", count, this.ownedFrom);
+        }
+
+        this.ownedFrom = Infinity;
+        this.ownedTo = -1;
+        return false;
     }
 
     /**
@@ -219,6 +380,12 @@ export class NodeBatch {
             this.mesh.thinInstanceBufferUpdated("matrix");
         }
 
+        // the rows went up whole; matrices only when they did too
+        if ((this.rowsDirty || whole) && (this.matrices === undefined || this.matricesDirty || whole)) {
+            this.ownedFrom = Infinity;
+            this.ownedTo = -1;
+        }
+
         this.rowsDirty = false;
         this.colorsDirty = false;
         this.matricesDirty = false;
@@ -228,6 +395,60 @@ export class NodeBatch {
             this.mesh.setEnabled(drawing);
         }
 
+        return changed;
+    }
+
+    /**
+     * Draw the slots back to front, as the objects path draws a translucent source's instances
+     * (`drawInRowOrder`): each source rank's rows farthest first, ties in draw-key order. Nothing is
+     * sent while the slots are already in that order.
+     * @param depthOf - A row's depth key: larger is farther.
+     * @returns Whether the batch started or stopped drawing, as {@link NodeBatch.flush} says.
+     */
+    sortByDepth(depthOf: (row: number) => number): boolean {
+        if (this.holes > 0) {
+            this.compact();
+        }
+
+        const order: { slot: number; rank: number; depth: number; key: number }[] = [];
+        let ordered = true;
+        for (let slot = 0; slot < this.slots; slot++) {
+            const key = this.keys[slot] ?? 0;
+            const entry = {
+                slot,
+                rank: Math.floor(key / ROWS_PER_RANK),
+                depth: depthOf(rowOf(this.rows[slot] ?? 0)),
+                key,
+            };
+            const previous = order.at(-1);
+            ordered &&= previous === undefined || backToFront(previous, entry) <= 0;
+            order.push(entry);
+        }
+
+        if (ordered) {
+            return false;
+        }
+
+        order.sort(backToFront);
+        const { rows, keys, colors, matrices } = this;
+        this.rows = new Float32Array(rows.length);
+        this.keys = new Float64Array(keys.length);
+        this.colors = new Float32Array(colors.length);
+        this.matrices = matrices === undefined ? undefined : identities(rows.length);
+        order.forEach(({ slot: from }, slot) => {
+            this.rows[slot] = rows[from] ?? HOLE;
+            this.keys[slot] = keys[from] ?? 0;
+            this.copyLook(colors, matrices, from, slot);
+            this.setSlot(rowOf(this.rows[slot] ?? 0), slot);
+        });
+        this.unsorted = false;
+        this.setBuffers();
+        this.rowsDirty = this.colorsDirty = true;
+        this.matricesDirty = matrices !== undefined;
+        const changed = this.flush();
+        // depth order is not key order: the next repaint puts the slots back in key order, and the
+        // frame sorts them again
+        this.unsorted = true;
         return changed;
     }
 
@@ -250,13 +471,28 @@ export class NodeBatch {
         this.slotOf[row] = slot;
     }
 
+    /**
+     * Copy one slot's color and matrix from the arrays the slots had before a reorder.
+     * @param colors - The old colors.
+     * @param matrices - The old matrices, when the batch has them.
+     * @param from - The slot in the old arrays.
+     * @param slot - The slot in the current arrays.
+     */
+    private copyLook(colors: Float32Array, matrices: Float32Array | undefined, from: number, slot: number): void {
+        this.colors.set(colors.subarray(from * COLOR_FLOATS, (from + 1) * COLOR_FLOATS), slot * COLOR_FLOATS);
+        this.matrices?.set(
+            matrices?.subarray(from * MATRIX_FLOATS, (from + 1) * MATRIX_FLOATS) ?? [],
+            slot * MATRIX_FLOATS,
+        );
+    }
+
     /** Take the holes out and put the rows in draw order, which keeps depth ties as they were. */
     private compact(): void {
         const live: { row: number; key: number; from: number }[] = [];
         for (let slot = 0; slot < this.slots; slot++) {
-            const row = this.rows[slot] ?? HOLE;
-            if (row !== HOLE) {
-                live.push({ row, key: this.keys[slot] ?? 0, from: slot });
+            const value = this.rows[slot] ?? HOLE;
+            if (value !== HOLE) {
+                live.push({ row: value, key: this.keys[slot] ?? 0, from: slot });
             }
         }
 
@@ -268,12 +504,8 @@ export class NodeBatch {
         live.forEach(({ row, key, from }, slot) => {
             this.rows[slot] = row;
             this.keys[slot] = key;
-            this.colors.set(colors.subarray(from * COLOR_FLOATS, (from + 1) * COLOR_FLOATS), slot * COLOR_FLOATS);
-            this.matrices?.set(
-                matrices?.subarray(from * MATRIX_FLOATS, (from + 1) * MATRIX_FLOATS) ?? [],
-                slot * MATRIX_FLOATS,
-            );
-            this.setSlot(row, slot);
+            this.copyLook(colors, matrices, from, slot);
+            this.setSlot(rowOf(row), slot);
         });
         this.slots = live.length;
         this.holes = 0;
@@ -351,6 +583,48 @@ export class NodeBatch {
         this.matricesDirty = true;
         return matrices;
     }
+}
+
+/**
+ * {@link NodeBatch.sortByDepth}'s order: source rank, then farthest first, then draw key.
+ * @param a - One slot.
+ * @param a.rank - Its source rank.
+ * @param a.depth - Its depth key.
+ * @param a.key - Its draw key.
+ * @param b - The other.
+ * @param b.rank - Its source rank.
+ * @param b.depth - Its depth key.
+ * @param b.key - Its draw key.
+ * @returns Negative when `a` draws first.
+ */
+function backToFront(
+    a: { rank: number; depth: number; key: number },
+    b: { rank: number; depth: number; key: number },
+): number {
+    return a.rank - b.rank || b.depth - a.depth || a.key - b.key;
+}
+
+/**
+ * Whether a slot's matrix is a scale alone: `scale` across, `depth` along z.
+ * @param matrices - The matrices.
+ * @param m - Where the slot's starts.
+ * @param scale - The scale.
+ * @param depth - The scale along z.
+ * @returns True when it is.
+ */
+function isScale(matrices: Float32Array, m: number, scale: number, depth = scale): boolean {
+    const s = Math.fround(scale);
+    const d = Math.fround(depth);
+    for (let i = 0; i < MATRIX_FLOATS; i++) {
+        // the diagonal is the scale, its depth entry the depth's, but for its last entry
+        const diagonal = i === 10 ? d : s;
+        const wanted = i % 5 === 0 ? diagonal : 0;
+        if (matrices[m + i] !== (i === MATRIX_FLOATS - 1 ? 1 : wanted)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /**
@@ -439,24 +713,13 @@ interface RowFamily {
 }
 
 /**
- * The order the objects path draws two sources in: Babylon sorts opaque meshes by material, then
- * keeps the order it met them in, which is the order they were made.
- * @param a - One source.
- * @param b - The other.
- * @returns Negative when `a` draws first.
- */
-function drawOrder(a: Mesh, b: Mesh): number {
-    return (a.material?.uniqueId ?? 0) - (b.material?.uniqueId ?? 0) || a.uniqueId - b.uniqueId;
-}
-
-/**
- * {@link drawOrder} for two groups.
+ * {@link sourceDrawOrder} for two groups.
  * @param a - One group.
  * @param b - The other.
  * @returns Negative when `a` draws first.
  */
 function drawsBefore(a: RowGroup, b: RowGroup): number {
-    return drawOrder(a.source, b.source);
+    return sourceDrawOrder(a.source, b.source);
 }
 
 /**
@@ -467,7 +730,7 @@ function drawsBefore(a: RowGroup, b: RowGroup): number {
  * @returns Whether it does.
  */
 function drawsBetween(low: Mesh, source: Mesh, high: Mesh): boolean {
-    return drawOrder(low, source) < 0 && drawOrder(source, high) < 0;
+    return sourceDrawOrder(low, source) < 0 && sourceDrawOrder(source, high) < 0;
 }
 
 /**
@@ -480,8 +743,8 @@ function drawSpan(first: Mesh, sources: Mesh[]): [Mesh, Mesh] {
     let low = first;
     let high = first;
     for (const source of sources) {
-        low = drawOrder(source, low) < 0 ? source : low;
-        high = drawOrder(source, high) > 0 ? source : high;
+        low = sourceDrawOrder(source, low) < 0 ? source : low;
+        high = sourceDrawOrder(source, high) > 0 ? source : high;
     }
 
     return [low, high];
@@ -490,11 +753,14 @@ function drawSpan(first: Mesh, sources: Mesh[]): [Mesh, Mesh] {
 /** A view in which nothing keeps a row out of a batch: what a plain paint is drawn in. */
 const UNLIT_VIEW: BatchView = { flatOutline: false, sizeSpace: "scene" };
 
-/** The shapes a row can be round from every side as, as `Node` keeps them. */
-const ROUND_TYPES: ReadonlySet<string> = new Set(["sphere", "icosphere"]);
-
 /** Each source mesh's reach outline ({@link ColumnRow.reachOutline}): every row of a look shares it. */
 const REACH_OUTLINES = new WeakMap<Mesh, Point2[] | null>();
+/** How far each source's outline reaches past its fill drawn in by a border ({@link ColumnRow.outlineHalfExtents}). */
+const OUTLINE_GROWTH = new WeakMap<Mesh, { x: number; y: number }>();
+/** Each bordered source's own outline and its drawn-in fill's ({@link ColumnRow.borderFaces}). */
+const BORDER_FACES = new WeakMap<Mesh, { outline: Point2[]; fill: Point2[] }>();
+/** The smallest size a node is measured at, as `Node.fillInset` floors it. */
+const MIN_SIZE = 1e-3;
 
 /**
  * A row with no `Node`, drawn from its paint alone: the look, color and size the style stack
@@ -512,11 +778,44 @@ export class ColumnRow implements RowMeasure {
     }
 
     /**
+     * As {@link ColumnRow.wholeScale}.
+     * @returns 1.
+     */
+    get wholeDepthScale(): number {
+        return 1;
+    }
+
+    /**
      * Nothing hangs from the row, so a frame's walk never visits it.
      * @returns False.
      */
     get walksEachFrame(): boolean {
         return false;
+    }
+
+    /**
+     * The row scan tests a ray against the row's source mesh, as it does a batched `Node`'s: a row never names a
+     * model, which stays on Babylon's pick.
+     * @returns True.
+     */
+    get drawnByRowScan(): boolean {
+        return true;
+    }
+
+    /**
+     * What the row scan tests a ray against.
+     * @returns The source mesh.
+     */
+    get drawnSourceMesh(): Mesh {
+        return this.paintedSourceMesh;
+    }
+
+    /**
+     * The row's paint draws at its source's size, so the scan scales its bound by 1.
+     * @returns One on each axis.
+     */
+    get drawnScaling(): Readonly<Vector3> {
+        return Vector3.OneReadOnly;
     }
 
     /**
@@ -528,7 +827,7 @@ export class ColumnRow implements RowMeasure {
      */
     constructor(
         public index: number,
-        readonly paint: NodePaint,
+        public paint: NodePaint,
         readonly paintedSourceMesh: Mesh,
         readonly sourcePaint: NodePaint = paint,
     ) {}
@@ -541,6 +840,26 @@ export class ColumnRow implements RowMeasure {
      * @returns True when it can.
      */
     static drawable(paint: NodePaint, view: BatchView): boolean {
+        // Asked twice for every row painted, and rows share their paint: showing a layer over 40,000 rows answered it
+        // 80,000 times, about 20 ms of one frame (issue #11470). A paint is never written after it is built, and a
+        // view is replaced, never changed, so one answer per paint and view holds.
+        const known = drawableOf.get(paint);
+        if (known?.view === view) {
+            return known.drawable;
+        }
+
+        const drawable = ColumnRow.drawableNow(paint, view);
+        drawableOf.set(paint, { view, drawable });
+        return drawable;
+    }
+
+    /**
+     * {@link ColumnRow.drawable}, worked out.
+     * @param paint - The paint.
+     * @param view - The scene state it is drawn in.
+     * @returns True when it can.
+     */
+    private static drawableNow(paint: NodePaint, view: BatchView): boolean {
         const { shape, texture, label, visible } = paint.style;
         // A label hangs from a `Node` (`Node.labelTarget`): a row with no `Node` would draw none.
         // A style that hides the row is honored by a `Node` (`Node.styleHidden`), which hides its row.
@@ -553,7 +872,9 @@ export class ColumnRow implements RowMeasure {
             (shape?.sizeSpace ?? view.sizeSpace) === "scene" &&
             // A plain paint is the fallback past an object budget: under 3D flat lighting, which batches nothing
             // else, it is still drawn by a batch, without the outline only a `Node` draws.
-            batchableOf(paint, isPlainPaint(paint) ? UNLIT_VIEW : view)
+            // A halo is drawn by a batch of its own over the row's place (`NodeBatches.syncHalo`), as a `Node`'s
+            // halo is an instance beside its body: 5,000 selected rows built 5,000 `Node`s in one frame.
+            batchableOf({ style: withoutHalo(paint.style) }, isPlainPaint(paint) ? UNLIT_VIEW : view)
         );
     }
 
@@ -570,8 +891,7 @@ export class ColumnRow implements RowMeasure {
      * @returns The look, as a key.
      */
     get batchLook(): string {
-        const { style } = this.paint;
-        return JSON.stringify([style.shape?.type, style.shape?.detail, style.texture, style.effect, false]);
+        return batchLookOf(this.paint.style, false);
     }
 
     /**
@@ -596,25 +916,21 @@ export class ColumnRow implements RowMeasure {
      * @returns The radius, or null when the row is not round.
      */
     get roundRadius(): number | null {
-        if (!ROUND_TYPES.has(this.paint.style.shape?.type ?? "")) {
-            return null;
-        }
-
-        const { extendSize, center } = this.paintedSourceMesh.getBoundingInfo().boundingBox;
-        const radius = extendSize.x;
-        const tolerance = radius * 0.01;
-        const off = (a: number, b: number): boolean => Math.abs(a - b) > tolerance;
-        return radius <= 0 || off(extendSize.y, radius) || off(extendSize.z, radius) || center.length() > tolerance
-            ? null
-            : radius;
+        const { boundingBox } = this.paintedSourceMesh.getBoundingInfo();
+        return roundRadiusOf(this.paint.style.shape?.type, boundingBox, Vector3.OneReadOnly);
     }
 
     /**
-     * A drawable paint has no border.
-     * @returns 0.
+     * How far its border reaches past its fill, as `Node.borderReach` measures a node's: none when it draws none.
+     * @returns The ring's width.
      */
     get borderReach(): number {
-        return 0;
+        const { shape, border } = this.paint.style;
+        if (border === undefined || shape?.type === undefined || shape.type === "none" || (border.opacity ?? 1) <= 0) {
+            return 0;
+        }
+
+        return NodeMesh.borderFit(shape, border, NodeMesh.extentsOf(shape, Math.max(shape.size ?? 0, MIN_SIZE))).ring;
     }
 
     /**
@@ -622,16 +938,95 @@ export class ColumnRow implements RowMeasure {
      * @returns The half-extents.
      */
     get drawnHalfExtents(): Readonly<{ x: number; y: number; z: number }> {
-        const { x, y, z } = this.paintedSourceMesh.getBoundingInfo().boundingBox.extendSize;
+        const { extendSize } = this.paintedSourceMesh.getBoundingInfo().boundingBox;
+        return halfExtentsOf(extendSize, Vector3.OneReadOnly, { x: 0, y: 0, z: 0 });
+    }
+
+    /**
+     * Where its source mesh's box is centered about the row's place: off it for a shape whose box is not centered on
+     * its origin (a tetrahedron is centered on its centroid), as `Node.framingBounds` counts a node's mesh box.
+     * @returns The offset.
+     */
+    get drawnBoxCenter(): Readonly<{ x: number; y: number; z: number }> {
+        const { x, y, z } = this.paintedSourceMesh.getBoundingInfo().boundingBox.center;
         return { x, y, z };
     }
 
     /**
-     * With no border, its outline is its drawn surface.
+     * Its outline's box half-size: its drawn surface, out by what a border drawn in from the outline (inside or
+     * centered) drew its fill in by, measured from its outline and its fill as `Node.outlineHalfExtents` measures them.
      * @returns The half-extents.
      */
     get outlineHalfExtents(): Readonly<{ x: number; y: number; z: number }> {
-        return this.drawnHalfExtents;
+        const half = this.drawnHalfExtents;
+        const source = this.paintedSourceMesh;
+        let grow = OUTLINE_GROWTH.get(source);
+        if (grow === undefined) {
+            grow = { x: 0, y: 0 };
+            if (this.borderReach > 0 && this.paint.style.shape !== undefined) {
+                const { outline, fill } = this.borderFaces;
+                const span = (points: readonly Point2[], axis: 0 | 1): number =>
+                    Math.max(...points.map((pt) => pt[axis])) - Math.min(...points.map((pt) => pt[axis]));
+                grow = { x: (span(outline, 0) - span(fill, 0)) / 2, y: (span(outline, 1) - span(fill, 1)) / 2 };
+            }
+
+            OUTLINE_GROWTH.set(source, grow);
+        }
+
+        return grow.x === 0 && grow.y === 0 ? half : { x: half.x + grow.x, y: half.y + grow.y, z: half.z };
+    }
+
+    /**
+     * Its shape's own outline and its fill's drawn in by its border, once per source mesh.
+     * @returns The two outlines.
+     */
+    private get borderFaces(): { outline: Point2[]; fill: Point2[] } {
+        const source = this.paintedSourceMesh;
+        let faces = BORDER_FACES.get(source);
+        if (faces === undefined) {
+            const { shape, border } = this.paint.style;
+            const size = shape?.size ?? 0;
+            faces = {
+                outline: NodeMesh.faceOf({ shape }, size, source).outline,
+                fill: NodeMesh.faceOf({ shape, border }, size, source).outline,
+            };
+            BORDER_FACES.set(source, faces);
+        }
+
+        return faces;
+    }
+
+    /**
+     * How far past where a line leaving it in a direction crosses its drawn fill the line stops, as
+     * `Node.borderReachAlong` measures a node's: a border drawn in from the outline (inside or centered) reaches less
+     * than its width past the fill along a slanted side (issue #11706).
+     * @param dir - The unit direction the line leaves in.
+     * @returns The distance.
+     */
+    borderReachAlong(dir: Readonly<{ x: number; y: number; z: number }>): number {
+        const reach = this.borderReach;
+        const { shape, border } = this.paint.style;
+        // a solid keeps its fill under the ring in 3D and draws no fill drawn in from an outline in 2D, so a `Node`
+        // ends its line the whole width out, as here
+        const inset =
+            reach > 0 && shape?.type !== undefined && isFlatShape(shape.type)
+                ? NodeMesh.borderFit(shape, border, NodeMesh.extentsOf(shape, Math.max(shape.size ?? 0, MIN_SIZE)))
+                      .inset
+                : 0;
+        if (inset <= 0) {
+            return reach;
+        }
+
+        return borderReachAlong(dir, {
+            reach,
+            inset,
+            outline: this.reachOutline,
+            drawn: this.borderFaces,
+            scaling: Vector3.OneReadOnly,
+            shapeType: this.shapeType,
+            outlineHalf: () => this.outlineHalfExtents,
+            drawnHalf: () => this.drawnHalfExtents,
+        });
     }
 
     /**
@@ -639,7 +1034,7 @@ export class ColumnRow implements RowMeasure {
      * @returns The opacity.
      */
     get paintedOpacity(): number {
-        return styleOpacity(this.paint.style.texture);
+        return paintedBodyOpacity(this.paint.style);
     }
 
     /**
@@ -671,8 +1066,7 @@ export class ColumnRow implements RowMeasure {
      * @returns The radius.
      */
     get drawnBoundingRadius(): number {
-        const { boundingSphere } = this.paintedSourceMesh.getBoundingInfo();
-        return boundingSphere.center.length() + boundingSphere.radius;
+        return boundingRadiusOf(this.paintedSourceMesh.getBoundingInfo().boundingSphere, Vector3.OneReadOnly);
     }
 
     /** The row has no mesh to give up or take back. */
@@ -680,6 +1074,9 @@ export class ColumnRow implements RowMeasure {
         // Nothing to hand over: the batch is all that draws the row.
     }
 }
+
+/** What {@link ColumnRow.drawable} answered for a paint, and in which view. */
+const drawableOf = new WeakMap<NodePaint, { view: BatchView; drawable: boolean }>();
 
 /** A row a batch can hold: a `Node`, or a row with none ({@link ColumnRow}). */
 export type BatchRow = Node | ColumnRow;
@@ -737,7 +1134,12 @@ function sameSize(a: RowMeasure, b: RowMeasure): boolean {
 /** What {@link NodeBatches} needs of the graph. */
 export interface NodeBatchHost {
     readonly cache: MeshCache;
-    readonly places: RowPlaces & { readonly rows: number; measure(row: RowMeasure): void };
+    readonly places: RowPlaces & {
+        readonly rows: number;
+        /** Each row's x, y, z and w, in the root's space. */
+        readonly rowPosition: Float32Array;
+        measure(row: RowMeasure): void;
+    };
     /** The transform node every row is drawn inside. */
     root(): TransformNode | null;
     /** The scene state paint does not hold. */
@@ -748,10 +1150,34 @@ export interface NodeBatchHost {
     sourceOf(paint: NodePaint): Mesh;
     /** Babylon's list of active meshes no longer holds. */
     meshesChanged(): void;
-    /** A row drawn with no `Node` changed its drawn size or shape, which a `nodeGap` layout spaces it by. */
-    resized?(): void;
+    /**
+     * A row drawn with no `Node` changed its drawn size or shape, which a `nodeGap` layout spaces it by and the
+     * `Edge`s built at it trim their ends to.
+     * @param row - The row.
+     */
+    resized?(row: number): void;
+    /**
+     * A row drawn with no `Node` is drawn from a new source of the same size and outline (a translucent one in place
+     * of an opaque one): the `Edge`s built at it measure their ends again, and no layout is woken.
+     * @param row - The row.
+     */
+    edgeEndsChanged?(row: number): void;
     /** Rows drawn with no `Node` that a new view no longer batches: each is to be painted again. */
     repaint?(rows: readonly number[]): void;
+    /**
+     * The halo a row drawn with no `Node` carries, as a `Node` of its paint would draw it: the halo source mesh,
+     * and the halo's matrix against the row's place.
+     * @param row - The row.
+     * @returns The two, or null when it draws none.
+     */
+    haloOf?(row: ColumnRow): { readonly source: Mesh; readonly matrix: ArrayLike<number> } | null;
+    /**
+     * The border source a row drawn with no `Node` carries, the one a `Node` of its paint would draw an instance
+     * of, drawn at the row's place as it is.
+     * @param row - The row.
+     * @returns The source, or null when it draws none.
+     */
+    borderOf?(row: ColumnRow): Mesh | null;
 }
 
 /** Decides which rows are batched and keeps the batches up to date, once a frame. */
@@ -766,10 +1192,28 @@ export class NodeBatches {
      */
     private readonly nodeGroups = new Map<Node, RowGroup>();
     private readonly objectRows = new Set<BatchRow>();
+    /**
+     * The halo each row style draws around each source (the source carries the view), found once for all its rows:
+     * found per row, a halo restyle of 50,000 rows found 50,000 alike, each a look, a source lookup, a repaint of
+     * that source and a matrix, and their garbage (issue #11205). Forgotten when the selection style changes.
+     */
+    private rowHalos = new WeakMap<object, Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>>();
     /** Of the rows drawn with no `Node`, those drawn from a plain paint ({@link plainRowCount}). */
     private plainRows = 0;
     /** The rows drawn with no `Node`, by row: an array slot each, not a Map entry (G11). */
     private readonly columnRows = new RowMap<ColumnRow>();
+    /**
+     * What each row a style hides was drawn as ({@link NodeBatches.hideRow}), read for its size when it is shown
+     * again: a hidden `Node` keeps its mesh and size, so showing it is no resize, and a row shown at the same size
+     * does not wake a `nodeGap` layout (issue #10730).
+     */
+    private readonly hiddenLooks = new RowMap<ColumnRow>();
+    /** Of the rows drawn with no `Node`, each whose halo a batch draws, and that batch. */
+    private readonly haloRows = new RowMap<NodeBatch>();
+    /** The halo batches written since the last flush. */
+    private readonly haloFlushes = new Set<NodeBatch>();
+    /** Of the rows drawn with no `Node`, each whose border a batch draws, and that batch; flushed with the halos. */
+    private readonly borderRows = new RowMap<NodeBatch>();
 
     /**
      * Whether any row drawn with no `Node` has been painted below z-index 0, which a 2D view draws behind edges.
@@ -781,7 +1225,15 @@ export class NodeBatches {
     /** The nodes a frame's walk still visits: every member a batch does not draw, and any with an overlay. */
     private readonly walked = new Set<Node>();
     private readonly dirty = new Set<RowGroup>();
+    /**
+     * Members whose mesh a consumer holds (`Node.mesh`). Each keeps its mesh, as an object row does,
+     * and while its look is batched the batch draws its slot from that mesh ({@link NodeBatches.mirror}).
+     */
+    private readonly held = new Set<Node>();
+    /** Nodes with no mesh synced to a group not batched yet: the next flush draws each (issue #10018). */
+    private readonly meshless = new Set<Node>();
     private readonly stopFlush: () => void;
+    private readonly stopMirror: () => void;
     private view: BatchView;
 
     /**
@@ -797,6 +1249,14 @@ export class NodeBatches {
         this.stopFlush = batchUploadFrames.join(scene, () => {
             this.flush();
         });
+        // per camera, after every before-render observer has moved the meshes
+        const mirror = scene.onBeforeCameraRenderObservable.add((camera) => {
+            this.mirror();
+            this.sortTranslucent(camera);
+        });
+        this.stopMirror = (): void => {
+            mirror?.remove();
+        };
         this.syncAll();
     }
 
@@ -864,16 +1324,42 @@ export class NodeBatches {
             rows += group.batched ? group.members.size : 0;
         }
 
+        // a held row keeps a mesh of its own, so it counts as an object row
+        for (const node of this.held) {
+            rows -= this.nodeGroups.get(node)?.batched === true ? 1 : 0;
+        }
+
         return rows;
     }
 
     /**
-     * Whether a batch draws this node now, rather than its own mesh.
+     * Whether a batch draws this held node's slot from its mesh ({@link NodeBatches.mirror}).
      * @param node - The node.
+     * @returns True when one does.
+     */
+    mirrors(node: Node): boolean {
+        return this.held.has(node) && this.groupOf(node)?.batched === true;
+    }
+
+    /**
+     * The batch mesh that draws a held node's slot from its mesh ({@link NodeBatches.mirrors}), which is what draws
+     * the node on screen while its own instance's source is hidden.
+     * @param node - The node.
+     * @returns The batch's mesh, or null when the node's own mesh draws it.
+     * @internal
+     */
+    mirrorMeshOf(node: Node): Mesh | null {
+        return this.mirrors(node) ? (this.groupOf(node)?.family?.batch?.mesh ?? null) : null;
+    }
+
+    /**
+     * Whether a batch draws this row now: a node rather than its own mesh (a held node draws its own), or a row
+     * with no `Node` at all, which nothing else draws.
+     * @param row - The node or the row.
      * @returns True when it does.
      */
-    draws(node: Node): boolean {
-        return this.nodeGroups.get(node)?.batched === true;
+    draws(row: BatchRow): boolean {
+        return this.groupOf(row)?.batched === true && (row instanceof ColumnRow || !this.held.has(row));
     }
 
     /**
@@ -932,6 +1418,17 @@ export class NodeBatches {
     }
 
     /**
+     * Whether a batch can draw a `Node` of this paint as it is built, with nothing that hangs from its mesh (a border,
+     * a decoration, a halo): such a `Node` is built as an anchor only (`Node`'s `drawnByBatch`, issue #10018).
+     * @param paint - The paint.
+     * @returns True when it can.
+     * @internal
+     */
+    drawsBuilt(paint: NodePaint): boolean {
+        return batchableOf(paint, this.view);
+    }
+
+    /**
      * A node was painted: put it where it now belongs.
      * @param node - The node.
      */
@@ -946,6 +1443,13 @@ export class NodeBatches {
 
         const group = this.groupOf(node) ?? this.join(node, source);
         const object = !node.batchableIn(this.view);
+        const held = !object && !(node instanceof ColumnRow) && node.drawnHeld;
+        if (held) {
+            this.held.add(node);
+        } else if (!(node instanceof ColumnRow)) {
+            this.held.delete(node);
+        }
+
         if (object !== this.objectRows.has(node)) {
             if (object) {
                 this.objectRows.add(node);
@@ -959,13 +1463,174 @@ export class NodeBatches {
         }
 
         if (group.batched && !object) {
-            group.family?.batch?.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
-            // A row the table does not hold yet keeps its mesh until the flush settles its group.
-            this.draw(node, node.index < this.host.places.rows ? group.source : null, group.restVisibility);
+            group.family?.batch?.put(
+                node.index,
+                node.drawnInstanceColor,
+                group.scale * node.wholeScale,
+                group.rank,
+                undefined,
+                group.scale * node.wholeDepthScale,
+            );
+            // A row the table does not hold yet keeps its mesh until the flush settles its group, and a held one for good.
+            this.draw(node, !held && node.index < this.host.places.rows ? group.source : null, group.restVisibility);
             this.dirty.add(group);
-        } else {
+        } else if (object || held || !this.waitsForFlush(node, group)) {
             this.draw(node, null);
         }
+
+        this.syncRowHalo(node, group, object);
+    }
+
+    /**
+     * Leave a node built as an anchor only, for a group the flush may yet batch, to the flush: before any frame, it
+     * draws the node from the batch or gives it its mesh, rather than a mesh built now for the batch to drop (#10018).
+     * Its source has no instance until then, so it is kept from the mesh cache's prune, as a batched source is.
+     * @param node - A batchable node, not held, in a group not batched now.
+     * @param group - Its group.
+     * @returns True when the flush draws it.
+     */
+    private waitsForFlush(node: BatchRow, group: RowGroup): boolean {
+        if (node instanceof ColumnRow || node.drawnPickMesh !== null) {
+            return false;
+        }
+
+        this.meshless.add(node);
+        this.host.cache.batchedSources.add(group.source);
+        this.dirty.add(group);
+        return true;
+    }
+
+    /**
+     * {@link NodeBatches.syncHalo} for a row just synced: drawn while its group is batched and it is no object row.
+     * @param node - The row.
+     * @param group - Its group.
+     * @param object - Whether the batch cannot draw it.
+     */
+    private syncRowHalo(node: BatchRow, group: RowGroup, object: boolean): void {
+        if (node instanceof ColumnRow) {
+            this.syncHalo(node, group.batched && !object);
+        }
+    }
+
+    /**
+     * Draw a row's halo from a halo batch while the row's own batch draws it, or take it down. A `Node` draws its
+     * own halo (`Node.syncHalo`); a row with no `Node` has its halo drawn here, from the source a `Node`'s halo
+     * would be an instance of, at the place the row table gives the row.
+     * @param row - The row.
+     * @param drawn - Whether the row is drawn by its batch.
+     */
+    private syncHalo(row: ColumnRow, drawn: boolean): void {
+        const had = this.haloRows.get(row.index);
+        const halo = drawn && row.paint.style.effect?.halo !== undefined ? this.haloOf(row) : null;
+        const batch =
+            halo === null ? undefined : this.host.cache.batchFor(halo.source, this.host.places, this.host.root());
+        if (had !== undefined && had !== batch) {
+            had.free(row.index);
+            this.haloFlushes.add(had);
+            this.haloRows.delete(row.index);
+        }
+
+        if (batch !== undefined && halo !== null) {
+            if (!isHaloRowBatch(batch.mesh)) {
+                batch.mesh.metadata = { ...(batch.mesh.metadata as object), rowHalo: true };
+            }
+
+            batch.put(row.index, null, 1, 0, halo.matrix);
+            this.haloRows.set(row.index, batch);
+            this.haloFlushes.add(batch);
+        }
+
+        this.syncBorder(row, drawn);
+    }
+
+    /**
+     * Draw a row's border from a border batch while the row's own batch draws it, or take it down, as
+     * {@link NodeBatches.syncHalo} draws its halo: from the source a `Node`'s border would be an instance of, at the
+     * row's place (issue #10928).
+     * @param row - The row.
+     * @param drawn - Whether the row is drawn by its batch.
+     */
+    private syncBorder(row: ColumnRow, drawn: boolean): void {
+        const had = this.borderRows.get(row.index);
+        const source = drawn && row.paint.style.border !== undefined ? (this.host.borderOf?.(row) ?? null) : null;
+        const batch =
+            source === null ? undefined : this.host.cache.batchFor(source, this.host.places, this.host.root());
+        if (had !== undefined && had !== batch) {
+            had.free(row.index);
+            this.haloFlushes.add(had);
+            this.borderRows.delete(row.index);
+        }
+
+        if (batch !== undefined) {
+            batch.put(row.index, null);
+            this.borderRows.set(row.index, batch);
+            this.haloFlushes.add(batch);
+        }
+    }
+
+    /**
+     * Draw every halo of the rows with no `Node` again: the selection style they take their look from changed.
+     * @internal
+     */
+    refreshHalos(): void {
+        this.rowHalos = new WeakMap();
+        for (const [, row] of this.columnRows) {
+            this.syncHalo(row, this.groupOf(row)?.batched === true && !this.objectRows.has(row));
+        }
+    }
+
+    /**
+     * The halo a row carries ({@link NodeBatchHost.haloOf}), found once for every row of its style and source.
+     * @param row - The row.
+     * @returns Its halo, or null when it draws none.
+     */
+    private haloOf(row: ColumnRow): ReturnType<NonNullable<NodeBatchHost["haloOf"]>> {
+        const bySource =
+            this.rowHalos.get(row.paint.style) ?? new Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>();
+        this.rowHalos.set(row.paint.style, bySource);
+        let halo = bySource.get(row.paintedSourceMesh);
+        if (halo === undefined || halo?.source.isDisposed() === true) {
+            halo = this.host.haloOf?.(row) ?? null;
+            bySource.set(row.paintedSourceMesh, halo);
+        }
+
+        return halo;
+    }
+
+    /**
+     * The rows drawn with no `Node` whose halo a batch draws, each with the batch mesh that draws it.
+     * @returns Row number and mesh pairs.
+     * @internal
+     */
+    haloMeshes(): [number, Mesh][] {
+        return [...this.haloRows].map(([row, batch]) => [row, batch.mesh]);
+    }
+
+    /**
+     * The batch mesh that draws a row's border, for a row with no `Node` whose border a batch draws: its geometry is
+     * the border source's, about the row's place, in the border's material.
+     * @param row - The row.
+     * @returns The mesh, or null when no batch draws the row's border.
+     * @internal
+     */
+    borderMeshOf(row: number): Mesh | null {
+        return this.borderRows.get(row)?.mesh ?? null;
+    }
+
+    /**
+     * Upload the halo batches written since the last flush.
+     * @returns Whether one started or stopped drawing.
+     */
+    private flushHalos(): boolean {
+        let changed = false;
+        for (const batch of this.haloFlushes) {
+            if (!batch.mesh.isDisposed()) {
+                changed = batch.flush() || changed;
+            }
+        }
+
+        this.haloFlushes.clear();
+        return changed;
     }
 
     /**
@@ -975,7 +1640,14 @@ export class NodeBatches {
     rescale(node: BatchRow): void {
         const group = this.groupOf(node);
         if (group?.batched === true && !this.objectRows.has(node)) {
-            group.family?.batch?.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+            group.family?.batch?.put(
+                node.index,
+                node.drawnInstanceColor,
+                group.scale * node.wholeScale,
+                group.rank,
+                undefined,
+                group.scale * node.wholeDepthScale,
+            );
             this.dirty.add(group);
         }
     }
@@ -993,8 +1665,11 @@ export class NodeBatches {
         group.members.delete(node);
         if (node instanceof ColumnRow) {
             group.columns--;
+            this.syncHalo(node, false);
         } else {
             this.nodeGroups.delete(node);
+            this.held.delete(node);
+            this.meshless.delete(node);
         }
 
         this.draw(node, null);
@@ -1036,6 +1711,37 @@ export class NodeBatches {
     }
 
     /**
+     * Whether a row with no `Node` keeps the source it draws from under a new paint (see
+     * {@link NodeBatches.lookOf}): a `Node` built from that source keeps its mesh under the paint,
+     * and one built from a source the paint does not keep is rebuilt as soon as it is painted.
+     * @param index - The row.
+     * @param paint - The paint the row is about to take.
+     * @returns True when it keeps it; false when it does not, or no batch draws the row.
+     */
+    keepsLook(index: number, paint: NodePaint): boolean {
+        const row = this.columnRows.get(index);
+        return row !== undefined && this.keeps({ paint: row.paint, source: row.paintedSourceMesh }, paint);
+    }
+
+    /**
+     * Whether a paint keeps the source a row draws from now, as `Node.keepsMeshFor` keeps a
+     * `Node`'s mesh: the same key, or a deep-equal style and color on the same shader path.
+     * @param drawn - What the row is drawn as now, if anything.
+     * @param paint - The new paint.
+     * @returns True when it keeps it.
+     */
+    private keeps(drawn: Pick<RowLook, "paint" | "source"> | null, paint: NodePaint): boolean {
+        return (
+            drawn !== null &&
+            !drawn.source.isDisposed() &&
+            (drawn.paint.meshKey === paint.meshKey ||
+                (shaderPartOf(drawn.paint.meshKey) === shaderPartOf(paint.meshKey) &&
+                    sameDeep(drawn.paint.style, paint.style) &&
+                    sameDeep(drawn.paint.color, paint.color)))
+        );
+    }
+
+    /**
      * The source a paint draws from: the one the row has while the paint keeps it, as
      * `Node.keepsMeshFor` keeps a `Node`'s mesh (the same key, or a deep-equal style and color on
      * the same shader path), or else the paint's own.
@@ -1044,15 +1750,24 @@ export class NodeBatches {
      * @returns The source and the paint it was made for.
      */
     private sourceFor(drawn: RowLook | null, paint: NodePaint): { source: Mesh; sourcePaint: NodePaint } {
-        const keeps =
-            drawn !== null &&
-            !drawn.source.isDisposed() &&
-            (drawn.paint.meshKey === paint.meshKey ||
-                (shaderPartOf(drawn.paint.meshKey) === shaderPartOf(paint.meshKey) &&
-                    isEqual(drawn.paint.style, paint.style) &&
-                    isEqual(drawn.paint.color, paint.color)));
-        return keeps ? drawn : { source: this.host.sourceOf(paint), sourcePaint: paint };
+        if (drawn !== null && this.keeps(drawn, paint)) {
+            return drawn;
+        }
+
+        // Rows share their paint, and finding a paint's source builds its cache key: one find per paint while the
+        // source lives (showing a layer over 40,000 rows found it 40,000 times, about 22 ms, issue #11470).
+        const known = this.sources.get(paint);
+        if (known?.view === this.view && !known.source.isDisposed()) {
+            return { source: known.source, sourcePaint: paint };
+        }
+
+        const source = this.host.sourceOf(paint);
+        this.sources.set(paint, { view: this.view, source });
+        return { source, sourcePaint: paint };
     }
+
+    /** The source each paint drew from when last asked, and in which view ({@link NodeBatches.sourceFor}). */
+    private readonly sources = new WeakMap<NodePaint, { view: BatchView; source: Mesh }>();
 
     /**
      * Draw a row that has no `Node` from its paint alone, in place of any paint it had.
@@ -1063,6 +1778,11 @@ export class NodeBatches {
      */
     paintRow(index: number, paint: NodePaint): boolean {
         const had = this.columnRows.get(index);
+        if (had !== undefined && this.recolor(had, paint)) {
+            return true;
+        }
+
+        const measured = had ?? this.hiddenLooks.get(index);
         this.unpaintRow(index);
         if (!ColumnRow.drawable(paint, this.view)) {
             return false;
@@ -1076,18 +1796,90 @@ export class NodeBatches {
                 : { paint: had.paint, sourcePaint: had.sourcePaint, source: had.paintedSourceMesh },
             paint,
         );
+        // A source with an object row is drawn by its own instances, and a row with no `Node` has none.
+        if ((this.groups.get(source)?.objects ?? 0) > 0) {
+            return false;
+        }
+
         const row = new ColumnRow(index, paint, source, sourcePaint);
         this.columnRows.set(index, row);
         this.plainRows += isPlainPaint(paint) ? 1 : 0;
         this.paintedBehindEdges ||= (paint.style.shape?.zIndex ?? 0) < 0;
         // what a fit, an edge's trim and a layout's gap read of the row, which no `Node` measures
         this.host.places.measure(row);
-        if (had === undefined || !sameSize(had, row)) {
+        // as `Node.paintFrom` decides it: a new shape or border is a new outline (a star's, not the sphere's it was
+        // painted over), even at the same size (#9872), which a `nodeGap` layout spaces by
+        const effect =
+            measured === undefined || !sameSize(measured, row)
+                ? "resize"
+                : repaintEffect(
+                      {
+                          shape: measured.paint.style.shape,
+                          border: measured.paint.style.border,
+                          opacity: measured.paintedOpacity,
+                      },
+                      { shape: paint.style.shape, border: paint.style.border, opacity: row.paintedOpacity },
+                      sameDeep,
+                  );
+        if (effect === "resize") {
             // as `Node` tells the layout when it is resized: nothing else re-reads a row's size
-            this.host.resized?.();
+            this.host.resized?.(index);
+        } else if (effect === "edgeEnds" && had !== undefined) {
+            // a translucent paint in place of an opaque one keeps the outline: only the edges measure their ends
+            // again, and a settled layout is not woken (#10084, as `Node.edgeEndsChanged`, #9875)
+            this.host.edgeEndsChanged?.(index);
         }
 
         this.sync(row);
+        // a row a style hid, shown again: a new row in a batch, a few writes, as cheap a row as a hide
+        if (had === undefined && measured !== undefined) {
+            this.recolored++;
+        }
+
+        return true;
+    }
+
+    /**
+     * How many paints {@link NodeBatches.paintRow} took as a new color alone, and how many rows a style hid
+     * ({@link NodeBatches.hideRow}) or showed again. A caller painting many rows reads it to tell a repaint that is a
+     * few writes a row from one that rebuilds a look or a `Node` a row.
+     * @internal
+     */
+    recolored = 0;
+
+    /**
+     * Paint a row whose new paint keeps its style object and mesh key, so only its color can differ: one write into
+     * its batch's color column, uploaded once at the flush. Repainted the long way (left, rejoined, measured, synced),
+     * every row of a 50,000-row recolor freed and took back its slot, and the repaint spread over a second of frames
+     * (issue #11236).
+     * @param had - The row as drawn now.
+     * @param paint - Its new paint.
+     * @returns False when the paint changes more than the color, or the row is not drawn by a batch alone.
+     */
+    private recolor(had: ColumnRow, paint: NodePaint): boolean {
+        if (
+            had.paint.style !== paint.style ||
+            had.paint.meshKey !== paint.meshKey ||
+            had.paintedSourceMesh.isDisposed() ||
+            this.objectRows.has(had)
+        ) {
+            return false;
+        }
+
+        const group = this.groupOf(had);
+        if (group === undefined || group.objects > 0) {
+            return false;
+        }
+
+        had.paint = paint;
+        this.recolored++;
+        if (group.batched) {
+            group.family?.batch?.put(had.index, paint.color, group.scale, group.rank);
+            this.dirty.add(group);
+        } else {
+            this.sync(had);
+        }
+
         return true;
     }
 
@@ -1096,12 +1888,28 @@ export class NodeBatches {
      * @param index - The row.
      */
     unpaintRow(index: number): void {
+        this.hiddenLooks.delete(index);
         const row = this.columnRows.get(index);
         if (row !== undefined) {
             this.columnRows.delete(index);
             this.plainRows -= isPlainPaint(row.paint) ? 1 : 0;
             this.leave(row);
         }
+    }
+
+    /**
+     * Stop drawing a row a style hides, and keep what it was drawn as: shown again at the same size, it is not
+     * resized ({@link NodeBatches.paintRow}).
+     * @param index - The row.
+     */
+    hideRow(index: number): void {
+        const row = this.columnRows.get(index) ?? this.hiddenLooks.get(index);
+        this.unpaintRow(index);
+        if (row !== undefined) {
+            this.hiddenLooks.set(index, row);
+        }
+
+        this.recolored++;
     }
 
     /**
@@ -1137,6 +1945,24 @@ export class NodeBatches {
      */
     get columnRowCount(): number {
         return this.columnRows.size;
+    }
+
+    /**
+     * What a row its style hides was drawn as before it was hidden ({@link NodeBatches.hideRow}), while it has no
+     * `Node`: an edge at it is measured by it, as by any row drawn with no `Node` (issue #10774).
+     * @param index - The row.
+     * @returns The row as it was drawn, or undefined when it is not hidden so.
+     */
+    hiddenRowOf(index: number): ColumnRow | undefined {
+        return this.hiddenLooks.size === 0 ? undefined : this.hiddenLooks.get(index);
+    }
+
+    /**
+     * How many rows its style hides are measured by what they were drawn as ({@link NodeBatches.hiddenRowOf}).
+     * @returns The count.
+     */
+    get hiddenRowCount(): number {
+        return this.hiddenLooks.size;
     }
 
     /**
@@ -1177,6 +2003,21 @@ export class NodeBatches {
         const rows = remap === null ? [] : [...this.columnRows.values()];
         if (remap !== null) {
             this.columnRows.clear();
+            // ponytail: a moved hidden row is reported resized when shown, as before; remap these if that matters
+            this.hiddenLooks.clear();
+            // keyed by the old rows: each stale group's settle draws them again at the new ones
+            for (const [index, batch] of this.haloRows) {
+                batch.free(index);
+                this.haloFlushes.add(batch);
+            }
+
+            this.haloRows.clear();
+            for (const [index, batch] of this.borderRows) {
+                batch.free(index);
+                this.haloFlushes.add(batch);
+            }
+
+            this.borderRows.clear();
         }
 
         for (const row of rows) {
@@ -1199,6 +2040,7 @@ export class NodeBatches {
     /** Stop: every source draws its rows again. */
     dispose(): void {
         this.stopFlush();
+        this.stopMirror();
         for (const group of this.groups.values()) {
             this.settle(group, false);
         }
@@ -1207,7 +2049,81 @@ export class NodeBatches {
             this.refill(family);
         }
 
+        this.flushHalos();
         this.host.meshesChanged();
+    }
+
+    /**
+     * Draw each held row's slot as its mesh is drawn on the objects path: its world matrix against
+     * the batch, and nothing while the mesh is hidden or disabled. The row keeps its slot, so it
+     * keeps its place among its look in one draw call, and the cost is a matrix per held row.
+     */
+    private mirror(): void {
+        if (this.held.size === 0) {
+            return;
+        }
+
+        const root = this.host.root();
+        const toBatch = root === null ? Matrix.IdentityReadOnly : root.computeWorldMatrix().invertToRef(TO_BATCH);
+        const owned = new Set<NodeBatch>();
+        for (const node of this.held) {
+            const group = this.nodeGroups.get(node);
+            const batch = group?.batched === true ? group.family?.batch : null;
+            const mesh = node.drawnPickMesh;
+            if (group === undefined || batch === null || batch === undefined || mesh === null) {
+                continue;
+            }
+
+            const scale = mesh.isEnabled() && mesh.isVisible ? group.scale : 0;
+            Matrix.ScalingToRef(scale, scale, scale, SCALE);
+            SCALE.multiplyToRef(mesh.computeWorldMatrix(), WORLD).multiplyToRef(toBatch, OWN);
+            batch.own(node.index, OWN.m);
+            owned.add(batch);
+        }
+
+        let changed = false;
+        for (const batch of owned) {
+            changed = batch.flushOwned() || changed;
+        }
+
+        if (changed) {
+            this.host.meshesChanged();
+        }
+    }
+
+    /**
+     * Draw each translucent batch's rows back to front from the camera, as the objects path draws a
+     * translucent source's instances (issue #10045).
+     * ponytail: reads every translucent row's place each frame, which brings the CPU copy of a GPU
+     * layout's rows up to date; sort on the card if large translucent graphs under a GPU layout get slow.
+     * @param camera - The camera about to draw.
+     */
+    private sortTranslucent(camera: Camera): void {
+        let changed = false;
+        let depthOf: ((x: number, y: number, z: number) => number) | null = null;
+        let places: Float32Array | null = null;
+        for (const { batch } of this.families.values()) {
+            if (batch === null || !batch.mesh.isEnabled(false) || !blendsRows(batch.mesh)) {
+                continue;
+            }
+
+            if (depthOf === null || places === null) {
+                const root = this.host.root();
+                depthOf = viewDepth(camera, root === null ? null : root.computeWorldMatrix());
+                places = this.host.places.rowPosition;
+            }
+
+            const [depth, at] = [depthOf, places];
+            changed =
+                batch.sortByDepth((row) => {
+                    const base = row * ROW_POSITION_FLOATS;
+                    return depth(at[base] ?? 0, at[base + 1] ?? 0, at[base + 2] ?? 0);
+                }) || changed;
+        }
+
+        if (changed) {
+            this.host.meshesChanged();
+        }
     }
 
     /** Bring every batch up to date before a frame. */
@@ -1226,7 +2142,20 @@ export class NodeBatches {
 
         const flushes = new Set<RowFamily>();
         const changed = this.settleDirty(flushes);
-        if (this.drain(flushes) || changed) {
+        for (const node of this.meshless) {
+            const group = this.groupOf(node);
+            if (group?.batched !== true && group?.columns === 0) {
+                this.host.cache.batchedSources.delete(group.source);
+            }
+
+            if (!this.draws(node)) {
+                this.draw(node, null);
+            }
+        }
+
+        this.meshless.clear();
+        const drained = this.drain(flushes);
+        if (this.flushHalos() || drained || changed) {
             this.host.meshesChanged();
         }
     }
@@ -1249,6 +2178,10 @@ export class NodeBatches {
             }
 
             const batched = group.objects === 0 && group.members.size > 0 && group.highest < this.host.places.rows;
+            if (group.objects > 0 && group.columns > 0) {
+                this.releaseColumns(group);
+            }
+
             if (this.settle(group, batched)) {
                 changed = true;
                 if (group.family !== null) {
@@ -1261,6 +2194,26 @@ export class NodeBatches {
 
         this.dirty.clear();
         return changed;
+    }
+
+    /**
+     * Give each row with no `Node` in a group that an object row keeps off the batch to its paint
+     * again, which builds it a `Node`: the group's source draws its rows as instances then, and such
+     * a row has none, so it would be drawn by nothing (issue #9226).
+     * ponytail: builds a `Node` per row of the source, which at a million rows of one look is a
+     * million `Node`s; draw the object row from a source of its own if selecting there gets slow.
+     * @param group - The group.
+     */
+    private releaseColumns(group: RowGroup): void {
+        const rows: number[] = [];
+        for (const row of [...group.members]) {
+            if (row instanceof ColumnRow) {
+                this.unpaintRow(row.index);
+                rows.push(row.index);
+            }
+        }
+
+        this.host.repaint?.(rows);
     }
 
     /**
@@ -1373,7 +2326,10 @@ export class NodeBatches {
         // Each member trades its mesh for an anchor, or back: together, or it costs the scene's size each (#3247).
         const source = batched ? group.source : null;
         handOverTogether(group.source.getScene(), this.host.root(), group.members, (node) => {
-            this.draw(node, source, group.restVisibility);
+            this.draw(node, node instanceof ColumnRow || !this.held.has(node) ? source : null, group.restVisibility);
+            if (node instanceof ColumnRow) {
+                this.syncHalo(node, batched && !this.objectRows.has(node));
+            }
         });
 
         group.source.visibility = batched ? 0 : group.restVisibility;
@@ -1400,8 +2356,8 @@ export class NodeBatches {
             source.hasVertexAlpha,
             source.useVertexColors,
         ].join("|");
-        // A translucent look keeps a batch per source: Babylon orders translucent meshes back to
-        // front, one source against another, and one batch across sizes would draw them in row order.
+        // A translucent look keeps a batch per source: Babylon blends translucent sources one after
+        // another by `alphaIndex`, and one batch across sizes would draw them in row order.
         const shared = group.restVisibility < 1 ? undefined : this.families.get(look);
         const scale = shared === undefined ? 1 : scaleAgainst(source, shared.canonical);
         // ponytail: a source whose geometry is no scale of the canonical one gets a family of its own.
@@ -1433,6 +2389,15 @@ export class NodeBatches {
      */
     private splitsDrawOrder(family: RowFamily, source: Mesh): boolean {
         const [low, high] = drawSpan(source, [family.canonical, ...[...family.groups].map((member) => member.source)]);
+        // A border's ring draws between its look's fill and the next look's on the objects path (a `Node` builds its
+        // ring right after its fill, as `NodeBatches.host.sourceOf` does a row's): one batch of both fills would draw
+        // the second under the ring (issue #10928).
+        for (const ring of this.host.cache.meshCacheMap.values()) {
+            if (ring.name === "node-border" && drawsBetween(low, ring, high)) {
+                return true;
+            }
+        }
+
         for (const other of this.families.values()) {
             const [head, ...rest] = [...other.groups]
                 .filter((member) => member.restVisibility >= 1)
@@ -1473,48 +2438,23 @@ export class NodeBatches {
         });
 
         if (rows.length > 0) {
-            const made = family.batch === null;
             family.batch ??= this.host.cache.batchFor(family.canonical, this.host.places, this.host.root());
             family.batch.mesh.visibility = restVisibility;
-            if (made && restVisibility < 1) {
-                this.orderTranslucent(family.batch.mesh, family.canonical.uniqueId);
-            }
 
             rows.sort((a, b) => a.group.rank - b.group.rank || a.node.index - b.node.index);
             for (const { node, group } of rows) {
-                family.batch.put(node.index, node.drawnInstanceColor, group.scale * node.wholeScale, group.rank);
+                family.batch.put(
+                    node.index,
+                    node.drawnInstanceColor,
+                    group.scale * node.wholeScale,
+                    group.rank,
+                    undefined,
+                    group.scale * node.wholeDepthScale,
+                );
             }
         }
 
         return family.batch?.flush() ?? false;
-    }
-
-    /**
-     * Put a new translucent batch among the other translucent batches in `scene.meshes` in the
-     * order their sources were made. Every source sits at one place and every batch at another, so
-     * Babylon's back-to-front sort ties them all and draws them in the order they reach it: a
-     * source's when its first instance is met in `scene.meshes`, a batch's when it is.
-     * ponytail: source creation order stands in for the objects path's instance order, which
-     * repaint history can reorder; a translucent row's order would need tracking per instance.
-     * @param mesh - The new batch.
-     * @param sourceId - Its source's unique id.
-     */
-    private orderTranslucent(mesh: Mesh, sourceId: number): void {
-        const later = new Set<AbstractMesh>();
-        for (const other of this.families.values()) {
-            if (other.batch !== null && other.batch.mesh !== mesh && other.batch.mesh.visibility < 1) {
-                if (other.canonical.uniqueId > sourceId) {
-                    later.add(other.batch.mesh);
-                }
-            }
-        }
-
-        const { meshes } = mesh.getScene();
-        const at = meshes.findIndex((candidate) => later.has(candidate));
-        if (at !== -1) {
-            meshes.splice(meshes.indexOf(mesh), 1);
-            meshes.splice(at, 0, mesh);
-        }
     }
 
     /**
@@ -1544,6 +2484,7 @@ export class NodeBatches {
             this.objectRows.delete(node);
             if (node instanceof ColumnRow) {
                 // ponytail: its source is gone, so the row draws nothing until it is painted again.
+                this.syncHalo(node, false);
                 this.columnRows.delete(node.index);
                 this.plainRows -= isPlainPaint(node.paint) ? 1 : 0;
             } else {

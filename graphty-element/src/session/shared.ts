@@ -94,9 +94,24 @@ export interface ProgressChange {
      * `"asset"` is a model or picture being read by `session.assets` (`AddAssetOptions.onProgress`),
      * counted in bytes.
      *
+     * `"dimension"` is a switch between 2D and 3D rebuilding every node and edge, and `"layout"` a
+     * change of layout placing every node again (undo and redo of either included). Each is sent
+     * only on a graph large enough for the work to keep the page busy for a noticeable time (50,000
+     * nodes and edges together), as one change before the work starts and one `phase: "end"` change,
+     * with its `outcome`, once the first frame showing the result is drawn. Neither counts its work:
+     * `completed` is 0 and `total` and `fraction` are null. The element lets the page present one
+     * frame between the first change and the work, so a progress indicator shown on the first
+     * change is on screen while the work runs, even when the work keeps the main thread throughout.
+     *
+     * `"paint"` is a change of look (a style edit, labels turned on, a run's style) that takes the
+     * renderer more than one frame to draw, counted in nodes and edges drawn in their new look. A
+     * repaint drawn in one frame sends nothing; one that spans frames sends a change on each frame
+     * that leaves some still to draw, and an end once every one is drawn. Its `total` may grow
+     * while it runs, when another change of look arrives before it finishes.
+     *
      * OPEN UNION: later releases add tasks. Show a generic bar for one you do not know.
      */
-    readonly task: "load" | "prepare" | "run" | "asset";
+    readonly task: "load" | "prepare" | "run" | "asset" | "dimension" | "layout" | "paint";
     /** The run, when `task` is `"run"`. */
     readonly run?: RunId;
     /** Whether the work is still going, or has stopped. */
@@ -104,7 +119,7 @@ export interface ProgressChange {
     /**
      * How many units are done. For a load, the records read so far (nodes and edges); for a
      * prepare, the rows read so far, counted while a CSV file is read; for a run,
-     * whatever unit the algorithm counts in.
+     * whatever unit the algorithm counts in; for a paint, the nodes and edges drawn in their new look.
      */
     readonly completed: number;
     /** How many units there are in all, or null when that is not known in advance. */
@@ -119,19 +134,30 @@ export interface ProgressChange {
      * What is being read, on every change of a load or a prepare: the name the source was given or its file's
      * name or URL's last part, and the URL when it was read from one. Absent for a run.
      */
-    readonly source?: { readonly name?: string; readonly url?: string };
+    readonly source?: {
+        /** The source's name, its file's name, or its URL's last part. */
+        readonly name?: string;
+        /** The URL it was read from, when it was read from one. */
+        readonly url?: string;
+    };
     /**
-     * How a load or a prepare stopped, on its `phase: "end"` change only.
+     * How a load, a prepare, a 2D/3D switch or a change of layout stopped, on its `phase: "end"`
+     * change only.
      *
      * OPEN UNION: later releases may add outcomes.
      */
-    readonly outcome?: "succeeded" | "failed" | "cancelled";
+    readonly outcome?: "succeeded" | "failed" | "canceled";
     /**
      * Why a load or a prepare failed, on its `phase: "end"` change when `outcome` is `"failed"` and the failure
      * carried a code: the code and the details the rejection carries (for `E_TOO_LARGE`, its
      * `limit`, `count` and `of`).
      */
-    readonly error?: { readonly code: string; readonly details: Readonly<Record<string, unknown>> };
+    readonly error?: {
+        /** The error code the rejection carried. */
+        readonly code: string;
+        /** The details the rejection carried. */
+        readonly details: Readonly<Record<string, unknown>>;
+    };
     /**
      * For an `"asset"` change: which step is under way, `"downloading"` a URL, `"reading"` files
      * or `"unpacking"` a zip, and the file being read, by its name in the set.
@@ -139,7 +165,9 @@ export interface ProgressChange {
      * OPEN UNION: later releases may add stages.
      */
     readonly asset?: {
+        /** The step under way. */
         readonly stage: "downloading" | "reading" | "unpacking";
+        /** The file being read, by its name in the set. */
         readonly part?: string;
     };
     /** What `completed` and `total` count, when it is not records or rows: `"bytes"` for an asset. */

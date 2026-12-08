@@ -20,7 +20,7 @@ import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf, renderManagerOf } from "../../src/Graph";
-import { click, drag, nextFrame, type Point, wheel } from "../helpers/real-input";
+import { click, drag, nextFrame, type Point, tapKey, wheel } from "../helpers/real-input";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -478,6 +478,62 @@ describe("renderOnDemand", () => {
         await restsOnTheCurrentPicture(element);
     });
 
+    // A panel a key opens beside a graph that draws every frame (a running layout) resized the
+    // canvas after the loop's frame had drawn it, so the resize cleared that frame and drew the
+    // scene a second time in the same rendering step: one more whole frame of the reader's
+    // keypress, about 60 ms at 50,000 nodes (issue #10229).
+    it("draws a resize a keypress makes once in its rendering step while the loop draws every frame", async () => {
+        const element = await mounted(false);
+        const { scene, engine } = element.graph;
+        await ticksAcross(element, RESTING_TICKS);
+        const drawnAt: number[] = [];
+        const drawn = scene.onAfterRenderObservable.add(() => {
+            drawnAt.push(Number(document.timeline.currentTime));
+        });
+        const heights = [HEIGHT - 60, HEIGHT, HEIGHT - 30];
+        const resizeOnKey = (event: KeyboardEvent): void => {
+            if (event.key === "t") {
+                element.style.height = `${String(heights[0])}px`;
+            }
+        };
+        document.addEventListener("keydown", resizeOnKey);
+        cleanups.push(() => {
+            scene.onAfterRenderObservable.remove(drawn);
+            document.removeEventListener("keydown", resizeOnKey);
+        });
+
+        while (heights.length > 0) {
+            const height = heights[0];
+            // Created after the element's own ResizeObserver, so it runs after the element's in the
+            // rendering step the resize is painted in: every frame of that step has been drawn.
+            const step = new Promise<number>((resolve) => {
+                const observer = new ResizeObserver(([entry]) => {
+                    if (entry.contentRect.height !== height) {
+                        return;
+                    }
+
+                    observer.disconnect();
+                    resolve(Number(document.timeline.currentTime));
+                });
+                observer.observe(element);
+                cleanups.push(() => {
+                    observer.disconnect();
+                });
+            });
+            const before = engine.getRenderHeight();
+            await tapKey("t");
+            const at = await step;
+
+            assert.notStrictEqual(engine.getRenderHeight(), before, "the canvas has its new size");
+            assert.isAtMost(
+                drawnAt.filter((t) => t === at).length,
+                1,
+                `the rendering step of the resize to ${String(height)} drew the scene once`,
+            );
+            heights.shift();
+        }
+    });
+
     it("draws a camera moved through the API in one frame, not again to check it", async () => {
         const element = await mounted(true);
         await untilResting(element);
@@ -538,6 +594,34 @@ describe("renderOnDemand", () => {
         await untilResting(element);
 
         assert.strictEqual(loopTicks(element).drawn - before, 0, "no frame for a setting that draws nothing");
+        await restsOnTheCurrentPicture(element);
+    });
+
+    // An after-frame listener's wait was a frame observer, and a new frame observer made the resting
+    // loop draw a whole frame for it: the graphty app hears every event after the frame, so a play
+    // that drew nothing of its own drew a frame per event heard (#10812).
+    it("draws no frame for an after-frame listener, or afterFrame(), of a change that draws nothing", async () => {
+        const element = await mounted(true);
+        await element.session.data.addNodes([{ id: "d", t: 2, position: { x: 0, y: -3, z: 0 } }]);
+        await untilResting(element);
+        const before = loopTicks(element).drawn;
+        const heard: string[] = [];
+        const offs = (["time:field", "history:changed"] as const).map((event) =>
+            element.session.on(event, () => heard.push(event), { afterFrame: true }),
+        );
+
+        await element.session.time.setField({ nodes: { start: "t" } });
+        await element.session.afterFrame();
+        offs.forEach((off) => {
+            off();
+        });
+
+        assert.include(heard, "time:field", "the after-frame listener heard the change");
+        assert.strictEqual(
+            loopTicks(element).drawn - before,
+            0,
+            "no frame drawn for a listener of a change that draws nothing",
+        );
         await restsOnTheCurrentPicture(element);
     });
 

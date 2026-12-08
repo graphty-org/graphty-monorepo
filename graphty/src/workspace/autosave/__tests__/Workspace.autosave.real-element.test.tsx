@@ -15,9 +15,9 @@ import "@graphty/graphty-element";
 import { GraphtyLogger, LogLevel } from "@graphty/graphty-element/logging";
 import { type GraphSession, isGraphtyError, listAutosaves } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { type Locator, page, userEvent } from "vitest/browser";
 
-import { loadSiteConfig, resetSiteConfig } from "../../../siteConfig";
+import { onUsageEvent } from "../../../lib/analytics";
 import { openBy } from "../../../test/open";
 import { pickSample, sampleTile } from "../../../test/samples-dialog";
 import { render, screen, waitFor, type Within, within } from "../../../test/test-utils";
@@ -237,7 +237,7 @@ async function renameThenLeave(): Promise<string> {
     await openBy(first.store, () => pickSample(FLORENTINE.name));
     const { element, session } = openedElement();
     await userEvent.keyboard("{F2}");
-    const field = await screen.findByRole("textbox", { name: "Project name" });
+    const field = page.getByRole("textbox", { name: "Project name", exact: true });
     await userEvent.clear(field);
     await userEvent.type(field, `${RENAMED}{Enter}`);
     await waitFor(() => {
@@ -368,8 +368,8 @@ describe("Workspace autosave with the real graphty-element", () => {
 
         // The reader picks a layer in the Style layers list.
         const tree = await screen.findByRole("tree", { name: "Style layers" });
-        const hovered = await within(tree).findByRole("treeitem", { name: /^Hovered, / });
-        await userEvent.click(hovered);
+        const hovered = (): Locator => page.elementLocator(tree).getByRole("treeitem", { name: /^Hovered, / });
+        await userEvent.click(hovered());
         await waitFor(() => {
             assert.strictEqual(first.store.get().inspected?.kind, "layer-row");
         });
@@ -487,97 +487,77 @@ describe("Workspace autosave with the real graphty-element", () => {
     });
 
     it("keeps a rail click made while this tab's work reopens after a reload", async () => {
-        resetSiteConfig();
-        await loadSiteConfig(
-            `data:application/json,${encodeURIComponent(JSON.stringify({ features: ["assistant"] }))}`,
-        );
-        try {
-            const first = mountWorkspace();
-            await openBy(first.store, () => pickSample(FLORENTINE.name));
-            await leave(openedElement().element, first.view);
+        const first = mountWorkspace();
+        await openBy(first.store, () => pickSample(FLORENTINE.name));
+        await leave(openedElement().element, first.view);
 
-            // The reload, with the work's read held back: the reader clicks the rail's Assistant
-            // before the work is in.
-            const release = await holdParts();
-            const second = mountWorkspace();
-            const rail = await screen.findByRole("toolbar", { name: "Places" });
-            await userEvent.click(await within(rail).findByRole("button", { name: "Assistant" }));
-            await screen.findByRole("region", { name: "Assistant" });
-            assert.notInclude(
+        // The reload, with the work's read held back: the reader clicks the rail's Assistant
+        // before the work is in.
+        const release = await holdParts();
+        const second = mountWorkspace();
+        const rail = await screen.findByRole("toolbar", { name: "Places" });
+        await userEvent.click(page.elementLocator(rail).getByRole("button", { name: "Assistant", exact: true }));
+        await screen.findByRole("region", { name: "Assistant" });
+        assert.notInclude(
+            screen.getAllByRole("status").map((status) => status.textContent),
+            `Reopened ${FLORENTINE.name}`,
+            "the click came before the work was in",
+        );
+        release();
+
+        // The work comes in, and the reader is still where they went.
+        await waitFor(() => {
+            assert.include(
                 screen.getAllByRole("status").map((status) => status.textContent),
                 `Reopened ${FLORENTINE.name}`,
-                "the click came before the work was in",
             );
-            release();
-
-            // The work comes in, and the reader is still where they went.
-            await waitFor(() => {
-                assert.include(
-                    screen.getAllByRole("status").map((status) => status.textContent),
-                    `Reopened ${FLORENTINE.name}`,
-                );
-            });
-            assert.equal(openedElement().session.data.statistics().nodeCount, FLORENTINE.nodes);
-            assert.isNotNull(screen.queryByRole("region", { name: "Assistant" }), "the Assistant closed");
-            assert.strictEqual(second.store.get().place, "assistant");
-            second.view.unmount();
-        } finally {
-            resetSiteConfig();
-        }
+        });
+        assert.equal(openedElement().session.data.statistics().nodeCount, FLORENTINE.nodes);
+        assert.isNotNull(screen.queryByRole("region", { name: "Assistant" }), "the Assistant closed");
+        assert.strictEqual(second.store.get().place, "assistant");
+        second.view.unmount();
     });
 
     it("brings back an Assistant left open at a reload by itself, drawn whenever the rail marks it", async () => {
-        resetSiteConfig();
-        await loadSiteConfig(
-            `data:application/json,${encodeURIComponent(JSON.stringify({ features: ["assistant"] }))}`,
-        );
-        try {
-            const first = mountWorkspace();
-            await openBy(first.store, () => pickSample(FLORENTINE.name));
-            const firstRail = await screen.findByRole("toolbar", { name: "Places" });
-            await userEvent.click(await within(firstRail).findByRole("button", { name: "Assistant" }));
-            await screen.findByRole("region", { name: "Assistant" });
-            await leave(openedElement().element, first.view);
+        const first = mountWorkspace();
+        await openBy(first.store, () => pickSample(FLORENTINE.name));
+        const firstRail = await screen.findByRole("toolbar", { name: "Places" });
+        await userEvent.click(page.elementLocator(firstRail).getByRole("button", { name: "Assistant", exact: true }));
+        await screen.findByRole("region", { name: "Assistant" });
+        await leave(openedElement().element, first.view);
 
-            // The reload, with the work's read held back. A click on a rail button marked as the
-            // open place closes it, so the rail must never mark the Assistant without its panel.
-            let markedWithoutPanel = false;
-            const watch = new MutationObserver(() => {
-                const marked = document.querySelector('[data-assistant-door][aria-current="page"]') !== null;
-                const drawn = document.querySelector('section[aria-label="Assistant"]') !== null;
-                markedWithoutPanel ||= marked && !drawn;
-            });
-            watch.observe(document.body, { childList: true, subtree: true, attributes: true });
-            const release = await holdParts();
-            const second = mountWorkspace();
-            // The panel is back with no click, before the work is in.
-            await screen.findByRole("region", { name: "Assistant" });
-            assert.notInclude(
+        // The reload, with the work's read held back. A click on a rail button marked as the
+        // open place closes it, so the rail must never mark the Assistant without its panel.
+        let markedWithoutPanel = false;
+        const watch = new MutationObserver(() => {
+            const marked = document.querySelector('[data-assistant-door][aria-current="page"]') !== null;
+            const drawn = document.querySelector('section[aria-label="Assistant"]') !== null;
+            markedWithoutPanel ||= marked && !drawn;
+        });
+        watch.observe(document.body, { childList: true, subtree: true, attributes: true });
+        const release = await holdParts();
+        const second = mountWorkspace();
+        // The panel is back with no click, before the work is in.
+        await screen.findByRole("region", { name: "Assistant" });
+        assert.notInclude(
+            screen.getAllByRole("status").map((status) => status.textContent),
+            `Reopened ${FLORENTINE.name}`,
+            "the panel waited for the work",
+        );
+        release();
+        await waitFor(() => {
+            assert.include(
                 screen.getAllByRole("status").map((status) => status.textContent),
                 `Reopened ${FLORENTINE.name}`,
-                "the panel waited for the work",
             );
-            release();
-            await waitFor(() => {
-                assert.include(
-                    screen.getAllByRole("status").map((status) => status.textContent),
-                    `Reopened ${FLORENTINE.name}`,
-                );
-            });
-            watch.disconnect();
-            assert.isNotNull(screen.queryByRole("region", { name: "Assistant" }), "the Assistant closed");
-            assert.isFalse(markedWithoutPanel, "the rail marked the Assistant before its panel was drawn");
-            second.view.unmount();
-        } finally {
-            resetSiteConfig();
-        }
+        });
+        watch.disconnect();
+        assert.isNotNull(screen.queryByRole("region", { name: "Assistant" }), "the Assistant closed");
+        assert.isFalse(markedWithoutPanel, "the rail marked the Assistant before its panel was drawn");
+        second.view.unmount();
     });
 
     it("keeps a chat started with New chat while the saved chats and the work load: neither replaces it", async () => {
-        resetSiteConfig();
-        await loadSiteConfig(
-            `data:application/json,${encodeURIComponent(JSON.stringify({ features: ["assistant"] }))}`,
-        );
         writeAssistantChoice({ provider: "mock", model: "mock", remember: false });
         await new Promise((resolve) => {
             indexedDB.deleteDatabase("graphty-ai").onsuccess = resolve;
@@ -587,11 +567,11 @@ describe("Workspace autosave with the real graphty-element", () => {
             const first = mountWorkspace();
             await openBy(first.store, () => pickSample(FLORENTINE.name));
             await userEvent.click(
-                within(await screen.findByRole("toolbar", { name: "Places" })).getByRole("button", {
-                    name: "Assistant",
-                }),
+                page
+                    .getByRole("toolbar", { name: "Places", exact: true })
+                    .getByRole("button", { name: "Assistant", exact: true }),
             );
-            await userEvent.click(await screen.findByRole("textbox", { name: "Message the assistant" }));
+            await userEvent.click(page.getByRole("textbox", { name: "Message the assistant", exact: true }));
             await userEvent.keyboard("First question{Enter}");
             await within(await screen.findByRole("region", { name: "Chat" })).findByText(MOCK_REPLY);
             await leave(openedElement().element, first.view);
@@ -601,8 +581,8 @@ describe("Workspace autosave with the real graphty-element", () => {
             const release = await holdParts();
             const releaseChats = await holdParts("graphty-ai", "conversations");
             const second = mountWorkspace();
-            await userEvent.click(await screen.findByRole("button", { name: "New chat" }));
-            await userEvent.click(await screen.findByRole("textbox", { name: "Message the assistant" }));
+            await userEvent.click(page.getByRole("button", { name: "New chat", exact: true }));
+            await userEvent.click(page.getByRole("textbox", { name: "Message the assistant", exact: true }));
             await userEvent.keyboard("Second question{Enter}");
             // The saved chats come in, and the turn is in the chat the reader started.
             releaseChats();
@@ -634,7 +614,7 @@ describe("Workspace autosave with the real graphty-element", () => {
                     "Chats, 2: Second question",
                 );
             });
-            await userEvent.click(screen.getByRole("button", { name: /^Chats/ }));
+            await userEvent.click(page.getByRole("button", { name: /^Chats/ }));
             const list = await screen.findByRole("list", { name: "Chats" });
             await waitFor(() => {
                 const rows = within(list)
@@ -647,7 +627,6 @@ describe("Workspace autosave with the real graphty-element", () => {
             second.view.unmount();
         } finally {
             writeAssistantChoice(null);
-            resetSiteConfig();
         }
     });
 
@@ -734,7 +713,19 @@ describe("Workspace autosave with the real graphty-element", () => {
         assert.include(region.textContent, FLORENTINE.name);
         assert.include(region.textContent, `${String(FLORENTINE.nodes)} nodes`);
 
-        await openBy(second.store, () => userEvent.click(screen.getByRole("button", { name: "Restore" })));
+        const counted: Readonly<Record<string, unknown>>[] = [];
+        const offUsage = onUsageEvent((name, props) => {
+            if (name === "project_reopened") {
+                counted.push(props);
+            }
+        });
+        await openBy(second.store, () => userEvent.click(page.getByRole("button", { name: "Restore", exact: true })));
+        offUsage();
+        // Counted as a reopen of work kept from an earlier visit, never by its name.
+        assert.deepEqual(
+            counted.map((props) => ({ ...props })),
+            [{ from: "kept" }],
+        );
         const reopened = openedElement();
         assert.equal(reopened.session.data.statistics().nodeCount, FLORENTINE.nodes);
         assert.equal(reopened.session.project.name, FLORENTINE.name);
@@ -798,7 +789,7 @@ describe("Workspace autosave with the real graphty-element", () => {
 
         const second = mountWorkspace();
         await offer();
-        await openBy(second.store, () => userEvent.click(screen.getByRole("button", { name: "Restore" })));
+        await openBy(second.store, () => userEvent.click(page.getByRole("button", { name: "Restore", exact: true })));
         assert.strictEqual(JSON.stringify(openedElement().session.styles.list()), layers);
         await waitFor(() => {
             assert.strictEqual(inspector().getByRole("tab", { selected: true }).textContent, "Values");
@@ -812,7 +803,7 @@ describe("Workspace autosave with the real graphty-element", () => {
         const second = mountWorkspace();
         const region = await offer();
         assert.include(region.textContent, RENAMED);
-        await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+        await userEvent.click(page.getByRole("button", { name: "Discard", exact: true }));
 
         await waitFor(async () => {
             const entries = await listAutosaves(WORKSPACE_AUTOSAVE_KEY);

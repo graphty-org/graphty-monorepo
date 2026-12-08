@@ -29,7 +29,9 @@ import { catalogFormatDescriptors, COMMON_WRITER_OPTIONS, withCommonWriterOption
 
 /** A built-in format name no registered data source reads. */
 export interface UnservedFormat {
+    /** The format name. */
     id: (typeof KNOWN_FORMAT_IDS)[number];
+    /** Why no data source reads it. */
     reason: string;
 }
 
@@ -112,6 +114,15 @@ const jsonOptions: readonly OptionDescriptor[] = [
         description: "An expression selecting each node's identity out of the node record.",
     },
     {
+        name: "pointer",
+        plainName: "Collection",
+        technicalName: "pointer",
+        type: "string",
+        description:
+            "A JSON Pointer (RFC 6901, such as /graph/people) to the part of the file to read. An " +
+            "array is read as one table of rows; an object is read whole as a graph.",
+    },
+    {
         name: "oboIds",
         plainName: "Ontology Ids",
         technicalName: "oboIds",
@@ -146,6 +157,25 @@ const zAsOption: OptionDescriptor = {
         "the z coordinate it lifts nodes out of the plane.",
 };
 
+/**
+ * Which Cytoscape a CX2 file's style is drawn as: desktop and Cytoscape Web draw the same style differently (node
+ * borders, curved edges, arrow sizes, mappings over a shared column the file does not hold).
+ */
+const cytoscapeProgramOption: OptionDescriptor = {
+    name: "program",
+    plainName: "Cytoscape Program",
+    technicalName: "program",
+    type: "enum",
+    values: [
+        { value: "cytoscape", label: "Cytoscape desktop" },
+        { value: "cytoscape-web", label: "Cytoscape Web" },
+    ],
+    default: "cytoscape",
+    description:
+        "The program whose drawing of the file's style to match: Cytoscape desktop, or Cytoscape Web " +
+        "(web.cytoscape.org and NDEx), which draws a node's whole border and ignores curved edges and arrow sizes.",
+};
+
 /** The network of a file that holds several, by name. */
 const networkOption: OptionDescriptor = {
     name: "graphName",
@@ -177,6 +207,64 @@ const xgmmlOptions: readonly OptionDescriptor[] = [
     },
     networkOption,
     zAsOption,
+];
+
+/** Cell texts read as unset, for the table formats. */
+const missingOption: OptionDescriptor = {
+    name: "missing",
+    plainName: "Missing Values",
+    technicalName: "missing",
+    type: "unknown",
+    unsupported: { code: "option.array", params: {} },
+    description:
+        "Cell texts read as unset, such as N/A. Compared exactly, after Unicode normalization, and never trimmed.",
+};
+
+/** The options of a workbook: which sheet, and how its table is read. */
+const xlsxOptions: readonly OptionDescriptor[] = [
+    {
+        name: "sheet",
+        plainName: "Sheet",
+        technicalName: "sheet",
+        type: "string",
+        description:
+            "The name of the sheet to load, matched exactly. Left unset, the first sheet is loaded. " +
+            "listGraphs from the catalog lists the sheets.",
+    },
+    missingOption,
+    {
+        name: "table",
+        plainName: "Table",
+        technicalName: "table",
+        type: "enum",
+        values: [
+            { value: "auto", label: "Worked out from the header" },
+            { value: "edges", label: "Edges" },
+            { value: "nodes", label: "Nodes" },
+        ],
+        description: "Whether each row is an edge or a node. Worked out from the header row when it is not set.",
+    },
+    {
+        name: "idColumn",
+        plainName: "Node Id Column",
+        technicalName: "idColumn",
+        type: "string",
+        description: "The column holding each node's identity, when the sheet lists nodes.",
+    },
+    {
+        name: "sourceColumn",
+        plainName: "Edge Start Column",
+        technicalName: "sourceColumn",
+        type: "string",
+        description: "The column holding the node an edge starts at. Worked out from the header when it is not set.",
+    },
+    {
+        name: "targetColumn",
+        plainName: "Edge End Column",
+        technicalName: "targetColumn",
+        type: "string",
+        description: "The column holding the node an edge ends at. Worked out from the header when it is not set.",
+    },
 ];
 
 const oboOptions: readonly OptionDescriptor[] = [
@@ -541,7 +629,7 @@ const SHIPPED_FORMATS: readonly FormatDescriptor[] = [
         mimeTypes: ["application/json"],
         canImport: true,
         canExport: true,
-        options: [...jsonOptions, ...endpointOptions],
+        options: [...jsonOptions, missingOption, ...endpointOptions],
         writerOptions: writerOptionsOf("json"),
         exportVariants: JSON_VARIANTS,
         styles: { read: true, write: "rules" },
@@ -553,7 +641,7 @@ const SHIPPED_FORMATS: readonly FormatDescriptor[] = [
         mimeTypes: ["text/csv", "text/tab-separated-values", "text/plain"],
         canImport: true,
         canExport: true,
-        options: [...csvOptions, ...endpointOptions],
+        options: [...csvOptions, missingOption, ...endpointOptions],
         writerOptions: writerOptionsOf("csv"),
         exportVariants: CSV_VARIANTS,
         styles: { read: false, write: "none" },
@@ -637,7 +725,7 @@ const SHIPPED_FORMATS: readonly FormatDescriptor[] = [
         mimeTypes: ["application/json"],
         canImport: true,
         canExport: true,
-        options: [zAsOption],
+        options: [zAsOption, cytoscapeProgramOption],
         writerOptions: writerOptionsOf("cx2"),
         styles: { read: true, write: "rules" },
     },
@@ -675,6 +763,30 @@ const SHIPPED_FORMATS: readonly FormatDescriptor[] = [
         styles: { read: false, write: "none" },
     },
     {
+        id: "sif",
+        plainName: "Simple Interaction Format",
+        extensions: [".sif"],
+        mimeTypes: ["text/plain"],
+        canImport: true,
+        canExport: false,
+        options: [],
+        styles: { read: false, write: "none" },
+    },
+    {
+        id: "xlsx",
+        plainName: "Excel Workbook",
+        extensions: [".xlsx", ".xlsm"],
+        mimeTypes: [
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-excel.sheet.macroEnabled.12",
+        ],
+        canImport: true,
+        canExport: false,
+        binary: true,
+        options: xlsxOptions,
+        styles: { read: false, write: "none" },
+    },
+    {
         id: "graphty",
         plainName: "Graphty JSON",
         extensions: [PROJECT_FILE.extension],
@@ -699,19 +811,9 @@ export const FORMAT_DESCRIPTORS: readonly FormatDescriptor[] = withEachDescripti
 /**
  * The built-in format names no registered data source reads. Listed rather than omitted, so a
  * consumer learns the gap from the catalog instead of from a failed load, and a load that names
- * one fails with the reason given here.
- *
- * "sif" is deprecated (issue #306): it is removed from `FormatId` at the next major release unless
- * graph-io gains a reader for it first.
+ * one fails with the reason given here. Every built-in format is read today, so it is empty.
  */
-export const UNSERVED_FORMAT_IDS: readonly UnservedFormat[] = [
-    {
-        id: "sif",
-        reason:
-            "No data source reads the Cytoscape simple interaction format. " +
-            "The name is deprecated and is removed at the next major release unless a reader lands.",
-    },
-];
+export const UNSERVED_FORMAT_IDS: readonly UnservedFormat[] = [];
 
 /**
  * Find one format's descriptor by its name.

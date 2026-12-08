@@ -355,7 +355,8 @@ describe("a reload while this tab's work is being reopened", () => {
             setItem: (name: string, value: string) => items.set(name, value),
             removeItem: (name: string) => items.delete(name),
         };
-        const pageWithSession = (): AutosaveEnvironment => ({ ...page().env, sessionStorage: () => storage });
+        const tab = { name: "" };
+        const pageWithSession = (): AutosaveEnvironment => ({ ...page().env, sessionStorage: () => storage, tab });
         const key = "test.reload-while-reopening";
         const store = memoryAutosaveStore();
         // Starts autosave on a page; `setUp` is the page's own setup, made while autosave starts.
@@ -402,6 +403,8 @@ describe("a reload while this tab's work is being reopened", () => {
         assert.notStrictEqual(setup, entry);
         assert.isFalse(reopening.api.status.unexported, "the page's setup is not the reader's work");
         assert.strictEqual(items.get(`graphty-autosave:own:${key}`), setup);
+        // The tab's record keeps the work newest too, so a tab that lost session storage finds it.
+        assert.strictEqual(tab.name.split(",").at(-1)?.replace("graphty-autosave:", ""), entry);
 
         // A second reload here still finds the reader's work as this tab's own.
         const listed = await listAutosaves(key, { store });
@@ -416,6 +419,146 @@ describe("a reload while this tab's work is being reopened", () => {
         assert.strictEqual(items.get(`graphty-autosave:own:${key}`), entry);
         assert.isFalse(items.has(`graphty-autosave:own-before:${key}`));
         assert.strictEqual(reopenSession.project.name, "The reader's work");
+        // The page's setup entry is gone, not kept as replaced work: loading the page sets it up
+        // again (issue #9978).
+        assert.deepEqual(
+            (await store.list(key)).map((meta) => meta.id),
+            [entry],
+        );
         reopening.depart();
+    });
+});
+
+describe("a graph opened while autosave starts", () => {
+    it("is the reader's work, kept when the project is replaced (issue #9978)", async () => {
+        const key = "test.graph-while-starting";
+        const store = memoryAutosaveStore();
+        const session = owned(sessionWithRuns());
+        const autosave = new ElementAutosave(() => undefined, page().env);
+        const starting = autosave.start({
+            session,
+            key,
+            options: { store },
+            restore: "manual",
+            pageConfig: {},
+            reloadPage: () => Promise.resolve(),
+        });
+        // The reader picks a graph before the start has listed the store.
+        await session.data.addNodes([{ id: "a" }, { id: "b" }]);
+        await starting;
+        await autosave.api.flush();
+        const { entry } = autosave.api.status;
+        assert.isNotNull(entry);
+
+        await session.data.clear();
+        await autosave.api.flush();
+        const kept = (await store.list(key)).find((meta) => meta.id === entry);
+        assert.strictEqual(kept?.ended, "replaced", "the opened graph is kept as replaced work");
+        autosave.depart();
+    });
+});
+
+describe("a write made while autosave starts", () => {
+    it("is told by a status event, as the status getter already reports it (issue #11230)", async () => {
+        const key = "test.write-while-starting";
+        const store = memoryAutosaveStore();
+        // The start waits on the storage facts, as it waits behind an element of this tab that is
+        // still leaving: a flush the page asks for meanwhile writes all the same.
+        let open = (): void => undefined;
+        const opened = new Promise<void>((resolve) => {
+            open = resolve;
+        });
+        const base = page().env;
+        const env: AutosaveEnvironment = {
+            ...base,
+            storage: {
+                ...base.storage,
+                estimate: async () => {
+                    await opened;
+                    return { usage: 1000, quota: 2 ** 40 };
+                },
+            },
+        };
+        const told: (string | null)[] = [];
+        const session = owned(sessionWithRuns());
+        const autosave = new ElementAutosave((type, detail) => {
+            if (type === "graphty-autosave-status") {
+                told.push((detail as { entry: string | null }).entry);
+            }
+        }, env);
+        const starting = autosave.start({
+            session,
+            key,
+            options: { store },
+            restore: "manual",
+            pageConfig: {},
+            reloadPage: () => Promise.resolve(),
+        });
+        await session.data.addNodes([{ id: "a" }, { id: "b" }]);
+        await autosave.api.flush();
+        const { entry } = autosave.api.status;
+        assert.isNotNull(entry, "the flush wrote while the start waited");
+        assert.include(told, entry, "the write that gave the status its entry was told");
+        open();
+        await starting;
+        autosave.depart();
+    });
+});
+
+describe("a write made while the start's restore runs", () => {
+    it("is told by a status event, since the entry is the page's own, not a restored one (issue #11245)", async () => {
+        const key = "test.write-while-restoring";
+        const store = memoryAutosaveStore();
+        // The restore asks which entries other tabs hold once it has listed them; that answer is held
+        // back, as a loaded machine holds it, while the page writes.
+        let listed = false;
+        let answer = (): void => undefined;
+        const answered = new Promise<void>((resolve) => {
+            answer = resolve;
+        });
+        const listing: AutosaveStore = {
+            ...store,
+            list: (of) => {
+                listed = true;
+                return store.list(of);
+            },
+        };
+        const base = page().env;
+        const held = base.locks.held.bind(base.locks);
+        const env: AutosaveEnvironment = {
+            ...base,
+            locks: Object.assign(base.locks, {
+                held: async () => {
+                    if (listed) {
+                        await answered;
+                    }
+                    return held();
+                },
+            }),
+        };
+        const told: (string | null)[] = [];
+        const session = owned(sessionWithRuns());
+        const autosave = new ElementAutosave((type, detail) => {
+            if (type === "graphty-autosave-status") {
+                told.push((detail as { entry: string | null }).entry);
+            }
+        }, env);
+        const starting = autosave.start({
+            session,
+            key,
+            options: { store: listing },
+            restore: "auto",
+            pageConfig: {},
+            reloadPage: () => Promise.resolve(),
+        });
+        await session.data.addNodes([{ id: "a" }, { id: "b" }]);
+        await autosave.api.flush();
+        const { entry } = autosave.api.status;
+        assert.isTrue(listed, "the restore had listed the entries when the page wrote");
+        assert.isNotNull(entry, "the flush wrote while the restore waited");
+        assert.include(told, entry, "the write that gave the status its entry was told");
+        answer();
+        await starting;
+        autosave.depart();
     });
 });

@@ -207,8 +207,35 @@ a listed run of its own, with the id `<algorithm>_<option>_<value>` (`louvain_re
 so its full result is `session.runs.get(row.runId)` and a later sweep over the same values answers
 from it. Options the sweep does not vary go in `params`; `scope`, `seed`, `label`, `signal` and
 `onProgress` are as `batch()` takes them. Nothing is painted unless `style` asks for it, and one
-undo takes the whole sweep away. A cancelled sweep keeps the values that finished, and their rows
+undo takes the whole sweep away. A canceled sweep keeps the values that finished, and their rows
 say so.
+
+#### How much the seed matters
+
+A randomized algorithm, such as Louvain, can find a different answer with a different seed.
+`runs.stability()` runs it once per seed, as one batch, and compares every pair of seeds:
+
+```typescript
+const stability = await element.session.runs.stability("louvain", [1, 2, 3, 4, 5]);
+
+console.log(stability.agreement); // 1 = every seed found the same groups
+console.log(stability.adjustedMutualInformation);
+for (const pair of stability.pairs) {
+    console.log(pair.a.runId, pair.b.runId, pair.kind === "partition" ? pair.agreement : pair.correlation);
+}
+```
+
+`agreement` and `adjustedMutualInformation` are the means of each pair's adjusted Rand index and
+adjusted mutual information, as `results.compare()` reports them; an algorithm whose result is a
+ranking gives `correlation`, the mean Spearman correlation, instead. `pairs` holds
+each comparison in full, and `rows` one row per seed, as a sweep's rows (`value` is the seed). Each
+seed is a listed run with the id `<algorithm>_seed_<seed>` (`louvain_seed_1`); `params`, `field` (the
+result field to compare), `scope`, `style`, `label`, `signal` and `onProgress` are as `sweep()`
+takes them.
+
+A rerun of the same algorithm keeps its groups' numbers: each new group takes the number of the old
+group it shares most members with, so a layer or a saved view that names "group 3" still means the
+same members.
 
 ### Component Analysis
 
@@ -244,6 +271,22 @@ it is cut off. `cutOffShare` is the share of the remaining nodes cut off, read t
 interpretation bands: `none`, `minor` (any), `severe` (more than a tenth). Pieces are weak: an
 edge joins its two nodes whichever way it was declared.
 
+#### Single points of failure
+
+`articulation-points` finds the nodes, and `bridges` the edges, whose removal would split their
+piece of the graph. Each flagged node or edge carries `in: true`, which the suggested highlight
+layer paints; nothing else is touched. Each run also reports how many it found, and what share of
+the nodes (or edges) that is.
+
+```typescript
+const points = await element.session.runs.start("articulation-points");
+// How many cut points, and the fraction of the nodes they are.
+const { count, share } = points.graph;
+```
+
+Both read the graph as undirected. Two edges between the same pair of nodes back each other up, so
+neither is a bridge.
+
 ### Traversal Algorithms
 
 Explore the graph systematically:
@@ -266,12 +309,43 @@ Find optimal paths between nodes:
 | `dijkstra`       | Shortest path (weighted)                  |
 | `bellman-ford`   | Handles negative weights                  |
 | `astar`          | A route, optionally steered by the layout |
+| `all-paths`      | Every route that visits no node twice     |
 | `floyd-warshall` | Distance between every pair               |
 
 ```typescript
 await graph.runAlgorithm("graphty", "dijkstra", {
     algorithmOptions: { source: "node1", target: "node5" },
 });
+```
+
+`shortest-path` also takes four choices. Each is off by default, so a run that sets none of them
+reads every edge either way and finds the same route it always did:
+
+- `direction`: `"out"` follows a directed edge from its source to its target, `"in"` against it,
+  and `"all"` (the default) either way.
+- `weight`: the edge column to read, and what it means. A distance is the cost of crossing the
+  edge. A strength is left unread unless `invertStrength: true`, which crosses each edge at
+  1 / weight, so the route prefers strong connections.
+- `timeOrder`: an edge column holding each edge's time. The route then only takes edges in time
+  order, each at or after the one before it, and never an edge with no time. A number, a date or a
+  date string is a time.
+- The result's `tiedRoutes` says how many routes share the cheapest cost: 1 when the route is the
+  only one, 0 when the target is unreached. It is absent from a time-ordered run.
+
+```typescript
+const route = await element.run("shortest-path", {
+    source: "alice",
+    target: "dave",
+    direction: "out",
+    weight: { attribute: "trust", meaning: "strength" },
+    invertStrength: true,
+    timeOrder: "sentAt",
+});
+const { cost, tiedRoutes } = route.graph;
+console.log(cost, tiedRoutes);
+for (const id of ["alice", "bob", "carol", "dave"]) {
+    console.log(id, route.node(id)?.onPath, route.node(id)?.order);
+}
 ```
 
 `astar` takes the same `source` and `target` as `dijkstra`, and a `heuristic`. The default,
@@ -282,6 +356,21 @@ distance it spans; the result says so with `caveats.exact: false`.
 
 ```typescript
 await element.run("astar", { source: "node1", target: "node5", heuristic: "layout-distance" });
+```
+
+`all-paths` finds every route from `source` to `target` that visits no node twice. On a directed
+graph `direction` says which way a route may cross an edge, as for `dijkstra`: `"all"` (either
+way, the default), `"out"` or `"in"`. The number of routes grows exponentially with the graph, so
+two options bound it: `maxLength`, the longest route in edges (any length when unset), and
+`maxPaths`, the most routes to find (1,000 by default). Every node and edge on a route carries
+`in: true`, which the suggested highlight paints, and `pathCount`, how many of the routes run
+through it. The graph facts are `found`, `complete` (false when `maxPaths` or the search's own
+budget of 1,000,000 steps left routes unfound), `shortest` and `longest` (in edges) and `paths`,
+one row per route in the order found, with its `nodes` and its `length`:
+
+```typescript
+const result = await element.session.runs.start("all-paths", { source: "node1", target: "node5", maxLength: 4 });
+const { found, complete, paths } = result.graph;
 ```
 
 `floyd-warshall` measures every pair of nodes, so it holds a matrix of n x n distances. It refuses
@@ -304,6 +393,19 @@ Find minimum spanning trees:
 
 ```typescript
 await graph.runAlgorithm("graphty", "prim");
+```
+
+Both read the edge weight by its meaning. Over a distance (a cost) the tree keeps the cheapest
+edges: the minimum spanning tree, and `totalWeight` is its cost. Over a strength (a larger weight
+is a stronger connection, such as a similarity) it keeps the strongest edges: the maximum spanning
+tree, and `totalWeight` is the strength it keeps. The run's `caveats.weight` says which it read. A
+weight nobody gave a meaning, or a capacity, is left unread and every edge counts the same.
+
+```typescript
+const tree = await element.session.runs.start("kruskal", {
+    weight: { attribute: "proximity", meaning: "strength" },
+});
+const { totalWeight } = tree.graph;
 ```
 
 ### Flow Algorithms
@@ -359,6 +461,35 @@ if (run.partial) {
 ```
 
 The codes are in the [table below](#why-a-run-stopped-early).
+
+## Stopping a run
+
+Every built-in algorithm can be stopped while it runs. Slow work is computed off the page, so the
+page stays usable during the run and a Cancel button can be clicked:
+
+```typescript
+const cancel = document.querySelector<HTMLButtonElement>("#cancel")!;
+const run = element.run("betweenness");
+cancel.hidden = false;
+cancel.onclick = () => run.cancel();
+
+try {
+    const result = await run;
+    console.log(result.summary().max);
+} catch (error) {
+    // A canceled run keeps nothing: no result and no coloring.
+    if (!(error instanceof DOMException && error.name === "AbortError")) {
+        throw error;
+    }
+    console.log("canceled");
+} finally {
+    cancel.hidden = true;
+}
+```
+
+An `AbortSignal` works the same way: `element.run("betweenness", {}, { signal })`. Before anything
+runs, `element.session.estimate({ op: "algo.run", algorithm: "betweenness" })` answers
+`cancelable: true` and `blocksFrame: false` for every built-in algorithm.
 
 ## What a result says
 
@@ -433,6 +564,8 @@ for every built-in algorithm.
 | `sampled.instead-of-exact`           | the run sampled rather than computed exactly: `{ method, name, sampleSize, nodes }`, the approximate method's id and catalog name, the sample, and the nodes it was drawn from.                 |
 | `sampled.exact-past-cap`             | an exact run was estimated past the cost cap, so the approximate method ran: `{ seconds, cap }`.                                                                                                |
 | `sampled.still-past-cap`             | the sampled run is itself estimated past the cap: `{ seconds, cap }`.                                                                                                                           |
+| `all-paths.length-bounded`           | only paths of at most `maxLength` edges were looked for: `{ maxLength }`.                                                                                                                       |
+| `all-paths.capped`                   | the search stopped at its path cap, or at its own step budget, before it had found every path: `{ maxPaths, found }`.                                                                           |
 | `astar.straight-line`                | A* was steered by straight-line distance, so its route is the cheapest only when every edge weighs at least the distance it spans.                                                              |
 | `betweenness.sampled`                | betweenness was estimated from sampled sources, unscaled: `{ sources, nodes }`.                                                                                                                 |
 | `betweenness.halved`                 | the raw counts were halved, because an undirected shortest path is reached from both ends.                                                                                                      |
@@ -575,9 +708,10 @@ for (const option of options) {
 algorithm -- `results.degree.value`, `results.pagerank.value`, `results.shortest_path.onPath` --
 and an algorithm whose settings change what its result means adds the setting once it leaves its
 default: `results.louvain_resolution_1_5.group`, or `results.pagerank_damping_0_9.value`. The
-built-ins name PageRank's damping, Katz's alpha, the direction of eigenvector centrality and HITS,
-the resolution of Louvain and Leiden, the strength of components, and the method of shortest path
-and link prediction.
+built-ins name PageRank's damping, Katz's alpha, the direction of degree
+(`results.degree_direction_in.value`), of eigenvector centrality and of HITS, the resolution of
+Louvain and Leiden, the strength of components, and the method of shortest path and link
+prediction.
 
 **What to call a run is yours to word.** A run (and its `record`, its entry in `results.roots`)
 carries the facts a name is made from: its `algorithm`, whose catalog `plainName` is the

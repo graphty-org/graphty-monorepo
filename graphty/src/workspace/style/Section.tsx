@@ -15,7 +15,8 @@ import { type PasteInit, ShaderEditorDialog } from "./ShaderEditorDialog";
 import { type OptionTile, ShaderGallery } from "./ShaderGallery";
 import { ShaderRow } from "./ShaderRow";
 import { addShader, moveShader, pickedShader, shaderEntries, writeWireframe } from "./shaderSlots";
-import { focusLineNext, headerBottom } from "./useFocusLine";
+import { focusLineNext, headerBottom, useFocusOnRemoval } from "./useFocusLine";
+import { useShaderEditorOn } from "./useShaderEditorOn";
 import {
     channelWord,
     failureWords,
@@ -48,11 +49,7 @@ const optionAdds = new Set<(side: "node" | "edge", channel: Channel) => boolean>
  */
 function isSet(ctx: RowContext, descriptor: ChannelDescriptor): boolean {
     const line = lineIn(ctx, descriptor.channel);
-    return (
-        (line !== undefined && !line.layer.locked) ||
-        partlySet(ctx, descriptor.channel) !== undefined ||
-        modelSet(ctx, descriptor.channel)
-    );
+    return line !== undefined || partlySet(ctx, descriptor.channel) !== undefined || modelSet(ctx, descriptor.channel);
 }
 
 /**
@@ -66,7 +63,7 @@ function modelSet(ctx: RowContext, channel: Channel): boolean {
         return false;
     }
     const model = lineIn(ctx, "node.model");
-    return model !== undefined && !model.layer.locked;
+    return model !== undefined;
 }
 
 /**
@@ -148,6 +145,35 @@ interface SectionProps {
 }
 
 /**
+ * The color lines of a section whose field is too narrow to draw its opacity box: compact-mantine
+ * drops the box below its own width, which only the drawn field knows, so it is read off the page
+ * each time the section changes size or gains a line.
+ * @returns the ref for the section, and the color channels whose opacity box is not drawn.
+ */
+function useHiddenOpacityBoxes(): [(element: HTMLElement | null) => void, readonly string[]] {
+    const [element, ref] = useState<HTMLElement | null>(null);
+    const [hidden, setHidden] = useState<readonly string[]>([]);
+    useEffect(() => {
+        if (element === null) {
+            return undefined;
+        }
+        const read = (): void => {
+            const now = [...element.querySelectorAll<HTMLElement>(".ws-row[data-line]")].flatMap((row) => {
+                const box = row.querySelector(".cm-paint-opacity");
+                return box !== null && getComputedStyle(box).display === "none" ? [row.dataset.line ?? ""] : [];
+            });
+            setHidden((was) => (was.join() === now.join() ? was : now));
+        };
+        const observer = new ResizeObserver(read);
+        observer.observe(element);
+        return () => {
+            observer.disconnect();
+        };
+    }, [element]);
+    return [ref, hidden];
+}
+
+/**
  * A section of properties: see {@link Section}.
  * @param props - Component props
  * @param props.ctx - the row and kind
@@ -176,9 +202,15 @@ function PropertySection({ ctx, spec, actions, itemActions }: Readonly<SectionPr
         (d) => !set.includes(d) && (waiting.includes(d.channel) || (joined && together.includes(d.channel))),
     );
     // Opacity is set in the color's own box, so "+" never offers it, and a color line set to a
-    // value carries it; a row that sets opacity alone, or varies it by data, keeps its own line.
+    // value carries it; a row that sets opacity alone, or varies it by data, keeps its own line,
+    // and so does one whose color field is too narrow to draw the box (#9295).
+    const [measured, narrowColors] = useHiddenOpacityBoxes();
     const folded = new Set(
-        set.flatMap((d) => (OPACITY_OF[d.channel] === undefined ? [] : (carriedOpacity(ctx, d.channel) ?? []))),
+        set.flatMap((d) =>
+            OPACITY_OF[d.channel] === undefined || narrowColors.includes(d.channel)
+                ? []
+                : (carriedOpacity(ctx, d.channel) ?? []),
+        ),
     );
     const boxed = new Set(Object.values(OPACITY_OF));
     const unset = descriptors.filter(
@@ -306,6 +338,9 @@ function PropertySection({ ctx, spec, actions, itemActions }: Readonly<SectionPr
                 ctx={ctx}
                 item={item}
                 actions={itemActions?.(item.id)}
+                onCancel={() => {
+                    setWaiting((now) => now.filter((channel) => item.channels.every((each) => each !== channel)));
+                }}
                 onFail={fail("removed")}
             />
         );
@@ -316,7 +351,7 @@ function PropertySection({ ctx, spec, actions, itemActions }: Readonly<SectionPr
     return (
         // The section is the group, named by its title, a heading so a screen reader moves from
         // section to section; a wrapper group named "Node shape" read the name twice.
-        <div data-section={`${ctx.side}-${spec.id}`} className="ws-section">
+        <div ref={measured} data-section={`${ctx.side}-${spec.id}`} className="ws-section">
             <ControlSection
                 label={spec.title}
                 headingLevel={3}
@@ -403,11 +438,13 @@ function specialLine(ctx: RowContext, spec: SectionSpec, d: ChannelDescriptor): 
 
 /**
  * A list section's heading line for one item the row sets (Drop shadow, Gradient): its name, and a
- * minus that takes every property of the item off the row in one step per layer.
+ * minus that takes every property of the item off the row in one step per layer, its lines still
+ * waiting for a value too, says so, and hands focus to the section's "+".
  * @param props - Component props
  * @param props.ctx - the row
  * @param props.item - the item
  * @param props.actions - more buttons before its minus
+ * @param props.onCancel - takes back the item's lines still waiting for a value
  * @param props.onFail - reports a failed removal
  * @returns The line
  */
@@ -415,13 +452,18 @@ function ItemHead({
     ctx,
     item,
     actions,
+    onCancel,
     onFail,
 }: Readonly<{
     ctx: RowContext;
     item: NonNullable<SectionSpec["items"]>[number];
     actions?: React.ReactNode;
+    onCancel: () => void;
     onFail: (error: unknown) => void;
 }>): React.JSX.Element {
+    const { store } = useWorkspace();
+    const box = useRef<HTMLDivElement>(null);
+    useFocusOnRemoval(box);
     const remove = async (): Promise<void> => {
         const { many } = ctx;
         if (many !== undefined) {
@@ -436,14 +478,14 @@ function ItemHead({
             const held = item.channels.filter(
                 (channel) => layer.set?.[channel] !== undefined || layer.encode?.[channel] !== undefined,
             );
-            if (held.length > 0 && !layer.locked) {
+            if (held.length > 0) {
                 await removeLine(ctx.session, layer, ...held);
             }
         }
     };
     const label = `Remove ${item.name.toLowerCase()}`;
     return (
-        <div className="ws-row ws-item-head" data-item={item.id}>
+        <div ref={box} className="ws-row ws-item-head" data-item={item.id}>
             <div className="ws-field" data-named="">
                 <span className="ws-field-label">
                     <ControlLabel span size="xs" fw={600} className="ws-field-name">
@@ -459,6 +501,8 @@ function ItemHead({
                             size="sm"
                             aria-label={label}
                             onClick={() => {
+                                store.set({ announcement: `${item.name} removed` });
+                                onCancel();
                                 remove().catch(onFail);
                             }}
                         >
@@ -544,14 +588,14 @@ export function WireframeRow({ ctx }: Readonly<{ ctx: RowContext }>): React.JSX.
 function ShadersSection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: SectionSpec }>): React.JSX.Element {
     const { store } = useWorkspace();
     const [gallery, setGallery] = useState(false);
-    const [code, setCode] = useState<PasteInit | null>(null);
+    const [code, setCode] = useShaderEditorOn(`${ctx.side}:${ctx.row.join(",")}`);
     const sectionBox = useRef<HTMLDivElement>(null);
     const tab = ctx.side;
     const entries = shaderEntries(ctx);
-    const options: OptionTile[] = OPTION_CHANNELS[tab].map((channel) => ({
-        key: channel,
-        label: channelWord(channel),
-    }));
+    const options: OptionTile[] = OPTION_CHANNELS[tab].map((channel) => {
+        const where = spec.optionWords?.[channel];
+        return { key: channel, label: channelWord(channel), ...(where === undefined ? {} : { where }) };
+    });
     const fail = (verb: string) => (error: unknown) => {
         store.set({ notice: { message: failureWords(spec.title, verb, error), error: true } });
     };
@@ -619,8 +663,6 @@ function ShadersSection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: Section
             >
                 <Popout.Panel
                     width={280}
-                    placement="left"
-                    alignment="start"
                     anchorY={sectionBox}
                     boundaryTop={gallery ? headerBottom() : 0}
                     header={{ variant: "title", title: spec.title }}

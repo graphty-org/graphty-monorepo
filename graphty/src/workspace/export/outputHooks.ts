@@ -1,8 +1,14 @@
-import type { ScreenshotOptions } from "@graphty/graphty-element";
+import type { PendingWorkProgress, ScreenshotOptions } from "@graphty/graphty-element";
+import { VIDEO_FORMATS } from "@graphty/graphty-element/session";
 import { useEffect, useState } from "react";
 
+import { allowlisted, count } from "../../lib/analytics";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { failureWords, type ImageSize, refusalWords } from "./choices";
+import { failureWords, IMAGE_EXTENSIONS, type ImageSize, refusalWords, waitingWords } from "./choices";
+
+/** The formats `export_done` may name: the element's video formats and the app's image formats. */
+const VIDEO_FORMAT_IDS: ReadonlySet<string> = new Set(VIDEO_FORMATS);
+const IMAGE_FORMAT_IDS: ReadonlySet<string> = new Set(Object.keys(IMAGE_EXTENSIONS));
 
 /** The hooks and helpers the Image and Video outputs share, in both the generic Export dialog and a camera's or tour's. */
 
@@ -39,6 +45,11 @@ export function recorded(
 ): void {
     const file = name.replace(/\.webm$/, `.${metadata.format}`);
     const dropped = metadata.framesDropped;
+    count("export_done", {
+        kind: "video",
+        format: allowlisted(metadata.format, VIDEO_FORMAT_IDS),
+        destination: "download",
+    });
     onDone(dropped > 0 ? `Exported ${file}, ${String(dropped)} frames dropped` : `Exported ${file}`, file);
 }
 
@@ -69,16 +80,20 @@ export type CaptureStatus =
  * @param choices - the image choices.
  * @param build - the choices' capture options.
  * @param legend - the capture's legend option; keep it stable between renders.
- * @returns the preview's URL and why it failed.
+ * @returns the preview's URL, why it failed, and what graph work it is waiting behind (null when none).
  */
 export function useImagePreview<C extends { size: ImageSize }>(
     element: Element,
     choices: C,
     build: BuildOptions<C>,
     legend: ScreenshotOptions["legend"],
-): { preview: string | null; previewError: string | null } {
+): { preview: string | null; previewError: string | null; waiting: string | null } {
+    // on reload: fresh: derived: rebuilt from the element and the choices
     const [preview, setPreview] = useState<string | null>(null);
+    // on reload: fresh: notice: why the preview could not be drawn
     const [previewError, setPreviewError] = useState<string | null>(null);
+    // on reload: fresh: in flight: the graph work the preview is waiting behind
+    const [waiting, setWaiting] = useState<PendingWorkProgress | null>(null);
     useEffect(() => {
         if (element === null) {
             return undefined;
@@ -88,7 +103,17 @@ export function useImagePreview<C extends { size: ImageSize }>(
         // An explicit width wins over the options' 1x multiplier.
         const options = build({ ...choices, size: "1x" }, {});
         element
-            .captureScreenshot({ ...options, width: PREVIEW_WIDTH, legend, timing: { waitForSettle: false } })
+            .captureScreenshot({
+                ...options,
+                width: PREVIEW_WIDTH,
+                legend,
+                timing: { waitForSettle: false },
+                onProgress: (fact) => {
+                    if (live) {
+                        setWaiting(fact);
+                    }
+                },
+            })
             .then((result) => {
                 if (!live) {
                     return;
@@ -109,7 +134,8 @@ export function useImagePreview<C extends { size: ImageSize }>(
             }
         };
     }, [element, choices, build, legend]);
-    return { preview, previewError };
+    // The capture counts its own turn among the operations, so only the rest are waited on.
+    return { preview, previewError, waiting: waitingWords(waiting, 1) };
 }
 
 /**
@@ -124,6 +150,7 @@ export function useRefusedSizes<C extends { size: ImageSize }>(
     choices: C,
     build: BuildOptions<C>,
 ): Partial<Record<ImageSize, string>> {
+    // on reload: fresh: read: asked of graphty-element again for the choices
     const [refused, setRefused] = useState<Partial<Record<ImageSize, string>>>({});
     useEffect(() => {
         if (element === null) {
@@ -169,6 +196,7 @@ export function useImageCapture<C>(ask: CaptureAsk<C>): {
     setStatus: (status: CaptureStatus) => void;
     capture: (destination: "download" | "clipboard", waitForSettle?: boolean) => Promise<void>;
 } {
+    // on reload: fresh: in flight: a capture under way and what it ended in
     const [status, setStatus] = useState<CaptureStatus>({ kind: "idle" });
     const { element, choices, build, legend, name, onDone } = ask;
     const capture = async (destination: "download" | "clipboard", waitForSettle = true): Promise<void> => {
@@ -177,8 +205,9 @@ export function useImageCapture<C>(ask: CaptureAsk<C>): {
         }
         setStatus({ kind: "capturing" });
         try {
+            const options = build(choices, { [destination]: true }, name);
             const result = await element.captureScreenshot({
-                ...build(choices, { [destination]: true }, name),
+                ...options,
                 legend,
                 timing: { waitForSettle },
             });
@@ -186,6 +215,11 @@ export function useImageCapture<C>(ask: CaptureAsk<C>): {
                 setStatus({ kind: "clipboard-refused" });
                 return;
             }
+            count("export_done", {
+                kind: "image",
+                format: allowlisted(options.format, IMAGE_FORMAT_IDS),
+                destination,
+            });
             if (destination === "clipboard") {
                 onDone("Copied the image");
             } else {

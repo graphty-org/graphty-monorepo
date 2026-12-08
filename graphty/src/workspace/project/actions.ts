@@ -10,30 +10,40 @@
 import {
     type AssetStorage,
     browserProjects,
+    type CodedFact,
     type GraphSession,
     isGraphtyError,
+    type LoadChoices,
     type LoadDraft,
     type ProjectAssetChoice,
     projectFileName,
+    type ProjectOpenOptions,
     type ProjectSaveReport,
 } from "@graphty/graphty-element/session";
 
+import { count, graphSizeBucket } from "../../lib/analytics";
 import { forgetKeptWork } from "../autosave/autosave";
 import type { CommandContext } from "../commands/registry";
 import { openDataPage } from "../data-page/request";
+import { sourceName } from "../data-place/words";
+import { sourceReferencesOn } from "../features";
 import { focusOpenedGraphLater } from "../frame/focus";
+import { addDefaultStyle } from "../settings/defaultStyle";
 import { runHeld, withHeldShaders } from "../settings/heldShaders";
 import { addSource, incomingFiles } from "../start/open";
-import { newProjectId, type Notice, openRun, type SettleOpen, type WorkspaceStore } from "../state/store";
+import { askingDialog, newProjectId, type Notice, openRun, type SettleOpen, type WorkspaceStore } from "../state/store";
 import { chipLine } from "../style/modelWords";
 import { locateFile, readHandle } from "./files";
 import { entryForHandle, forgetRecent, recentEntry, type RecentProject, refreshStored, rememberRecent } from "./recent";
-import { notReadWords } from "./words";
+// The version 2 dialogs load on first use, so the landing page does not carry them.
+import type { SaveV2Choices } from "./saveV2";
+import { notReadWords, referenceWords } from "./words";
 
 /** The dialog ids this package opens in the workspace's one dialog slot. */
 export const SAVE_AS_DIALOG = "save-as";
-export const DISCARD_DIALOG = "discard";
-export const KEEP_ASSETS_DIALOG = "keep-assets";
+// These two ask about an open or a save under way, which a reload ends: it does not reopen them.
+export const DISCARD_DIALOG = askingDialog("discard");
+export const KEEP_ASSETS_DIALOG = askingDialog("keep-assets");
 
 /** How to keep each model or picture a layer names by web address, by that address. */
 export type AssetChoices = Record<string, AssetStorage>;
@@ -120,14 +130,42 @@ export function askAssetChoices(store: WorkspaceStore, session: GraphSession): P
 }
 
 /**
- * The saved notice, with what of the models the save could not keep as asked.
+ * The saved notice, with what of the models and data sources the save could not keep as asked.
+ * @param session - the project's session.
  * @param message - the notice's sentence.
  * @param report - what the save reported, when it reported.
  * @returns the notice's words.
  */
-function withModelsLeftOut(message: string, report: ProjectSaveReport | undefined): string {
-    const lines = (report?.leftOut ?? []).filter((fact) => /^[EW]_MODEL_/.test(fact.code)).map(chipLine);
-    return [message, ...lines].join(" ");
+function withLeftOut(session: GraphSession, message: string, report: ProjectSaveReport | undefined): string {
+    const leftOut = report?.leftOut ?? [];
+    const models = leftOut.filter((fact) => /^[EW]_MODEL_/.test(fact.code)).map(chipLine);
+    return [message, ...models, ...referenceLines(session, leftOut, true)].join(" ");
+}
+
+/**
+ * What became of the data sources kept as references (the source references experiment), one
+ * sentence each, naming the source: by its row in the graph, else by the name or address the
+ * element reports, else by its key.
+ * @param session - the project's session.
+ * @param facts - what the element reported (a save's `leftOut`, an open's `problems`).
+ * @param saving - true for a save, false for an open.
+ * @returns the sentences; none with the experiment off.
+ */
+function referenceLines(session: GraphSession, facts: readonly CodedFact[], saving: boolean): string[] {
+    if (!sourceReferencesOn(session)) {
+        return [];
+    }
+    const loads = session.data.sources();
+    return facts.flatMap((fact) => {
+        const { source, name, url } = fact.params;
+        const load = loads.find((each) => each.key === source);
+        const shown =
+            load === undefined
+                ? [name, url, source].find((each): each is string => typeof each === "string" && each !== "")
+                : sourceName(load);
+        const words = referenceWords(fact, shown ?? "A data source", saving);
+        return words === undefined ? [] : [words];
+    });
 }
 
 /** Where the open project's Save goes, and what is waiting on the reader. Per workspace store. */
@@ -144,6 +182,8 @@ interface ProjectFileState {
     pending: PendingFile | null;
     /** Whether that file is being read now, so the workspace leaves focus to the read. */
     reading: boolean;
+    /** What the reader chose in the version 2 Save as, which Save writes again; null until chosen. */
+    v2: SaveV2Choices | null;
 }
 
 /** Where a file being opened came from, and what to do when graphty-element reads it as data. */
@@ -159,16 +199,31 @@ export interface FileSource {
     /**
      * Loads the file when `project.open` reads it as data (`opened: "graph"`) rather than a
      * project: the draft it was read into (read onto the graph when the graph holds data), or, for
-     * a file the element could not read as data, none, so the caller reads it and says why;
-     * `fresh` when it opens a new project from the start screen.
+     * a file the element could not read as data, the element's refusal (`refused`), for the caller
+     * to say why without reading the file again; `fresh` when it opens a new project from the
+     * start screen; `loaded` when it was loaded at once (`loadAtOnce`).
      */
-    onData?: (ctx: CommandContext, fresh: boolean, draft?: LoadDraft) => Promise<void>;
+    onData?: (
+        ctx: CommandContext,
+        fresh: boolean,
+        draft?: LoadDraft,
+        refused?: unknown,
+        loaded?: boolean,
+    ) => Promise<void>;
+    /**
+     * When it opens a new project from the start screen, the choices a graph file is loaded with at
+     * once (`project.open`'s `load`), rather than read into a draft first; `onData` is then told it
+     * is `loaded`. A table is still read into a draft.
+     */
+    loadAtOnce?: (session: GraphSession) => LoadChoices;
 }
 
 /** A file waiting to open, and whether it opens a new project from the start screen. */
 interface PendingFile extends FileSource {
     file: File;
     fresh?: boolean;
+    /** What the reader chose in the version 2 Open dialog, kept for an open again after Discard. */
+    v2?: { readonly options: ProjectOpenOptions; readonly names: ReadonlyMap<string, string> };
     /** Settles the store's `opened` for a file that opens a new project. */
     settle?: SettleOpen;
 }
@@ -194,6 +249,7 @@ function fileState(store: WorkspaceStore): ProjectFileState {
             onDiscard: null,
             pending: state?.pending ?? null,
             reading: false,
+            v2: null,
         };
         states.set(store, state);
     }
@@ -285,7 +341,10 @@ export function saveProblemSentence(name: string, error: unknown): string {
         case "E_TOO_LARGE":
             return `${name} could not be saved: this browser's storage for graphty is full.`;
         case "E_UNSUPPORTED":
-            return `${name} could not be saved: this browser does not let graphty keep projects. Save a local copy instead.`;
+            // "no-indexeddb": the browser has no storage; "storage-failed": it has storage that refused the write.
+            return isGraphtyError(error) && error.details.reason === "storage-failed"
+                ? `${name} could not be saved: this browser's storage refused it. Save a local copy instead.`
+                : `${name} could not be saved: this browser does not let graphty keep projects. Save a local copy instead.`;
         default:
             return `${name} could not be saved.`;
     }
@@ -298,12 +357,14 @@ export function saveProblemSentence(name: string, error: unknown): string {
  * @param ctx.session - the project's session.
  * @param target - the `browserProjects` id to write again, or null for a new record.
  * @param newName - the name Save as gives the project, or null to keep its name.
+ * @param v2 - what the reader chose in Save as; null to save as last chosen.
  * @returns false when the reader canceled the question about files from the web.
  */
 async function writeProject(
     { workspace, session }: CommandContext,
     target: string | null,
     newName: string | null = null,
+    v2: SaveV2Choices | null = null,
 ): Promise<boolean> {
     if (session === null) {
         return true;
@@ -314,14 +375,161 @@ async function writeProject(
     }
     await nameTheProject(workspace, session, newName);
     const name = session.project.name ?? headerName(workspace);
+    const state = fileState(workspace);
+    // The sources as the reader last chose them in Save as, else as the opened file kept them: a
+    // version 1 file, which keeps all of the project, unless only a version 2 file keeps a source
+    // by reference.
+    const choices = await stillNamed(session, v2 ?? state.v2);
+    const embed = choices?.embed ?? (await keptStorage(session));
+    const version2 = !(await version1Keeps(session, embed));
     const saved = await browserProjects.save(session, {
         ...(target === null ? {} : { id: target }),
         ...(Object.keys(assets).length === 0 ? {} : { assets }),
+        ...(version2 ? { format: 2 as const, embed, ...(choices === null ? {} : { sections: choices.sections }) } : {}),
     });
-    fileState(workspace).target = saved.id;
+    count("project_saved", { kind: "browser", as: target === null ? "new" : "again" });
+    state.target = saved.id;
+    if (v2 !== null) {
+        state.v2 = v2;
+    }
     await refreshStored();
-    workspace.set({ notice: { message: withModelsLeftOut(`Saved ${name} in this browser.`, saved.report) } });
+    workspace.set({ notice: { message: withLeftOut(session, `Saved ${name} in this browser.`, saved.report) } });
+    // Save as reports what the save left out. A later Save reports only what a version 2 file no
+    // longer keeps of the project (W_MEMBER_LEFT_OUT: work version 2 files do not hold yet, such as
+    // renamed columns), so the reader learns before reopening loses it.
+    const lost = (saved.report?.leftOut ?? []).filter((fact) => fact.code === "W_MEMBER_LEFT_OUT");
+    if (v2 !== null) {
+        await reportSave(workspace, session, `Saved ${name}`, saved.report);
+    } else if (lost.length > 0 && saved.report !== undefined) {
+        await reportSave(workspace, session, `Saved ${name}`, { ...saved.report, leftOut: lost });
+    }
     return true;
+}
+
+/**
+ * Whether a whole-project save can be a version 1 file, which keeps all of the project (version 2
+ * files do not hold yet renamed columns, declarations, fixed issues or visibility steps). It can
+ * unless a source is kept by reference that a version 1 file cannot keep so: with source references
+ * on, each source's choice is handed to graphty-element (`data.setCopy`), which version 1 files
+ * keep, so the Data sources list marks it too; with them off, only a version 2 file references.
+ * @param session - the project's session.
+ * @param embed - copy or reference per source, as the reader chose in Save as or the open file kept.
+ * @returns true when a version 1 file keeps every choice.
+ */
+async function version1Keeps(session: GraphSession, embed: SaveV2Choices["embed"]): Promise<boolean> {
+    const referenced = Object.keys(embed).filter((id) => embed[id] === "referenced");
+    if (referenced.length === 0) {
+        return true;
+    }
+    if (!sourceReferencesOn(session)) {
+        return false;
+    }
+    const keys = new Map((await session.project.describe()).sources.map((source) => [source.id, source.key]));
+    for (const [id, storage] of Object.entries(embed)) {
+        const key = keys.get(id);
+        if (key !== undefined) {
+            session.data.setCopy(key, storage === "referenced" ? "reference" : "copy");
+        }
+    }
+    const kept = new Map(session.data.copies().map((entry) => [entry.source, entry.copy]));
+    return referenced.every((id) => {
+        const key = keys.get(id);
+        return key !== undefined && kept.get(key) === "reference";
+    });
+}
+
+/**
+ * How each source is kept when the reader has not chosen in Save as: as graphty-element says a
+ * save keeps it, so a reference the opened file held stays one.
+ * @param session - the project's session.
+ * @returns copy or reference per source record id.
+ */
+async function keptStorage(session: GraphSession): Promise<SaveV2Choices["embed"]> {
+    const { sources } = await session.project.describe();
+    return Object.fromEntries(sources.map((source) => [source.id, source.storage]));
+}
+
+/**
+ * The reader's last Save as choices, without the sources the project no longer holds (removed or
+ * replaced since), which graphty-element would refuse.
+ * @param session - the project's session.
+ * @param choices - the choices, or null.
+ * @returns the choices for the sources graphty-element lists now, or null.
+ */
+async function stillNamed(session: GraphSession, choices: SaveV2Choices | null): Promise<SaveV2Choices | null> {
+    if (choices === null || Object.keys(choices.embed).length === 0) {
+        return choices;
+    }
+    const ids = new Set((await session.project.describe()).sources.map((source) => source.id));
+    return { ...choices, embed: Object.fromEntries(Object.entries(choices.embed).filter(([id]) => ids.has(id))) };
+}
+
+/**
+ * Shows what a version 2 save reported, naming its sources by what graphty-element says of them.
+ * @param workspace - the workspace store.
+ * @param session - the project's session.
+ * @param title - the report's title.
+ * @param report - what the save reported.
+ */
+async function reportSave(
+    workspace: WorkspaceStore,
+    session: GraphSession,
+    title: string,
+    report: ProjectSaveReport | undefined,
+): Promise<void> {
+    const leftOut = report?.leftOut ?? [];
+    const names = leftOut.some((fact) => fact.code.startsWith("W_SOURCE_"))
+        ? new Map((await session.project.describe()).sources.map((source) => [source.id, source.name]))
+        : new Map<string, string>();
+    (await import("./saveV2Lazy")).showReport(workspace, session, title, leftOut, names);
+}
+
+/**
+ * Save as...: a full file of every section the project needs is kept in this browser as the
+ * project (a version 1 file unless a source is kept by reference); any other choice (some sections, or a section
+ * file) is a copy, downloaded under the name graphty-element gives it, and changes neither where
+ * Save goes nor what is unsaved.
+ * @param ctx - the command context.
+ * @param name - the name the reader gave.
+ * @param choices - the sections, the file's form and copy or reference per source.
+ * @param whole - whether the choice is the whole project.
+ */
+export async function saveProjectAsV2(
+    ctx: CommandContext,
+    name: string,
+    choices: SaveV2Choices,
+    whole: boolean,
+): Promise<void> {
+    if (whole) {
+        await saveAs(ctx, name, () => writeProject(ctx, null, name, choices));
+        return;
+    }
+    const { workspace, element, session } = ctx;
+    if (element === null || session === null) {
+        return;
+    }
+    const [one] = choices.sections;
+    const fileName = projectFileName(name, choices.form === "section" ? { section: one } : {});
+    try {
+        const assets = await askAssetChoices(workspace, session);
+        if (assets === null) {
+            return;
+        }
+        const report = await element.downloadProject({
+            format: 2,
+            sections: choices.sections,
+            form: choices.form,
+            embed: choices.embed,
+            fileName,
+            markSaved: false,
+            ...(Object.keys(assets).length === 0 ? {} : { assets }),
+        });
+        count("project_saved", { kind: "file", as: "new" });
+        workspace.set({ notice: { message: withLeftOut(session, `Saved ${fileName}`, report) } });
+        await reportSave(workspace, session, `Saved ${fileName}`, report);
+    } catch {
+        workspace.set({ notice: { message: `${fileName} could not be saved.`, error: true } });
+    }
 }
 
 /**
@@ -343,16 +551,17 @@ export async function saveProject(ctx: CommandContext): Promise<void> {
 }
 
 /**
- * Save as...: names the project and keeps it in this browser as a new project.
+ * Runs a Save as write, renaming the project back when it fails.
  * @param ctx - the command context.
  * @param name - the name the reader gave.
+ * @param write - the write.
  */
-export async function saveProjectAs(ctx: CommandContext, name: string): Promise<void> {
+async function saveAs(ctx: CommandContext, name: string, write: () => Promise<boolean>): Promise<void> {
     const { workspace, session } = ctx;
     const before = session?.project.name ?? null;
     try {
         // Canceled, it returns before naming the project, which keeps the name it had.
-        await writeProject(ctx, null, name);
+        await write();
     } catch (error) {
         workspace.set({ notice: { message: saveProblemSentence(name, error), error: true } });
         // Nothing was saved, so the project keeps the name it had.
@@ -363,8 +572,7 @@ export async function saveProjectAs(ctx: CommandContext, name: string): Promise<
 }
 
 /**
- * Save local copy...: downloads the project file. A copy: where Save goes and what is unsaved do
- * not change.
+ * Save local copy...: downloads the project file as Save writes it. A copy: where Save goes and what is unsaved do not change.
  * @param ctx - the command context.
  * @param ctx.workspace - the workspace store.
  * @param ctx.element - the element, which downloads.
@@ -381,11 +589,24 @@ export async function saveLocalCopy({ workspace, element, session }: CommandCont
             return;
         }
         const fileName = projectFileName(name);
-        if (Object.keys(assets).length === 0) {
+        // As Save writes it: a version 2 file only when Save as kept a source by reference.
+        const choices = session === null ? null : await stillNamed(session, fileState(workspace).v2);
+        const embed = session === null ? {} : (choices?.embed ?? (await keptStorage(session)));
+        if (session !== null && !(await version1Keeps(session, embed))) {
+            await element.downloadProject({
+                format: 2,
+                embed,
+                ...(choices === null ? {} : { sections: choices.sections }),
+                ...(Object.keys(assets).length === 0 ? {} : { assets }),
+                fileName,
+                markSaved: false,
+            });
+        } else if (Object.keys(assets).length === 0) {
             await element.downloadGraph("graphty", { fileName });
         } else {
             await element.downloadProject({ assets, fileName, markSaved: false });
         }
+        count("export_done", { kind: "project", destination: "download" });
     } catch {
         workspace.set({ notice: { message: `A copy of ${name} could not be saved.`, error: true } });
     }
@@ -512,6 +733,12 @@ function openedData(
         }
         return;
     }
+    // A graphty document that is not a project (styles, notes, a graph) is the reader's own file too.
+    count("own_file_opened", {
+        format: "graphty",
+        via: "file",
+        size: graphSizeBucket(session.data.statistics({ scope: "all" }).nodeCount),
+    });
     // Opened as a new graph, it started its history (`history: "start"`).
     focusLater(fresh);
     if (!fresh) {
@@ -538,6 +765,8 @@ async function openedProject(
     const name = report.name ?? headerName(workspace);
     // The inspector shows the project that opened, and focus goes to its heading: whatever
     // row or control held focus belonged to the graph it replaced.
+    // The reader's default style, when they asked for it on saved projects too (Settings > General).
+    await addDefaultStyle(session, true);
     workspace.set((state) => ({ project: state.project && { ...state.project, name }, inspected: null }));
     // On the next frame, once the inspector shows the project; awaited below, so an open settles
     // only after this hand-off (the store's `opened`).
@@ -547,15 +776,43 @@ async function openedProject(
             resolve();
         });
     });
+    // A file the reader picked or dropped counts as their own file; a Recent or browser-kept project is a reopen.
+    if (pending.storedId === undefined && pending.recentId === undefined) {
+        count("own_file_opened", {
+            format: "graphty",
+            via: "file",
+            size: graphSizeBucket(session.data.statistics({ scope: "all" }).nodeCount),
+        });
+    } else {
+        count("project_reopened", { from: pending.recentId === undefined ? "browser" : "recent" });
+    }
     const state = fileState(workspace);
     state.target = pending.storedId ?? null;
+    // The choices of the project it replaced are not this one's.
+    state.v2 = null;
     state.recentId = pending.recentId ?? null;
     await remember(workspace, session, pending.handle);
-    const lost = report.problems.length;
+    if (pending.v2 !== undefined) {
+        // Version 2: what did not come back is listed in the report, by what it is.
+        workspace.set({ notice: heldNotice(workspace, session, { message: `Opened ${name}` }) });
+        (await import("./saveV2Lazy")).showReport(
+            workspace,
+            session,
+            `Opened ${name}`,
+            report.problems,
+            pending.v2.names,
+        );
+        await focused;
+        return;
+    }
+    // The references said one by one, by name; every other problem counted.
+    const references = referenceLines(session, report.problems, false);
+    const lost = report.problems.length - references.length;
     const parts = lost === 1 ? "part" : "parts";
+    const opened = lost === 0 ? `Opened ${name}` : `Opened ${name}. ${String(lost)} ${parts} did not come back.`;
     workspace.set({
         notice: heldNotice(workspace, session, {
-            message: lost === 0 ? `Opened ${name}` : `Opened ${name}. ${String(lost)} ${parts} did not come back.`,
+            message: references.length === 0 ? opened : [`${opened}${lost === 0 ? "." : ""}`, ...references].join(" "),
         }),
     });
     await focused;
@@ -608,6 +865,66 @@ function heldNotice(workspace: WorkspaceStore, session: GraphSession, notice: No
 }
 
 /**
+ * Asks about a version 2 file from anywhere but the reader's own
+ * browser-kept projects before it opens (those open at once); the answer is kept on the pending
+ * file, for an open again after Discard.
+ * @param workspace - the workspace store.
+ * @param session - the session.
+ * @param pending - the file and where it came from.
+ * @returns false when the reader canceled.
+ */
+async function askBeforeOpen(workspace: WorkspaceStore, session: GraphSession, pending: PendingFile): Promise<boolean> {
+    if (pending.v2 !== undefined) {
+        return true;
+    }
+    if (pending.storedId !== undefined) {
+        // The reader's own project opens at once, and what it reports is listed as any version 2
+        // open's is.
+        const facts = await session.project.inspect(pending.file).catch(() => undefined);
+        if (facts !== undefined) {
+            pending.v2 = { options: {}, names: new Map(facts.sources.map((source) => [source.id, source.name])) };
+        }
+        return true;
+    }
+    const asked = await (await import("./saveV2Lazy")).askOpenV2(workspace, session, pending.file);
+    if (asked === null) {
+        return false;
+    }
+    if (asked.facts !== undefined) {
+        pending.v2 = {
+            options: asked.options,
+            names: new Map(asked.facts.sources.map((source) => [source.id, source.name])),
+        };
+    }
+    return true;
+}
+
+/**
+ * How `project.open` reads a file. From the start screen a document opens as a new graph, so it
+ * starts the history, and a graph file loads at once when the caller says how (`loadAtOnce`). A
+ * data file is otherwise read as the caller loads one: its roles guessed from the values too, and
+ * onto the graph when the graph holds data.
+ * @param session - the session.
+ * @param pending - the file and where it came from.
+ * @param discard - open over unsaved changes.
+ * @returns the options.
+ */
+function openOptions(session: GraphSession, pending: PendingFile, discard: boolean): ProjectOpenOptions {
+    const { file, loadAtOnce, fresh = false } = pending;
+    const onto = !fresh && session.data.sources().length > 0;
+    return {
+        discard,
+        fileName: file.name,
+        // A project this app kept in the browser is the reader's own work: its loads stay live.
+        ...(pending.storedId === undefined ? {} : { ownWork: true }),
+        ...(fresh ? { history: "start" as const } : {}),
+        draft: { guess: "values", ...(onto ? { onto: "graph" as const } : {}) },
+        ...(fresh && loadAtOnce !== undefined ? { load: loadAtOnce(session) } : {}),
+        ...pending.v2?.options,
+    };
+}
+
+/**
  * Opens a file in the session through graphty-element's one intake verb, `project.open`. A
  * project file replaces the project (refused over unsaved changes until the reader says Discard);
  * the header takes the project's name, and Save writes the browser-kept project it came from
@@ -626,35 +943,37 @@ async function openInSession(
     discard: boolean,
 ): Promise<boolean> {
     const { file, onData, fresh = false } = pending;
+    if (!(await askBeforeOpen(ctx.workspace, session, pending))) {
+        return false;
+    }
     const focusLater = focusOpenedGraphLater();
     try {
-        // From the start screen a document opens as a new graph, so it starts the history. A data
-        // file is read as the caller loads one: its roles guessed from the values too, and onto the
-        // graph when the graph holds data.
-        const onto = !fresh && session.data.sources().length > 0;
-        const report = await session.project.open(file, {
-            discard,
-            fileName: file.name,
-            // A project this app kept in the browser is the reader's own work: its loads stay live.
-            ...(pending.storedId === undefined ? {} : { ownWork: true }),
-            ...(fresh ? { history: "start" as const } : {}),
-            draft: { guess: "values", ...(onto ? { onto: "graph" as const } : {}) },
-        });
+        const report = await session.project.open(file, openOptions(session, pending, discard));
         if (report.opened === "graph" && onData !== undefined) {
             focusLater(false);
-            await onData(ctx, fresh, report.draft);
+            await onData(ctx, fresh, report.draft, undefined, report.loaded === true);
             return true;
         }
         if (report.opened !== "project") {
             openedData(ctx.workspace, session, report, file, fresh, focusLater);
+            if (pending.v2 !== undefined) {
+                (await import("./saveV2Lazy")).showReport(
+                    ctx.workspace,
+                    session,
+                    `Added ${file.name}`,
+                    report.problems,
+                    pending.v2.names,
+                );
+            }
             return true;
         }
         await openedProject(ctx.workspace, session, report, pending, focusLater);
     } catch (error) {
         focusLater(false);
         if (onData !== undefined && isGraphtyError(error) && DATA_REFUSALS.has(error.code)) {
-            // A data file the element could not read: the data import says why, in its own words.
-            await onData(ctx, fresh);
+            // A data file the element could not read: the data import says why, in its own words,
+            // from this refusal. Read once: a second read would fail, and count, a second time.
+            await onData(ctx, fresh, undefined, error);
             return true;
         }
         return openFailed(ctx, session, pending, error);
@@ -733,7 +1052,7 @@ export async function openPending(ctx: CommandContext): Promise<void> {
 }
 
 /** What happened when the reader clicked a Recent projects entry. */
-type RecentOutcome = "opened" | "missing" | "cancelled" | "failed";
+type RecentOutcome = "opened" | "missing" | "canceled" | "failed";
 
 /**
  * Runs a Recent projects step, turning a failure other than a cancel (a picker the browser
@@ -795,13 +1114,13 @@ export function openRecent(ctx: CommandContext, entry: RecentProject): Promise<R
  * where the browser has one.
  * @param ctx - the command context.
  * @param entry - the entry.
- * @returns "cancelled" when the reader closed the picker.
+ * @returns "canceled" when the reader closed the picker.
  */
 export function locateRecent(ctx: CommandContext, entry: RecentProject): Promise<RecentOutcome> {
     return noticeFailure(ctx, entry, async () => {
         const located = await locateFile();
         if (located === undefined) {
-            return "cancelled";
+            return "canceled";
         }
         await openProjectFile(ctx, located.file, {
             ...(located.handle === undefined ? {} : { handle: located.handle }),

@@ -7,7 +7,14 @@
  * matters. The app holds only a card not yet written.
  */
 
-import { ControlSection, EntityChip, focusWithRing, InlineRename, SegmentedControl } from "@graphty/compact-mantine";
+import {
+    ControlSection,
+    EntityChip,
+    focusWithRing,
+    InlineRename,
+    SegmentedControl,
+    TargetTooltip,
+} from "@graphty/compact-mantine";
 import type {
     FilterCondition,
     FilterConditionCount,
@@ -36,13 +43,12 @@ import { FilterSelection } from "../selection/FilterSelection";
 import { addStep, editBranch, newSelection } from "../selection/model";
 import { type SelectionMenuItem, SelectionMenuItems } from "../selection/SelectionMenu";
 import { useSteps } from "../selection/useSteps";
-import { filterSelection, ruleOfField, sideOf } from "../selection/values";
+import { filterSelection, ruleOfField, sideOf, waitingSource } from "../selection/values";
 import { cardsWords, rowTest, rowWords, shownWords, stepWords, VERB_WORDS } from "../selection/words";
 import { useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import type { WorkspaceStore } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { type CardField, cardFields, type Side } from "../style/cards";
-import { panelsInView } from "../time/timeActions";
 import {
     conditionWords,
     keepChange,
@@ -63,6 +69,9 @@ let takingBack = 0;
 
 /** The control that opens a new filter card and stays on screen: "+". */
 const OPENS_FILTERS = "[data-filters-plus] [data-add]";
+
+/** The workspace key of a filter card's selection editor, before the condition's id. */
+const FILTER_KEY = "filter:";
 
 /** A card's on box, inside the card. */
 const ON_BOX = ".dp-filter-on input[type=checkbox]";
@@ -115,6 +124,17 @@ function newFilterSelection(session: GraphSession, side: Side, field?: CardField
 }
 
 /**
+ * How many nodes and edges a waiting source's rows are read as.
+ * @param session - the element's session.
+ * @param source - the source.
+ * @returns the counts.
+ */
+function waitingRows(session: GraphSession, source: SourceKey): { nodes: number; edges: number } {
+    const { totalNodes, totalEdges } = session.visibility.summaryOf(source);
+    return { nodes: totalNodes, edges: totalEdges };
+}
+
+/**
  * Whether a condition hides anything when it is on: keep and exclude do, select does not.
  * @param condition - the condition.
  * @returns true when it hides.
@@ -130,39 +150,45 @@ const hides = (condition: FilterCondition): boolean => condition.effect !== "sel
  * an attribute's Filter to..., and holds the time window's row.
  * @param props - Component props
  * @param props.source - the load whose filters it lists: those made for it, and, when it is the
- * only load (`primary`), those of no load too
- * @param props.unscoped - with no `source`, list only the filters of no load (beside each load's
- * own section); otherwise every filter
+ * picked load (`primary`), those of no load too; with no `source` (no load yet), every filter
  * @param props.primary - whether it is the section the Filters command and Filter to... open (default true)
  * @param props.headingLevel - its heading's level, under a load's own section
  * @returns the section.
  */
 export function FiltersSection({
     source,
-    unscoped = false,
     primary = true,
     headingLevel,
 }: Readonly<{
     source?: SourceKey;
-    unscoped?: boolean;
     primary?: boolean;
-    headingLevel?: 2 | 3;
+    headingLevel?: 2 | 3 | 4;
 }> = {}): React.JSX.Element {
     const { session, store } = useWorkspace();
     const version = useSessionEvents(session, VISIBILITY_EVENTS);
     const asked = useWorkspaceState((state) => state.filterDraft);
+    // on reload: fresh: derived: a new card's draft is graphty-element's, reopened by its autosave and listed again below
     const [drafts, setDrafts] = useState<readonly Draft[]>([]);
-    const [openId, setOpenId] = useState<string | null>(null);
-    const keys = new Set(session?.data.sources().map((each) => each.key) ?? []);
+    // The card whose workspace is open; a reload reopens the one the kept selectionWorkspace names,
+    // whether the place comes back before this section mounts or after (from the autosave stash).
+    const keptOwner = useWorkspaceState((state) => state.selectionWorkspace?.owner ?? "");
+    // The key is `filter:<id>:<side>`: a new card's side switch starts another editor.
+    const keptCard = keptOwner.startsWith(FILTER_KEY)
+        ? keptOwner.slice(FILTER_KEY.length, keptOwner.lastIndexOf(":"))
+        : null;
+    // on reload: fresh: derived: read from the kept selectionWorkspace
+    const [openId, setOpenId] = useState<string | null>(keptCard);
+    useEffect(() => {
+        if (keptCard !== null) {
+            setOpenId(keptCard);
+        }
+    }, [keptCard]);
+    const keys = new Set(session?.data.sources({ staged: true }).map((each) => each.key) ?? []);
     // A filter of a load that is gone is listed with the filters of no load, so it can be removed.
     const ownless = (condition: FilterCondition): boolean =>
         condition.source === undefined || !keys.has(condition.source);
-    const listed = (condition: FilterCondition): boolean => {
-        if (source !== undefined) {
-            return condition.source === source || (primary && ownless(condition));
-        }
-        return !unscoped || ownless(condition);
-    };
+    const listed = (condition: FilterCondition): boolean =>
+        source === undefined || condition.source === source || (primary && ownless(condition));
     const conditions = (session?.visibility.conditions ?? []).filter(listed);
     // Once written, a draft is one of the element's conditions, drawn by the same card, and is let
     // go: removed later, it must not come back as a draft.
@@ -176,6 +202,33 @@ export function FiltersSection({
         });
     }, [ids]);
     const counts = session?.visibility.conditionCounts() ?? [];
+    // A new card graphty-element's autosave reopened after a reload (an open draft of a condition
+    // not yet written) is listed again, on the side its rule reads.
+    const reopened = (session?.visibility.openDrafts() ?? []).filter(
+        (each) =>
+            each.rule.kind === "union" &&
+            listed(each) &&
+            !conditions.some((c) => c.id === each.id) &&
+            !drafts.some((d) => d.id === each.id),
+    );
+    const reopenedNow = useRef(reopened);
+    reopenedNow.current = reopened;
+    const reopenedIds = reopened.map((each) => each.id).join("\n");
+    useEffect(() => {
+        const found = reopenedNow.current;
+        if (found.length > 0) {
+            // Each once: StrictMode's development-only rerun runs this effect twice.
+            setDrafts((now) => [
+                ...now,
+                ...found
+                    .filter((each) => !now.some((draft) => draft.id === each.id))
+                    .map((each): Draft => ({
+                        id: each.id,
+                        side: each.rule.kind === "union" ? sideOf(each.rule) : "node",
+                    })),
+            ]);
+        }
+    }, [reopenedIds]);
 
     useEffect(() => {
         if (pendingFocus !== null && focusCard(pendingFocus.target, pendingFocus.onBox)) {
@@ -190,6 +243,7 @@ export function FiltersSection({
     // or a control the closing popup hands focus to, never one that opens filters. The workspace
     // covers the canvas, and its toolbar, until it closes: focus moves once it has.
     const openedFrom = useRef<HTMLElement | null>(null);
+    // on reload: fresh: in flight: focus on its way back after a card closes
     const [goingBack, setGoingBack] = useState<{ readonly to: HTMLElement | null } | null>(null);
     const covered = useWorkspaceState((state) => state.selectionWorkspace !== null);
     useEffect(() => {
@@ -216,10 +270,11 @@ export function FiltersSection({
     // A new card: its value picker opens at once, or on a field, that field's step card.
     const open = (side: Side, field?: CardField, from: Element | null = document.activeElement): void => {
         openedFrom.current = from instanceof HTMLElement && from.matches(OPENS_FILTERS) ? from : null;
-        const id = newConditionId(
-            session?.visibility.conditions ?? [],
-            drafts.map((each) => each.id),
-        );
+        // Not the id of a draft graphty-element holds (one its autosave reopened, in any section).
+        const id = newConditionId(session?.visibility.conditions ?? [], [
+            ...drafts.map((each) => each.id),
+            ...(session?.visibility.openDrafts() ?? []).map((each) => each.id),
+        ]);
         setDrafts((now) => [...now, { id, side, ...(field === undefined ? {} : { field }) }]);
         setOpenId(id);
     };
@@ -261,6 +316,12 @@ export function FiltersSection({
         }
     }, [asked, session, store, primary]);
 
+    // A source with only edges is filtered by them.
+    const own =
+        session === null || source === undefined
+            ? undefined
+            : (session.data.sources().find((each) => each.key === source)?.counts ?? waitingRows(session, source));
+    const firstSide: Side = own?.nodes === 0 && own.edges > 0 ? "edge" : "node";
     const plus =
         session === null ? null : (
             <span data-filters-plus="">
@@ -270,7 +331,7 @@ export function FiltersSection({
                         data-add
                         aria-label="Add filter"
                         onClick={() => {
-                            open("node");
+                            open(firstSide);
                         }}
                     >
                         <GLYPHS.add size={14} aria-hidden />
@@ -388,12 +449,55 @@ function CountChips({
             {halves.map(([kind, half]) =>
                 half === null ? null : (
                     <EntityChip key={kind} kind={kind}>
-                        {`${formatNumber(staying(effect, half))} of ${formatNumber(half.total)}${effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : ""}`}
+                        {halfWords(effect, half)}
                     </EntityChip>
                 ),
             )}
         </>
     );
+}
+
+/**
+ * One half's count as its chip says it ("8 of 16, 0 shown"), or spoken with the kind of thing
+ * counted after the count ("8 of 16 edges, 0 shown").
+ * @param effect - the card's effect.
+ * @param half - the element's count of one half.
+ * @param half.matched - how many match.
+ * @param half.total - how many there are.
+ * @param half.shown - how many of the matches are shown.
+ * @param things - the kind of thing counted, for the spoken form.
+ * @returns the words.
+ */
+function halfWords(
+    effect: FilterCondition["effect"],
+    half: { matched: number; total: number; shown: number },
+    things?: string,
+): string {
+    const shown = effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : "";
+    const kind = things === undefined ? "" : ` ${things}`;
+    return `${formatNumber(staying(effect, half))} of ${formatNumber(half.total)}${kind}${shown}`;
+}
+
+/**
+ * What a card's count chips say, for its accessible name: each half's count, or that its column
+ * is gone.
+ * @param count - the element's count of the card.
+ * @param effect - the card's effect.
+ * @returns the words, or undefined when there is no count.
+ */
+function countSpoken(count: FilterConditionCount | undefined, effect: FilterCondition["effect"]): string | undefined {
+    if (count === undefined) {
+        return undefined;
+    }
+    if (count.unresolved.length > 0) {
+        return "Hidden or removed column";
+    }
+    const halves = [
+        [count.nodes, "nodes"],
+        [count.edges, "edges"],
+    ] as const;
+    const words = halves.flatMap(([half, things]) => (half === null ? [] : [halfWords(effect, half, things)]));
+    return words.length === 0 ? undefined : words.join("; ");
 }
 
 /**
@@ -482,9 +586,12 @@ function FilterCard({
         }
     }, [open]);
     // A new card's selection: one group starting with All, and a Keep step on its field when it has one.
-    const [draftRule, setDraftRule] = useState(() =>
-        newFilterSelection(session, fresh?.side ?? "node", fresh?.field, source),
-    );
+    // A card graphty-element's autosave reopened starts from its draft's rule.
+    // on reload: fresh: derived: a new card's rule comes back from graphty-element's reopened draft
+    const [draftRule, setDraftRule] = useState(() => {
+        const kept = condition === undefined ? session.visibility.draftOf(id)?.condition.rule : undefined;
+        return kept?.kind === "union" ? kept : newFilterSelection(session, fresh?.side ?? "node", fresh?.field, source);
+    });
     const draft = condition === undefined;
     // Added in this card's life: Cancel in the workspace it opened takes it away again, written or not.
     const born = useRef(draft);
@@ -513,6 +620,7 @@ function FilterCard({
     const reading = useSteps(session, selection ?? NO_SELECTION);
     const stepless = draftRule.branches.every((branch) => branch.steps.length === 0);
     // The picker opens by itself only on arrival: after a side switch the reader uses "Keep...".
+    // on reload: fresh: pointer: a side switched on a new card for a look
     const [switched, setSwitched] = useState(false);
     const remove = (): void => {
         if (draft) {
@@ -525,7 +633,10 @@ function FilterCard({
     // Drawn: the values the card reads; said: the card's rule in words, as the filter chip says it.
     // A card is named by what the reader typed, else by all its cards' summary ("Louvain: Group 3 +
     // Degree 8 to 36"), never only its first value.
-    const [draftName, setDraftName] = useState<string | undefined>(undefined);
+    // on reload: fresh: derived: a new card's name comes back from graphty-element's reopened draft
+    const [draftName, setDraftName] = useState<string | undefined>(() =>
+        condition === undefined ? session.visibility.draftOf(id)?.condition.name : undefined,
+    );
     const given = condition === undefined ? draftName : condition.name;
     const summary =
         selection === null || selection.branches.every((branch) => branch.steps.length === 0)
@@ -540,7 +651,12 @@ function FilterCard({
         // One undo step, through the session: an empty name goes back to the cards' summary.
         void writeCondition(store, () => session.visibility.updateCondition(id, { name: next }));
     };
-    const [renaming, setRenaming] = useState(false);
+    // A card renamed in place is kept in the store, so a reload reopens its box.
+    const renameKey = `filter:${id}`;
+    const renaming = useWorkspaceState((state) => state.renamingRow === renameKey);
+    const setRenaming = (on: boolean): void => {
+        store.set({ renamingRow: on ? renameKey : null });
+    };
     const renameProps = { name: draftName, onRename: rename };
     // A selection is said as its title says it; a rule no editor reads, in its own words.
     const name = title;
@@ -578,13 +694,16 @@ function FilterCard({
         );
     const things = side === "node" ? "nodes" : "edges";
     const matched = reading.total.count;
+    // What a waiting source's rows will be is in no graph to select.
+    const waitingReason =
+        selection === null || waitingSource(session, selection) === undefined ? null : "Not in the graph";
     const menu: SelectionMenuItem[] = [
         {
             id: "select",
             label: `Select ${formatNumber(matched)}`,
             icon: "selection",
             group: "edit",
-            reason: matched === 0 ? `No ${things} match` : null,
+            reason: matched === 0 ? `No ${things} match` : waitingReason,
             onRun: () => {
                 void session.selection.apply({ scope: reading.result }).then(() => {
                     store.set({ announcement: `Selected ${formatNumber(matched)} ${things}` });
@@ -601,7 +720,10 @@ function FilterCard({
                       group: "edit" as const,
                       key: "Mod+D",
                       onRun: () => {
-                          const copy = newConditionId(session.visibility.conditions);
+                          const copy = newConditionId(
+                              session.visibility.conditions,
+                              session.visibility.openDrafts().map((each) => each.id),
+                          );
                           const { id: _id, ...rest } = condition;
                           void writeCondition(store, () => session.visibility.addCondition({ ...rest, id: copy })).then(
                               () => {
@@ -614,11 +736,14 @@ function FilterCard({
         { id: "delete", label: "Delete", icon: "delete", group: "remove", key: "Delete", onRun: remove },
     ];
     // A card that removes its matches shows none of them; only the others say how many are shown.
-    const shownSuffix = condition?.effect === "exclude" ? "" : shownWords(reading.total);
+    // A waiting source's rows are none of them drawn: no count of what is shown.
+    const shownSuffix = condition?.effect === "exclude" || waitingReason !== null ? "" : shownWords(reading.total);
     const ofAll = `${formatNumber(matched)} of ${formatNumber(reading.total.of)}`;
     const total = selection === null ? undefined : `${ofAll}${shownSuffix}`;
     // Spoken, the kind of thing counted follows the count, before what is shown: "12 of 77 nodes, 0 shown".
-    const spoken = selection === null ? undefined : `${ofAll} ${things}${shownSuffix}`;
+    // A card with no selection says its count chips instead.
+    const spoken =
+        selection === null ? countSpoken(count, condition?.effect ?? "keep") : `${ofAll} ${things}${shownSuffix}`;
     // While a card's workspace is open the other cards keep their rows but drop their counts.
     const editing = useWorkspaceState((state) => state.selectionWorkspace?.host === "filter");
 
@@ -770,23 +895,21 @@ function FilterCard({
                             // The card's commands, Rename first (Figma's layer row menu).
                             <Menu position="bottom-end" withinPortal>
                                 <Menu.Target>
-                                    <ActionIcon variant="subtle" size="sm" className="dp-filter-more" aria-label="More">
-                                        <GLYPHS.more size={14} aria-hidden />
-                                    </ActionIcon>
+                                    <TargetTooltip label={`More for ${title}`}>
+                                        <ActionIcon
+                                            variant="subtle"
+                                            size="sm"
+                                            className="dp-filter-more"
+                                            aria-label={`More for ${title}`}
+                                        >
+                                            <GLYPHS.more size={14} aria-hidden />
+                                        </ActionIcon>
+                                    </TargetTooltip>
                                 </Menu.Target>
                                 <Menu.Dropdown>
                                     <SelectionMenuItems
+                                        // The row itself opens the card (a click, or Enter on it).
                                         items={[
-                                            {
-                                                id: "edit",
-                                                label: "Edit",
-                                                icon: "filter",
-                                                group: "edit",
-                                                key: "Enter",
-                                                onRun: () => {
-                                                    onOpen(true);
-                                                },
-                                            },
                                             {
                                                 id: "rename",
                                                 label: "Rename",
@@ -858,9 +981,13 @@ function cardName(
     field: string | undefined,
 ): string {
     const first = selection?.branches.flatMap((branch) => branch.steps)[0];
+    const waiting = selection === null ? undefined : waitingSource(session, selection);
     // A step no value names ("Rule": a tier 4 neighborhood, say) leaves the name to the rule's words.
-    if (first !== undefined && (condition === undefined || stepWords(session, first, side).value !== "Rule")) {
-        const words = rowWords(session, first, side);
+    if (
+        first !== undefined &&
+        (condition === undefined || stepWords(session, first, side, undefined, waiting).value !== "Rule")
+    ) {
+        const words = rowWords(session, first, side, undefined, waiting);
         const test = rowTest(words);
         // A card says what stays: a first step that removes keeps its verb ("Except role volunteer").
         const verb = first.op === "except" ? [VERB_WORDS.except.word] : [];
@@ -905,7 +1032,8 @@ function clearFilters(session: GraphSession, store: WorkspaceStore): void {
  */
 export function FilterChip(): React.JSX.Element | null {
     const { session, store } = useWorkspace();
-    useSessionEvents(session, VISIBILITY_EVENTS);
+    // The filter is not a style layer: a change to the layers alone does not draw the chip again.
+    useSessionEvents(session, VISIBILITY_EVENTS, true);
 
     useEffect(() => {
         if (session === null) {
@@ -953,7 +1081,7 @@ export function FilterChip(): React.JSX.Element | null {
                     aria-label={name}
                     leftSection={<GLYPHS.filter size={12} aria-hidden />}
                     onClick={() => {
-                        store.set({ page: "panels", place: "data", ...panelsInView() });
+                        store.set({ page: "panels", place: "data" });
                     }}
                 >
                     {words}

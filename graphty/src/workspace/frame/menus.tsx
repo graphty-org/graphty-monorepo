@@ -4,19 +4,21 @@
  * line.
  */
 
-import { MenuItemDescription, MenuShortcut, TargetTooltip } from "@graphty/compact-mantine";
-import { Menu, UnstyledButton, VisuallyHidden } from "@mantine/core";
-import React, { Fragment } from "react";
+import { MenuItemDescription, MenuShortcut, TargetTooltip, TooltipShortcut } from "@graphty/compact-mantine";
+import { Menu, Tooltip, UnstyledButton, VisuallyHidden } from "@mantine/core";
+import React, { Fragment, useContext } from "react";
 
 import { FILE_LIST } from "../commands/registry";
 import { GLYPHS } from "../glyphs";
 import { ariaKey, formatKey } from "../keys/keys";
 import { RecentMenu } from "../project/RecentMenu";
 import { useCommand, useWorkspace } from "../state/WorkspaceContext";
+import { KeysInTooltips } from "./keysInTooltips";
 
 /**
- * One menu row for a command. A disabled row stays focusable with its reason (tier1-design.md
- * section 4, "Disabled"), so it is marked rather than given the `disabled` attribute.
+ * One menu row for a command, with its key drawn at the right, or named in a tooltip inside
+ * {@link KeysInTooltips}. A disabled row stays focusable with its reason (tier1-design.md section 4,
+ * "Disabled"), so it is marked rather than given the `disabled` attribute.
  * @param props - Component props
  * @param props.label - The command's label
  * @param props.shortcut - Its first key, or undefined
@@ -25,6 +27,7 @@ import { useCommand, useWorkspace } from "../state/WorkspaceContext";
  * @param props.icon - Its icon, drawn before the label
  * @param props.reasonDrawn - Whether the reason is drawn; false where a row above already shows
  *   the same words, so a menu says a shared reason once. It is still read with the row.
+ * @param props.control - The registered command id the row runs, which usage data may name.
  * @returns The row
  */
 export function CommandMenuItem({
@@ -34,6 +37,7 @@ export function CommandMenuItem({
     onRun,
     icon,
     reasonDrawn = true,
+    control,
 }: Readonly<{
     label: string;
     shortcut: string | undefined;
@@ -41,7 +45,9 @@ export function CommandMenuItem({
     onRun: () => void;
     icon?: React.ReactNode;
     reasonDrawn?: boolean;
+    control?: string;
 }>): React.JSX.Element {
+    const inTooltip = useContext(KeysInTooltips);
     let why: React.ReactNode = null;
     if (reason !== null) {
         why = reasonDrawn ? (
@@ -50,19 +56,29 @@ export function CommandMenuItem({
             <VisuallyHidden>{reason}</VisuallyHidden>
         );
     }
-    return (
+    const row = (
         <Menu.Item
             leftSection={icon}
             onClick={reason === null ? onRun : undefined}
             closeMenuOnClick={reason === null}
             aria-disabled={reason !== null}
             data-disabled={reason === null ? undefined : true}
+            data-ph-capture-attribute-control={control}
             aria-keyshortcuts={shortcut === undefined ? undefined : ariaKey(shortcut)}
-            rightSection={shortcut === undefined ? undefined : <MenuShortcut>{formatKey(shortcut)}</MenuShortcut>}
+            rightSection={
+                shortcut === undefined || inTooltip ? undefined : <MenuShortcut>{formatKey(shortcut)}</MenuShortcut>
+            }
         >
             {label}
             {why}
         </Menu.Item>
+    );
+    return shortcut === undefined || !inTooltip ? (
+        row
+    ) : (
+        <Tooltip label={<TooltipShortcut label={label} shortcut={formatKey(shortcut)} />} position="right">
+            {row}
+        </Tooltip>
     );
 }
 
@@ -84,6 +100,7 @@ function CommandItem({ id }: Readonly<{ id: string }>): React.JSX.Element | null
             shortcut={command.keys?.[0] ?? command.rowKeys?.[0] ?? command.whileShownKeys?.[0]}
             reason={disabledReason}
             onRun={run}
+            control={id}
         />
     );
 }

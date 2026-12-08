@@ -312,6 +312,9 @@ function spellsDecl(): ColumnDecl {
     };
 }
 
+/** The box Pajek fits to its Draw window, whatever the vertices' extent: the 0..1 square. */
+const PAJEK_FRAME = { min: [0, 0], max: [1, 1] } as const;
+
 /**
  * The position column declaration (design section 5.2: f64 x 3, role position, units "file"), with
  * its spelling for `extractPositions()`.
@@ -339,6 +342,7 @@ function positionDecl(sourceDims: number, window: DrawWindow): ColumnDecl {
             yAxis: "down",
             zOrigin: 0.5,
             zeroUnplaced: true,
+            viewerFrame: PAJEK_FRAME,
         },
     };
 }
@@ -645,7 +649,7 @@ class PajekParser {
             const seen =
                 this.firstUnsupported === null
                     ? ""
-                    : ` (the file has the unrecognised section *${this.firstUnsupported})`;
+                    : ` (the file has the unrecognized section *${this.firstUnsupported})`;
             this.report.fail(PAJEK_ISSUE.NO_VERTICES, `not a Pajek network: no *Vertices section found${seen}`);
         }
         this.endSection();
@@ -2008,6 +2012,7 @@ export const pajekImporter: GraphImporter<PajekImportOptions> = Object.freeze({
             units: "file",
             pxPerUnit: PAJEK_POINTS_PER_UNIT,
             yAxis: "down",
+            viewerFrame: PAJEK_FRAME,
             unplacedCircle: { center: [0.5, 0.5], radius: 0.4, startDegrees: 180, direction: 1 },
         };
     },

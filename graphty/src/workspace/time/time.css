@@ -92,17 +92,6 @@
     }
 }
 
-/* The workspace's side panels take a phone's whole width, and the dock lives beside them, so while
-   the phone's dock is open the panels step aside for it and the canvas. */
-.ws-body:has(.tl-phone) {
-    grid-template-columns: auto minmax(0, 1fr);
-}
-
-.ws-body:has(.tl-phone) > .ws-left,
-.ws-body:has(.tl-phone) > .ws-right {
-    display: none;
-}
-
 /* A phone: one 44px row over the 32px sparkline, and nothing else, so the canvas keeps its height.
    Its targets take the full 44px whatever the pointer. The edge is a shadow, which adds no height. */
 .tl-phone {
@@ -119,9 +108,17 @@
 .tl-phone .mantine-ActionIcon-root,
 .tl-sheet .mantine-ActionIcon-root,
 .tl-sheet .mantine-Button-root,
+.tl-sheet .mantine-SegmentedControl-label,
 .tl-sheet-close {
     min-width: 44px;
     min-height: 44px;
+}
+
+/* A speed's grouped button keeps its words centered in its 44px. */
+.tl-sheet .mantine-SegmentedControl-label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 /* The row's room goes to the readout, cut off rather than pushing the transport out. */

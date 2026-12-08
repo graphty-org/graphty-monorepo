@@ -3,8 +3,7 @@
 # The paid T4 runs in exactly two places (owner decision, 2026-10-06): the release train, which calls this
 # workflow on the commit it is about to release and publishes nothing unless it passes
 # (release.yml, job "t4"), and a manual dispatch. Pull requests and master pushes never start it; their GPU
-# coverage is CI's software-GPU shards (lavapipe and SwiftShader) and the pre-push gate's run on the developer's
-# own NVIDIA card. A red T4 holds the WHOLE release and opens one "Release held: T4 GPU failed on <sha>" issue;
+# coverage is CI's software-GPU shards (lavapipe and SwiftShader). A red T4 holds the WHOLE release and opens one "Release held: T4 GPU failed on <sha>" issue;
 # the next train that passes the T4 releases everything at once and closes that issue.
 # The full paired benchmark (master's tip against the latest release, every group) is gpu-weekly-paired.yml.
 # The lane is ONE job, and needs a runner that lives longer than 30 minutes. On the free machine.dev plan a runner
@@ -138,11 +137,37 @@ jobs:
                 NVIDIA_VISIBLE_DEVICES: all
                 NVIDIA_DRIVER_CAPABILITIES: all
                 DEBIAN_FRONTEND: noninteractive
-        # Every step through the benchmarks measured about 47 minutes on 2026-10-01 (run 36823257324); the container
-        # adds the image pull and the bootstrap apt, about 10 more. The pull-request-only paired benchmark that once
-        # needed 140 is gone (gpu-weekly-paired.yml runs it in full). Each step that can hang keeps its own, tighter
-        # limit. The large-graph screenshot check adds the cytoscape-extensions Storybook build and nine stories.
-        timeout-minutes: 100
+        # Per-step time budget (issue #254). The lane stays ONE job (see the header for why it cannot split), so
+        # growth is caught by this table and the timeout under it, not by a wider runner. A step over its budget
+        # is growth to look at; the job timeout is the sum of the budgets plus a little, so a lane that outgrows
+        # its budgets fails here instead of creeping toward an hour. Change a budget only with a measured reason.
+        #
+        #   step (or group of steps)                          measured, slice   budget   measured, full   budget
+        #   setup: container, checkout, install, nx build,    2.6-3.1           5        3.3              5
+        #     adapter report, graph-format canary
+        #   node and node-gpu-alone                           1.4-4.4           7        13.0             16
+        #   node-device-errors                                0.1-0.3           1        0.5              1
+        #   node-limits (the million-node file)               0.5-2.1           4        9.9              13
+        #   no-subgroups twin of node and node-gpu-alone      1.2-3.5           6        11.5             14
+        #   no-subgroups twin of node-device-errors           0.1-0.3           1        0.5              1
+        #   Chromium install and browser smoke                0.7-1.1           2        1.9              3
+        #   graphty-element accelerated layout                1.2               2        1.1              2
+        #   cytoscape-extensions Storybook and story shots    2.5-2.6           4        (not yet run)    4
+        #   SM clock lock, benchmarks, comparison, posting    9.7-9.9           14       8.9              14
+        #   uploads and post steps                            0.1-0.6           1        0.9              1
+        #   whole job                                         22.4-26.9         47       51.5             74
+        #
+        # Minutes. "Slice" is the release train's usual run, a rotating quarter of the test files
+        # (tools/test-rotation.mjs t4): release.yml runs 46085555622, 46039712666 and 45949142689, 2026-11-27/28.
+        # "Full" runs every test file (a dispatch by hand, a bisect point with no file list, the owner's shadow and
+        # legacy release runs): the newest green full run is 40249477268 (2026-10-26), from before the story
+        # screenshots were added. Slice budgets are about 1.5 times the worst slice measured (at least a minute);
+        # full budgets are 1.2 to 1.6 times that one full run, so its three long test steps have the least room.
+        # One limit, the full budget plus a little: a release-train run also becomes a full run when the rotation
+        # plans one (no record, no earlier full run, or a T4 path such as gpu.yml or pnpm-lock.yaml changed since;
+        # tools/test-rotation.mjs planSelection), which the workflow inputs cannot see. Each step that can hang
+        # keeps its own, tighter limit.
+        timeout-minutes: 75
         env:
             GRAPHTY_GPU_REQUIRE: nvidia # a software adapter fails the job
             GRAPHTY_BROWSER_GPU: nvidia # --enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --disable-vulkan-surface
@@ -199,7 +224,7 @@ jobs:
                   printf '%s\n' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' 'Acquire::Retries "5";' \
                       > /etc/apt/apt.conf.d/99-ci-timeouts
                   if [ "$HIT" = true ]; then
-                      dpkg -i "$dir"/*.deb
+                      dpkg -i --auto-deconfigure "$dir"/*.deb
                   else
                       # apt downloads into $dir and keeps the files there for the save step below
                       mkdir -p "$dir/partial"
@@ -242,7 +267,7 @@ jobs:
             - name: Fetch the pinned fonts and the GPU screenshot references from Git LFS
               if: ${{ !inputs.files }}
               working-directory: .
-              run: git lfs pull --include "visual-fonts/**,cytoscape-extensions/test/gpu-screenshots/**"
+              run: tools/lfs-pull-retry.sh --include "visual-fonts/**,cytoscape-extensions/test/gpu-screenshots/**"
             # No modprobe: a container cannot load host kernel modules, and it does not need to -- the host has
             # them up before the job starts (run 35922927676: "modprobe exit=0 nvidia modules before=4 after=4"),
             # and --gpus all fails at container creation if the driver is not there. This step records the
@@ -321,32 +346,18 @@ jobs:
                   sysctl -w kernel.core_pattern=core
                   [ "$(cat /proc/sys/kernel/core_pattern)" = core ] \
                     || { echo "::error::kernel.core_pattern is still $(cat /proc/sys/kernel/core_pattern): the container is not privileged and issue #273's guard does not hold"; exit 1; }
-            # nx was killed by SIGSEGV here once (run 43073891211, 1.2 s in, no output) and passed on the re-run; a
-            # one-off left nothing to name the cause (issue #6728). The build may dump core, and when it crashes the
-            # next step prints every thread's backtrace and keeps the core, so the next crash names the frame.
+            # nx has been killed by SIGSEGV under a second after starting, before printing anything, in two of this
+            # job's three nx runs (run 43073891211 here; run 47646827837 in the element build below), and the next
+            # run passed each time (issue #6728). Every nx run in this job is its own step that runs from the
+            # repository root under `ulimit -c unlimited`, so a crash leaves ./core*; the "Backtrace of a crashed
+            # nx build" step after the last of them prints every thread's backtrace and keeps the core. Keep a new
+            # nx step in that step's condition, or its crash leaves nothing behind.
             - name: Build the package and what it depends on (nx follows ^build, so layout builds through its real edge; the negated implicit dependency keeps algorithms out)
               id: nx-build
               run: |
                   ulimit -c unlimited
                   pnpm exec nx run-many -t build --projects=graph-format,webgpu-graph-algorithms
               working-directory: .
-            - name: Backtrace of a crashed nx build (issue #6728)
-              if: ${{ failure() && steps.nx-build.outcome == 'failure' }}
-              working-directory: .
-              run: |
-                  ls -l core* 2>/dev/null || { echo "no core file: nx failed without dumping core"; exit 0; }
-                  node --version; ls node_modules/.pnpm | grep -E '^@nx\+nx-linux' || true
-                  apt-get install -y --no-install-recommends gdb >/dev/null || { apt-get update >/dev/null && apt-get install -y --no-install-recommends gdb >/dev/null; }
-                  for c in core*; do gdb -batch -ex 'info sharedlibrary' -ex 'thread apply all bt' "$(command -v node)" "$c"; done
-            - uses: actions/upload-artifact@v7
-              if: ${{ failure() && steps.nx-build.outcome == 'failure' }}
-              with:
-                  {
-                      name: "nx-build-core-${{ github.run_id }}-${{ github.run_attempt }}",
-                      path: "core*",
-                      retention-days: 14,
-                      if-no-files-found: ignore,
-                  }
             - name: Adapter report (fails loudly on a software adapter; samples GPU utilisation for 10 s)
               run: node scripts/gpu-report.js > gpu-report.json && cat gpu-report.json # no pipe into tee: the report's non-zero exit must reach the step
             - name: graph-format GPU audit on NVIDIA (canary)
@@ -425,11 +436,22 @@ jobs:
                   retention-days: 90
                   if-no-files-found: ignore
                   overwrite: true # a re-run's attempt replaces its first attempt's record
+            # Every workspace package the element imports resolves to its dist (no src fallback), so each must be
+            # built: graph-format and webgpu-graph-algorithms by the first build above, the rest here. Keep this list
+            # in step with graphty-element/package.json -- graph-io missing from it broke the layout step when the
+            # element began reading csv and json through graph-io.
+            - name: Build what graphty-element imports
+              id: nx-build-element
+              if: ${{ !inputs.files }}
+              working-directory: .
+              run: |
+                  ulimit -c unlimited
+                  pnpm exec nx run-many -t build --projects=@graphty/remote-logger,algorithms,graph-io,layout,graph-samples,babylonjs-map,babylonjs-models
             - name: graphty-element's accelerated layout on NVIDIA (the element is the only consumer that drives the layout kernels end to end)
               if: ${{ !inputs.files }}
-              working-directory: graphty-element
-              timeout-minutes: 20 # Chromium on the NVIDIA path can hang AFTER every test passed (webgpu-graph-algorithms R-13); bound it here rather than let it eat the job's 45
-              run: pnpm exec nx run-many -t build --projects=@graphty/remote-logger,algorithms,graph-io,layout,graph-samples,babylonjs-map,babylonjs-models && cd .. && node tools/results/run-group.mjs t4-element-layout "cd graphty-element && pnpm exec vitest run --project=browser test/browser/webgpu-layout.test.ts" # the job env already carries GRAPHTY_BROWSER_GPU=nvidia; nx resolves the workspace root from here. Every workspace package the element imports resolves to its dist (no src fallback), so each must be built: graph-format and webgpu-graph-algorithms by the step above, the rest here. Keep this list in step with graphty-element/package.json -- graph-io missing from it broke this step when the element began reading csv and json through graph-io
+              working-directory: .
+              timeout-minutes: 20 # Chromium on the NVIDIA path can hang AFTER every test passed (webgpu-graph-algorithms R-13); bound it here rather than let it eat the job's own limit
+              run: node tools/results/run-group.mjs t4-element-layout "cd graphty-element && pnpm exec vitest run --project=browser test/browser/webgpu-layout.test.ts" # the job env already carries GRAPHTY_BROWSER_GPU=nvidia
             # The large-graph stories of cytoscape-extensions' Storybook (ForceAtlas2, Fruchterman-Reingold and
             # spring-electrical at 2,000, 10,000 and 50,000 nodes) drawn WITH WebGPU on this card and compared, with
             # visual review's own comparison, against reference images made on the developer's RTX 4070 SUPER and
@@ -438,9 +460,31 @@ jobs:
             # so the images are byte-identical when nothing changed. continue-on-error: the benchmarks still run, and
             # the last step fails the job, naming the stories that differ and linking the captures and diffs.
             - name: Build the cytoscape-extensions Storybook
+              id: nx-build-storybook
               if: ${{ !inputs.files }}
               working-directory: .
-              run: NODE_OPTIONS=--max-old-space-size=8192 pnpm exec nx run cytoscape-extensions:build-storybook
+              run: |
+                  ulimit -c unlimited
+                  NODE_OPTIONS=--max-old-space-size=8192 pnpm exec nx run cytoscape-extensions:build-storybook
+            # After the last nx step: when any of them failed, the steps between were skipped, so this runs next.
+            - name: Backtrace of a crashed nx build (issue #6728)
+              id: nx-backtrace
+              if: ${{ failure() && (steps.nx-build.outcome == 'failure' || steps.nx-build-element.outcome == 'failure' || steps.nx-build-storybook.outcome == 'failure') }}
+              working-directory: .
+              run: |
+                  ls -l core* 2>/dev/null || { echo "no core file: nx failed without dumping core"; exit 0; }
+                  node --version; ls node_modules/.pnpm | grep -E '^@nx\+nx-linux' || true
+                  apt-get install -y --no-install-recommends gdb >/dev/null || { apt-get update >/dev/null && apt-get install -y --no-install-recommends gdb >/dev/null; }
+                  for c in core*; do gdb -batch -ex 'info sharedlibrary' -ex 'thread apply all bt' "$(command -v node)" "$c"; done
+            - uses: actions/upload-artifact@v7
+              if: ${{ failure() && steps.nx-backtrace.outcome != 'skipped' }}
+              with:
+                  {
+                      name: "nx-build-core-${{ github.run_id }}-${{ github.run_attempt }}",
+                      path: "core*",
+                      retention-days: 14,
+                      if-no-files-found: ignore,
+                  }
             - name: Large-graph story screenshots on NVIDIA against the reference images
               id: shots
               if: ${{ !inputs.files }}

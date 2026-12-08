@@ -1,6 +1,6 @@
 /**
  * @file A vector figure of the graph as it is drawn now (issue #819): every visible node as a
- * filled shape where the canvas draws it, every visible edge as a line, every shown label as
+ * filled shape where the canvas draws it, every visible edge as a line, every shown label and node glyph as
  * text, and the key a screenshot draws, as an SVG or a PDF document. It reads the picture the last frame
  * drew -- the same screen positions `nodeScreenPosition` reports -- so the figure lines up with a
  * screenshot taken at the same moment.
@@ -8,24 +8,31 @@
 
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 
 import type { EdgeStyleConfig } from "../config/EdgeStyle";
-import type { Edge, EdgeCapEnd } from "../Edge";
+import { type Edge, type EdgeCapEnd, edgeInternals } from "../Edge";
 import type { DrawnNodeSpot, Graph, NodeScreenPosition } from "../Graph";
 import { dataManagerInternals } from "../managers/DataManager";
 import type { ArrowCap } from "../meshes/ArrowCapBatch";
-import type { RichTextLabel } from "../meshes/RichTextLabel";
+import { EdgeMesh } from "../meshes/EdgeMesh";
+import type { LabelPlane } from "../meshes/LabelPlane";
+import type { NodeDecorationMetadata } from "../meshes/NodeDecorationMesh";
+import { type PulledHead, pulledHeadBatch, pulledHeadOf } from "../meshes/pulledHead";
+import { roundRowsEnds } from "../meshes/restPlacement";
+import type { PanelGradientShape, RichTextLabel } from "../meshes/RichTextLabel";
 import { pixelsPerUnit } from "../meshes/screenSize";
 import { convexHull, flatShapeOutline, isFlatShape, type Point2 } from "../meshes/shapeOutlines";
 import { type Node, nodeInternals } from "../Node";
+import type { RowMeasure, RowTable } from "../render/RowTable";
 import { toColorValue } from "../session/styles/channels";
 import { downloadBlob } from "../utils/download";
 import { captureError } from "./captureError";
-import { LEGEND_METRICS, legendSections, legendSize } from "./drawLegend";
-import { figurePdf } from "./figurePdf";
+import { LEGEND_METRICS, legendSections, legendSize, rowChips } from "./drawLegend";
+import { figurePdf, readPictures } from "./figurePdf";
 import type { ScreenshotLegendPosition, ScreenshotLegendSection, ScreenshotOptions } from "./types";
 
 /** What {@link Graphty.exportFigure} draws and where it goes. */
@@ -69,7 +76,16 @@ export type FigureShape = (
     opacity: number;
 };
 
-/** One label's lines of text, centered on its point, over its panel when it has a solid one. */
+/**
+ * A picture the canvas draws (an image arrowhead), its whole image laid on the screen's parallelogram whose corners
+ * are the image's top-left, top-right and bottom-left.
+ */
+export interface FigurePicture {
+    picture: { src: string; corners: readonly [Point2, Point2, Point2] };
+    opacity: number;
+}
+
+/** One label's lines of text, centered on its point, over its panel when it has one. */
 export interface FigureText {
     x: number;
     y: number;
@@ -79,9 +95,21 @@ export interface FigureText {
     weight: string;
     style: string;
     color: string;
-    /** The panel drawn behind the words, in screen pixels. */
-    background?: { x: number; y: number; w: number; h: number; radius: number; fill: string; opacity: number };
+    /** The panel drawn behind the words, in screen pixels, filled with `fill` or, when it has one, its gradient. */
+    background?: {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        radius: number;
+        fill: string;
+        opacity: number;
+        gradient?: FigureGradient;
+    };
 }
+
+/** A gradient in screen pixels: its line or circle, its colors and where each sits, 0 to 1. */
+export type FigureGradient = PanelGradientShape & { colors: readonly string[]; stops: readonly number[] };
 
 /** One mark of the key: a box, a color ramp, a filled outline or a line of text centered on its `y`. */
 export type FigureMark =
@@ -100,9 +128,10 @@ export interface FigureDrawing {
     width: number;
     height: number;
     background?: string;
-    edges: readonly { x1: number; y1: number; x2: number; y2: number; color: string; opacity: number; width: number }[];
+    /** Each edge's line through the points the canvas draws it through: two for a straight line, more for a curve. */
+    edges: readonly { points: readonly Point2[]; color: string; opacity: number; width: number }[];
     /** The arrow caps, drawn over the nodes, as the canvas draws a cap over its node's border. */
-    caps: readonly FigureShape[];
+    caps: readonly (FigureShape | FigurePicture)[];
     /** The nodes, far first, each followed by its border and outer border. */
     nodes: readonly FigureShape[];
     texts: readonly FigureText[];
@@ -204,7 +233,15 @@ function markSvg(mark: FigureMark, index: number): string {
  * @param shape - The shape.
  * @returns The element.
  */
-function shapeSvg(shape: FigureShape): string {
+function shapeSvg(shape: FigureShape | FigurePicture): string {
+    if ("picture" in shape) {
+        const [[ax, ay], [bx, by], [cx, cy]] = shape.picture.corners;
+        const matrix = [bx - ax, by - ay, cx - ax, cy - ay, ax, ay].map((n) => num(n)).join(" ");
+        return (
+            `<image href="${esc(shape.picture.src)}" width="1" height="1" preserveAspectRatio="none" ` +
+            `transform="matrix(${matrix})"${opacityAttr("opacity", shape.opacity)}/>`
+        );
+    }
     const paint = `fill="${esc(shape.fill)}"${opacityAttr("fill-opacity", shape.opacity)}`;
     if ("circle" in shape) {
         return `<circle cx="${num(shape.circle.x)}" cy="${num(shape.circle.y)}" r="${num(shape.circle.r)}" ${paint}/>`;
@@ -214,6 +251,22 @@ function shapeSvg(shape: FigureShape): string {
     }
     const d = shape.triangles.map(([a, b, c]) => `M${corner(a)}L${corner(b)}L${corner(c)}Z`).join("");
     return `<path d="${d}" ${paint}/>`;
+}
+
+/**
+ * A gradient as an SVG paint server, in the figure's own pixels.
+ * @param g - The gradient.
+ * @param id - Its id.
+ * @returns The element.
+ */
+function gradientSvg(g: FigureGradient, id: string): string {
+    const stops = g.colors.map((c, i) => `<stop offset="${num(g.stops[i] ?? 0)}" stop-color="${esc(c)}"/>`).join("");
+    const at =
+        g.kind === "linear"
+            ? `x1="${num(g.x1)}" y1="${num(g.y1)}" x2="${num(g.x2)}" y2="${num(g.y2)}"`
+            : `cx="${num(g.cx)}" cy="${num(g.cy)}" r="${num(g.r)}"`;
+    const tag = g.kind === "linear" ? "linearGradient" : "radialGradient";
+    return `<${tag} id="${id}" gradientUnits="userSpaceOnUse" ${at}>${stops}</${tag}>`;
 }
 
 /**
@@ -239,11 +292,14 @@ function figureSvg(drawing: FigureDrawing, key: readonly FigureMark[]): string {
     if (drawing.background !== undefined) {
         out.push(`<rect width="100%" height="100%" fill="${esc(drawing.background)}"/>`);
     }
-    out.push(`<g stroke-linecap="round">`);
+    out.push(`<g fill="none" stroke-linecap="round" stroke-linejoin="round">`);
     for (const e of drawing.edges) {
+        const paint = `stroke="${esc(e.color)}" stroke-width="${num(e.width)}"${opacityAttr("stroke-opacity", e.opacity)}`;
+        const [[x1, y1], [x2, y2]] = e.points;
         out.push(
-            `<line x1="${num(e.x1)}" y1="${num(e.y1)}" x2="${num(e.x2)}" y2="${num(e.y2)}" stroke="${esc(e.color)}" ` +
-                `stroke-width="${num(e.width)}"${opacityAttr("stroke-opacity", e.opacity)}/>`,
+            e.points.length > 2
+                ? `<polyline points="${pointList(e.points)}" ${paint}/>`
+                : `<line x1="${num(x1)}" y1="${num(y1)}" x2="${num(x2)}" y2="${num(y2)}" ${paint}/>`,
         );
     }
     // One push per shape: spreading a million shapes into one call overflows the stack (#9034).
@@ -256,10 +312,15 @@ function figureSvg(drawing: FigureDrawing, key: readonly FigureMark[]): string {
         out.push(shapeSvg(c));
     }
     out.push(`</g><g text-anchor="middle" dominant-baseline="central">`);
-    for (const t of drawing.texts) {
+    drawing.texts.forEach((t, i) => {
         if (t.background !== undefined) {
             const bg = t.background;
-            out.push(rectSvg(bg, `fill="${esc(bg.fill)}"${opacityAttr("fill-opacity", bg.opacity)}`));
+            const id = `graphty-panel-${String(i)}`;
+            const fill = bg.gradient === undefined ? esc(bg.fill) : `url(#${id})`;
+            if (bg.gradient !== undefined) {
+                out.push(`<defs>${gradientSvg(bg.gradient, id)}</defs>`);
+            }
+            out.push(rectSvg(bg, `fill="${fill}"${opacityAttr("fill-opacity", bg.opacity)}`));
         }
         const first = t.y - ((t.lines.length - 1) * t.size * 1.2) / 2;
         const spans = t.lines
@@ -269,7 +330,7 @@ function figureSvg(drawing: FigureDrawing, key: readonly FigureMark[]): string {
             `<text font-family="${esc(t.font)}" font-size="${num(t.size)}" font-weight="${esc(t.weight)}" ` +
                 `font-style="${esc(t.style)}" fill="${esc(t.color)}">${spans}</text>`,
         );
-    }
+    });
     out.push(`</g>`);
     if (key.length > 0) {
         out.push(
@@ -362,8 +423,8 @@ function rowMarks(
     for (const row of rows) {
         let x = left;
         const mid = y + LINE / 2;
-        if (row.color !== undefined) {
-            marks.push({ rect: { x, y: mid - CHIP / 2, w: CHIP, h: CHIP }, fill: row.color });
+        for (const color of rowChips(row)) {
+            marks.push({ rect: { x, y: mid - CHIP / 2, w: CHIP, h: CHIP }, fill: color });
             x += CHIP + GAP;
         }
         marks.push({ text: row.label, x, y: mid, anchor: "start", color: INK });
@@ -458,10 +519,10 @@ function labelText(
  * @param graph - The graph.
  * @returns The panel, or undefined when the label has no solid one.
  */
-function labelPanel(label: RichTextLabel, mesh: Mesh, graph: Graph): FigureText["background"] {
+function labelPanel(label: RichTextLabel, mesh: LabelPlane, graph: Graph): FigureText["background"] {
     const { panel } = label;
     const color = panel === undefined ? null : toColorValue(panel.color);
-    if (panel === undefined || color === null || color.a <= 0) {
+    if (panel === undefined || color === null || (panel.gradient === undefined && color.a <= 0)) {
         return undefined;
     }
     const corners = mesh.getBoundingInfo().boundingBox.vectorsWorld.map((c) => graph.worldToScreen(c));
@@ -471,16 +532,24 @@ function labelPanel(label: RichTextLabel, mesh: Mesh, graph: Graph): FigureText[
     const top = Math.min(...ys);
     const w = Math.max(...xs) - left;
     const h = Math.max(...ys) - top;
-    // ponytail: a pointer, a border or a gradient panel is drawn as its solid box only.
-    return {
+    // ponytail: a pointer or a border is drawn as the panel's box only.
+    const box = {
         x: left + panel.left * w,
         y: top + panel.top * h,
         w: (panel.right - panel.left) * w,
         h: (panel.bottom - panel.top) * h,
         radius: panel.radius * w,
         fill: rgb(color),
-        opacity: color.a,
     };
+    const g = panel.gradient;
+    if (g === undefined) {
+        return { ...box, opacity: color.a };
+    }
+    const shape: PanelGradientShape =
+        g.kind === "linear"
+            ? { kind: "linear", x1: left + g.x1 * w, y1: top + g.y1 * h, x2: left + g.x2 * w, y2: top + g.y2 * h }
+            : { kind: "radial", cx: left + g.cx * w, cy: top + g.cy * h, r: g.r * w };
+    return { ...box, opacity: g.opacity, gradient: { ...shape, colors: g.colors, stops: g.stops } };
 }
 
 /**
@@ -535,6 +604,8 @@ function lineWidthPx(width: number, mid: Vector3, camera: Camera, is2D: boolean,
 interface ShownNode {
     readonly at: NodeScreenPosition;
     readonly centre: Vector3;
+    /** Its `Node`, or the row that draws it. */
+    readonly measure: RowMeasure | null;
 }
 
 /** One edge to draw: its ends' rows, its paint's style and, for an `Edge`, the `Edge` (its label and caps). */
@@ -543,6 +614,8 @@ interface FigureEdge {
     readonly target: number;
     readonly style: EdgeStyleConfig | undefined;
     readonly edge: Edge | undefined;
+    /** For a row line drawn as a curve, the points it is drawn through, in graph-root's space. */
+    readonly curve?: readonly Vector3[];
 }
 
 /**
@@ -564,10 +637,21 @@ function* drawnEdges(graph: Graph): Generator<FigureEdge> {
     }
 
     const lines = graph.getEdgeRowLines();
+    // a curve drawn with no `Edge` (`EdgeRowLines.forEachShownCurve`), four floats a point
+    const curves = new Map<number, Vector3[]>();
+    lines?.forEachShownCurve((row, points) => {
+        const curve: Vector3[] = [];
+        for (let at = 0; at < points.length; at += 4) {
+            curve.push(new Vector3(points[at], points[at + 1], points[at + 2]));
+        }
+
+        curves.set(row, curve);
+    });
     for (const row of lines?.rows() ?? []) {
         const ends = lines?.endsOf(row);
         if (ends !== undefined && !(lines?.isHidden(row) ?? true)) {
-            yield { source: ends[0], target: ends[1], style: painter.edgePaint(row)?.style, edge: undefined };
+            const style = painter.edgePaint(row)?.style;
+            yield { source: ends[0], target: ends[1], style, edge: undefined, curve: curves.get(row) };
         }
     }
 }
@@ -589,11 +673,13 @@ function edgeLines(
     camera: Camera,
     css: number,
     texts: FigureText[],
-    caps: FigureShape[],
+    caps: FigureDrawing["caps"][number][],
 ): FigureDrawing["edges"][number][] {
     const is2D = graph.getViewMode() === "2d";
+    const root = graph.scene.getTransformNodeByName("graph-root")?.getWorldMatrix() ?? Matrix.Identity();
+    const fromWorld = root.clone().invert();
     const edges: FigureDrawing["edges"][number][] = [];
-    for (const { source, target, style, edge } of drawnEdges(graph)) {
+    for (const { source, target, style, edge, curve } of drawnEdges(graph)) {
         const src = shown.get(source);
         const dst = shown.get(target);
         if (!src || !dst || !style) {
@@ -605,17 +691,30 @@ function edgeLines(
         if (px <= 0) {
             continue;
         }
+        // Where the canvas draws the line: along its curve, bends or bundle, or straight and stopped at
+        // its arrowheads or a translucent node's outline; a row line drawn with no `Edge` runs between its
+        // nodes, stopped at a translucent one's outline as its pulled piece's shader stops it, or along its curve.
+        const pulled = pulledHeadDrawn(graph, edge, style, source, target);
+        const path =
+            curve === undefined
+                ? figureLine(edge, pulled, src, dst, root, fromWorld)
+                : curve.map((p) => Vector3.TransformCoordinates(p, root));
+        const points = path.map((p): Point2 => {
+            const at = graph.worldToScreen(p);
+            return [at.x, at.y];
+        });
         edges.push({
-            x1: src.at.x,
-            y1: src.at.y,
-            x2: dst.at.x,
-            y2: dst.at.y,
+            points,
             color: typeof line.color === "string" ? line.color : "#a9a9a9",
             opacity: line.opacity ?? 1,
             width: px,
         });
         if (edge) {
             caps.push(...edgeCaps(graph, edge, style, camera));
+        }
+
+        if (pulled !== null) {
+            caps.push(...pulledHeadShapes(graph, pulled, style, root, camera));
         }
         const words = labelText(edge?.label, graph, camera, css);
         if (words) {
@@ -627,6 +726,180 @@ function edgeLines(
 }
 
 /**
+ * Where an edge's line is drawn, in the world: an `Edge`'s own line, a row line stopped at its pulled head's back, or a
+ * row line between its nodes.
+ * @param edge - The edge's `Edge`, or undefined for a row line.
+ * @param pulled - Its pulled head's place, or null.
+ * @param src - Its source node.
+ * @param dst - Its target node.
+ * @param root - graph-root's world matrix.
+ * @param fromWorld - Its inverse.
+ * @returns The line's points.
+ */
+function figureLine(
+    edge: Edge | undefined,
+    pulled: PulledHeadPlace | null,
+    src: ShownNode,
+    dst: ShownNode,
+    root: Matrix,
+    fromWorld: Matrix,
+): Vector3[] {
+    const own = edge === undefined ? null : edgeInternals.lineInWorld(edge);
+    if (own !== null) {
+        return own;
+    }
+
+    return pulled === null
+        ? rowLine(src, dst, root, fromWorld)
+        : [pulled.from, pulled.back].map((p) => Vector3.TransformCoordinates(p, root));
+}
+
+/** A head drawn from the row table at rest, in graph-root's space: the line's start and back, and the head's frame. */
+interface PulledHeadPlace {
+    readonly head: PulledHead;
+    readonly from: Vector3;
+    readonly back: Vector3;
+    readonly centre: Vector3;
+    readonly direction: Vector3;
+    readonly length: number;
+}
+
+/** Scratch for {@link pulledHeadDrawn}: the line's start, its tip and where it stops, x, y, z each. */
+const pulledEnds = new Float64Array(9);
+
+/**
+ * Where an arrowhead pulled from the row table on renderPath "batched" is drawn (`ArrowCapBatch.placePulled`, step for
+ * step): for a row line with a head, or an `Edge` whose head is pulled with its line (no cap of its own).
+ * @param graph - The graph.
+ * @param edge - The edge's `Edge`, or undefined for a row line.
+ * @param style - Its style.
+ * @param source - Its source row.
+ * @param target - Its target row.
+ * @returns The head's place, or null for an edge that draws no pulled head.
+ */
+function pulledHeadDrawn(
+    graph: Graph,
+    edge: Edge | undefined,
+    style: EdgeStyleConfig,
+    source: number,
+    target: number,
+): PulledHeadPlace | null {
+    const rows: RowTable | null = graph.getRowTable();
+    if (
+        rows === null ||
+        EdgeMesh.drawsNoCap(style.arrowHead) ||
+        (edge !== undefined &&
+            (edge.arrowCap !== null || !edge.isPulled || !edge.drawnCaps.some((cap) => cap.end === "arrowHead")))
+    ) {
+        return null;
+    }
+
+    const head = pulledHeadOf(style, EdgeMesh.drawsFlat(graph.getScene()));
+    const scale = head === null ? 0 : roundRowsEnds(rows, source, target, head.look, pulledEnds);
+    if (head === null || scale === 0) {
+        return null;
+    }
+
+    const e = pulledEnds;
+    const tip = new Vector3(e[3], e[4], e[5]);
+    const direction = tip.subtract(new Vector3(e[0], e[1], e[2]));
+    const span = direction.length();
+    if (span !== 0) {
+        direction.scaleInPlace(1 / span);
+    }
+
+    const length = head.look.size * scale;
+    return {
+        head,
+        from: new Vector3(e[0], e[1], e[2]),
+        back: new Vector3(e[6], e[7], e[8]),
+        centre: tip.subtract(direction.scale(head.look.centreBackAt(length))),
+        direction,
+        length,
+    };
+}
+
+/**
+ * A pulled head's shape, as the billboard shader draws its batch's mesh at its place ({@link capPlace}'s frame).
+ * @param graph - The graph.
+ * @param place - Where the head is.
+ * @param style - Its edge's style, for its color.
+ * @param root - graph-root's world matrix.
+ * @param camera - The camera.
+ * @returns The shape, or none when the head is not drawn.
+ */
+function pulledHeadShapes(
+    graph: Graph,
+    place: PulledHeadPlace,
+    style: EdgeStyleConfig,
+    root: Matrix,
+    camera: Camera,
+): FigureDrawing["caps"][number][] {
+    const { head } = place;
+    if (head.opacity <= 0) {
+        return [];
+    }
+
+    const { mesh } = pulledHeadBatch(head, graph.getScene());
+    const centre = Vector3.TransformCoordinates(place.centre, root);
+    const forward = Vector3.TransformNormal(place.direction, root).normalize();
+    const size = Vector3.TransformNormal(new Vector3(place.length, 0, 0), root).length();
+    const frame = billboardFrame(centre, forward, size, camera);
+    const color = style.arrowHead?.color ?? style.line?.color;
+    return [
+        {
+            triangles: meshTriangles(graph, mesh, frame),
+            fill: typeof color === "string" ? color : "#FFFFFF",
+            opacity: head.opacity,
+        },
+    ];
+}
+
+/**
+ * The billboard shader's frame (FilledArrowRenderer, filledArrowVertexShader): along the line, across it facing the
+ * camera, at the cap's length.
+ * @param centre - The cap's center in the world.
+ * @param forward - Its unit direction along the line.
+ * @param size - Its length.
+ * @param camera - The camera.
+ * @returns Where a vertex of the cap's mesh is drawn.
+ */
+function billboardFrame(
+    centre: Vector3,
+    forward: Vector3,
+    size: number,
+    camera: Camera,
+): (x: number, y: number, z: number) => Vector3 {
+    let right = Vector3.Cross(forward, camera.globalPosition.subtract(centre).normalize());
+    if (right.lengthSquared() < 1e-12) {
+        right = Vector3.Cross(forward, Math.abs(forward.y) < 0.99 ? Vector3.Up() : Vector3.Right());
+    }
+
+    right.normalize();
+    const up = Vector3.Cross(right, forward);
+    return (x, y, z) =>
+        centre.add(forward.scale(x).addInPlace(up.scale(y)).addInPlace(right.scale(z)).scaleInPlace(size));
+}
+
+/**
+ * A straight line between two nodes' centers, each end stopped at its node's outline when the node is translucent.
+ * @param src - The source node.
+ * @param dst - The target node.
+ * @param root - graph-root's world matrix, the space a node is measured in.
+ * @param fromWorld - Its inverse.
+ * @returns The line's two ends in the world.
+ */
+function rowLine(src: ShownNode, dst: ShownNode, root: Matrix, fromWorld: Matrix): Vector3[] {
+    const a = Vector3.TransformCoordinates(src.centre, fromWorld);
+    const b = Vector3.TransformCoordinates(dst.centre, fromWorld);
+    const stop = (end: ShownNode, from: Vector3, to: Vector3): Vector3 =>
+        end.measure === null
+            ? end.centre
+            : Vector3.TransformCoordinates(edgeInternals.seenThroughStop(end.measure, from, to), root);
+    return [stop(src, a, b), stop(dst, b, a)];
+}
+
+/**
  * An edge's arrow caps as the canvas draws them: each cap's own triangles, placed as its batch's
  * shader or its slot's matrix places them, then projected. Heads, tails, middle caps and stacks.
  * @param graph - The graph.
@@ -635,7 +908,7 @@ function edgeLines(
  * @param camera - The camera.
  * @returns The caps, each its inside (when it has a fill) before its frame.
  */
-function edgeCaps(graph: Graph, edge: Edge, style: EdgeStyleConfig, camera: Camera): FigureShape[] {
+function edgeCaps(graph: Graph, edge: Edge, style: EdgeStyleConfig, camera: Camera): FigureDrawing["caps"][number][] {
     const caps: [EdgeCapEnd, ArrowCap | null][] = [
         ["arrowHead", edge.arrowCap],
         ...edge.arrowHeadStackCaps.map((cap): [EdgeCapEnd, ArrowCap] => ["arrowHead", cap]),
@@ -654,7 +927,7 @@ function edgeCaps(graph: Graph, edge: Edge, style: EdgeStyleConfig, camera: Came
  * @param style - Its edge's style.
  * @param end - Which of the edge's caps it is drawn for: a stacked cap is its end's.
  * @param camera - The camera.
- * @returns The shapes, none for a hidden cap.
+ * @returns The shapes, none for a hidden cap; an image cap's picture.
  */
 function capShapes(
     graph: Graph,
@@ -662,12 +935,14 @@ function capShapes(
     style: EdgeStyleConfig,
     end: EdgeCapEnd,
     camera: Camera,
-): FigureShape[] {
+): FigureDrawing["caps"][number][] {
     const opacity = cap.visibility;
     const mesh = cap.batchMesh;
-    // ponytail: an image cap is a picture, which a figure leaves out.
-    if (cap.isDisposed() || opacity <= 0 || mesh === null || cap.name === "arrow-2d-image") {
+    if (cap.isDisposed() || opacity <= 0 || mesh === null) {
         return [];
+    }
+    if (cap.name === "arrow-2d-image") {
+        return capPicture(graph, cap, mesh, camera, opacity);
     }
     const triangles = capTriangles(graph, cap, mesh, camera);
     const arrow = style[end];
@@ -685,6 +960,51 @@ function capShapes(
 }
 
 /**
+ * An image cap's picture where the canvas draws it: its quad's corners (`EdgeMesh.createImageCap`: the picture's
+ * top-left, top-right, bottom-right, bottom-left) on screen.
+ * @param graph - The graph.
+ * @param cap - The cap.
+ * @param mesh - Its batch's mesh, whose material holds the picture.
+ * @param camera - The camera.
+ * @param opacity - How opaque it is drawn.
+ * @returns The picture, or none when the cap is hidden.
+ */
+function capPicture(graph: Graph, cap: ArrowCap, mesh: Mesh, camera: Camera, opacity: number): FigurePicture[] {
+    const texture = mesh.material instanceof StandardMaterial ? mesh.material.diffuseTexture : null;
+    const place = capPlace(cap, mesh, camera);
+    const p = mesh.getVerticesData("position");
+    if (!(texture instanceof Texture) || texture.url === null || place === null || !p || p.length < 12) {
+        return [];
+    }
+    const screen = (i: number): Point2 => {
+        const at = graph.worldToScreen(place(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]));
+        return [at.x, at.y];
+    };
+    return [{ picture: { src: texture.url, corners: [screen(0), screen(1), screen(3)] }, opacity }];
+}
+
+/**
+ * Where a vertex of a cap's mesh is drawn in the world, as its batch's shader or its slot's matrix places it.
+ * @param cap - The cap.
+ * @param mesh - Its batch's mesh: its shape at scale 1, tip at the origin, pointing along +X.
+ * @param camera - The camera.
+ * @returns The placement, or null when the cap is hidden.
+ */
+function capPlace(cap: ArrowCap, mesh: Mesh, camera: Camera): ((x: number, y: number, z: number) => Vector3) | null {
+    const slot = cap.transform;
+    if (slot.m[15] === 0) {
+        return null;
+    }
+    const world = slot.multiply(mesh.getWorldMatrix());
+    const look = cap.drawnAppearance;
+    if (look === null) {
+        // A 2D cap, an image cap or the 3D sphere-dot: its geometry under its slot's matrix.
+        return (x, y, z) => Vector3.TransformCoordinates(new Vector3(x, y, z), world);
+    }
+    return billboardFrame(world.getTranslation(), look.direction.normalizeToNew(), look.size, camera);
+}
+
+/**
  * One cap's triangles on screen, in its mesh's index order.
  * @param graph - The graph.
  * @param cap - The cap.
@@ -693,31 +1013,8 @@ function capShapes(
  * @returns The triangles; none when the cap is hidden.
  */
 function capTriangles(graph: Graph, cap: ArrowCap, mesh: Mesh, camera: Camera): Triangle[] {
-    const slot = cap.transform;
-    if (slot.m[15] === 0) {
-        return [];
-    }
-    const world = slot.multiply(mesh.getWorldMatrix());
-    const look = cap.drawnAppearance;
-    let place: (x: number, y: number, z: number) => Vector3;
-    if (look === null) {
-        // A 2D cap or the 3D sphere-dot: its geometry under its slot's matrix.
-        place = (x, y, z) => Vector3.TransformCoordinates(new Vector3(x, y, z), world);
-    } else {
-        // The billboard shader's frame (FilledArrowRenderer, filledArrowVertexShader): along the
-        // line, across it facing the camera, at the cap's length.
-        const centre = world.getTranslation();
-        const forward = look.direction.normalizeToNew();
-        let right = Vector3.Cross(forward, camera.globalPosition.subtract(centre).normalize());
-        if (right.lengthSquared() < 1e-12) {
-            right = Vector3.Cross(forward, Math.abs(forward.y) < 0.99 ? Vector3.Up() : Vector3.Right());
-        }
-        right.normalize();
-        const up = Vector3.Cross(right, forward);
-        place = (x, y, z) =>
-            centre.add(forward.scale(x).addInPlace(up.scale(y)).addInPlace(right.scale(z)).scaleInPlace(look.size));
-    }
-    return meshTriangles(graph, mesh, place);
+    const place = capPlace(cap, mesh, camera);
+    return place === null ? [] : meshTriangles(graph, mesh, place);
 }
 
 /**
@@ -751,15 +1048,44 @@ function meshTriangles(graph: Graph, mesh: Mesh, place: (x: number, y: number, z
 }
 
 /**
+ * The border a node batch draws for a row with no `Node` (issue #10928), as {@link nodeRings} reads a `Node`'s: the
+ * border source's triangles about the row's place, turned and scaled as the graph root draws them.
+ * @param graph - The graph.
+ * @param row - The row.
+ * @param centre - Where the row is drawn, in the world.
+ * @returns The ring, or none.
+ */
+function rowRing(graph: Graph, row: number, centre: Vector3): FigureShape[] {
+    const mesh = graph.getNodeBatches()?.borderMeshOf(row) ?? null;
+    const material = mesh?.material;
+    if (mesh === null || !(material instanceof StandardMaterial) || material.alpha <= 0) {
+        return [];
+    }
+    const root = mesh.parent?.computeWorldMatrix(true) ?? Matrix.IdentityReadOnly;
+    const place = (x: number, y: number, z: number): Vector3 =>
+        Vector3.TransformNormal(new Vector3(x, y, z), root).addInPlace(centre);
+    const c = material.emissiveColor;
+    return [
+        {
+            triangles: meshTriangles(graph, mesh, place),
+            fill: rgb({ r: c.r * 255, g: c.g * 255, b: c.b * 255 }),
+            opacity: material.alpha,
+        },
+    ];
+}
+
+/**
  * A node's border and outer border as the canvas draws them: each ring's triangles, placed by its
  * instance (turned to the camera for a solid in 3D), in its material's color.
  * @param graph - The graph.
- * @param node - The node, or null for a row drawn with no `Node`, which draws no border.
+ * @param node - The node, or null for a row drawn with no `Node`, whose border its batch draws.
+ * @param row - The node's row.
+ * @param centre - Where the row is drawn, in the world.
  * @returns The rings, border first.
  */
-function nodeRings(graph: Graph, node: Node | null): FigureShape[] {
+function nodeRings(graph: Graph, node: Node | null, row: number, centre: Vector3): FigureShape[] {
     if (node === null) {
-        return [];
+        return rowRing(graph, row, centre);
     }
     const { border, outerBorder } = nodeInternals.drawn(node);
     const out: FigureShape[] = [];
@@ -782,6 +1108,62 @@ function nodeRings(graph: Graph, node: Node | null): FigureShape[] {
         out.push({ triangles, fill: rgb({ r: c.r * 255, g: c.g * 255, b: c.b * 255 }), opacity: material.alpha });
     }
     return out;
+}
+
+/**
+ * A node's glyph (`node.glyph`, a character or icon drawn on its face) as text where the canvas draws it: centered
+ * on the glyph's mesh, the font's size measured on screen from the mesh's own ink box.
+ * @param graph - The graph.
+ * @param node - The node.
+ * @returns The text, or undefined when the node draws no glyph.
+ */
+function nodeGlyph(graph: Graph, node: Node): FigureText | undefined {
+    const { decorations, drawnStyle } = nodeInternals.drawn(node);
+    const glyph = drawnStyle?.glyph;
+    const mesh = decorations.find((m) => m instanceof InstancedMesh && m.sourceMesh.name === "node-glyph");
+    const text = glyph?.text ?? "";
+    if (!(mesh instanceof InstancedMesh) || text === "" || !mesh.isEnabled() || !mesh.isVisible) {
+        return undefined;
+    }
+    const ink = (mesh.sourceMesh.metadata as Partial<NodeDecorationMetadata> | null)?.nodePieces?.[0]?.box;
+    if (ink === undefined) {
+        return undefined;
+    }
+    const world = mesh.computeWorldMatrix(true);
+    const z = mesh.sourceMesh.getVerticesData("position")?.[2] ?? 0;
+    const centre = graph.worldToScreen(Vector3.TransformCoordinates(new Vector3(0, 0, z), world));
+    const top = graph.worldToScreen(Vector3.TransformCoordinates(new Vector3(0, ink.y1, z), world));
+    const size = Math.hypot(top.x - centre.x, top.y - centre.y) * 2;
+    if (size <= 0) {
+        return undefined;
+    }
+    return {
+        x: centre.x,
+        y: centre.y,
+        lines: [text],
+        size,
+        font: glyph?.font ?? "sans-serif",
+        weight: String(glyph?.weight ?? 400),
+        style: "normal",
+        color: glyph?.color ?? "#000000",
+    };
+}
+
+/**
+ * A node's words: its glyph, then its label.
+ * @param graph - The graph.
+ * @param node - The node, or null for a row drawn with no `Node`, which draws neither.
+ * @param camera - The camera.
+ * @param css - CSS pixels per render pixel.
+ * @returns The texts it shows.
+ */
+function nodeTexts(graph: Graph, node: Node | null, camera: Camera, css: number): FigureText[] {
+    if (node === null) {
+        return [];
+    }
+    return [nodeGlyph(graph, node), labelText(node.label, graph, camera, css)].filter(
+        (t): t is FigureText => t !== undefined,
+    );
 }
 
 /**
@@ -814,26 +1196,24 @@ function figureDrawing(graph: Graph, options: FigureOptions = {}): FigureDrawing
         if (!at.visible) {
             continue;
         }
-        shown.set(row, { at, centre: spot.centre });
+        shown.set(row, { at, centre: spot.centre, measure: node ?? column });
         const color = (node ?? column)?.drawnInstanceColor ??
             painter.nodePaint(row)?.color ?? { r: 255, g: 255, b: 255, a: 1 };
         const opacity = node?.drawnOpacity ?? (column === null ? 1 : (batches?.columnOpacityOf(column) ?? 1));
         const paint = { fill: rgb(color), opacity: color.a * opacity };
         const depth = depthOf(spot.centre);
         nodes.push({ depth, shape: { ...nodeOutline(graph, spot), ...paint } });
-        for (const ring of nodeRings(graph, node)) {
+        for (const ring of nodeRings(graph, node, row, spot.centre)) {
             nodes.push({ depth, shape: ring });
         }
-        const words = node === null ? undefined : labelText(node.label, graph, camera, css);
-        if (words) {
-            texts.push(words);
-        }
+        // ponytail: a glyph is drawn with the labels, over every node, not under a nearer node that covers it.
+        texts.push(...nodeTexts(graph, node, camera, css));
     }
     // Far first, so a nearer node covers a farther one as it does on the canvas; a stable sort,
     // so a node's rings stay over it.
     nodes.sort((a, b) => b.depth - a.depth);
 
-    const caps: FigureShape[] = [];
+    const caps: FigureDrawing["caps"][number][] = [];
     const edges = edgeLines(graph, shown, camera, css, texts, caps);
 
     const { sections, position } = resolveLegend(graph, options.legend);
@@ -858,7 +1238,7 @@ function figureDrawing(graph: Graph, options: FigureOptions = {}): FigureDrawing
  * @param options - What to draw and where it goes.
  * @returns The figure.
  */
-export function exportFigure(graph: Graph, options: FigureOptions = {}): FigureResult {
+export async function exportFigure(graph: Graph, options: FigureOptions = {}): Promise<FigureResult> {
     const format = options.format ?? "svg";
     if (format !== "svg" && format !== "pdf") {
         throw captureError("E_BAD_COMMAND", "Unknown figure format", { field: "format", value: String(format) });
@@ -867,7 +1247,7 @@ export function exportFigure(graph: Graph, options: FigureOptions = {}): FigureR
     const key = legendMarks(drawing.legend, drawing.width, drawing.height);
     const blob =
         format === "pdf"
-            ? new Blob([figurePdf(drawing, key)], { type: "application/pdf" })
+            ? new Blob([figurePdf(drawing, key, await readPictures(drawing))], { type: "application/pdf" })
             : new Blob([figureSvg(drawing, key)], { type: "image/svg+xml" });
     const download = options.download === true;
     if (download) {

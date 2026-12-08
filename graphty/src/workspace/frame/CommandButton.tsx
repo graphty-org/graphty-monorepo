@@ -18,6 +18,8 @@ interface CommandButtonProps {
      * the pop-out it was made in.
      */
     keepsPopouts?: boolean;
+    /** The button's size, for a header whose other icon buttons are smaller than the default. */
+    size?: "sm";
 }
 
 /**
@@ -33,6 +35,7 @@ interface CommandButtonProps {
  * @param props.icon - The glyph
  * @param props.pressed - Whether the thing it opens is open
  * @param props.keepsPopouts - Whether a press leaves open pop-outs open
+ * @param props.size - The button's size, when not the default
  * @returns The button, or null
  */
 export function CommandButton({
@@ -40,6 +43,7 @@ export function CommandButton({
     icon,
     pressed,
     keepsPopouts,
+    size,
 }: Readonly<CommandButtonProps>): React.JSX.Element | null {
     const door = useCommand(id);
     const { store } = useWorkspace();
@@ -53,10 +57,13 @@ export function CommandButton({
         <Tooltip label={disabledReason ?? label}>
             <ActionIcon
                 variant="subtle"
+                size={size}
                 aria-label={tip}
                 // Every key, where the tooltip shows the first: Redo is Shift+Control+Z and Control+Y.
                 aria-keyshortcuts={command.keys?.map(ariaKey).join(" ")}
                 aria-pressed={pressed}
+                // The command id, the one attribute usage data keeps from a click (lib/analytics.ts).
+                data-ph-capture-attribute-control={id}
                 data-popout-keep={keepsPopouts === true ? "" : undefined}
                 aria-disabled={disabledReason !== null}
                 data-disabled={disabledReason === null ? undefined : true}

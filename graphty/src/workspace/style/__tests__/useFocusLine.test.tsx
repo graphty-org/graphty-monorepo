@@ -8,7 +8,7 @@ import type { Channel } from "@graphty/graphty-element/schema";
 import { createGraphSession, type GraphSession } from "@graphty/graphty-element/session";
 import React from "react";
 import { afterEach, assert, describe, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { render, screen } from "../../../test/test-utils";
 import { focusLineNext, useFocusLine } from "../useFocusLine";
@@ -71,15 +71,28 @@ function Tab({
 }
 
 /**
- * The page: a control the reader can go to, and one tab.
- * @param props - the tab.
+ * The page: controls the reader can go to (a Find box, a button that asks from outside the tab,
+ * as the inspector's link does), and one tab.
+ * @param props - the tab, and the session the outside button asks in.
  * @param props.tab - the tab.
+ * @param props.session - the session the outside button asks in.
  * @returns the page.
  */
-function Page({ tab }: Readonly<{ tab: React.JSX.Element }>): React.JSX.Element {
+function Page({ tab, session }: Readonly<{ tab: React.JSX.Element; session?: GraphSession }>): React.JSX.Element {
     return (
         <div>
             <button type="button">Elsewhere</button>
+            <input aria-label="Find" />
+            <button
+                type="button"
+                onClick={() => {
+                    if (session !== undefined) {
+                        focusLineNext(session, COLOR);
+                    }
+                }}
+            >
+                Show color
+            </button>
             {tab}
         </div>
     );
@@ -89,7 +102,7 @@ describe("a style line's focus ask", () => {
     it("is answered by the tab of the session that asked, once it draws the line", async () => {
         const a = sessionOf();
         const view = render(<Page tab={<Tab key="a" session={a} name="A" lines={[]} />} />);
-        await userEvent.click(screen.getByRole("button", { name: "Add color" }));
+        await userEvent.click(page.getByRole("button", { name: "Add color", exact: true }));
         view.rerender(<Page tab={<Tab key="a" session={a} name="A" lines={[COLOR]} />} />);
         assert.equal(document.activeElement, screen.getByRole("textbox", { name: `A ${COLOR}` }));
     });
@@ -100,9 +113,26 @@ describe("a style line's focus ask", () => {
         const view = render(<Page tab={<Tab key="a" session={a} name="A" lines={[]} />} />);
         // The ask is made in A; before its line is drawn, the reader goes elsewhere and another
         // session's tab comes up with a Color line of its own.
-        await userEvent.click(screen.getByRole("button", { name: "Add color" }));
-        await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+        await userEvent.click(page.getByRole("button", { name: "Add color", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Elsewhere", exact: true }));
         view.rerender(<Page tab={<Tab key="b" session={b} name="B" lines={[COLOR]} />} />);
         assert.equal(document.activeElement, screen.getByRole("button", { name: "Elsewhere" }));
+    });
+
+    it("is withdrawn once the reader takes focus elsewhere before the line is drawn", async () => {
+        const a = sessionOf();
+        const view = render(<Page tab={<Tab key="a" session={a} name="A" lines={[]} />} />);
+        await userEvent.click(page.getByRole("button", { name: "Add color", exact: true }));
+        await userEvent.click(page.getByRole("textbox", { name: "Find", exact: true }));
+        view.rerender(<Page tab={<Tab key="a" session={a} name="A" lines={[COLOR]} />} />);
+        assert.equal(document.activeElement, screen.getByRole("textbox", { name: "Find" }));
+    });
+
+    it("is answered when it was made outside the tab and focus stayed there", async () => {
+        const a = sessionOf();
+        const view = render(<Page session={a} tab={<Tab key="a" session={a} name="A" lines={[]} />} />);
+        await userEvent.click(page.getByRole("button", { name: "Show color", exact: true }));
+        view.rerender(<Page session={a} tab={<Tab key="a" session={a} name="A" lines={[COLOR]} />} />);
+        assert.equal(document.activeElement, screen.getByRole("textbox", { name: `A ${COLOR}` }));
     });
 });

@@ -1,7 +1,6 @@
 /**
- * @file The `editableBase` project setting: the base look held by the Everything starting row as
- * ordinary values, the element's own base layers painting nothing, and an element no shown layer
- * paints left undrawn.
+ * @file The `hideUnpainted` project setting (an element no shown layer paints is left undrawn),
+ * its deprecated alias `editableBase`, and the base look held by the Everything starting row.
  */
 
 import { assert, describe, it } from "vitest";
@@ -124,10 +123,17 @@ describe("editableBase", () => {
     it("writes nothing into the rows when turned on after they were written", async () => {
         const session = await triangle();
         await session.config.set({ startingRows: true });
-        await session.config.set({ editableBase: true });
         const row = everything(session);
+        const before = session.styles
+            .list()
+            .find((layer) => (layer.row ?? layer.id) === row && layer.target === "node");
+        await session.config.set({ editableBase: true });
         const node = session.styles.list().find((layer) => (layer.row ?? layer.id) === row && layer.target === "node");
-        assert.isUndefined(node?.set, "the default rows are data written once; a later setting rewrites none");
+        assert.strictEqual(
+            node?.set,
+            before?.set,
+            "the default rows are data written once; a later setting rewrites none",
+        );
         session.dispose();
     });
 
@@ -178,6 +184,74 @@ describe("editableBase", () => {
                 .legend()
                 .filter((block) => (session.styles.get(block.layerId)?.row ?? block.layerId) === row),
             [],
+        );
+        session.dispose();
+    });
+
+    it("reads the base look from the bottom everything row, whoever made it, never from its template id", async () => {
+        const session = await triangle();
+        await session.config.set({ startingRows: true, editableBase: true });
+        await session.styles.deleteRow(everything(session));
+        const legendOf = (id: string): unknown[] =>
+            session.styles.legend().filter((block) => (session.styles.get(block.layerId)?.row ?? block.layerId) === id);
+        const spec = {
+            target: "both",
+            selector: { match: "everything" },
+            set: { "node.color": "#123456", "edge.color": "#123456" },
+        } as const;
+
+        // A reader's everything row above the bottom one is a decision: it reaches the legend.
+        const floor = await session.styles.addRow({ name: "Mine", ...spec });
+        await session.styles.pinRow(floor.id, "bottom");
+        const above = await session.styles.addRow({ name: "Above", ...spec });
+        await session.styles.settled();
+        assert.isAbove(legendOf(above.id).length, 0, "an everything row above the floor is in the legend");
+        // The reader's row at the bottom holds the base look, as Everything did: no legend.
+        assert.deepEqual(legendOf(floor.id), [], "the bottom everything row is the floor");
+
+        // Renamed, the starting row is still the floor: neither its name nor its id decides.
+        await session.styles.deleteRow(floor.id);
+        await session.styles.renameRow(above.id, "Everything else");
+        await session.styles.settled();
+        assert.deepEqual(legendOf(above.id), [], "the row now at the bottom is the floor");
+        session.dispose();
+    });
+});
+
+describe("hideUnpainted", () => {
+    it("is off by default: hiding Everything leaves what nothing else paints drawn", async () => {
+        const session = await triangle();
+        await session.config.set({ startingRows: true });
+        assert.isFalse(session.config.hideUnpainted);
+        await session.styles.hideRow(everything(session), true);
+        assert.isTrue((await painted(session, "node", "node.visible")).every((value) => value !== false));
+        session.dispose();
+    });
+
+    it("hides a node no shown layer paints once Everything is hidden", async () => {
+        const session = await triangle();
+        await session.config.set({ startingRows: true, hideUnpainted: true });
+        assert.isTrue(session.config.hideUnpainted);
+        assert.isFalse(session.config.editableBase, "the deprecated alias is a separate key");
+        await session.styles.add({
+            name: "Only a",
+            target: "node",
+            selector: { match: "ids", nodes: ["a"] },
+            set: { "node.color": "#00ff00" },
+        });
+        assert.isTrue((await painted(session, "node", "node.visible")).every((value) => value !== false));
+
+        await session.styles.hideRow(everything(session), true);
+        const visible = await painted(session, "node", "node.visible");
+        const { ids } = session.data.snapshot();
+        assert.notStrictEqual(visible[ids.requireIndex("a")], false, "a node a shown layer paints stays drawn");
+        assert.strictEqual(visible[ids.requireIndex("b")], false, "b, which no shown layer paints, is hidden");
+        assert.strictEqual(visible[ids.requireIndex("c")], false, "c, which no shown layer paints, is hidden");
+
+        await session.config.set({ hideUnpainted: false });
+        assert.isTrue(
+            (await painted(session, "node", "node.visible")).every((value) => value !== false),
+            "turned off, every node is drawn again",
         );
         session.dispose();
     });

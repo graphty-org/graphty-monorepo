@@ -3,10 +3,10 @@ import type { ActionManager } from "@babylonjs/core/Actions/actionManager.js";
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { BoundingBox } from "@babylonjs/core/Culling/boundingBox.js";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
-import type { Ray } from "@babylonjs/core/Culling/ray.js";
+import { Ray } from "@babylonjs/core/Culling/ray.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
-import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
-import { type Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Color4 } from "@babylonjs/core/Maths/math.color.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
@@ -44,15 +44,19 @@ import {
     type NodePaint,
     type NodeSizeSpace,
     shaderPartOf,
+    withoutHalo,
 } from "./managers/StylePainter";
 import { convexRayHit } from "./meshes/convexHit";
-import { surfaceReach, type Xyz } from "./meshes/edgeRoute";
-import { applyFlatHalo, flatHaloLift } from "./meshes/flatHalo";
+import type { Xyz } from "./meshes/edgeRoute";
+import { applyFlatHalo, flatHaloLift, haloAxisScale, haloLookOf, isGrownHalo, sourceHaloLift } from "./meshes/flatHalo";
+import { disposeAtNextFrame, disposeLater } from "./meshes/handOverTogether";
+import { drawInRowOrder } from "./meshes/instanceRowOrder";
 import { oweLabelAnimations } from "./meshes/labelAnimationDebt";
 import { unfreezeFor } from "./meshes/LabelBatch";
-import { imageAspectExtent, labelFitExtent } from "./meshes/labelFit";
-import { layoutLabelTable, readLabelTable } from "./meshes/labelTable";
-import { drawLast, moveInstance } from "./meshes/moveInstance";
+import { imageAspectExtent, labelFitExtent, tableShrink } from "./meshes/labelFit";
+import { type LabelTable, layoutLabelTable, readLabelTable, roundedBoxOutline } from "./meshes/labelTable";
+import type { MeshCache } from "./meshes/MeshCache";
+import { moveInstance } from "./meshes/moveInstance";
 import type { PieceBox } from "./meshes/nodeDecoration";
 import {
     createNodeDecorations,
@@ -61,19 +65,36 @@ import {
     type TableDecoration,
 } from "./meshes/NodeDecorationMesh";
 import { NodeEffects } from "./meshes/NodeEffects";
-import { NodeMesh, styleOpacity } from "./meshes/NodeMesh";
+import {
+    batchLookOf,
+    borderReachAlong,
+    boundingRadiusOf,
+    halfExtentsOf,
+    repaintEffect,
+    ROUND_SHAPES,
+    roundRadiusOf,
+} from "./meshes/nodeMeasures";
+import { NodeMesh, paintedBodyOpacity } from "./meshes/NodeMesh";
 import {
     NodeShaderDrawing,
     type NodeShaderLook,
     type NodeShaderState,
     type SurfacePath,
 } from "./meshes/NodeShaderDrawing";
-import { shareLabelBox } from "./meshes/NodeShapeGeometry";
+import { LabelAnchor } from "./meshes/NodeShapeGeometry";
+import { createOverlayMaterial, keepBehindMiddle } from "./meshes/overlayMaterial";
 import { pictureSize } from "./meshes/pictureSize";
 import { readColor } from "./meshes/readColor";
 import { type AttachPosition, RichTextLabel, type RichTextLabelOptions } from "./meshes/RichTextLabel";
 import { pixelsPerUnit } from "./meshes/screenSize";
-import { drawnAgainstBox, isFlatShape, type Point2, shapeTexts } from "./meshes/shapeOutlines";
+import {
+    drawnAgainstBox,
+    isFlatShape,
+    isPatternedBorder,
+    PATTERN_UNIT_FLOOR_PX,
+    type Point2,
+    shapeTexts,
+} from "./meshes/shapeOutlines";
 import type { TemplateAnimation } from "./models/animateTemplate";
 import { loadedChunk } from "./models/loadModel";
 import {
@@ -86,10 +107,11 @@ import {
 } from "./models/ModelCache";
 import type { ModelMarkLook } from "./models/NodeOutlineLayers";
 import { noteImageDrawn, publishImageFailure, TextureCache } from "./models/TextureCache";
-import { NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
+import { droppedOffLane, NodeBehavior, NodeDragHandler, nodePointerRosterOf } from "./NodeBehavior";
 import { edgeDrawChanges } from "./render/EdgeIdTarget";
-import { rowScanOf } from "./render/PickService";
-import type { RowTable } from "./render/RowTable";
+import { keepPicturePick, nodeMeshMoves, notePickRow, rowScanOf } from "./render/PickService";
+import { exactOf, type RowTable } from "./render/RowTable";
+import { sceneWrites } from "./render/sceneWrites";
 import { dispatcherOf } from "./session/GraphSession";
 import { frozenRecord } from "./session/project/draft";
 import {
@@ -99,7 +121,7 @@ import {
     drawnUses,
     toColorValue,
 } from "./session/styles/channels";
-import { transitionsOf } from "./transitions/LayoutTransitionRunner";
+import { notePlaced, transitionsOf } from "./transitions/LayoutTransitionRunner";
 
 /** A node's id, as the data gave it: a string or a number. */
 export type NodeIdType = string | number;
@@ -122,6 +144,9 @@ const logger = GraphtyLogger.getLogger(["graphty", "node"]);
  * per node mesh source -- the halo is the node's own geometry -- keyed by the node's cache key.
  */
 export const SELECTION_HALO_MESH = "graphty-selection-halo";
+
+/** Each scene's hidden halo instances no node draws, by their source's cache key; see `Node.takeSpareHalo`. */
+const spareHalos = new WeakMap<Scene, Map<string, AbstractMesh[]>>();
 
 /** The cached source mesh every context point is an instance of. */
 const CONTEXT_POINT_MESH = "graphty-context-point";
@@ -169,6 +194,11 @@ export const XLABEL_UNSHARED = [
     "backgroundColor",
     "backgroundOpacity",
     "backgroundShape",
+    "image",
+    "imageWidth",
+    "imageHeight",
+    "imageOffsetX",
+    "imageOffsetY",
     "borderWidth",
     "borderColor",
     "borderOpacity",
@@ -224,20 +254,58 @@ const TABLE_FIT_SLACK = 1e-3;
  * @param drawn - the laid-out table
  * @param drawn.width - its width
  * @param drawn.height - its height
+ * @param drawn.radius - how round its corners are
  * @param width - the node's width
  * @param height - its height
  * @returns the frame, or none
  */
 function tableOutlineFrame(
     border: number | undefined,
+    drawn: { width: number; height: number; radius: number },
+    width: number,
+    height: number,
+): { x: number; y: number; width: number; height: number; border: number; radius: number }[] {
+    const inside = drawn.width < width - TABLE_FIT_SLACK || drawn.height < height - TABLE_FIT_SLACK;
+    return border !== undefined && border > 0 && inside
+        ? [{ x: 0, y: 0, width: drawn.width, height: drawn.height, border, radius: drawn.radius }]
+        : [];
+}
+
+/**
+ * How much smaller a node that does not grow round its table draws it: 1 unless the table asks to shrink to fit.
+ * @param table - the table
+ * @param fitted - the extent the node grows to round it, null when it does not
+ * @param type - the node's shape type
+ * @param drawn - the laid-out table's box
+ * @param drawn.width - its width
+ * @param drawn.height - its height
+ * @param width - the node's width
+ * @param height - its height
+ * @returns the scale
+ */
+function shrinkOf(
+    table: LabelTable | null,
+    fitted: unknown,
+    type: string | undefined,
     drawn: { width: number; height: number },
     width: number,
     height: number,
-): { x: number; y: number; width: number; height: number; border: number }[] {
-    const inside = drawn.width < width - TABLE_FIT_SLACK || drawn.height < height - TABLE_FIT_SLACK;
-    return border !== undefined && border > 0 && inside
-        ? [{ x: 0, y: 0, width: drawn.width, height: drawn.height, border }]
-        : [];
+): number {
+    return fitted === null && table?.shrinkToNode === true ? tableShrink(type, drawn, width, height) : 1;
+}
+
+/**
+ * A label's options with its letters drawn `k` times as tall: its letter size scaled where it gives one, else its line
+ * height (`size`, else a 48th of its font size, as the label draws it unset).
+ * @param options - the label's options
+ * @param k - the scale
+ * @returns the options, scaled
+ */
+function shrunkLetters(options: RichTextLabelOptions, k: number): RichTextLabelOptions {
+    const { letterSize, size, fontSize } = options;
+    return letterSize !== undefined && letterSize > 0
+        ? { ...options, letterSize: letterSize * k }
+        : { ...options, size: (size ?? (fontSize ?? 48) / 48) * k };
 }
 
 /** How opaque a group following its members is drawn when no layer styled it: a faint region. */
@@ -245,12 +313,14 @@ const GROUP_REGION_OPACITY = 0.25;
 
 /**
  * A node style with its fill's color and opacity left out: what two paints must agree on for a
- * node to keep its mesh when only its source changes (`Node.movesFor`).
+ * node to keep its mesh when only its source changes (`Node.movesFor`). `visible` is left out
+ * too: hiding only disables the mesh (`applyInstancePaint`), so a node a style hides and shows
+ * again keeps its mesh; comparing it rebuilt every node of a layer shown again (issue #10748).
  * @param style - The style.
- * @returns The style without `texture.color`.
+ * @returns The style without `texture.color` and `visible`.
  */
 function withoutFill(style: NodeStyleConfig): NodeStyleConfig {
-    return { ...style, texture: { ...style.texture, color: undefined } };
+    return { ...style, visible: undefined, texture: { ...style.texture, color: undefined } };
 }
 
 /** The flat shape a group following its members is drawn as when its style names a solid. */
@@ -285,6 +355,16 @@ function groupRegionPaint(meshKey: string, style: NodeStyleConfig): { meshKey: s
 interface NodeOpts {
     /** Whether dropping the node after a drag pins it in place; defaults to true. */
     pinOnDrag?: boolean;
+    /**
+     * When the node arrived, by `performance.now()`, for a `Node` built for a row stored earlier;
+     * now when absent.
+     */
+    arrivedAt?: number;
+    /**
+     * Built for a row the node batches draw, and painted before the next frame: the node is built as an anchor
+     * only, and gets a mesh of its own only if its batch does not draw it (issue #10018).
+     */
+    drawnByBatch?: boolean;
 }
 
 /** Writes a node's row; see {@link placeNodeRow}. */
@@ -317,8 +397,28 @@ export function adoptNodeRecord(node: Node, record: AdHocData<string | number>):
 /** Reads whether a paint rebuilds a node's mesh; see {@link nodeRebuildsFor}. */
 let rebuildsFor: (node: Node, paint: NodePaint) => boolean;
 
+/** Reads whether a paint keeps a node's mesh; see {@link nodeKeepsMeshFor}. */
+let keepsMesh: (node: Node, paint: NodePaint) => boolean;
+
 /** Reads a node's own mesh in this module, where the consumer's {@link Node.mesh} is not read. */
 let ownAnchor: (node: Node) => TransformNode;
+
+/** Keeps a node's mesh through a 2D/3D switch; see {@link keepNodeMeshForDimension}. */
+let keepForDimension: (node: Node) => InstancedMesh | null;
+
+/**
+ * Keep a node's mesh through a 2D/3D switch, for its rebuild to draw from the new dimension's
+ * source (`moveInstance`) instead of disposing it and building another: the instance is taken off
+ * its source here, so the mesh cache's clear does not dispose it, and everything that hangs from it
+ * goes in {@link releaseNodeMesh} as it did with the mesh. Building 10,000 instances and disposing
+ * 10,000 more was most of a switch at 10,000 nodes. Only a shape's own instance is kept: a model, a
+ * group drawn as a region, a row a batch draws and a mesh a consumer read are rebuilt as before.
+ * @param node - A node the switch rebuilds.
+ * @returns The kept mesh, which the teardown must leave alone, or null when it is rebuilt.
+ */
+export function keepNodeMeshForDimension(node: Node): InstancedMesh | null {
+    return keepForDimension(node);
+}
 
 /**
  * The parts a node draws, as the tests that check its drawing read them, typed so a rename in
@@ -345,6 +445,85 @@ export const nodeInternals = {} as {
 };
 
 /**
+ * Comparisons of two shared styles, kept for the pair. Nodes share their styles: every node built
+ * before its first pass draws the one bootstrap style, and the painter hands one style per look, so the
+ * first pass over a load compares the same two objects once per node: a deep comparison of the whole
+ * style each time, a third of a second at 50,000 nodes (issue #10556). A style is never written after
+ * it is built (see {@link Node.compareDrawn}), so the pair's answer stands.
+ */
+const STYLE_COMPARISONS = new WeakMap<NodeStyleConfig, WeakMap<NodeStyleConfig, StyleComparison>>();
+
+/** How a style compares with the one a mesh was drawn from; see {@link compareStyles}. */
+interface StyleComparison {
+    readonly equal: boolean;
+    readonly equalButFill: boolean;
+}
+
+/**
+ * How a style compares with the one a mesh was drawn from: deep-equal, and deep-equal but for its fill.
+ * @param drawn - The style the mesh was drawn from, or null when nothing is drawn yet.
+ * @param o - The resolved style.
+ * @returns Both answers; both false when nothing is drawn yet.
+ */
+function compareStyles(drawn: NodeStyleConfig | null, o: NodeStyleConfig): StyleComparison {
+    // The painter shares one style per look, so an unchanged node is handed the style it drew.
+    if (drawn === o) {
+        return { equal: true, equalButFill: true };
+    }
+
+    if (drawn === null) {
+        return { equal: false, equalButFill: false };
+    }
+
+    let byStyle = STYLE_COMPARISONS.get(drawn);
+    const known = byStyle?.get(o);
+    if (known !== undefined) {
+        return known;
+    }
+
+    const equalButFill = isEqual(withoutFill(o), withoutFill(drawn));
+    const answer = { equal: equalButFill && isEqual(o.texture, drawn.texture), equalButFill };
+    if (byStyle === undefined) {
+        byStyle = new WeakMap();
+        STYLE_COMPARISONS.set(drawn, byStyle);
+    }
+
+    byStyle.set(o, answer);
+    return answer;
+}
+
+/** {@link sameOutline}'s answers, per pair of shared style objects. */
+const OUTLINE_COMPARISONS = new WeakMap<NodeStyleConfig, WeakMap<NodeStyleConfig, boolean>>();
+
+/**
+ * Whether two styles draw the same outline: deep-equal shape, border and label. The painter shares one style per
+ * look, so hiding a layer over 10,000 nodes asks about a handful of pairs, and the answer is kept per pair: three deep
+ * compares per node took about 60 ms of a 10k hide (issue #10323).
+ * @param drawn - The style the mesh was drawn from.
+ * @param o - The resolved style.
+ * @returns True when the outline is the same.
+ */
+function sameOutline(drawn: NodeStyleConfig, o: NodeStyleConfig): boolean {
+    if (drawn === o) {
+        return true;
+    }
+
+    let byStyle = OUTLINE_COMPARISONS.get(drawn);
+    let answer = byStyle?.get(o);
+    if (answer === undefined) {
+        answer = isEqual(o.shape, drawn.shape) && isEqual(o.border, drawn.border) && isEqual(o.label, drawn.label);
+        if (byStyle === undefined) {
+            byStyle = new WeakMap();
+            OUTLINE_COMPARISONS.set(drawn, byStyle);
+        }
+
+        byStyle.set(o, answer);
+    }
+
+    return answer;
+}
+
+/**
  * Whether {@link Node.applySessionPaint} with this paint would dispose the node's mesh and build
  * a new one, rather than only write to the mesh it has. A repaint of many nodes asks first, so it
  * can hand every mesh about to go to the bulk teardown before any of them is disposed (#2749).
@@ -354,6 +533,61 @@ export const nodeInternals = {} as {
  */
 export function nodeRebuildsFor(node: Node, paint: NodePaint): boolean {
     return rebuildsFor(node, paint);
+}
+
+/**
+ * Whether {@link Node.applySessionPaint} with this paint would keep the node's mesh and its source, so painting it
+ * makes no source mesh and moves no instance: nothing that decides which of two nodes at one depth draws over the
+ * other (see `UpdateManager.paintInViewFirst`).
+ * @param node - The node.
+ * @param paint - The paint it is about to be handed.
+ * @returns Whether the mesh is kept.
+ */
+export function nodeKeepsMeshFor(node: Node, paint: NodePaint): boolean {
+    return keepsMesh(node, paint);
+}
+
+/** Tells a node its geometry changed; see {@link nodeResizedFrom}. */
+let resizeNode: (node: Node) => void;
+
+/** Tells a node's edges to measure their ends again; see {@link nodeResizedFrom}. */
+let endsOfNode: (node: Node) => void;
+
+/**
+ * Tell the layout and a node's edges that it is drawn at another size or shape than its row was
+ * drawn at before the node was built. A row a batch drew is built straight from the paint it is
+ * about to take when that paint does not keep the batch's source (a restyle that borders it), so
+ * painting the new `Node` changes nothing and {@link Node.applySessionPaint} sees no resize; this
+ * tells them what that paint would have.
+ * @param node - The new node.
+ * @param before - The style the batch drew its row with.
+ * @param after - The style it is built with.
+ */
+export function nodeResizedFrom(node: Node, before: NodeStyleConfig, after: NodeStyleConfig): void {
+    const fitsLabel =
+        after.shape?.labelFit !== undefined ||
+        after.shape?.labelTable !== undefined ||
+        after.shape?.imageAspect === true;
+    const effect = repaintEffect(
+        {
+            shape: before.shape,
+            border: before.border,
+            size: fitsLabel ? before.label : undefined,
+            opacity: paintedBodyOpacity(before),
+        },
+        {
+            shape: after.shape,
+            border: after.border,
+            size: fitsLabel ? after.label : undefined,
+            opacity: paintedBodyOpacity(after),
+        },
+    );
+    if (effect === "resize") {
+        resizeNode(node);
+    } else if (effect === "edgeEnds") {
+        // a translucent row built as an opaque node (or the other way): a plain line leaves it elsewhere (`Edge.bareEnd`)
+        endsOfNode(node);
+    }
 }
 
 /**
@@ -370,16 +604,54 @@ export function releaseNodeMesh(node: Node): void {
     node.label?.dispose();
     node.label = undefined;
     const anchor = ownAnchor(node);
-    if (!anchor.isDisposed()) {
+    if (anchor.isDisposed()) {
+        return;
+    }
+
+    // A mesh kept through a 2D/3D switch loses only what hangs from it, as a dispose would take.
+    if (anchor === keptOf(node)) {
+        for (const child of anchor.getChildren()) {
+            child.dispose();
+        }
+    } else {
         anchor.dispose();
     }
 }
 
+/**
+ * A label block without its words, which a node compares apart ({@link Node.drawnLabelText}): what its label looks like.
+ * @param block - The block, or undefined.
+ * @returns A shallow copy without `text`, or undefined.
+ */
+function lookOf(block: NodeStyleConfig["label"]): NodeStyleConfig["label"] {
+    return block === undefined ? undefined : { ...block, text: undefined };
+}
+
+/** The label look a node last kept, shared by the nodes whose labels look the same; see {@link keptLook}. */
+let lastKeptLook: NodeStyleConfig["label"];
+
+/**
+ * A copy of a label's look for a node to compare its next paint with, shared with the node that kept the same look
+ * before it: labeling a graph in one look kept a deep copy of the label block on every node, about 400 bytes a label
+ * (issue #11648). Nothing writes to it; it is only compared.
+ * @param look - The look, from {@link lookOf}.
+ * @returns The kept copy, or undefined.
+ */
+function keptLook(look: NodeStyleConfig["label"]): NodeStyleConfig["label"] {
+    if (look === undefined) {
+        return undefined;
+    }
+    if (!isEqual(look, lastKeptLook)) {
+        lastKeptLook = cloneDeep(look);
+    }
+    return lastKeptLook;
+}
+
+/** Reads the mesh a node keeps through a 2D/3D switch, or null. */
+let keptOf: (node: Node) => InstancedMesh | null;
+
 /** Collects the nodes whose size or shape changed while {@link collectResizedNodes} runs. */
 let resizedSink: Set<Node> | null = null;
-
-/** Collects the meshes moved onto another source while {@link collectResizedNodes} runs (`drawLast`). */
-let movedSink: AbstractMesh[] | null = null;
 
 /**
  * Run a repaint and collect the nodes whose size or shape it changed, instead of each of them
@@ -390,27 +662,15 @@ let movedSink: AbstractMesh[] | null = null;
  */
 export function collectResizedNodes(work: () => void): Set<Node> {
     const resized = new Set<Node>();
-    const moved: AbstractMesh[] = [];
     resizedSink = resized;
-    movedSink = moved;
     try {
         work();
     } finally {
         resizedSink = null;
-        movedSink = null;
-        drawLast(moved);
     }
 
     return resized;
 }
-
-/**
- * Node shapes whose outline is a circle from every direction.
- *
- * Deliberately short. A cone, a box or a torus looks different from different sides, so there is
- * no single radius that describes where its surface is.
- */
-const ROUND_SHAPES: ReadonlySet<string> = new Set(["sphere", "icosphere"]);
 
 /** The shapes whose mesh is its box, see {@link Node.surfaceIsClosedForm}. */
 const CLOSED_FORM_SHAPES: ReadonlySet<string> = new Set(["box", "rectangle"]);
@@ -484,18 +744,6 @@ function hexOf(value: unknown, fallback: string): { hex: string; alpha: number }
 }
 
 /**
- * A batched row's measure as the CPU took it, when the row table's 32-bit copy is that measure rounded: the
- * object path works in the doubles it measured, and a last bit of difference moves a trimmed edge end by a
- * pixel (#6287).
- * @param stored - What the row table holds.
- * @param measured - What the node measured when it wrote the row, or null.
- * @returns The measure, or what the table holds when it holds something else (a shrink part of the way).
- */
-function exactOf(stored: number, measured: number | null): number {
-    return measured !== null && Math.fround(measured) === stored ? measured : stored;
-}
-
-/**
  * Represents a node in the graph visualization with its mesh, label, and associated data.
  * Manages node rendering, styling, drag behavior, and interactions with the layout engine.
  */
@@ -511,13 +759,26 @@ export class Node implements ModelUser {
 
     static {
         writeNodeRow = (node, row) => {
+            const placed = node.row === INVALID_INDEX && row !== INVALID_INDEX;
             node.index = row;
+            // The constructor built the mesh before the node had a row; list it by the row it now has.
+            if (placed && node.#mesh !== null) {
+                drawInRowOrder(node.#mesh, node);
+            }
         };
         writeRecord = (node, record) => {
             node.#record = frozenRecord(record);
             node.shaderDrawing?.dataChanged(node);
         };
         ownAnchor = (node) => node.#anchor;
+        keptOf = (node) => node.#kept;
+        keepForDimension = (node) => node.keepForDimension();
+        endsOfNode = (node) => {
+            node.edgeEndsChanged();
+        };
+        resizeNode = (node) => {
+            node.geometryChanged();
+        };
         nodeInternals.drawn = (node) => ({
             border: node.border,
             outerBorder: node.outerBorder,
@@ -530,8 +791,16 @@ export class Node implements ModelUser {
             halo: node.halo,
             decorations: node.decorations,
         });
-        rebuildsFor = (node, paint) => {
+        keepsMesh = (node, paint) => {
             if (node.disposed) {
+                return false;
+            }
+
+            const shaded = node.shadedPaint(paint.meshKey, paint.style);
+            return node.keepsMeshFor(shaded.meshKey, shaded.style, paint.color);
+        };
+        rebuildsFor = (node, paint) => {
+            if (node.disposed || node.hidesOverDrawn(paint.style)) {
                 return false;
             }
 
@@ -558,9 +827,14 @@ export class Node implements ModelUser {
      * @param row - The new row.
      */
     private set index(row: number) {
+        // The edge ID target draws each line from its nodes' rows, so a node that moves to another row moves its
+        // edges' lines. A node built into the row its data already has (from none) moves no line: building one
+        // lazily, for a selection or a hover, must not throw away the target's last read.
+        if (this.row !== INVALID_INDEX && this.row !== row) {
+            edgeDrawChanges.count++;
+        }
+
         this.row = row;
-        // the edge ID target draws each line from its nodes' rows
-        edgeDrawChanges.count++;
     }
 
     /**
@@ -586,6 +860,11 @@ export class Node implements ModelUser {
      * will keep only this once its mesh goes (design/rendering/row-renderer.md, stage 11).
      */
     #anchor!: TransformNode;
+    /**
+     * Whether the constructor has built the mesh: before then it measures a label it fits the shape
+     * to, which has nothing to hang from yet ({@link Node.labelTarget}).
+     */
+    readonly #constructed: boolean = false;
     /** Whether a consumer has read {@link Node.mesh}: the node then keeps drawing with its own mesh. */
     #meshHeld = false;
     /** Whether this node's model carries a silhouette mark (src/models/NodeOutlineLayers.ts). */
@@ -594,21 +873,32 @@ export class Node implements ModelUser {
     #playing: TemplateAnimation | null = null;
     /** The view's scale on this node (`node.sizeSpace`), a shrink left out. */
     #wholeScale = 1;
+    /**
+     * A model's mesh and the scale it was built at: its size (`NodeMesh.createModelInstance`),
+     * which a view's scale multiplies rather than replaces. A shape's mesh is built at its size,
+     * so it has none (issue #9304).
+     */
+    #modelBuilt: { readonly mesh: AbstractMesh; readonly scale: Vector3 } | null = null;
     /** The actions a pick of the node's mesh runs, put back on a mesh rebuilt when a batch lets the row go. */
     #actions: ActionManager | null = null;
+    /** The mesh a 2D/3D switch kept for the next build to draw again; see {@link keepNodeMeshForDimension}. */
+    #kept: InstancedMesh | null = null;
 
     /**
      * The node's own mesh, for a consumer. Nothing in graphty-element reads it: the element reads
      * the private field, and every other file a `drawn*` accessor (`local/node-mesh-funnel`).
-     * Under `render-path="batched"`, reading it keeps this node drawn by its own mesh from then on,
-     * never by a node batch, so what a consumer does to the mesh shows. The rest of its look stays
-     * on the batch.
+     * Under `render-path="batched"`, reading it keeps this node's own mesh from then on, and its
+     * look's batch draws the row from that mesh's world matrix and visibility, in the row's own
+     * place among its look, so what a consumer does to the mesh shows as on `"objects"`.
      * @returns The mesh.
      */
     get mesh(): AbstractMesh {
         if (!this.#meshHeld) {
             this.#meshHeld = true;
-            this.holdOffBatch();
+            if (!this.disposed) {
+                this.context.getNodeBatches?.()?.sync(this);
+                this.context.getUpdateManager?.().holdsMesh(this);
+            }
         }
 
         if (this.#mesh === null) {
@@ -620,8 +910,10 @@ export class Node implements ModelUser {
         }
 
         const mesh = this.build(this.#fit.meshKey, this.#fit.style);
-        // A row removed while batched had no mesh to dispose: it answers with a disposed one, as an object row does.
+        // A row removed while batched, or before its batch's first flush drew it (#10018), had no mesh to dispose: it
+        // answers with a disposed one, hidden as `dispose` hides a mesh, as an object row does.
         if (this.disposed) {
+            mesh.setEnabled(false);
             mesh.dispose();
         }
 
@@ -635,6 +927,8 @@ export class Node implements ModelUser {
     set mesh(value: AbstractMesh) {
         this.#mesh = value;
         this.#anchor = value;
+        nodeMeshMoves.count++;
+        notePickRow(this);
     }
 
     /** The shared mesh a batch draws this node from, or null while it has its own. */
@@ -666,6 +960,8 @@ export class Node implements ModelUser {
      * `shape.texts` places one; null when its label is not a table. Laid out with the mesh (`fitToLabel`).
      */
     private tableTexts: [number, number, string][] | null = null;
+    /** How much smaller the table's words are drawn than the label's, when the table shrinks to fit its node. */
+    private tableTextScale = 1;
 
     /**
      * The width, in the style's lengths, of the table outline this node draws over its face (its label's table is
@@ -685,14 +981,13 @@ export class Node implements ModelUser {
     tooltip?: RichTextLabel;
 
     /**
-     * The tooltip block the style stack resolved for this node, or undefined when it has none.
+     * The tooltip block the tooltip on screen was drawn from, and undefined when none is shown.
      *
-     * Kept rather than looked up on hover, because the pointer arriving is not a moment at which
-     * a style pass can be run. The whole block is held -- not only the words -- so that a
-     * tooltip drawn while the pointer is already resting on the node can be rebuilt when a layer
-     * changes what it should say.
+     * Only the shown tooltip's block is held. What a node's tooltip should say is asked of the
+     * painter when the pointer arrives ({@link Node.wantedTooltip}): holding a block per node made a
+     * tooltip on every node build and compare a style per node on every restyle (issue #11206).
      */
-    private wantedTooltip?: NodeStyleConfig["tooltip"];
+    private shownTooltip?: NodeStyleConfig["tooltip"];
 
     /**
      * The words the label on screen is drawing, and undefined when this node draws no label.
@@ -711,6 +1006,9 @@ export class Node implements ModelUser {
      * and still cost nothing when the label has not moved.
      */
     private drawnLabelText?: string;
+
+    /** Whether the label drawn now is this node's only drawn part, so it picks the node: {@link Node.textIsNode}. */
+    private drawnTextIsNode = false;
 
     /**
      * The label a node that grows to hold it (`shape.labelFit`) was last fitted to, and the width
@@ -750,6 +1048,15 @@ export class Node implements ModelUser {
     get sizeSpace(): NodeSizeSpace | undefined {
         return this.#drawnStyle?.shape?.sizeSpace;
     }
+
+    /**
+     * Whether an edge at this node was ever placed or cut at its outline. Until one is, a change of this node's size or
+     * shape leaves no edge end to measure again: the first paint of a load resized every node, and walking every edge
+     * end of a million edges to forget measurements none of them had took 2.7 s (issue #11647). Read only on the
+     * "objects" path, where an edge always holds its ends' `Node`s to mark.
+     * @internal
+     */
+    edgeEndsMeasured = false;
 
     /** The last answer of {@link Node.compareDrawn}, and the two styles it compared. */
     private comparedDrawn: {
@@ -830,13 +1137,23 @@ export class Node implements ModelUser {
     /** How far the border reaches past the outline, in the units positions are laid out in. */
     private borderWidth = 0;
 
+    /** How far the border and the outer border together reach past the fill: where the outline ring starts. */
+    private outlineReach = 0;
+
     /**
      * What the border was last built from: the mesh key and style, and for a border in screen
      * pixels (`border.screenWidth`) the screen pixels one scene unit was drawn as then, rounded to
      * a step of 1/16 of a doubling, so a zoom that changes the border on screen rebuilds it and one
-     * that does not leaves it alone. Null scale for a border in scene units.
+     * that does not leaves it alone. Null scale for a border in scene units. `dashScale` is the same rounded scale
+     * for a dashed, dotted or dash-dot border (or outer border) too thin for its pattern at that zoom
+     * ({@link Node.dashFloorScale}), null for any other.
      */
-    private borderBuilt: { meshKey: string; style: NodeStyleConfig; scale: number | null } | null = null;
+    private borderBuilt: {
+        meshKey: string;
+        style: NodeStyleConfig;
+        scale: number | null;
+        dashScale: number | null;
+    } | null = null;
 
     /** The mesh {@link Node.roundRadius} was last measured from, so a reshape re-measures. */
     private roundRadiusMesh: TransformNode | null = null;
@@ -865,6 +1182,8 @@ export class Node implements ModelUser {
         style: NodeStyleConfig | null;
         fit: { width: number; height: number } | null;
         value: readonly Point2[] | null;
+        /** The shape's own outline and its drawn-in fill's, in the mesh's units, for {@link Node.borderReachAlong}. */
+        drawn: { outline: readonly Point2[]; fill: readonly Point2[] } | null;
     } | null = null;
 
     /**
@@ -878,6 +1197,15 @@ export class Node implements ModelUser {
 
     /** Whether the style stack hid this node (`node.visible` false), which only stops drawing it. */
     private styleHidden = false;
+
+    /**
+     * Whether its style hides it (`node.visible` false), however a filter or a time window shows it.
+     * @returns True when it does.
+     * @internal
+     */
+    get hiddenByStyle(): boolean {
+        return this.styleHidden;
+    }
 
     /**
      * Whether this node is in the session's selection.
@@ -937,6 +1265,9 @@ export class Node implements ModelUser {
     /** How far toward the camera the halo is moved from the node: a 2D halo's lift over the edges. */
     private haloLift = 0;
 
+    /** How many times the node's size the halo is drawn: its look's `scale`. */
+    private haloScale = 1;
+
     /**
      * Which shader path draws this node's surface or sprite (design/rendering/shader-styles.md
      * section 5), or null while it is drawn plainly. Part of its source mesh's key: an impostor or
@@ -994,10 +1325,15 @@ export class Node implements ModelUser {
         data: AdHocData<string | number>,
         opts: NodeOpts = {},
     ) {
+        notePlaced(this, false);
         this.parentGraph = graph;
         this.id = nodeId;
         this.opts = opts;
         this.#record = frozenRecord(data);
+        // A node arriving in a graph already drawing shaders plays the entrances it starts with:
+        // noted before it is drawn, since the first draw decides them (on "batched" it can draw a
+        // shader below), and again at the end for a drawing its own draw made.
+        NodeShaderDrawing.peek(this.context.getScene())?.arrived(this, opts.arrivedAt);
 
         this.meshKey = paint.meshKey;
 
@@ -1011,7 +1347,11 @@ export class Node implements ModelUser {
         this.shapeType = o.shape?.type;
 
         const fit = this.fitToLabel(paint.meshKey, o);
-        const built = this.build(fit.meshKey, fit.style);
+        const built =
+            opts.drawnByBatch === true && this.modelFor(fit.style) === null
+                ? this.buildAnchor(fit.meshKey, fit.style)
+                : this.build(fit.meshKey, fit.style);
+        this.#constructed = true;
 
         // Parent to graph-root for XR gesture support
         // This allows gestures to transform the entire graph by manipulating the root
@@ -1026,6 +1366,8 @@ export class Node implements ModelUser {
             graphNode: this,
             styleId: paint.meshKey,
             nodeId: this.id,
+            // A mesh channel, so a new order builds a new mesh: a pick in 3D honors it among flat nodes (PickService)
+            drawOrder: o.shape?.drawOrder,
         };
 
         this.syncBorder(fit.meshKey, fit.style);
@@ -1033,7 +1375,7 @@ export class Node implements ModelUser {
 
         // create label
         this.syncLabel(o, true);
-        this.syncTooltip(o);
+        this.syncTooltip();
 
         // Everything that lives on the instance rather than in its source: the color, the
         // outline and the glow. See applyInstancePaint.
@@ -1041,8 +1383,7 @@ export class Node implements ModelUser {
 
         NodeBehavior.addDefaultBehaviors(this, this.opts);
 
-        // A node arriving in a graph already drawing shaders plays the entrances it starts with.
-        NodeShaderDrawing.peek(this.context.getScene())?.arrived(this);
+        NodeShaderDrawing.peek(this.context.getScene())?.arrived(this, this.opts.arrivedAt);
     }
 
     /**
@@ -1093,31 +1434,28 @@ export class Node implements ModelUser {
 
     /**
      * How far past where a line leaving this node in a direction crosses its drawn fill the line stops: to the outer
-     * edge of its border. {@link Node.borderReach} for most nodes; but a polygon under a border drawn in from its
-     * outline (inside, or centered) has its fill drawn in by the inset on each side of its box, so at a slanted side
-     * the fill lies less than the inset inside the outline along the line, and the line stops on the outline plus
-     * what of the border reaches past it, never more than {@link Node.borderReach}. A 27-wide triangle with an inside
-     * border of 6 left at its middle 3 beyond the outline before; Cytoscape desktop ends it on the outline (issue
-     * #7566).
+     * edge of its border, measured as a row drawn with no `Node` measures it (`borderReachAlong` in nodeMeasures.ts).
      * @param dir - The unit direction the line leaves in, in the units the node's position is laid out in.
      * @returns The distance.
      * @internal
      */
     borderReachAlong(dir: Xyz): number {
         const reach = this.borderReach;
-        const outline = reach > 0 ? this.reachOutline : null;
-        const inset = outline !== null && NodeMesh.isFitted(this.drawnStyle?.shape) ? this.fillInset() : 0;
-        if (outline === null || inset <= 0) {
+        const inset = reach > 0 ? this.fillInset() : 0;
+        if (inset <= 0) {
             return reach;
         }
-
-        const toOutline =
-            surfaceReach(dir, this.outlineHalfExtents, null, outline) -
-            surfaceReach(dir, this.drawnHalfExtents, null, outline);
-        // never further out than the border's width along the line: across a side the line meets at a shallow
-        // angle the outline lies far along it, and Cytoscape desktop's line stops inside it there
-        // (cx-radiation-bibliography, a hexagon and two round rectangles met nearly edge on)
-        return Math.min(reach, Math.max(0, toOutline + reach - inset));
+        const { value: outline, drawn } = this.builtReachOutline();
+        return borderReachAlong(dir, {
+            reach,
+            inset,
+            outline,
+            drawn,
+            scaling: this.#anchor.scaling,
+            shapeType: this.shapeType,
+            outlineHalf: () => this.outlineHalfExtents,
+            drawnHalf: () => this.drawnHalfExtents,
+        });
     }
 
     /**
@@ -1137,7 +1475,7 @@ export class Node implements ModelUser {
             return { min: pos.subtract(half), max: pos.add(half) };
         }
 
-        this.#anchor.computeWorldMatrix(true);
+        this.syncWorldMatrix();
         const box = this.bounds().boundingBox;
         // The half-size from the mesh's own extent and scaling, not from the world box Babylon keeps in
         // single precision: the same node measured twice frames the same. A node mesh is not turned,
@@ -1155,10 +1493,67 @@ export class Node implements ModelUser {
         // decided the zoom: the same file drew two pictures. The cameras' fit padding covers the
         // few pixels.
         const reach = this.sceneBorderReach;
+        // In single precision, as the row table holds a batched row's half extents: counted in double, a graph
+        // loaded as objects framed its camera a float's step from the same graph loaded batched (issue #9626).
         const along = (axis: "x" | "y" | "z", grown: number): number =>
-            ((box.extendSize[axis] * Math.abs(scale[axis])) / grown + reach) * Math.abs(root?.[axis] ?? 1);
+            Math.fround((box.extendSize[axis] * Math.abs(scale[axis])) / grown + reach) * Math.abs(root?.[axis] ?? 1);
         const half = new Vector3(along("x", far), along("y", far), along("z", 1));
         return { min: box.centerWorld.subtract(half), max: box.centerWorld.add(half) };
+    }
+
+    /**
+     * The farthest {@link Node.framingBounds} reaches from this node's position on any axis, in the units its position
+     * is laid out in (inside the graph root): what a box around the layout's positions grows by to hold this node.
+     * Read from the mesh's own extent and scaling, so it computes no world matrix. A group's face is not measured here.
+     * @returns The reach.
+     * @internal
+     */
+    framingReach(): number {
+        if (this.#anchor.isDisposed()) {
+            return this.size / 2;
+        }
+
+        const { minimum, maximum } = (this.#mesh ?? this.#source).getBoundingInfo();
+        const scale = this.#anchor.scaling;
+        const border = this.sceneBorderReach;
+        let widest = 0;
+        for (const axis of ["x", "y", "z"] as const) {
+            const s = Math.abs(scale[axis]);
+            const half = Math.fround(((maximum[axis] - minimum[axis]) / 2) * s + border);
+            widest = Math.max(widest, (Math.abs(maximum[axis] + minimum[axis]) / 2) * s + half);
+        }
+
+        return widest;
+    }
+
+    /**
+     * Bring the anchor's world matrix (and its world bounds) up to date with where the node is now, computing only what
+     * changed. Babylon refreshes world matrices only while it renders, and between renders it answers an unforced
+     * `computeWorldMatrix` from the last render even when the node has moved since, so framing has to make it
+     * recompute. Forcing it (`computeWorldMatrix(true)`) did that, but also forced the graph root above every node:
+     * each forced root bumped its child counter, so every other node's matrix went stale again and was computed a
+     * second time by the render. On a 20,000-node graph that was the root 20,000 times and every node twice a frame
+     * (issue #9420). Here the root is computed only when it is itself stale, and a node only when it moved, scaled or
+     * its root did.
+     * @returns The anchor's world matrix.
+     */
+    private syncWorldMatrix(): Matrix {
+        const anchor = this.#anchor;
+        const { parent } = anchor;
+        // The root only when it is itself out of date: an anchor merely computed before the root's last compute is
+        // brought up to date by its own compute below, while forcing a root that was current bumped its child counter
+        // and left every other node's matrix to compute again, about 45 ms on the next pick at 99,000 nodes once
+        // hovering a node had asked where it is drawn (issue #10116).
+        if (parent !== null && !parent.isSynchronized()) {
+            parent.computeWorldMatrix(true);
+        }
+
+        if (!anchor.isSynchronized()) {
+            // Dirty, so the unforced compute below cannot answer from the last render.
+            anchor.markAsDirty();
+        }
+
+        return anchor.computeWorldMatrix();
     }
 
     /**
@@ -1167,7 +1562,17 @@ export class Node implements ModelUser {
      * @returns The reach.
      */
     private get sceneBorderReach(): number {
-        return typeof this.borderBuilt?.scale === "number" ? 0 : this.borderReach;
+        return this.screenBorder ? 0 : this.borderReach;
+    }
+
+    /**
+     * Whether this node's border is drawn in screen pixels (`border.screenWidth`), so {@link Node.borderReach} changes
+     * with the zoom and {@link Node.layoutRadius} leaves it out.
+     * @returns True for a screen-pixel border.
+     * @internal
+     */
+    get screenBorder(): boolean {
+        return typeof this.borderBuilt?.scale === "number";
     }
 
     /**
@@ -1176,14 +1581,23 @@ export class Node implements ModelUser {
      * @param style - The resolved style.
      * @param border - The border drawn (a screen-pixel border already in scene units).
      * @param perSize - The shape's extent per unit of size.
+     * @param pastFill - Read as how far it reaches past the drawn fill mesh: on a solid in 3D, whose fill keeps its
+     *   plain size under an inside or centered border, only the border's outer edge past the outline.
      * @returns The width.
      */
-    private drawnBorderWidth(style: NodeStyleConfig, border: NodeStyleConfig["border"], perSize: number): number {
+    private drawnBorderWidth(
+        style: NodeStyleConfig,
+        border: NodeStyleConfig["border"],
+        perSize: number,
+        pastFill = false,
+    ): number {
         if ((border?.position ?? "outside") === "outside") {
             return (border?.width ?? 0) * perSize;
         }
         const extents = NodeMesh.extentsOf(style.shape ?? {}, Math.max(style.shape?.size ?? this.size, 1e-3));
-        return NodeMesh.borderFit(style.shape, border, extents).ring;
+        return pastFill
+            ? NodeMesh.drawnFit(style.shape, border, extents, this.context.is2D()).ring
+            : NodeMesh.borderFit(style.shape, border, extents).ring;
     }
 
     /**
@@ -1191,7 +1605,8 @@ export class Node implements ModelUser {
      * current zoom, under a key of its own per zoom step; any other border as it is, under the node's key.
      * @param meshKey - The source mesh key the node is drawn under.
      * @param border - The resolved style's border.
-     * @param scale - Scene units per screen pixel, or null when the node is not sized on the screen.
+     * @param scale - Screen pixels per unit of the node's mesh ({@link Node.screenScale}), or null when the border is
+     *     not in screen pixels.
      * @param perSize - The shape's extent per unit of size.
      * @returns The border and its mesh key.
      */
@@ -1204,15 +1619,98 @@ export class Node implements ModelUser {
         if (scale === null || border?.screenWidth === undefined) {
             return { border, key: meshKey };
         }
-        // Never wider than the node, as vis-network caps it (NodeBase.initContextForDraw).
+        // Never wider than the node, as vis-network caps it (NodeBase.initContextForDraw). The ring is built in the
+        // node's mesh, which the view then scales by its size space (#wholeScale): both widths are in the mesh's units,
+        // not the scene's (#10407).
         const box = this.bounds().boundingBox.extendSize;
-        const across = 2 * Math.min(box.x * Math.abs(this.#anchor.scaling.x), box.y * Math.abs(this.#anchor.scaling.y));
+        const view = Math.abs(this.#wholeScale) || 1;
+        const across =
+            (2 * Math.min(box.x * Math.abs(this.#anchor.scaling.x), box.y * Math.abs(this.#anchor.scaling.y))) / view;
         // ponytail: a ring per style and zoom step stays in the mesh cache until the scene
         // goes; a reader zooms over a few dozen steps, so it is a few dozen small rings.
         return {
             border: { ...border, width: Math.min(border.screenWidth / scale, across) / perSize },
             key: `${meshKey}|screen${String(scale)}`,
         };
+    }
+
+    /**
+     * What a border is built from at the current zoom: the screen scale of a screen-pixel border, the dash floor's
+     * scale ({@link Node.dashFloorScale}), the border in scene units, its mesh key and its drawn width.
+     * @param meshKey - The source mesh key the node is drawn under.
+     * @param style - The resolved style.
+     * @returns The plan.
+     */
+    private borderPlan(
+        meshKey: string,
+        style: NodeStyleConfig,
+    ): {
+        scale: number | null;
+        dashScale: number | null;
+        border: NodeStyleConfig["border"];
+        key: string;
+        width: number;
+    } {
+        const scale = this.screenScale(style);
+        const perSize = NodeMesh.extentPerSize(style.shape);
+        const { border, key } = this.scaledBorder(meshKey, style.border, scale, perSize);
+        const width = this.drawnBorderWidth(style, border, perSize);
+        const outerWidth = (style.outerBorder?.width ?? 0) * perSize;
+        return { scale, dashScale: this.dashFloorScale(style, width, outerWidth), border, key, width };
+    }
+
+    /**
+     * The shortest one width of the built border's pattern is drawn, in the mesh's units: the floor in screen pixels at
+     * the zoom it was built for, or undefined when its pattern is not floored.
+     * @returns The unit, or undefined.
+     */
+    private get dashUnit(): number | undefined {
+        const dashScale = this.borderBuilt?.dashScale ?? null;
+        return dashScale === null ? undefined : PATTERN_UNIT_FLOOR_PX / dashScale;
+    }
+
+    /**
+     * The screen pixels one unit of the node's mesh is drawn as here (rounded as {@link Node.screenScale} rounds it) when a dashed,
+     * dotted or dash-dot border or outer border is narrower than {@link PATTERN_UNIT_FLOOR_PX} on screen, so its
+     * pattern is measured in that floor rather than in its width; null when no pattern is that thin.
+     * @param style - The resolved style.
+     * @param width - The border's drawn width, in the mesh's units.
+     * @param outerWidth - The outer border's width, in the mesh's units.
+     * @returns The rounded scale, or null.
+     */
+    private dashFloorScale(style: NodeStyleConfig, width: number, outerWidth: number): number | null {
+        const widths = [
+            isPatternedBorder(style.border?.style) ? width : 0,
+            isPatternedBorder(style.outerBorder?.style) ? outerWidth : 0,
+        ].filter((w) => w > 0);
+        if (widths.length === 0) {
+            return null;
+        }
+        // the widths are in the mesh's units, which the view scales by its size space (#wholeScale): measured in the
+        // scene's, a node drawn larger than its scene size floored its pattern at many times its width, so a few
+        // dashes went round it as a broken ring (#11635)
+        const ppu = this.roundedPixelsPerUnit(this.#wholeScale);
+        return Math.min(...widths) * ppu < PATTERN_UNIT_FLOOR_PX ? ppu : null;
+    }
+
+    /**
+     * How far the built border and outer border reach past the fill: the border's ring, and the outer
+     * border past it by its offset, then each of its rings (`outerBorder.count`) and the offsets between
+     * them, as NodeMesh.createOuterBorder lays them.
+     * @param style - The resolved style.
+     * @param ring - The border's drawn width.
+     * @returns The reach, in the fill's units.
+     */
+    private drawnBorderReach(style: NodeStyleConfig, ring: number): number {
+        const own = this.border === null ? 0 : ring;
+        if (this.outerBorder === null) {
+            return own;
+        }
+        const perSize = NodeMesh.extentPerSize(style.shape);
+        const width = (style.outerBorder?.width ?? 0) * perSize;
+        const offset = (style.outerBorder?.offset ?? 0) * perSize;
+        const count = Math.max(1, Math.floor(style.outerBorder?.count ?? 1));
+        return Math.max(own, ring + offset + (count - 1) * (width + Math.max(0, offset)) + width);
     }
 
     /**
@@ -1224,15 +1722,16 @@ export class Node implements ModelUser {
     private syncBorder(meshKey: string, style: NodeStyleConfig): void {
         this.groupBorderSource?.dispose();
         this.groupBorderSource = null;
-        const scale = this.screenScale(style);
-        const perSize = NodeMesh.extentPerSize(style.shape);
-        const { border, key } = this.scaledBorder(meshKey, style.border, scale, perSize);
-
-        this.borderBuilt = { meshKey, style, scale };
-        this.borderWidth = this.drawnBorderWidth(style, border, perSize);
+        const { scale, dashScale, border, key } = this.borderPlan(meshKey, style);
+        // a patterned ring drawn with its pattern floored is cached per zoom step, as a screen-pixel border is
+        const styleId = dashScale === null ? key : `${key}|dash${String(dashScale)}`;
+        this.borderBuilt = { meshKey, style, scale, dashScale };
+        const { dashUnit } = this;
+        // how far the ring reaches past the drawn fill, where an edge stops and a halo starts
+        this.borderWidth = this.drawnBorderWidth(style, border, NodeMesh.extentPerSize(style.shape), true);
         this.border = NodeMesh.createBorder(
             this.context.getMeshCache(),
-            { styleId: key, is2D: this.context.is2D(), size: this.size },
+            { styleId, is2D: this.context.is2D(), size: this.size, dashUnit },
             { shape: style.shape, border },
             this.#anchor as AbstractMesh,
             this.context.getScene(),
@@ -1249,7 +1748,7 @@ export class Node implements ModelUser {
 
         this.outerBorder = NodeMesh.createOuterBorder(
             this.context.getMeshCache(),
-            { styleId: key, is2D: this.context.is2D(), size: this.size },
+            { styleId, is2D: this.context.is2D(), size: this.size, dashUnit },
             { shape: style.shape, border, outerBorder: style.outerBorder },
             this.#anchor as AbstractMesh,
             this.context.getScene(),
@@ -1259,6 +1758,7 @@ export class Node implements ModelUser {
             this.outerBorder.parent = this.#anchor;
             this.outerBorder.position.setAll(0);
         }
+        this.outlineReach = this.drawnBorderReach(style, this.borderWidth);
 
         for (const kind of ["underlay", "overlay"] as const) {
             const old = this[kind];
@@ -1269,7 +1769,7 @@ export class Node implements ModelUser {
             const halo = NodeMesh.createHalo(
                 this.context.getMeshCache(),
                 { styleId: key, is2D: this.context.is2D(), size: this.size },
-                style.shape,
+                { shape: style.shape, border },
                 style[kind],
                 kind,
                 this.#anchor as AbstractMesh,
@@ -1291,7 +1791,7 @@ export class Node implements ModelUser {
         this.shadow = NodeMesh.createShadow(
             this.context.getMeshCache(),
             { styleId: key, is2D: this.context.is2D(), size: this.size },
-            style.shape,
+            { shape: style.shape, border },
             style.shadow,
             this.#anchor as AbstractMesh,
             this.context.getScene(),
@@ -1328,9 +1828,17 @@ export class Node implements ModelUser {
             },
         );
         this.decorations = [pieces, image, glyph].filter((m): m is InstancedMesh => m !== null);
+        // A node with no body is what it draws over its face, so a point on its picture picks it (issue #10680), as
+        // a text-only node's words do (Node.textIsNode).
+        const bodiless = style.shape?.type === "none";
         for (const mesh of this.decorations) {
             mesh.parent = this.#anchor;
             mesh.position.setAll(0);
+            if (bodiless) {
+                mesh.isPickable = true;
+                mesh.metadata = { nodeId: this.id };
+                keepPicturePick(mesh);
+            }
         }
     }
 
@@ -1348,21 +1856,29 @@ export class Node implements ModelUser {
     }
 
     /**
-     * The screen pixels one scene unit is drawn as where this node is, rounded to 1/16 of a
-     * doubling, for a style whose border is in screen pixels; null for any other.
+     * The screen pixels one unit of the node's own mesh is drawn as where this node is (a scene unit times the view
+     * scale its size space draws it at), rounded to 1/16 of a doubling, for a style whose border is in screen pixels;
+     * null for any other.
      * @param style - The style the border is built from.
      * @returns The rounded scale, or null.
      */
     private screenScale(style: NodeStyleConfig): number | null {
-        if (style.border?.screenWidth === undefined) {
-            return null;
-        }
+        return style.border?.screenWidth === undefined ? null : this.roundedPixelsPerUnit(this.#wholeScale);
+    }
 
+    /**
+     * The screen pixels one scene unit is drawn as where this node is, rounded to 1/16 of a doubling.
+     * @param factor - A scale to multiply it by before it is rounded.
+     * @returns The rounded scale; 1 with no camera.
+     */
+    private roundedPixelsPerUnit(factor = 1): number {
         const camera = this.context.getScene().activeCamera;
         // In CSS pixels, as a program drawing on a page counts them: a render pixel is a fraction
         // of one on a high-density screen.
         const ppu = camera
-            ? pixelsPerUnit(camera, this.#anchor.getAbsolutePosition()) * camera.getEngine().getHardwareScalingLevel()
+            ? pixelsPerUnit(camera, this.#anchor.getAbsolutePosition()) *
+              camera.getEngine().getHardwareScalingLevel() *
+              Math.abs(factor)
             : 0;
 
         // ponytail: the scale of the scene's root (an XR gesture's) is not divided out; a border
@@ -1372,8 +1888,9 @@ export class Node implements ModelUser {
 
     /**
      * Rebuild a border drawn in screen pixels when the camera now draws it at another width on
-     * screen. Called by the update loop on a frame the camera moved; does nothing for a node
-     * whose border is in scene units.
+     * screen, and a dashed, dotted or dash-dot border whose pattern the zoom took under or over its
+     * floor in screen pixels ({@link Node.dashFloorScale}). Called by the update loop on a frame the
+     * camera moved; does nothing for a node with neither.
      *
      * The ring's reach is where this node's edges end, so the caller re-trims them when this
      * answers true (#3532). A layout is not woken: it spaces nodes by `layoutRadius`,
@@ -1383,18 +1900,40 @@ export class Node implements ModelUser {
      */
     refreshScreenBorder(): boolean {
         const built = this.borderBuilt;
-        if (typeof built?.scale !== "number" || this.#anchor.isDisposed()) {
+        const patterned =
+            isPatternedBorder(built?.style.border?.style) || isPatternedBorder(built?.style.outerBorder?.style);
+        if (built === null || (built.scale === null && !patterned) || this.#anchor.isDisposed()) {
             return false;
         }
 
-        if (this.screenScale(built.style) === built.scale) {
+        const plan = this.borderPlan(built.meshKey, built.style);
+        if (plan.scale === built.scale && plan.dashScale === built.dashScale) {
             return false;
         }
 
         const before = this.borderReach;
         this.border?.dispose();
         this.syncBorder(built.meshKey, built.style);
-        return this.borderReach !== before;
+        // a group's ring is drawn at its box's size (fitGroupChildren), which the new border is not yet
+        const box = this.drawnAsGroup ? this.context.getLayoutManager().groupBox(this.id) : undefined;
+        if (box !== undefined) {
+            this.drawAsGroup(box);
+        }
+        const moved = this.borderReach !== before;
+        // the halo's band starts past the border, so it is grown again round the rebuilt one: a 2D halo's band is
+        // built into its source (applyFlatHalo), so it is drawn again from the source for the new reach
+        if (moved && this.halo?.isEnabled() === true && !this.halo.isDisposed()) {
+            if (
+                this.haloKey !== null &&
+                this.haloKey !== this.haloSourceKey(this.haloLook() ?? this.selectionStyle())
+            ) {
+                this.syncHalo();
+            } else {
+                this.scaleHalo(this.halo);
+                this.syncOverlayPositions();
+            }
+        }
+        return moved;
     }
 
     /**
@@ -1410,49 +1949,20 @@ export class Node implements ModelUser {
      * @returns The radius, or null.
      */
     private measureRoundRadius(): number | null {
-        // A model's edges stop at its fitted bounding sphere (design section 3.8).
+        // A model (a user's car or statue) is not round: its edges end where a ray meets its parts (drawnRayHit).
         if (this.drawnModel !== null) {
-            const { scaling } = this.#anchor;
-            return this.drawnModel.radius * Math.max(Math.abs(scaling.x), Math.abs(scaling.y), Math.abs(scaling.z));
+            return null;
         }
 
         // An unnamed shape is not assumed to be anything. `NodeMesh.create` throws for a type it
-        // does not know, so a node that is drawn always has one.
+        // does not know, so a node that is drawn always has one. The box is read only for a round
+        // shape: a disposed mesh's bounds are not read for a box.
         if (this.shapeType === undefined || !ROUND_SHAPES.has(this.shapeType)) {
             return null;
         }
 
-        // THE BOX'S HALF-WIDTH, NOT THE BOUNDING SPHERE'S RADIUS. Babylon fits its bounding
-        // sphere around the bounding BOX, so for a node drawn at radius 0.75 it reads 1.299 --
-        // the half-diagonal. Trimming a line there stops it well outside its node with a visible
-        // gap, which is what the first version of this did.
-        const box = this.bounds().boundingBox;
-        const { extendSize } = box;
-        const radius = extendSize.x;
-
-        if (radius <= 0) {
-            return null;
-        }
-
-        const tolerance = radius * 0.01;
-
-        if (Math.abs(extendSize.y - radius) > tolerance || Math.abs(extendSize.z - radius) > tolerance) {
-            return null;
-        }
-
-        const { center } = box;
-
-        if (Math.abs(center.x) > tolerance || Math.abs(center.y) > tolerance || Math.abs(center.z) > tolerance) {
-            return null;
-        }
-
-        const { scaling } = this.#anchor;
-
-        if (Math.abs(scaling.x - scaling.y) > 1e-6 || Math.abs(scaling.x - scaling.z) > 1e-6) {
-            return null;
-        }
-
-        return radius * Math.abs(scaling.x);
+        // in 2D the depth is not scaled with the view (wholeDepthScale), and a line in the drawing's plane never meets it
+        return roundRadiusOf(this.shapeType, this.bounds().boundingBox, this.#anchor.scaling, this.context.is2D());
     }
 
     /**
@@ -1512,7 +2022,7 @@ export class Node implements ModelUser {
             // A layout transition draws the node on its way to the layout's answer; with none,
             // the answer itself, in one frame.
             const at = transitionsOf(layoutManager)?.place(this, pos) ?? pos;
-            this.setMeshPosition(at.x, at.y, at.z ?? 0);
+            this.placeAtLayout(at);
         }
 
         this.syncXlabelPlace();
@@ -1549,6 +2059,7 @@ export class Node implements ModelUser {
         const stretch = this.#anchor.scaling;
         const before = stretch.clone();
         stretch.set(scale(half.x * grow, extendSize.x), scale(half.y * grow, extendSize.y), scale(thin, extendSize.z));
+        notePickRow(this);
         this.setMeshPosition(center.x, center.y, back);
         this.measureRow();
         const refit =
@@ -1589,10 +2100,11 @@ export class Node implements ModelUser {
         }
 
         moveInstance(mesh, fill);
+        notePickRow(this);
         // The same box as the shared source's, which it is but for float32 rounding of the rebuilt vertices: the
         // group's size is read off it (drawAsGroup's stretch, drawnHalfExtents), and must not move by a rebuild.
         const { minimum, maximum } = shared.getBoundingInfo();
-        mesh.buildBoundingInfo(minimum, maximum);
+        mesh.buildBoundingInfo(minimum, maximum, mesh.worldMatrixFromCache);
         if (from !== this.groupFill) {
             // The shared source stays alive under a hidden instance: the mesh cache disposes a source with no
             // instance left, and its material with it, which the group's own fill is drawn with (as groupBorderSource).
@@ -1650,6 +2162,7 @@ export class Node implements ModelUser {
                       { x: width, y: height, z: depth },
                       this.context.is2D(),
                       this.context.getScene(),
+                      this.dashUnit,
                   );
         if (old !== null && ring !== null) {
             // The cached border's material, shared: the ring's own disposal never takes it. The
@@ -1698,7 +2211,14 @@ export class Node implements ModelUser {
      * @internal
      */
     setMeshPosition(x: number, y: number, z: number): void {
-        this.#anchor.position.set(x, y, z);
+        notePlaced(this, true);
+        const at = this.#anchor.position;
+        if (at.x !== x || at.y !== y || at.z !== z) {
+            nodeMeshMoves.count++;
+            notePickRow(this);
+        }
+
+        at.set(x, y, z);
         const table = this.batchTable;
         const held = table?.isHeld(this.row);
         this.rowTable?.place(this.row, x, y, z);
@@ -1741,7 +2261,20 @@ export class Node implements ModelUser {
         }
 
         this.followRow();
+        this.syncAnchorMatrix();
         return this.#anchor.getAbsolutePosition();
+    }
+
+    /**
+     * Bring the anchor's world matrix up to date when it moved since Babylon last computed it. An unforced
+     * `computeWorldMatrix` returns the matrix cached earlier in the same render id even after a move: an anchor-only
+     * node measured at the template's place (`bounds`) and placed at its layout position in that render id kept
+     * reading the template's place, and "pivot" sized it from there (#10018).
+     * @returns The matrix.
+     */
+    private syncAnchorMatrix(): Matrix {
+        const anchor = this.#anchor;
+        return anchor.computeWorldMatrix(!anchor.isSynchronized());
     }
 
     /**
@@ -1782,6 +2315,8 @@ export class Node implements ModelUser {
             this.halo?.isEnabled() === true ||
             this.contextPoint?.isEnabled() === true ||
             this.batchTable?.isHeld(this.row) === true ||
+            // A border hangs from the anchor too, now that a bordered node is batched (issue #10928).
+            (this.border !== null && !this.border.isDisposed()) ||
             // A label hangs from the anchor, which only a visit moves while the layout moves the row.
             this.labels().length > 0
         );
@@ -1802,7 +2337,7 @@ export class Node implements ModelUser {
      * @param to - The new one.
      */
     private retargetLabels(from: TransformNode, to: TransformNode): void {
-        if (to instanceof AbstractMesh) {
+        if (to instanceof AbstractMesh || to instanceof LabelAnchor) {
             for (const label of this.labels()) {
                 label.retarget(from, to);
             }
@@ -1810,21 +2345,15 @@ export class Node implements ModelUser {
     }
 
     /**
-     * A batched row's anchor that a label can hang from (design/rendering/row-renderer.md 4.7): a
-     * mesh with no geometry, boxed as its source, so `attachTo`, the label's box and the declutter
-     * read it as they read a node mesh. It draws nothing and takes no pick.
+     * A batched row's anchor that a label can hang from (design/rendering/row-renderer.md 4.7): a scene node with no
+     * mesh, boxed as its source, so `attachTo`, the label's box and the declutter read it as they read a node mesh.
+     * It draws nothing and takes no pick.
      * @param name - Its name.
      * @param scene - Its scene.
      * @returns The anchor.
      */
-    private boxAnchor(name: string, scene: Scene): Mesh {
-        const anchor = new Mesh(name, scene);
-        anchor.isPickable = false;
-        anchor.isVisible = false;
-        const { minimum, maximum } = this.#source.getBoundingInfo();
-        anchor.setBoundingInfo(new BoundingInfo(minimum, maximum));
-        shareLabelBox(this.#source as Mesh, anchor);
-        return anchor;
+    private boxAnchor(name: string, scene: Scene): LabelAnchor {
+        return new LabelAnchor(name, scene, () => this.#source);
     }
 
     /** The table's `moves` when a batched row's anchor last followed its row. */
@@ -1843,7 +2372,21 @@ export class Node implements ModelUser {
         }
 
         this.followedMoves = table.moves;
-        this.#anchor.position.copyFrom(table.centerOf(this.row));
+        const center = table.centerOf(this.row);
+        // A row renumbered by a removal keeps its place: its world matrix is brought up to date only
+        // if something else left it stale, not forced again for each of a hundred thousand nodes
+        // (issue #9164). Stale is asked of the anchor itself: an unforced computeWorldMatrix returns
+        // the cached matrix whenever it already ran in this render id, and before the first frame
+        // every call shares one, so an anchor moved onto its row there kept the template's place.
+        if (this.#anchor.position.equals(center)) {
+            if (!this.#anchor.isSynchronized()) {
+                this.#anchor.computeWorldMatrix(true);
+            }
+
+            return;
+        }
+
+        this.#anchor.position.copyFrom(center);
         // Its world place too, which Babylon would otherwise refresh only at the next frame.
         this.#anchor.computeWorldMatrix(true);
     }
@@ -1861,6 +2404,12 @@ export class Node implements ModelUser {
             this.followRow();
         }
 
+        // Drawn from its row, or from its mesh again: `drawnPosition` reads the other one now.
+        if ((source === null) !== (this.batchSource === null)) {
+            nodeMeshMoves.count++;
+            notePickRow(this);
+        }
+
         this.batchSource = source;
         this.followedMoves = -1;
         if (
@@ -1876,16 +2425,17 @@ export class Node implements ModelUser {
                     : new TransformNode(this.#anchor.name, scene);
             Node.moveOnto(this.#mesh, anchor);
             this.retargetLabels(this.#mesh, anchor);
-            this.#mesh.dispose();
+            disposeLater(this.#mesh);
             this.#anchor = anchor;
             this.#mesh = null;
+            notePickRow(this);
             this.forgetMeasuredMesh();
         } else if (source === null && this.#mesh === null && !this.disposed) {
             const anchor = this.#anchor;
             this.build(this.#fit.meshKey, this.#fit.style);
             Node.moveOnto(anchor, this.#anchor);
             this.retargetLabels(anchor, this.#anchor);
-            anchor.dispose();
+            disposeLater(anchor);
             this.forgetMeasuredMesh();
             if (this.#actions !== null) {
                 this.makeDrawnPickable(this.#actions);
@@ -1893,19 +2443,25 @@ export class Node implements ModelUser {
 
             // The paint's own style, not the one the mesh was fitted from: an `instance` channel
             // painted while batched (`node.visible`) changed no mesh key, so `#fit` never saw it.
-            this.applyInstancePaint(this.drawnStyle ?? this.#fit.style, this.drawnColor);
+            // A node hidden over the mesh it drew (`hideOverDrawn`) still holds the shown look's style: it stays hidden.
+            const style = this.drawnStyle ?? this.#fit.style;
+            this.applyInstancePaint(this.hiddenOverDrawn ? { ...style, visible: false } : style, this.drawnColor);
             this.applyRenderState();
         }
     }
 
     /**
      * Drop the memos keyed on a mesh or anchor the batch handover just disposed: they would keep
-     * it, and through it its scene data, alive (issue #3247). The next read measures again.
+     * it, and through it its scene data, alive (issue #3247). The next unbatched read measures again.
+     * The measured values stay: a batched read takes them over the row table's 32-bit copy, and a zeroed one made
+     * a batched node's width the rounded copy and its height the double until the next measure (#6287).
      */
     private forgetMeasuredMesh(): void {
         this.roundRadiusMesh = null;
+        this.drawnRadiusMesh = null;
         this.halfExtentsMesh = null;
-        this.halfExtentsValue.x = 0;
+        // a scale nothing equals, so the next unbatched read measures again
+        this.halfExtentsScale.x = Number.NaN;
     }
 
     /**
@@ -1917,14 +2473,21 @@ export class Node implements ModelUser {
         return this.#source;
     }
 
-    /** Dispose the node's mesh and its anchor, when they are apart, with what hangs from them. */
+    /** Dispose the node's mesh and its anchor, when they are apart, with what hangs from them (see {@link disposeAtNextFrame}). */
     private disposeMesh(): void {
-        if (this.#mesh !== null && !this.#mesh.isDisposed()) {
-            this.#mesh.dispose();
+        if (this.#kept !== null && this.#kept === this.#mesh) {
+            this.dropGroupFill();
+            return;
         }
 
-        if (!this.#anchor.isDisposed()) {
-            this.#anchor.dispose();
+        // Hidden now and freed with the others at the next frame: one at a time, each searched every scene mesh (#2938).
+        const mesh = this.#mesh;
+        if (mesh !== null && !mesh.isDisposed()) {
+            disposeAtNextFrame(mesh);
+        }
+
+        if (this.#anchor !== mesh && !this.#anchor.isDisposed()) {
+            disposeAtNextFrame(this.#anchor);
         }
 
         this.dropGroupFill();
@@ -1941,7 +2504,7 @@ export class Node implements ModelUser {
 
         const { minimum, maximum } = this.#source.getBoundingInfo();
         this.followRow();
-        return new BoundingInfo(minimum, maximum, this.#anchor.computeWorldMatrix());
+        return new BoundingInfo(minimum, maximum, this.syncAnchorMatrix());
     }
 
     /**
@@ -1953,9 +2516,55 @@ export class Node implements ModelUser {
     private build(meshKey: string, style: NodeStyleConfig): AbstractMesh {
         this.#fit = { meshKey, style };
         const mesh = this.buildMesh(meshKey, style);
+        drawInRowOrder(mesh, this);
         this.#anchor = this.#mesh = mesh;
         this.#source = mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh;
+        notePickRow(this);
         return mesh;
+    }
+
+    /**
+     * Build only the anchor of a node a batch is about to draw, as {@link Node.drawInBatch} leaves one: no instance
+     * of the source is made for the batch to throw away. A row the batch does not draw after all is given its mesh by
+     * `drawInBatch(null)`, as a row leaving a batch is.
+     * @param meshKey - The mesh key.
+     * @param style - The style.
+     * @returns The anchor.
+     */
+    private buildAnchor(meshKey: string, style: NodeStyleConfig): TransformNode {
+        this.#fit = { meshKey, style };
+        const image = this.imageFor(style);
+        this.setDrawn(null, image);
+        const scene = this.context.getScene();
+        const source = NodeMesh.source(this.context.getMeshCache(), ...this.sourceArgs(meshKey, style, image), scene);
+        this.#source = source;
+        const name = `node-style-${meshKey}`;
+        // a mesh to hang the label from straight away; a TransformNode swapped for one later is a scene search
+        const anchor =
+            drawnText(style.label) === undefined ? new TransformNode(name, scene) : this.boxAnchor(name, scene);
+        // what an instance takes from its source, which `drawInBatch` would have moved onto the anchor
+        anchor.position.copyFrom(source.position);
+        anchor.rotation.copyFrom(source.rotation);
+        anchor.scaling.copyFrom(source.scaling);
+        anchor.rotationQuaternion = source.rotationQuaternion?.clone() ?? null;
+        this.#anchor = anchor;
+        this.#mesh = null;
+        notePickRow(this);
+        return anchor;
+    }
+
+    /**
+     * Keep a hidden halo no node draws for the next node to draw a halo in its look (`takeSpareHalo`).
+     * @param key - The cache key of its source.
+     * @param halo - The halo.
+     */
+    private spareHalo(key: string, halo: AbstractMesh): void {
+        const scene = this.context.getScene();
+        const byKey = spareHalos.get(scene) ?? new Map<string, AbstractMesh[]>();
+        spareHalos.set(scene, byKey);
+        const spare = byKey.get(key) ?? [];
+        byKey.set(key, spare);
+        spare.push(halo);
     }
 
     /**
@@ -1989,19 +2598,68 @@ export class Node implements ModelUser {
 
         const mesh = this.#mesh;
         if (mesh === null) {
-            return null;
+            return this.disposed ? null : this.anchorRayHit(ray);
         }
 
-        // a closed convex shape (box, cylinder, cone, polyhedron) is met from its face planes, not by a triangle search
-        const convex = convexRayHit(mesh, ray);
-        return convex === undefined ? (ray.intersectsMeshes([mesh])[0]?.pickedPoint ?? null) : convex;
+        // A model (a user's car or statue) is drawn as one instance per material group: the ray meets the nearest of
+        // them all, not the first group alone. Each part is met from its face planes, outline or triangle tree
+        // (convexRayHit), never by a search of every triangle.
+        const parts = NodeMesh.modelParts(mesh) ?? [mesh];
+        let nearest: Vector3 | null = null;
+        let nearestDistance = Infinity;
+        for (const part of parts) {
+            if (part !== mesh) {
+                part.computeWorldMatrix(true);
+            }
+            const hit = Node.partRayHit(part, ray, part === mesh);
+            const distance = hit === null ? Infinity : Vector3.DistanceSquared(hit, ray.origin);
+            if (distance < nearestDistance) {
+                [nearest, nearestDistance] = [hit, distance];
+            }
+        }
+        return nearest;
     }
 
     /**
-     * Write this node's `rowExtent` row. The mesh is what is measured, even under a batch.
-     *
-     * ponytail: a batched row reads its mesh here, the one read left; stage 11 takes the mesh away
-     * and has to measure from the source mesh and the style.
+     * Where a world ray meets a node built as an anchor only (`drawnByBatch`), before its batch's flush draws it or
+     * gives it its mesh: its source at its anchor, where its instance would be. Met as nothing, an edge drawn in that
+     * time ended at the node's box and kept that end (issue #11518).
+     * @param ray - The ray.
+     * @returns The point in the world, or null for a miss.
+     */
+    private anchorRayHit(ray: Ray): Vector3 | null {
+        const world = this.syncAnchorMatrix();
+        const source = this.#source;
+        const convex = convexRayHit(source, ray, world);
+        if (convex !== undefined) {
+            return convex;
+        }
+
+        // Babylon meets a mesh with a ray in its own space, given the world matrix to carry the point back by
+        const local = Ray.Transform(ray, world.clone().invert());
+        return source.intersects(local, false, undefined, false, world, false).pickedPoint;
+    }
+
+    /**
+     * Where a world ray meets one drawn mesh: from its face planes, outline or triangle tree. A mesh bent by bones or
+     * morphs is not where its positions say: the node's own mesh is then met by Babylon's search (a model's own
+     * instance answers that from the model's box alone), and a model's other part is left to it.
+     * @param part - The mesh, its world matrix computed.
+     * @param ray - The ray.
+     * @param own - Whether it is the node's own mesh.
+     * @returns The point, or null for a miss.
+     */
+    private static partRayHit(part: AbstractMesh, ray: Ray, own: boolean): Vector3 | null {
+        const convex = convexRayHit(part, ray);
+        if (convex !== undefined) {
+            return convex;
+        }
+        return own ? (ray.intersectsMeshes([part])[0]?.pickedPoint ?? null) : null;
+    }
+
+    /**
+     * Write this node's `rowExtent` row, measured as an unbatched node is, even under a batch: from its mesh, or for
+     * a row with none (a batch draws it), from its source mesh at its anchor (`bounds`).
      */
     private measureRow(): void {
         const held = this.batchSource;
@@ -2018,7 +2676,10 @@ export class Node implements ModelUser {
      */
     drawnWorldMatrix(force?: boolean): Matrix {
         this.followRow();
-        return this.#anchor.computeWorldMatrix(force);
+        // Forced through `syncWorldMatrix`, which forces the graph root only when it is out of date.
+        return force === true && !this.#anchor.isDisposed()
+            ? this.syncWorldMatrix()
+            : this.#anchor.computeWorldMatrix();
     }
 
     /**
@@ -2054,13 +2715,12 @@ export class Node implements ModelUser {
         const style = this.drawnStyle ?? null;
         return (
             style !== null &&
-            !this.#meshHeld &&
             // A row the batch draws gave up its instance: only an instance can leave its mesh.
             (this.#mesh === null || this.#mesh instanceof InstancedMesh) &&
             !this.drawnAsGroup &&
             this.drawnModel === null &&
             this.shaderPath === null &&
-            batchableOf({ style }, view)
+            batchableOf({ style: withoutHalo(style) }, view)
         );
     }
 
@@ -2071,15 +2731,7 @@ export class Node implements ModelUser {
      * @internal
      */
     get batchLook(): string {
-        const style = this.drawnStyle;
-        // Whether the picture is drawn too: while it loads, or when it failed, the row draws the plain shape's material.
-        return JSON.stringify([
-            style?.shape?.type,
-            style?.shape?.detail,
-            style?.texture,
-            style?.effect,
-            this.drawnImage !== null,
-        ]);
+        return batchLookOf(this.drawnStyle, this.drawnImage !== null);
     }
 
     /**
@@ -2126,22 +2778,24 @@ export class Node implements ModelUser {
     }
 
     /**
-     * The opacity the node is drawn at: its mesh's visibility, or for a row a batch draws, the batch's.
+     * The opacity the node is drawn at: its mesh's visibility, or for a row a batch draws, the batch's,
+     * held rows included, whose mesh shares the source the batch hides.
      * @returns The opacity.
      * @internal
      */
     get drawnOpacity(): number {
-        return this.#mesh?.visibility ?? this.batchOpacity;
+        const mirrored = this.#meshHeld && this.context.getNodeBatches?.()?.mirrors(this) === true;
+        return mirrored ? this.batchOpacity : (this.#mesh?.visibility ?? this.batchOpacity);
     }
 
     /**
-     * The opacity its style draws its body at (`node.opacity`), whatever draws it: a line's end shows through a body
-     * drawn under 1, so it stops at the outline (`RowTable.measure`, `Edge.bareEnd`).
+     * The opacity its style draws its body at (`node.opacity`, 0 for a wireframe), whatever draws it: a line's end
+     * shows through a body drawn under 1, so it stops at the outline (`RowTable.measure`, `Edge.bareEnd`).
      * @returns The opacity.
      * @internal
      */
     get paintedOpacity(): number {
-        return styleOpacity(this.drawnStyle?.texture);
+        return paintedBodyOpacity(this.drawnStyle);
     }
 
     /**
@@ -2203,7 +2857,17 @@ export class Node implements ModelUser {
      */
     get drawnScale(): number {
         const scale = this.batchTable?.extentOf(this.row).scale;
-        return scale === undefined ? this.#anchor.scaling.x : exactOf(scale, this.#anchor.scaling.x);
+        const own = this.#anchor.scaling.x / (this.builtScale()?.x ?? 1);
+        return scale === undefined ? own : exactOf(scale, own);
+    }
+
+    /**
+     * The scale the node's mesh was built at, when it is a model's.
+     * @returns The scale, or null for a mesh built at its size.
+     */
+    private builtScale(): Vector3 | null {
+        const built = this.#modelBuilt;
+        return built !== null && built.mesh === this.#anchor ? built.scale : null;
     }
 
     /**
@@ -2226,6 +2890,18 @@ export class Node implements ModelUser {
     }
 
     /**
+     * The view's scale on the node's depth: its {@link Node.wholeScale} in 3D, and 1 in 2D, where
+     * the camera looks along z and a depth is only a draw order. A `drawOrder` or `zIndex` is
+     * baked into the mesh's depth in scene units; scaled with the view, "screen" pushed it past
+     * the camera's near plane when zoomed far out (#10679).
+     * @returns The scale.
+     * @internal
+     */
+    get wholeDepthScale(): number {
+        return this.context.is2D() ? 1 : this.#wholeScale;
+    }
+
+    /**
      * Draw the node shrunk, part of the way through a particle transition.
      * @param scale - The scale to draw it at.
      * @param whole - Its scale when it is not shrunk.
@@ -2242,11 +2918,38 @@ export class Node implements ModelUser {
      * @param whole - Its scale when it is not shrunk.
      */
     private drawScaled(scale: number, whole: number): void {
-        this.#anchor.scaling.setAll(scale);
+        notePickRow(this);
+        const built = this.builtScale();
+        if (built === null) {
+            this.#anchor.scaling.setAll(scale);
+        } else {
+            built.scaleToRef(scale, this.#anchor.scaling);
+        }
+
+        if (whole !== 0 && this.context.is2D()) {
+            // the shrink alone on the depth: the view's scale stays out of it (wholeDepthScale)
+            this.#anchor.scaling.z /= whole;
+        }
+
+        if (this.halo?.isEnabled() === true && !this.halo.isDisposed()) {
+            this.scaleHalo(this.halo);
+            this.syncOverlayPositions();
+        }
+
+        // a label undoes its node's scale only when it is placed: placed before a size space rescaled the node, it was
+        // drawn at the node's scale until a halo placed it again (#10690)
+        this.label?.reattach();
+        this.xlabelLabel?.reattach();
+
         this.measureRow();
+        // the shader drawing's slots hold the radius they were painted at: a view scale changes it (issue #10688)
+        this.shaderDrawing?.resized(this, this.shaderRadius());
         if (this.#wholeScale !== whole) {
             this.#wholeScale = whole;
             this.context.getNodeBatches?.()?.rescale(this);
+            // a screen-pixel border is built in the mesh's units, which the view scale sets: with the camera still,
+            // nothing else rebuilds it (#10434)
+            this.refreshScreenBorder();
         }
     }
 
@@ -2262,10 +2965,7 @@ export class Node implements ModelUser {
             return 0;
         }
 
-        const { boundingSphere } = this.bounds();
-        const { x, y, z } = this.#anchor.scaling;
-        const reach = Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
-        return (boundingSphere.center.length() + boundingSphere.radius) * reach;
+        return boundingRadiusOf(this.bounds().boundingSphere, this.#anchor.scaling);
     }
 
     /**
@@ -2340,6 +3040,7 @@ export class Node implements ModelUser {
         if (this.#mesh !== null) {
             this.#mesh.isPickable = true;
             this.#mesh.actionManager = actions;
+            notePickRow(this);
         }
     }
 
@@ -2439,17 +3140,28 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Whether a layer states where this node's label sits (`node.labelLocation`), so label avoidance leaves it there.
+     * @returns True when one does.
+     * @internal
+     */
+    get labelPlaced(): boolean {
+        return this.currentPaint().labelPlaced === true;
+    }
+
+    /**
      * What this node looks like right now.
      *
      * The painter is asked rather than only the field read, because the two do not become true
      * at the same moment: a session's paint exists from the instant it is bound, and the field is
      * filled by the first frame that drains the dirty set. A rebuild in between -- a 2D/3D switch
      * immediately after a load -- would otherwise find nothing and draw nothing.
+     * A node never painted, rebuilt while a pass is painting, is drawn with the defaults and queued
+     * for the frame after the pass (`StylePainter.settledNodePaint`).
      * @returns The session's paint when one is bound, and the element's own defaults otherwise.
      */
     private currentPaint(): NodePaint {
         const painter = this.context.getStylePainter?.();
-        const painted = painter?.owns === true ? (this.sessionPaint ?? painter.nodePaint(this.index)) : null;
+        const painted = painter?.owns === true ? (this.sessionPaint ?? painter.settledNodePaint(this.index)) : null;
 
         return painted ?? bootstrapNodePaint();
     }
@@ -2481,9 +3193,70 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Draw the node at the layout's place for it. A dropped node is drawn at the pointer's exact place, which the
+     * 32-bit position lane holds rounded: that rounded place keeps it where it is drawn (`droppedOffLane`), still
+     * written through `setMeshPosition` so its row and transition notes follow. Any other place is drawn as given.
+     * @param at - The place.
+     * @param at.x - scene-unit x
+     * @param at.y - scene-unit y
+     * @param at.z - scene-unit z, 0 when absent
+     */
+    private placeAtLayout(at: { x: number; y: number; z?: number }): void {
+        const z = at.z ?? 0;
+        const drawn = this.#anchor.position;
+        if (
+            droppedOffLane.has(this) &&
+            Math.fround(drawn.x) === at.x &&
+            Math.fround(drawn.y) === at.y &&
+            Math.fround(drawn.z) === z
+        ) {
+            this.setMeshPosition(drawn.x, drawn.y, drawn.z);
+            return;
+        }
+
+        droppedOffLane.delete(this);
+        this.setMeshPosition(at.x, at.y, z);
+    }
+
+    /**
+     * Whether drawing a paint would change no more of this node than its halo: the same source mesh, color and
+     * style as the paint it is drawn from, but for `effect.halo`. A halo reports itself to the frame that draws it
+     * (`UpdateManager.haloTouched`), which draws it into the frozen list of what is drawn; any other change asks
+     * for the whole list again. Pinning a node only gives it a halo, and that walk of every mesh cost about 150 ms
+     * at 100,000 nodes on the frame after a drop.
+     * @param paint - The paint about to be drawn.
+     * @returns True only for a halo-only change of a node drawn by its own mesh.
+     * @internal
+     */
+    paintChangesOnlyHalo(paint: NodePaint): boolean {
+        const drawn = this.sessionPaint;
+        if (
+            this.disposed ||
+            drawn === null ||
+            this.drawnAsGroup ||
+            // A halo drawn by a shader drawing, a model or a batch shows more than itself, as for a selection.
+            !this.selectionShowsOnlyHalo ||
+            drawn.meshKey !== paint.meshKey ||
+            drawn.labelled !== paint.labelled ||
+            drawn.labelPlaced !== paint.labelPlaced ||
+            !isEqual(drawn.color, paint.color)
+        ) {
+            return false;
+        }
+
+        return (
+            drawn.style === paint.style ||
+            isEqual(
+                { ...drawn.style, effect: { ...drawn.style.effect, halo: undefined } },
+                { ...paint.style, effect: { ...paint.style.effect, halo: undefined } },
+            )
+        );
+    }
+
+    /**
      * Write the color the session resolved into this node's own instance.
      *
-     * WHY THE COLOUR IS NOT IN THE MATERIAL. Every node drawn from one source mesh shares that
+     * WHY THE COLOR IS NOT IN THE MATERIAL. Every node drawn from one source mesh shares that
      * mesh's material, so a color in the material is a color in the mesh key -- and a key that
      * carries the color mints one source mesh per distinct color, which for a continuous ramp
      * is one per node. The instanced buffer is the per-instance state Babylon offers instead: one
@@ -2584,7 +3357,14 @@ export class Node implements ModelUser {
         // model's shape, and a glow on its shared source mesh lights every node drawing the model.
         const effect = this.drawnByBatch() || this.drawnModel !== null ? undefined : style.effect;
         if (this.#mesh !== null) {
-            NodeEffects.applyOutlineEffect(this.#mesh, effect, this.context.getMeshCache());
+            const type = style.shape?.type;
+            NodeEffects.applyOutlineEffect(
+                this.#mesh,
+                effect,
+                () => this.outlineReach,
+                type !== undefined && isFlatShape(type),
+                () => [this.border, this.outerBorder],
+            );
             NodeEffects.applyGlowEffect(this.#mesh, effect);
         }
         this.syncModelMark();
@@ -2592,6 +3372,8 @@ export class Node implements ModelUser {
         if (hidden !== this.styleHidden) {
             this.styleHidden = hidden;
             this.applyRenderState();
+            // an edge pulled from the row table onto this node's row draws nothing to a hidden row: its edges look again
+            this.context.getUpdateManager?.()?.noteEndsChanged(this.index);
         }
 
         this.syncShaders();
@@ -2623,8 +3405,7 @@ export class Node implements ModelUser {
 
         const id = surface.use.shader;
         const drawing = NodeShaderDrawing.of(this.context.getScene(), this.context.getSession?.());
-        const round = ROUND_SHAPES.has(style.shape?.type ?? "");
-        const path = drawing?.surfacePath(this, id, surface.place, round) ?? null;
+        const path = drawing?.surfacePath(this, id, surface.place, this.drawnRound(style)) ?? null;
         if (path === null) {
             return { meshKey, style, path };
         }
@@ -2632,6 +3413,32 @@ export class Node implements ModelUser {
         // In place of the node, its mesh is kept only as the pick proxy: a sphere of its radius.
         const shaped = path === "replace" ? { ...style, shape: { ...style.shape, type: "sphere" as const } } : style;
         return { meshKey: `${meshKey}|shader:${path}:${id}`, style: shaped, path };
+    }
+
+    /**
+     * Whether a style draws this node as a ball the impostor can ray-cast: a round shape with the same extent on
+     * every axis. A sphere stretched by its width, height or depth, or flattened by `planar`, is an ellipsoid, so
+     * the impostor would draw a ball of the wrong shape (issue #10688).
+     * @param style - The resolved style.
+     * @returns True when it does.
+     */
+    private drawnRound(style: NodeStyleConfig): boolean {
+        const shape = style.shape ?? {};
+        if (!ROUND_SHAPES.has(shape.type ?? "")) {
+            return false;
+        }
+
+        const { across, x, y, z } = NodeMesh.extentsOf(shape, Math.max(shape.size ?? this.size, 1e-3));
+        return [x, y, z].every((extent) => extent === undefined || Math.abs(extent - across) <= across * 1e-6);
+    }
+
+    /**
+     * The radius the shader drawing draws this node at, in graph-root units: its measured round radius, which
+     * follows the mesh's scale (a view scale such as `node.sizeSpace` rescales it), else half its size at that scale.
+     * @returns The radius.
+     */
+    private shaderRadius(): number {
+        return this.roundRadius ?? (this.size / 2) * Math.abs(this.#anchor.scaling.x);
     }
 
     /**
@@ -2700,7 +3507,7 @@ export class Node implements ModelUser {
             path: this.shaderPath,
             color,
             opacity,
-            radius: this.roundRadius ?? this.size / 2,
+            radius: this.shaderRadius(),
             drawn: this.getRenderState() === "visible",
             halo:
                 halo === null || haloColor === null || halo.opacity === 0
@@ -2814,6 +3621,7 @@ export class Node implements ModelUser {
         const model = this.modelFor(o);
         return (
             sameGeometry &&
+            this.#kept === null &&
             !this.#anchor.isDisposed() &&
             !this.fitIsStale(o) &&
             model === this.drawnModel &&
@@ -2885,18 +3693,24 @@ export class Node implements ModelUser {
         const drawn = table === null ? null : layoutLabelTable(table, measure, picture);
         const box = drawn ?? measure(text);
         const held = heldPicture(o, picture);
-        const extent = labelFitExtent(shape, box, held) ?? imageAspectExtent(shape, held);
-        const own = shape?.size ?? 0;
-        const width = Number((extent?.width ?? shape?.width ?? own).toPrecision(6));
-        const height = Number((extent?.height ?? shape?.height ?? own).toPrecision(6));
+        // a solid drawn at its own proportions is as large as it draws, not as a fitted node of its size (#10703)
+        const least = NodeMesh.ownExtentShape(shape, scene);
+        const extent = labelFitExtent(least, box, held) ?? imageAspectExtent(least, held);
+        const own = least?.size ?? 0;
+        const width = Number((extent?.width ?? least?.width ?? own).toPrecision(6));
+        const height = Number((extent?.height ?? least?.height ?? own).toPrecision(6));
         this.fittedFor = { text, label: cloneDeep(label) };
         this.fittedExtent = extent === null ? null : { width, height };
-        let style: DecoratedStyle = extent === null ? o : { ...o, shape: { ...shape, width, height } };
+        let style: DecoratedStyle = extent === null ? o : { ...o, shape: { ...least, width, height } };
         let key = extent === null ? meshKey : `${meshKey}|fit:${width}x${height}`;
         if (drawn !== null) {
+            // a node that does not grow round its table draws it smaller to fit inside, when the table asks
+            const k = shrinkOf(table, extent, shape?.type, drawn, width, height);
+            this.tableTextScale = k;
             // the table centered on the node: its points as fractions of the node's half width and height, y up
-            const fx = (x: number): number => Number((width > 0 ? (2 * x - drawn.width) / width : 0).toFixed(6));
-            const fy = (y: number): number => Number((height > 0 ? (drawn.height - 2 * y) / height : 0).toFixed(6));
+            const fx = (x: number): number => Number((width > 0 ? (k * (2 * x - drawn.width)) / width : 0).toFixed(6));
+            const fy = (y: number): number =>
+                Number((height > 0 ? (k * (drawn.height - 2 * y)) / height : 0).toFixed(6));
             this.tableTexts = drawn.texts.map((t): [number, number, string] => [fx(t.x), fy(t.y), t.text]);
             const box = (b: { x: number; y: number; width: number; height: number }): PieceBox => ({
                 x0: fx(b.x),
@@ -2906,8 +3720,18 @@ export class Node implements ModelUser {
             });
             // ponytail: one picture per node, the first cell's; a mesh per picture when a file has several
             const [picture] = drawn.images;
+            // a rounded background is drawn as its outline, a gradient one with its colors' ends
             const decoration: TableDecoration = {
-                fills: drawn.fills.map((f) => ({ box: box(f), color: f.color })),
+                fills: drawn.fills.map((f) => ({
+                    box: box(f),
+                    color: f.color,
+                    ...(f.gradient === undefined ? {} : { gradient: f.gradient }),
+                    ...(f.radius === undefined
+                        ? {}
+                        : {
+                              outline: roundedBoxOutline(f, f.radius).map(([x, y]): [number, number] => [fx(x), fy(y)]),
+                          }),
+                })),
                 image:
                     picture === undefined
                         ? null
@@ -2919,14 +3743,15 @@ export class Node implements ModelUser {
             }
             // the table's own outline is the node's border where the node is the table's box; inside a larger node
             // (a margin round it) it is drawn where the table is, as Graphviz draws it
-            const outline = tableOutlineFrame(table?.border, drawn, width, height);
+            const outline = tableOutlineFrame(table?.border, drawn, width / k, height / k);
             this.tableFrame = outline[0]?.border ?? null;
             // each cell's outline drawn inside its box, as Graphviz strokes it
             const lines = [
                 ...[...outline, ...drawn.frames].map((f) => {
                     const i = f.border / 2;
-                    const [x0, x1, y0, y1] = [fx(f.x + i), fx(f.x + f.width - i), fy(f.y + i), fy(f.y + f.height - i)];
-                    return `${x0},${y0} ${x1},${y0} ${x1},${y1} ${x0},${y1} ${x0},${y0}`;
+                    const inner = { x: f.x + i, y: f.y + i, width: f.width - f.border, height: f.height - f.border };
+                    const points = roundedBoxOutline(inner, f.radius ?? 0);
+                    return [...points, points[0]].map(([x, y]) => `${fx(x)},${fy(y)}`).join(" ");
                 }),
                 ...drawn.rules.map(([x0, y0, x1, y1]) => `${fx(x0)},${fy(y0)} ${fx(x1)},${fy(y1)}`),
             ];
@@ -2983,14 +3808,29 @@ export class Node implements ModelUser {
      * @returns The mesh.
      */
     private buildMesh(meshKey: string, o: NodeStyleConfig): AbstractMesh {
+        const kept = this.#kept;
+        this.#kept = null;
         const model = this.modelFor(o);
         if (model !== null) {
+            kept?.dispose();
             this.setDrawn(model, null);
-            return NodeMesh.createModelInstance(model, o.shape, `node-model-${String(this.id)}`);
+            const mesh = NodeMesh.createModelInstance(model, o.shape, `node-model-${String(this.id)}`);
+            this.#modelBuilt = { mesh, scale: mesh.scaling.clone() };
+            return mesh;
         }
 
         const image = this.imageFor(o);
         this.setDrawn(null, image);
+        if (kept !== null && !kept.isDisposed()) {
+            this.forgetMeasuredMesh();
+            return NodeMesh.reuse(
+                kept,
+                this.context.getMeshCache(),
+                ...this.sourceArgs(meshKey, o, image),
+                this.context.getScene(),
+            );
+        }
+
         return NodeMesh.create(
             this.context.getMeshCache(),
             ...this.sourceArgs(meshKey, o, image),
@@ -2999,65 +3839,42 @@ export class Node implements ModelUser {
     }
 
     /**
-     * Give a held node a source mesh of its own while node batches draw: on a read of its mesh, and
-     * when the graph switches to batched drawing after that read. A batch hides its whole source, so
-     * a held node sharing it took every row of its look off the batch (#8038, #8073).
+     * Keep this node's mesh through a 2D/3D switch: see {@link keepNodeMeshForDimension}.
+     * @returns The kept mesh, or null when the node is rebuilt as before.
+     */
+    private keepForDimension(): InstancedMesh | null {
+        const mesh = this.#mesh;
+        if (
+            !(mesh instanceof InstancedMesh) ||
+            mesh !== this.#anchor ||
+            mesh.isDisposed() ||
+            this.disposed ||
+            this.#meshHeld ||
+            this.batchSource !== null ||
+            this.drawnModel !== null ||
+            this.drawnAsGroup ||
+            this.groupFill !== null ||
+            this.groupFillKeep !== null
+        ) {
+            return null;
+        }
+
+        mesh.sourceMesh.removeInstance(mesh);
+        this.#kept = mesh;
+        return mesh;
+    }
+
+    /**
+     * Whether a consumer read this node's mesh ({@link Node.mesh}), which keeps it from then on.
+     * @returns True when one did.
      * @internal
      */
-    holdOffBatch(): void {
-        const batches = this.disposed ? undefined : this.context.getNodeBatches?.();
-        if (!this.#meshHeld || !batches) {
-            return;
-        }
-
-        batches.leave(this);
-        this.drawFromOwnSource();
-        batches.sync(this);
-    }
-
-    /**
-     * Move a held node's instance onto its own source mesh ({@link Node.sourceArgs}), if it is not there.
-     */
-    private drawFromOwnSource(): void {
-        const mesh = this.#mesh;
-        if (!(mesh instanceof InstancedMesh) || this.drawnModel !== null) {
-            return;
-        }
-
-        const { meshKey, style } = this.#fit;
-        const source = NodeMesh.source(
-            this.context.getMeshCache(),
-            ...this.sourceArgs(meshKey, style, this.drawnImage),
-            this.context.getScene(),
-        );
-        // A group draws from a fill of its own, built over the shared source it stands for (see fitGroupFill)
-        const drawn = mesh.sourceMesh === this.groupFill ? this.groupFillKeep?.sourceMesh : mesh.sourceMesh;
-        if (source !== drawn) {
-            moveInstance(mesh, source);
-            this.#source = source;
-            // A new source has no color buffer until a paint registers one: paint the instance again.
-            this.applyInstancePaint(this.drawnStyle ?? style, this.drawnColor);
-            // and a group's fill is rebuilt over it at once, never drawn stretched until the next frame
-            const box = this.context.getLayoutManager().groupBox(this.id);
-            if (box !== undefined && this.drawnAsGroup) {
-                this.drawAsGroup(box);
-            }
-        }
-    }
-
-    /**
-     * Whether this node draws from a source of its own: a consumer holds its mesh while node batches
-     * draw, which hide the shared source. The objects path keeps sharing.
-     * @returns True when it does.
-     */
-    private drawsOwnSource(): boolean {
-        return this.#meshHeld && !this.disposed && (this.context.getNodeBatches?.() ?? null) !== null;
+    get drawnHeld(): boolean {
+        return this.#meshHeld;
     }
 
     /**
      * What {@link NodeMesh.create} and {@link NodeMesh.source} are asked for this node's source mesh.
-     * A held node under node batches draws from a source of its own, so a batch can keep hiding
-     * the shared one.
      * @param meshKey - The source mesh key.
      * @param o - The resolved style.
      * @param image - The picture on its shape, or null.
@@ -3071,7 +3888,7 @@ export class Node implements ModelUser {
         return [
             // A source mesh with its picture is another source mesh than the one drawn while it loads.
             {
-                styleId: `${meshKey}${image === null ? "" : "|image"}${this.drawsOwnSource() ? "|held" : ""}`,
+                styleId: `${meshKey}${image === null ? "" : "|image"}`,
                 is2D: this.context.is2D(),
                 size: this.size,
             },
@@ -3097,11 +3914,7 @@ export class Node implements ModelUser {
             return kept;
         }
 
-        // The painter shares one style per look, so an unchanged node is handed the style it drew.
-        const same = drawn === o;
-        const equalButFill = same || (drawn !== null && isEqual(withoutFill(o), withoutFill(drawn)));
-        const equal = same || (equalButFill && isEqual(o.texture, drawn?.texture));
-        this.comparedDrawn = { style: o, drawn, equal, equalButFill };
+        this.comparedDrawn = { style: o, drawn, ...compareStyles(drawn, o) };
         return this.comparedDrawn;
     }
 
@@ -3121,6 +3934,7 @@ export class Node implements ModelUser {
         return (
             mesh instanceof InstancedMesh &&
             mesh === this.#anchor &&
+            this.#kept === null &&
             !mesh.isDisposed() &&
             drawn !== null &&
             this.drawnModel === null &&
@@ -3148,12 +3962,8 @@ export class Node implements ModelUser {
             scene,
         );
         moveInstance(mesh, source);
-        // A repaint of many nodes reorders the scene's list once, after it (see collectResizedNodes).
-        if (movedSink === null) {
-            drawLast([mesh]);
-        } else {
-            movedSink.push(mesh);
-        }
+        notePickRow(this);
+        drawInRowOrder(mesh, this);
         this.#fit = { meshKey: fit.meshKey, style: fit.style };
         this.#source = source;
         this.meshKey = meshKey;
@@ -3167,7 +3977,7 @@ export class Node implements ModelUser {
         this.syncDecorations(fit.meshKey, fit.style);
         this.applyInstancePaint(o, color);
         this.syncLabel(o, false);
-        this.syncTooltip(o);
+        this.syncTooltip();
         this.syncHalo();
     }
 
@@ -3237,25 +4047,31 @@ export class Node implements ModelUser {
             this.context.getLayoutManager().running = true;
         }
 
+        this.edgeEndsChanged();
+    }
+
+    /**
+     * Tell this node's edges to measure their ends again, without waking the layout: the node's size did not change.
+     */
+    private edgeEndsChanged(): void {
         if (resizedSink) {
             // A repaint of many nodes finds all their edges in one walk afterwards.
             resizedSink.add(this);
             return;
         }
 
-        // Built `Edge`s only: an edge stored with no `Edge` keeps no cached ends to invalidate.
-        for (const edge of dataManagerInternals.builtEdges(this.context.getDataManager()).values()) {
-            // By id: reading an end's `Node` would build one for a row drawn with none.
-            if (edge.srcId === this.id || edge.dstId === this.id) {
-                edge.invalidatePositionCache();
-            }
+        // Its own built edges measure their ends again and are placed: an edge stored with no `Edge` keeps no
+        // cached ends. Outside a style pass (a model or picture landing on a frame of its own) nothing else makes
+        // the frame loop visit them: it places edges only when a node moved, and this node did not. Without it the
+        // edges kept the ends measured against the placeholder shape whenever the model landed after the last walk,
+        // so one story drew two pictures (#4392). Only this node's: a walk of every edge here made putting one node
+        // back on a million-edge graph place every edge (issue #9164). Measured again here, not only by the update
+        // manager, so a context that has none still draws the ends on the new shape.
+        for (const edge of dataManagerInternals.builtEdgesAt(this.context.getDataManager(), this.id)) {
+            edge.invalidatePositionCache();
         }
 
-        // Outside a style pass (a model or picture landing on a frame of its own) nothing else
-        // makes the frame loop visit the edges: it walks them only when a node moved, and this
-        // node did not. Without it the edges kept the ends measured against the placeholder shape
-        // whenever the model landed after the last walk, so one story drew two pictures (#4392).
-        this.context.getUpdateManager?.().forceEdgeWalk();
+        this.context.getUpdateManager?.().placeEdgesOfNode(this);
     }
 
     /**
@@ -3272,6 +4088,7 @@ export class Node implements ModelUser {
      */
     private paintFrom(meshKey: string, style: NodeStyleConfig, color: Rgba | null): void {
         this.drawnAsGroup = this.context.getLayoutManager().groupBox(this.id) !== undefined;
+        const opacityBefore = this.paintedOpacity;
         if (this.drawnAsGroup) {
             const region = groupRegionPaint(meshKey, style);
             this.drawPaint(region.meshKey, region.style, color);
@@ -3279,8 +4096,60 @@ export class Node implements ModelUser {
             this.drawPaint(meshKey, style, color);
         }
 
+        // A body turning translucent (or opaque) moves where a plain line leaves it (`Edge.bareEnd`, #8281) though
+        // the node did not move, so its edges measure their ends again (issue #9875). Its size did not change, so a
+        // settled `nodeGap` layout is not woken. Its outline is decided where the mesh is rebuilt (`drawShadedPaint`).
+        if (repaintEffect({ opacity: opacityBefore }, { opacity: this.paintedOpacity }) === "edgeEnds") {
+            this.edgeEndsChanged();
+        }
+
         this.context.getNodeBatches?.()?.sync(this);
     }
+
+    /**
+     * Whether a paint that hides this node can leave the mesh it draws as it is, hidden, rather than build the
+     * paint's own: a hidden node draws nothing, so the mesh it would be built from is never seen. Hiding a layer
+     * over 10,000 nodes built every node's mesh again for the look under it, and showing the layer built them back
+     * (issue #10323); kept, showing it finds the mesh it had (`keepsMeshFor`). Only a plain node drawn as it is:
+     * a filter's context point, a group's region, a model and a shader drawing are painted in full, and so is a
+     * hidden look of another shape, border or label: its edges stop at the outline it is painted with, as they do on the
+     * batched path.
+     * @param o - The paint's style.
+     * @returns True when the paint only hides the node.
+     */
+    private hidesOverDrawn(o: NodeStyleConfig): boolean {
+        return (
+            o.visible === false &&
+            this.drawnStyle !== null &&
+            this.drawnStyle.visible !== false &&
+            this.renderState === "visible" &&
+            !this.drawnAsGroup &&
+            this.shaderPath === null &&
+            this.drawnModel === null &&
+            this.#kept === null &&
+            this.#mesh !== null &&
+            !this.#anchor.isDisposed() &&
+            // the hidden node's edges still stop at the outline it is painted with (`Edge.bareEnd`)
+            sameOutline(this.drawnStyle, o)
+        );
+    }
+
+    /** Hide this node over the mesh it draws: see {@link Node.hidesOverDrawn}. */
+    private hideOverDrawn(): void {
+        this.hiddenOverDrawn = true;
+        if (!this.styleHidden) {
+            this.styleHidden = true;
+            this.applyRenderState();
+            // an edge pulled from the row table onto this node's row draws nothing to a hidden row: its edges look again
+            this.context.getUpdateManager?.()?.noteEndsChanged(this.index);
+        }
+    }
+
+    /**
+     * Whether this node is hidden over a mesh drawn for an earlier paint ({@link Node.hidesOverDrawn}), so a mask
+     * that draws it in context paints it in full first.
+     */
+    private hiddenOverDrawn = false;
 
     /**
      * Draw a paint as it is, with its shader path taken into account: see `paintFrom` and
@@ -3306,6 +4175,12 @@ export class Node implements ModelUser {
      * @param color - The per-instance color.
      */
     private drawShadedPaint(paintKey: string, paintStyle: NodeStyleConfig, color: Rgba | null): void {
+        if (this.hidesOverDrawn(paintStyle)) {
+            this.hideOverDrawn();
+            return;
+        }
+
+        this.hiddenOverDrawn = false;
         const shaded = this.shadedPaint(paintKey, paintStyle);
         const { meshKey, style: o } = shaded;
         this.shaderPath = shaded.path;
@@ -3344,7 +4219,7 @@ export class Node implements ModelUser {
             }
             this.applyInstancePaint(o, color);
             this.syncLabel(o, false);
-            this.syncTooltip(o);
+            this.syncTooltip();
             this.syncHalo();
             return;
         }
@@ -3359,10 +4234,10 @@ export class Node implements ModelUser {
         const fittedBefore = this.fittedExtent;
         const fit = this.fitToLabel(meshKey, o);
         const geometryChanged =
-            !isEqual(this.drawnStyle?.shape, o.shape) ||
-            !isEqual(this.drawnStyle?.border, o.border) ||
-            !isEqual(fittedBefore, this.fittedExtent) ||
-            this.modelFor(o) !== this.drawnModel;
+            repaintEffect(
+                { shape: this.drawnStyle?.shape, border: this.drawnStyle?.border, size: fittedBefore },
+                { shape: o.shape, border: o.border, size: this.fittedExtent },
+            ) === "resize" || this.modelFor(o) !== this.drawnModel;
 
         this.meshKey = meshKey;
         this.drawnStyle = o;
@@ -3429,6 +4304,10 @@ export class Node implements ModelUser {
         }
 
         const built = this.build(fit.meshKey, fit.style);
+        // the new mesh is drawn at scale 1 until the sizing pass scales it for its size space: a view scale left from
+        // the old mesh built a screen-pixel border for a size the node is no longer drawn at (#10434). Leaving a batch
+        // builds a mesh too, but moves the old scale onto it, so the view scale is kept there.
+        this.#wholeScale = 1;
 
         // Restore the saved position to the new mesh
         this.setMeshPosition(savedPosition.x, savedPosition.y, savedPosition.z);
@@ -3447,6 +4326,7 @@ export class Node implements ModelUser {
             graphNode: this,
             styleId: meshKey,
             nodeId: this.id,
+            drawOrder: o.shape?.drawOrder,
         };
 
         // Restore position from layout engine after mesh recreation
@@ -3471,7 +4351,7 @@ export class Node implements ModelUser {
         // hover layer), so without this the tooltip vanished the moment it was drawn.
         const tooltipShown = this.tooltip !== undefined;
         this.hideTooltip();
-        this.syncTooltip(o);
+        this.syncTooltip();
         if (tooltipShown) {
             this.showTooltip();
         }
@@ -3557,7 +4437,6 @@ export class Node implements ModelUser {
         // else would take it down and a hovered node that is then removed would leave its words
         // floating over the graph.
         this.hideTooltip();
-        this.wantedTooltip = undefined;
 
         // Cleared with it, so the cache never says a label is drawn that is not.
         this.drawnLabelText = undefined;
@@ -3624,6 +4503,13 @@ export class Node implements ModelUser {
         }
 
         this.renderState = state;
+        const paint = this.sessionPaint;
+        if (this.hiddenOverDrawn && state === "context" && paint !== null) {
+            // drawn in context from its own paint, as it was before it kept the mesh it was shown with
+            this.paintFrom(paint.meshKey, paint.style, paint.color);
+            this.measureRow();
+        }
+
         this.applyRenderState();
 
         return true;
@@ -3638,6 +4524,18 @@ export class Node implements ModelUser {
     }
 
     /**
+     * Whether selecting or deselecting this node only shows, hides or builds its halo instance, which reports itself
+     * (`UpdateManager.haloTouched`): it has no shader drawing, no model and no batch. A label the halo rings moves
+     * itself on a frozen list (`RichTextLabel.setRing`): counting it here thawed the list on every click on a labeled
+     * graph, 60 to 90 ms of a deselect at 10,000 nodes (issue #10728).
+     * @returns True when it does.
+     * @internal
+     */
+    get selectionShowsOnlyHalo(): boolean {
+        return this.shaderDrawing === null && this.drawnModel === null && !this.drawnByBatch();
+    }
+
+    /**
      * Say whether this node is selected.
      * @param selected - What the selection mask says about this node.
      * @returns True when this changed the state.
@@ -3648,8 +4546,13 @@ export class Node implements ModelUser {
         }
 
         this.selected = selected;
+        sceneWrites.count++;
         this.applyRenderState();
         this.shaderStateChanged("selected", selected);
+        if (!this.selectionShowsOnlyHalo) {
+            // A shader, a model or a batch draws the selection: more than the halo it reports.
+            this.context.getUpdateManager?.().meshesShownOrHidden();
+        }
 
         return true;
     }
@@ -3677,6 +4580,7 @@ export class Node implements ModelUser {
             // context point is background rather than a target.
             if (this.#mesh !== null) {
                 this.#mesh.isPickable = drawn;
+                notePickRow(this);
             }
         }
 
@@ -3723,22 +4627,8 @@ export class Node implements ModelUser {
      * @returns The color, scale and opacity, or null.
      */
     private haloLook(): GraphSelectionStyleConfig | null {
-        const layer = this.drawnStyle?.effect?.halo;
-        const color = layer?.color;
-        const scale = layer?.scale !== undefined && layer.scale > 0 ? layer.scale : undefined;
-        const opacity = layer?.opacity;
-        const lookSet = color !== undefined || scale !== undefined || opacity !== undefined;
         const selectionDraws = this.selected && this.context.getStyles().config.graph.startingRows !== true;
-
-        if (!(layer?.enabled ?? (lookSet || selectionDraws))) {
-            return null;
-        }
-
-        const base = this.selectionStyle();
-
-        return lookSet
-            ? { ...base, color: color ?? base.color, scale: scale ?? base.scale, opacity: opacity ?? base.opacity }
-            : base;
+        return haloLookOf(this.drawnStyle?.effect?.halo, this.selectionStyle(), selectionDraws);
     }
 
     /**
@@ -3910,14 +4800,7 @@ export class Node implements ModelUser {
         }
 
         const selection = look;
-        // A halo is the node's own shape, so a node redrawn in another shape needs another halo,
-        // and its own look's material, so a halo changing look needs another one too.
-        const stale = kind === "halo" && existing !== null && this.haloKey !== this.haloSourceKey(selection);
-        if (stale && !existing.isDisposed()) {
-            existing.dispose();
-        }
-
-        const overlay = existing && !stale && !existing.isDisposed() ? existing : this.createOverlay(kind, selection);
+        const { overlay, built } = this.overlayToShow(kind, existing, selection);
 
         if (kind === "halo") {
             this.halo = overlay;
@@ -3929,19 +4812,105 @@ export class Node implements ModelUser {
             // passed through.
             Node.paintHalo(overlay, look);
             this.ringLabel(look.scale);
-            // The node's own geometry, scaled about its center: every point of the node's surface
-            // moves out by the configured multiplier, so a box gets a box, a cylinder a
-            // cylinder, and a node drawn wider than tall a halo wider than tall.
-            overlay.scaling.copyFrom(this.#anchor.scaling).scaleInPlace(selection.scale);
-            this.haloLift = flatHaloLift(overlay, this.#anchor.scaling.z);
+            // The node's own geometry, stretched about its center so its band is one width all
+            // round (haloAxisScale): a box gets a box, a cylinder a cylinder, and a node drawn
+            // wider than tall a halo as thick at its top as at its sides.
+            this.haloScale = selection.scale;
+            this.scaleHalo(overlay);
         } else {
             this.contextPoint = overlay;
             overlay.scaling.setAll(Math.max(this.size, MIN_OVERLAY_SIZE) * CONTEXT_POINT_SCALE);
         }
 
         this.syncOverlayPositions();
+        if (kind === "halo") {
+            this.context.getUpdateManager?.().haloTouched(overlay, built);
+        }
+
         overlay.setEnabled(true);
         this.context.getNodeBatches?.()?.rewalk(this);
+    }
+
+    /**
+     * Scale the halo to the node's drawn scale, stretched about its center so its band is one
+     * width all round (haloAxisScale). Run again whenever the node is drawn at a new scale: the
+     * halo hangs from graph-root, not from the anchor, so a node shrunk to its size on screen
+     * (`node.sizeSpace` "screen" or "pivot") would otherwise sit on a halo at its old size
+     * (issue #10404).
+     * @param halo - The halo.
+     */
+    private scaleHalo(halo: AbstractMesh): void {
+        const own = this.#anchor.scaling;
+        // a 2D halo is grown from the outline in its source already (applyFlatHalo): drawn at the node's own scale
+        const grow = isGrownHalo(halo)
+            ? { x: 1, y: 1, z: 1 }
+            : haloAxisScale(
+                  halo.getBoundingInfo().boundingBox.extendSize,
+                  this.haloScale,
+                  // the halo's geometry is the node's plain outline (createOverlay), so the border counts only past it
+                  // (#10435); in the mesh's own units, as the border is built under the anchor: divided by the anchor's
+                  // scale it was counted twice, and a node drawn at its screen size got a halo far past its border
+                  // (#10496)
+                  this.borderReach - this.fillInset(),
+              );
+        halo.scaling.copyFromFloats(own.x * grow.x, own.y * grow.y, own.z * grow.z);
+        this.haloLift = flatHaloLift(halo, own.z);
+    }
+
+    /**
+     * The overlay to draw: the one built already, a spare halo, or a new instance.
+     * @param kind - Which overlay.
+     * @param existing - The one this node holds, or null.
+     * @param selection - The halo's look.
+     * @returns The overlay, and the meshes just built for it: none, its instance, or its instance and its source.
+     */
+    private overlayToShow(
+        kind: "halo" | "context",
+        existing: AbstractMesh | null,
+        selection: GraphSelectionStyleConfig,
+    ): { overlay: AbstractMesh; built: number } {
+        // A halo is the node's own shape, so a node redrawn in another shape needs another halo,
+        // and its own look's material, so a halo changing look needs another one too.
+        const stale = kind === "halo" && existing !== null && this.haloKey !== this.haloSourceKey(selection);
+        if (stale && !existing.isDisposed()) {
+            existing.dispose();
+        }
+
+        if (existing && !stale && !existing.isDisposed()) {
+            return { overlay: existing, built: 0 };
+        }
+
+        const spare = kind === "halo" ? this.takeSpareHalo(selection) : null;
+        if (spare !== null) {
+            return { overlay: spare, built: 0 };
+        }
+
+        // The first halo of a look also builds its source mesh (a cache miss), which the frame must be told of too, or
+        // the first selection on a page thaws the frozen list (issue #10124).
+        const cache = this.context.getMeshCache();
+        const { misses } = cache;
+        const overlay = this.createOverlay(kind, selection);
+        return { overlay, built: cache.misses > misses ? 2 : 1 };
+    }
+
+    /**
+     * A halo another node gave back, in this look, to draw this node's with: a selection moved from one node to another
+     * then builds no mesh, which a frame would have to find and draw (issue #10128).
+     * @param look - The halo's look.
+     * @returns The halo, or null when none is spare.
+     */
+    private takeSpareHalo(look: GraphSelectionStyleConfig): AbstractMesh | null {
+        const key = this.haloSourceKey(look);
+        const spare = spareHalos.get(this.context.getScene())?.get(key);
+        while (spare !== undefined && spare.length > 0) {
+            const halo = spare.pop();
+            if (halo !== undefined && !halo.isDisposed()) {
+                this.haloKey = key;
+                return halo;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -3950,6 +4919,14 @@ export class Node implements ModelUser {
      * @param existing - The overlay, when one was built.
      */
     private hideOverlay(kind: "halo" | "context", existing: AbstractMesh | null): void {
+        if (kind === "halo" && existing && !existing.isDisposed() && this.haloKey !== null) {
+            // Given back, hidden, for the next node to draw a halo in this look (`takeSpareHalo`).
+            this.context.getUpdateManager?.().haloTouched(existing, 0);
+            this.spareHalo(this.haloKey, existing);
+            this.halo = null;
+            this.haloKey = null;
+        }
+
         if (existing && !existing.isDisposed()) {
             existing.setEnabled(false);
         }
@@ -4035,13 +5012,16 @@ export class Node implements ModelUser {
      */
     private get surfaceRadius(): number {
         const own = this.#anchor.scaling;
-        const scale = Math.max(Math.abs(own.x), Math.abs(own.y), Math.abs(own.z));
+        // in 2D the depth is not scaled with the view (wholeDepthScale) and is not seen: the drawing's plane alone
+        const flat = this.context.is2D();
+        const deep = flat ? 0 : Math.abs(own.z);
+        const scale = Math.max(Math.abs(own.x), Math.abs(own.y), deep);
         if (this.drawnRadiusMesh !== this.#anchor || this.drawnRadiusScale !== scale || this.drawnRadiusValue <= 0) {
             const box = this.#anchor.isDisposed() ? null : this.bounds().boundingBox;
             this.drawnRadiusMesh = this.#anchor;
             this.drawnRadiusScale = scale;
-            this.drawnRadiusValue =
-                box === null ? 0 : Math.max(box.extendSize.x, box.extendSize.y, box.extendSize.z) * scale;
+            const depth = flat ? 0 : (box?.extendSize.z ?? 0);
+            this.drawnRadiusValue = box === null ? 0 : Math.max(box.extendSize.x, box.extendSize.y, depth) * scale;
         }
 
         // A mesh whose bounds have not been computed yet answers zero. Falling back to the
@@ -4143,9 +5123,11 @@ export class Node implements ModelUser {
             seen.x = own.x;
             seen.y = own.y;
             seen.z = own.z;
-            value.x = (box?.x ?? extent?.x ?? 0) * Math.abs(own.x);
-            value.y = (box?.y ?? extent?.y ?? 0) * Math.abs(own.y);
-            value.z = extent ? extent.z * Math.abs(own.z) : 0;
+            // measured into `value` in place: no object per recompute, which a node measured 0 wide does on every read
+            value.x = box?.x ?? extent?.x ?? 0;
+            value.y = box?.y ?? extent?.y ?? 0;
+            value.z = extent?.z ?? 0;
+            halfExtentsOf(value, own, value);
         }
 
         if (value.x > 0 || value.y > 0 || value.z > 0) {
@@ -4175,11 +5157,18 @@ export class Node implements ModelUser {
      * @internal
      */
     get surfaceIsClosedForm(): boolean {
-        return (
-            this.drawnModel === null &&
-            CLOSED_FORM_SHAPES.has(this.shapeType ?? "") &&
-            (this.drawnStyle?.shape?.rotation ?? 0) % 360 === 0
-        );
+        return this.drawnModel === null && Node.closedForm(this.shapeType, this.drawnStyle?.shape?.rotation);
+    }
+
+    /**
+     * {@link Node.surfaceIsClosedForm} for a shape with no model, as a row drawn with no `Node` reads it.
+     * @param shape - The shape's type.
+     * @param rotation - Its turn, in degrees.
+     * @returns True for a box or a rectangle left unturned.
+     * @internal
+     */
+    static closedForm(shape: string | undefined, rotation: number | undefined): boolean {
+        return CLOSED_FORM_SHAPES.has(shape ?? "") && (rotation ?? 0) % 360 === 0;
     }
 
     /**
@@ -4191,21 +5180,39 @@ export class Node implements ModelUser {
      * @internal
      */
     get reachOutline(): readonly (readonly [x: number, y: number])[] | null {
+        return this.builtReachOutline().value;
+    }
+
+    /**
+     * {@link Node.reachOutline}, and the shape's own outline and its drawn-in fill's, built once per mesh, style and
+     * label fit.
+     * @returns What was built.
+     */
+    private builtReachOutline(): NonNullable<Node["reachOutlineBuilt"]> {
         const built = this.reachOutlineBuilt;
         const source = this.drawnSourceMesh;
         if (built?.mesh === source && built.style === this.drawnStyle && built.fit === this.fittedExtent) {
-            return built.value;
+            return built;
         }
 
         const style = this.drawnStyle;
         const shape = style?.shape;
-        const value = NodeMesh.reachOutlineOf(
-            { shape: this.fittedExtent === null ? shape : { ...shape, ...this.fittedExtent }, border: style?.border },
-            this.size,
-            source,
-        );
-        this.reachOutlineBuilt = { mesh: source, style, fit: this.fittedExtent, value };
-        return value;
+        const options = {
+            shape: this.fittedExtent === null ? shape : { ...shape, ...this.fittedExtent },
+            border: style?.border,
+        };
+        const value = NodeMesh.reachOutlineOf(options, this.size, source);
+        // an ellipse's or a round rectangle's fill drawn in from its outline too, for {@link Node.borderReachAlong}
+        const drawnIn = shape?.type !== undefined && isFlatShape(shape.type) && this.fillInset() > 0;
+        const drawn =
+            value === null && !drawnIn
+                ? null
+                : {
+                      outline: NodeMesh.faceOf({ shape: options.shape }, this.size, source).outline,
+                      fill: NodeMesh.faceOf(options, this.size, source).outline,
+                  };
+        this.reachOutlineBuilt = { mesh: source, style, fit: this.fittedExtent, value, drawn };
+        return this.reachOutlineBuilt;
     }
 
     /**
@@ -4232,9 +5239,27 @@ export class Node implements ModelUser {
      */
     get outlineHalfExtents(): Readonly<{ x: number; y: number; z: number }> {
         const half = this.drawnHalfExtents;
-        // only a fitted mesh (a flat shape, or one sized to its extents) is drawn in by the border's inset
-        const inset = NodeMesh.isFitted(this.drawnStyle?.shape) ? this.fillInset() : 0;
-        return inset === 0 ? half : { x: half.x + inset, y: half.y + inset, z: half.z };
+        // every mesh, fitted or kept at its own proportions, is drawn in by the border's inset (#10403)
+        const inset = this.fillInset();
+        if (inset === 0) {
+            return half;
+        }
+        // a polygon's fill is its outline drawn in by the inset on every side, not its box shrunk by it: a triangle's
+        // drawn-in fill is a smaller triangle whose box is more than the inset inside the outline's, so the outline is
+        // out from the fill by what its box is out from the fill's. An ellipse's too: drawn in past where the ends of a
+        // flat one close up, its fill is shorter than its box less the inset (issue #10648)
+        const { drawn } = this.builtReachOutline();
+        if (drawn) {
+            const own = this.#anchor.scaling;
+            const span = (points: readonly Point2[], axis: 0 | 1): number =>
+                Math.max(...points.map((pt) => pt[axis])) - Math.min(...points.map((pt) => pt[axis]));
+            return {
+                x: half.x + ((span(drawn.outline, 0) - span(drawn.fill, 0)) / 2) * Math.abs(own.x),
+                y: half.y + ((span(drawn.outline, 1) - span(drawn.fill, 1)) / 2) * Math.abs(own.y),
+                z: half.z,
+            };
+        }
+        return { x: half.x + inset, y: half.y + inset, z: half.z };
     }
 
     /**
@@ -4254,9 +5279,17 @@ export class Node implements ModelUser {
         const alpha = kind === "halo" ? selection.opacity : CONTEXT_POINT_ALPHA;
         const shape = kind === "halo" ? this.nodeSourceMesh() : null;
         const flat = kind === "halo" && this.context.is2D();
-        const overlay = this.context
-            .getMeshCache()
-            .get(name, () => Node.createOverlaySource(name, color, alpha, scene, shape, flat));
+        const inset = this.fillInset();
+        const band = Node.haloBand(shape, selection.scale, this.borderReach - inset, flat, inset);
+        const overlay = this.context.getMeshCache().get(name, () => {
+            // Grown from the node's plain outline, not from its fill: an inside or centered border draws the fill in,
+            // and one almost as wide as the node draws it in to a sliver off its middle, which stretched back out
+            // to the halo's size was thrown far off the node (#10435).
+            const plain = shape === null ? null : this.plainShapeMesh();
+            const source = Node.createOverlaySource(name, color, alpha, scene, plain ?? shape, flat, band);
+            plain?.dispose();
+            return source;
+        });
 
         if (kind === "halo") {
             this.haloKey = name;
@@ -4312,6 +5345,7 @@ export class Node implements ModelUser {
      * @param scene - The scene to build it in.
      * @param shape - The node source mesh whose geometry a halo shares, or null for a unit sphere.
      * @param flat - Whether it is a 2D halo: a sheet in front of the edges (`applyFlatHalo`).
+     * @param band - How far a 2D halo reaches past the node's outline ({@link Node.haloBand}).
      * @returns The source mesh.
      */
     private static createOverlaySource(
@@ -4321,13 +5355,14 @@ export class Node implements ModelUser {
         scene: Scene,
         shape: Mesh | null,
         flat = false,
+        band = 0,
     ): Mesh {
         let source: Mesh;
         // In front of the edges' plane, where a lifted 2D halo needs no depth offset.
         let lifted = false;
         if (flat && shape?.geometry) {
             source = new Mesh(name, scene);
-            const front = applyFlatHalo(source, shape);
+            const front = applyFlatHalo(source, shape, band);
             source.metadata = { flatHaloFront: front };
             lifted = front < 0;
         } else if (shape?.geometry) {
@@ -4341,17 +5376,8 @@ export class Node implements ModelUser {
             source = MeshBuilder.CreateSphere(name, { diameter: 1, segments: 8 }, scene);
         }
 
-        const material = new StandardMaterial(`${name}-material`, scene);
-
-        // Unlit on purpose: an overlay is a marker, and a marker that changes shade as the camera
-        // orbits reads as another node rather than as an annotation on one.
-        material.disableLighting = true;
-        const painted = readColor(color, DEFAULT_SELECTION_STYLE.color);
-
-        material.emissiveColor = painted.rgb;
-        material.diffuseColor = Color3.Black();
-        material.specularColor = Color3.Black();
-        material.alpha = alpha * painted.alpha;
+        // Its shader was compiled right after the scene's first frame of nodes (`prepareOverlayShader`).
+        const material = createOverlayMaterial(`${name}-material`, color, alpha, scene);
         // A halo around a solid draws only its far side. The near side lies in front of the node
         // it surrounds, and blending it over the node tinted the whole node the halo's color (a
         // selected blue node drew gray-brown) instead of ringing it. The far side lies behind the
@@ -4362,6 +5388,12 @@ export class Node implements ModelUser {
         // does a context point, drawn in place of a hidden node with nothing in front of it.
         material.backFaceCulling = name.startsWith(SELECTION_HALO_MESH) && !Node.isFlat(source);
         material.cullBackFaces = false;
+        // Some far faces of a tetrahedron, a torus, or a box or cone seen at an angle lie in front of the node's
+        // middle, where its border, outer border and plates are drawn as flat rings: kept behind them (#10499). A
+        // 3D view's camera is a perspective one.
+        if (material.backFaceCulling && !flat) {
+            keepBehindMiddle(material);
+        }
         // Drawn just behind a surface it shares a depth with, so around a flat node -- whose
         // scaled copy lies in the node's own plane -- the halo shows as a rim around the node
         // instead of fighting it for the same pixels. Too small to move a 3D halo visibly. A 2D
@@ -4371,6 +5403,22 @@ export class Node implements ModelUser {
         source.material = material;
 
         return source;
+    }
+
+    /**
+     * This node's shape at its plain outline, as it is drawn with no border, when a border drew its fill in from it.
+     * @returns A new mesh the caller disposes, or null when the fill is drawn at the outline.
+     */
+    private plainShapeMesh(): Mesh | null {
+        const shape = this.drawnStyle?.shape;
+        if (shape?.type === undefined || this.drawnModel !== null || this.fillInset() <= 0) {
+            return null;
+        }
+        return NodeMesh.createPlain(
+            { styleId: `${this.#anchor.name}|plain`, is2D: this.context.is2D(), size: this.size },
+            shape,
+            this.context.getScene(),
+        );
     }
 
     /**
@@ -4391,13 +5439,125 @@ export class Node implements ModelUser {
      * @returns The key.
      */
     private haloSourceKey(look: GraphSelectionStyleConfig): string {
-        const key = `${SELECTION_HALO_MESH}:${this.#anchor.name}${this.context.is2D() ? ":2d" : ""}`;
-        const selection = this.selectionStyle();
+        const is2D = this.context.is2D();
+        const inset = this.fillInset();
+        const band = Node.haloBand(this.nodeSourceMesh(), look.scale, this.borderReach - inset, is2D, inset);
+        return Node.haloSourceName(this.#anchor.name, look, this.selectionStyle(), is2D, band);
+    }
+
+    /**
+     * How far a 2D halo reaches past its node's outline, in the node mesh's own units: the look's `scale - 1` times the
+     * smaller half-extent across the face, past a border drawn beyond the outline -- the band {@link haloAxisScale}
+     * grows each axis by. Built into the halo's source (applyFlatHalo), so it is rounded to three figures to keep the
+     * sources few. 0 for a 3D halo, which is still grown per axis.
+     *
+     * ponytail: a 3D halo is the shape scaled per axis (haloAxisScale), not grown from its outline; issue #10949
+     * tracks moving it, and a 3D flat shape's, onto growOutline too.
+     * @param shape - The node source mesh.
+     * @param scale - The look's scale.
+     * @param border - How far the node's border reaches past its plain outline, in the mesh's units.
+     * @param is2D - Whether the view is 2D.
+     * @param inset - How far in from its plain outline a border draws the node's fill, which `shape` is drawn at.
+     * @returns The band.
+     */
+    private static haloBand(shape: Mesh | null, scale: number, border: number, is2D: boolean, inset = 0): number {
+        if (!is2D || shape === null) {
+            return 0;
+        }
+        const { extendSize } = shape.getBoundingInfo().boundingBox;
+        const face = Math.min(extendSize.x, extendSize.y) + inset;
+        const band = (face > 0 ? (scale - 1) * face : 0) + border;
+        return Number(band.toPrecision(3));
+    }
+
+    /**
+     * The cache key of the halo source around a node source in a look ({@link Node.haloSourceKey}).
+     * @param shapeName - The node source's name, which its instances and anchors carry too.
+     * @param look - The halo's look.
+     * @param selection - The selection style.
+     * @param is2D - Whether the view is 2D.
+     * @param band - A 2D halo's band, built into its source ({@link Node.haloBand}).
+     * @returns The key.
+     */
+    private static haloSourceName(
+        shapeName: string,
+        look: GraphSelectionStyleConfig,
+        selection: GraphSelectionStyleConfig,
+        is2D: boolean,
+        band: number,
+    ): string {
+        const view = is2D ? [":2d", String(band)].join(":") : "";
+        const key = `${SELECTION_HALO_MESH}:${shapeName}${view}`;
         // ponytail: one cached source per halo color and opacity ever drawn; evict unused
         // ones if a continuous halo color encoding ever shows up in a profile.
         return look.color === selection.color && look.opacity === selection.opacity
             ? key
             : `${key}:${look.color}:${String(look.opacity)}`;
+    }
+
+    /**
+     * The source mesh every halo of a look around a node source is drawn from, painted in that look: the one a
+     * `Node`'s halo is an instance of, and that a node batch draws the halos of its rows with no `Node` from.
+     * @param cache - The mesh cache.
+     * @param shape - The node source mesh.
+     * @param look - The halo's look.
+     * @param selection - The selection style.
+     * @param is2D - Whether the view is 2D.
+     * @returns The halo source.
+     * @internal
+     */
+    static haloSource(
+        cache: MeshCache,
+        shape: Mesh,
+        look: GraphSelectionStyleConfig,
+        selection: GraphSelectionStyleConfig,
+        is2D: boolean,
+    ): Mesh {
+        const band = Node.haloBand(shape, look.scale, 0, is2D);
+        const name = Node.haloSourceName(shape.name, look, selection, is2D, band);
+        const source = cache.sourceFor(name, () =>
+            Node.createOverlaySource(name, look.color, look.opacity, shape.getScene(), shape, is2D, band),
+        );
+        Node.paintHalo(source, look);
+        return source;
+    }
+
+    /**
+     * The halo a row drawn with no `Node` carries, as a `Node` painted the same would draw it ({@link Node.showOverlay}):
+     * its source, and its matrix against the row's place -- the shape stretched to an even band, and a 2D halo
+     * lifted in front of the edges. Such a row sits at its source's own size, and is never selected itself: the
+     * selection draws on it only through a layer. Its band starts past the row's border, as a `Node`'s does.
+     * @param cache - The mesh cache.
+     * @param shape - The row's source mesh.
+     * @param layer - The halo its paint carries.
+     * @param selection - The selection style.
+     * @param is2D - Whether the view is 2D.
+     * @param borderReach - How far the row's border reaches past its fill.
+     * @returns The two, or null when the row draws no halo.
+     * @internal
+     */
+    static rowHalo(
+        cache: MeshCache,
+        shape: Mesh,
+        layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined,
+        selection: GraphSelectionStyleConfig,
+        is2D: boolean,
+        borderReach = 0,
+    ): { source: Mesh; matrix: ArrayLike<number> } | null {
+        const look = haloLookOf(layer, selection, false);
+        if (look === null || look.opacity === 0) {
+            return null;
+        }
+
+        const source = Node.haloSource(cache, shape, look, selection, is2D);
+        // a 2D halo is grown from the outline in its source already (applyFlatHalo)
+        const grow = isGrownHalo(source)
+            ? { x: 1, y: 1, z: 1 }
+            : haloAxisScale(source.getBoundingInfo().boundingBox.extendSize, look.scale, borderReach);
+        const matrix = Matrix.Scaling(grow.x, grow.y, grow.z);
+        // the 2D camera looks along +z, so toward it is down z (`syncOverlayPositions`)
+        matrix.setTranslationFromFloats(0, 0, -sourceHaloLift(source, 1));
+        return { source, matrix: matrix.m };
     }
 
     /**
@@ -4571,19 +5731,27 @@ export class Node implements ModelUser {
         // Label sampling may hold the label back until its screen cell picks this node.
         const withheld = LabelDeclutter.withholds(this.#anchor.getScene(), this.context, this, wanted !== undefined);
 
-        if (!rebuild && text === this.drawnLabelText && isEqual(wanted, this.drawnLabelStyle)) {
+        const textIsNode = Node.textIsNode(o);
+        if (
+            !rebuild &&
+            text === this.drawnLabelText &&
+            textIsNode === this.drawnTextIsNode &&
+            isEqual(lookOf(wanted), this.drawnLabelStyle)
+        ) {
             return;
         }
 
         this.label?.dispose();
         this.label = wanted === undefined || withheld ? undefined : this.createLabel(o);
         this.drawnLabelText = text;
+        this.drawnTextIsNode = textIsNode;
 
         // CLONED rather than held. The block belongs to a `NodePaint` that
         // `StylePainter.nodePaint` builds fresh on every call, and a comparison against a
         // reference somebody else can still write to is a comparison that silently starts
-        // passing. Paid only when the label actually changes.
-        this.drawnLabelStyle = wanted === undefined ? undefined : cloneDeep(wanted);
+        // passing. Paid only when the label actually changes, and kept once for every node whose
+        // label has the same look (keptLook).
+        this.drawnLabelStyle = keptLook(lookOf(wanted));
     }
 
     /**
@@ -4627,9 +5795,8 @@ export class Node implements ModelUser {
             ...(place ? { offsetX: place[0], offsetY: place[1] } : {}),
             ...wanted,
         };
-        this.xlabelLabel = new RichTextLabel(
-            this.#anchor.getScene(),
-            this.createLabelOptions(String(wanted.text), style),
+        this.xlabelLabel = Node.passThrough(
+            new RichTextLabel(this.#anchor.getScene(), this.createLabelOptions(String(wanted.text), style)),
         );
     }
 
@@ -4673,12 +5840,15 @@ export class Node implements ModelUser {
      */
     private syncShapeTexts(o: NodeStyleConfig, rebuild: boolean): void {
         const table = this.tableTexts ?? [];
+        const own = shapeTexts(o.shape?.texts);
+        const k = this.tableTextScale;
         const texts: ReturnType<typeof shapeTexts> = [
-            ...shapeTexts(o.shape?.texts),
+            ...own,
             ...table.map(([x, y, t]): ReturnType<typeof shapeTexts>[number] => [x, y, t, {}]),
         ];
         const half = this.drawnHalfExtents;
-        const key = texts.length === 0 ? undefined : JSON.stringify([o.shape?.texts, table, o.label, half.x, half.y]);
+        const key =
+            texts.length === 0 ? undefined : JSON.stringify([o.shape?.texts, table, k, o.label, half.x, half.y]);
         if (!rebuild && key === this.drawnShapeTexts) {
             return;
         }
@@ -4694,71 +5864,84 @@ export class Node implements ModelUser {
 
         const scene = this.#anchor.getScene();
         const style = { ...o.label, location: "center" as const, attachOffset: 0, offsetX: 0, offsetY: 0 };
-        this.shapeTextLabels = texts.map(
-            ([x, y, text, look]) =>
+        this.shapeTextLabels = texts.map(([x, y, text, look], at) => {
+            const options = this.createLabelOptions(text, {
+                ...style,
+                ...(look.size === undefined ? {} : { letterSize: look.size * 2 * half.y }),
+                ...(look.color === undefined ? {} : { textColor: look.color }),
+                ...(look.font === undefined ? {} : { font: look.font }),
+                ...(look.rotation === undefined ? {} : { rotation: look.rotation }),
+            });
+            return Node.passThrough(
                 new RichTextLabel(scene, {
-                    ...this.createLabelOptions(text, {
-                        ...style,
-                        ...(look.size === undefined ? {} : { letterSize: look.size * 2 * half.y }),
-                        ...(look.color === undefined ? {} : { textColor: look.color }),
-                        ...(look.font === undefined ? {} : { font: look.font }),
-                        ...(look.rotation === undefined ? {} : { rotation: look.rotation }),
-                    }),
+                    ...(at < own.length || k === 1 ? options : shrunkLetters(options, k)),
                     // right and down on screen
                     offsetX: x * half.x,
                     offsetY: -y * half.y,
                 }),
-        );
+            );
+        });
     }
 
     /**
-     * Remember what this node's tooltip should say, and redraw it if one is on screen.
+     * Redraw the tooltip on screen, if there is one and a layer has changed what it should say.
      *
      * A tooltip is not drawn by a paint. It is drawn when the pointer arrives, which is a moment
-     * the style stack knows nothing about, so what a paint can do is record the answer for when
-     * that happens. If the reader is already resting on this node, the tooltip in front of them
+     * the style stack knows nothing about, so a paint has nothing to record for it: the painter is
+     * asked on hover. If the reader is already resting on this node, the tooltip in front of them
      * is rebuilt so it does not keep saying what a layer has just stopped saying.
-     *
-     * NOT A STYLE DECISION, on exactly the same terms as {@link Node.syncLabel}: what a tooltip
-     * says and how it is drawn is resolved into `o.tooltip` by `StylePainter` from the
-     * `node.tooltip` channel.
-     * @param o - The resolved style.
      */
-    private syncTooltip(o: NodeStyleConfig): void {
-        const wanted = drawnText(o.tooltip);
-
-        if (isEqual(wanted, this.wantedTooltip)) {
+    private syncTooltip(): void {
+        if (this.tooltip === undefined || isEqual(this.wantedTooltip(), this.shownTooltip)) {
             return;
         }
 
-        // CLONED for the reason `drawnLabelStyle` is cloned: the block belongs to a paint the
-        // painter rebuilds on every call, and holding the reference makes the comparison above
-        // start passing whenever somebody else writes through it.
-        this.wantedTooltip = wanted === undefined ? undefined : cloneDeep(wanted);
+        this.hideTooltip();
+        this.showTooltip();
+    }
 
-        if (this.tooltip) {
-            this.hideTooltip();
-            this.showTooltip();
-        }
+    /**
+     * The tooltip block the style stack resolves for this node, asked of the painter when it is
+     * needed: what a tooltip says and how it is drawn is resolved by `StylePainter.nodeTooltip`
+     * from the `node.tooltip` channels, never decided here.
+     * @returns The block, or undefined when no layer gave this node a tooltip, or one switched it off.
+     */
+    private wantedTooltip(): NodeStyleConfig["tooltip"] {
+        const painter = this.context.getStylePainter?.();
+        return painter?.owns === true ? drawnText(painter.nodeTooltip(this.index)) : undefined;
     }
 
     /**
      * Draw this node's tooltip, if a layer gave it one.
      *
      * Called when the pointer arrives over the node. Does nothing at all when no layer has
-     * written `node.tooltip`, which is the ordinary case, so hovering an unannotated graph costs
-     * one comparison per node entered.
+     * written `node.tooltip`, which is the ordinary case.
      */
     showTooltip(): void {
-        if (this.disposed || this.tooltip || this.wantedTooltip === undefined || this.#anchor.isDisposed()) {
+        if (this.disposed || this.tooltip || this.#anchor.isDisposed()) {
             return;
         }
 
-        const text = this.extractLabelText(this.wantedTooltip);
-        this.tooltip = new RichTextLabel(this.#anchor.getScene(), {
-            ...this.createLabelOptions(text, this.wantedTooltip),
-            onTop: true,
-        });
+        const wanted = this.wantedTooltip();
+        if (wanted === undefined) {
+            return;
+        }
+
+        const text = this.extractLabelText(wanted);
+        // Empty words draw nothing, as an edge's tooltip and an external label already rule: a file that writes an
+        // empty tooltip on every node (Cytoscape's NODE_TOOLTIP="") would otherwise get a blank box on each hover.
+        // Only white space is as empty: it draws the same box around no visible words.
+        if (text.trim() === "") {
+            return;
+        }
+
+        this.shownTooltip = wanted;
+        this.tooltip = Node.passThrough(
+            new RichTextLabel(this.#anchor.getScene(), {
+                ...this.createLabelOptions(text, wanted),
+                onTop: true,
+            }),
+        );
         this.context.getNodeBatches?.()?.rewalk(this);
     }
 
@@ -4776,17 +5959,23 @@ export class Node implements ModelUser {
 
         this.tooltip.dispose();
         this.tooltip = undefined;
+        this.shownTooltip = undefined;
         this.context.getNodeBatches?.()?.rewalk(this);
     }
 
     /**
-     * The mesh a label hangs from: the node's own, or for a row a batch draws, its anchor made a
-     * geometry-free mesh ({@link Node.boxAnchor}), so the row stays batched. The batch is told
+     * What a label hangs from: the node's own mesh, or for a row a batch draws, its anchor made a
+     * {@link LabelAnchor} ({@link Node.boxAnchor}), so the row stays batched. The batch is told
      * first: a paint that keeps its mesh labels the node before it re-sorts it.
-     * @returns The mesh, or undefined for a removed node with no mesh.
+     * @returns The mesh, or undefined for a removed node with no mesh, or one still being built.
      */
-    private labelTarget(): AbstractMesh | undefined {
-        if (this.#mesh === null && !this.disposed) {
+    private labelTarget(): AbstractMesh | LabelAnchor | undefined {
+        if (!this.#constructed) {
+            return undefined;
+        }
+
+        // Not before the node has a row: no batch can draw it yet, and the sync would only hand it a mesh.
+        if (this.#mesh === null && !this.disposed && this.row !== INVALID_INDEX) {
             this.context.getNodeBatches?.()?.sync(this);
         }
 
@@ -4795,7 +5984,7 @@ export class Node implements ModelUser {
         }
 
         const held = this.#anchor;
-        if (held instanceof AbstractMesh) {
+        if (held instanceof AbstractMesh || held instanceof LabelAnchor) {
             return held;
         }
 
@@ -4803,6 +5992,9 @@ export class Node implements ModelUser {
         Node.moveOnto(held, anchor);
         held.dispose();
         this.#anchor = anchor;
+        // The caches still name the old anchor, and would keep it alive (issue #11648).
+        this.forgetMeasuredMesh();
+        notePickRow(this);
         return anchor;
     }
 
@@ -4811,7 +6003,36 @@ export class Node implements ModelUser {
      * @returns The tooltip text.
      */
     get tooltipText(): string | undefined {
-        return this.wantedTooltip === undefined ? undefined : this.extractLabelText(this.wantedTooltip);
+        const wanted = this.wantedTooltip();
+        return wanted === undefined ? undefined : this.extractLabelText(wanted);
+    }
+
+    /**
+     * Let the pointer through one of this node's text planes to whatever is drawn under it.
+     *
+     * Babylon makes a plane pickable, and a node's label, tooltip or shape text carries no node
+     * id, so it took the pick from the node it is drawn over and answered nothing: a click on the
+     * middle of a node with its name inside fell through to an edge ending there, and hovering
+     * there hovered nothing (issue #10116). The edge tooltip already does this (Graph).
+     * @param label - The text.
+     * @returns The same text.
+     */
+    private static passThrough(label: RichTextLabel): RichTextLabel {
+        if (label.labelMesh) {
+            label.labelMesh.isPickable = false;
+        }
+        return label;
+    }
+
+    /**
+     * Whether a node draws nothing but its label: shape "none" with no image and no glyph (Graphviz's `plaintext` and
+     * `plain`). Its words are the node as a reader sees it, so a point on them picks the node (issue #10127); a label
+     * otherwise lets the pointer through. A label style that writes `pickable` decides for itself.
+     * @param o - The resolved style.
+     * @returns True when the label is all that is drawn.
+     */
+    private static textIsNode(o: NodeStyleConfig): boolean {
+        return o.shape?.type === "none" && o.image === undefined && o.glyph === undefined;
     }
 
     private createLabel(styleConfig: NodeStyleConfig): RichTextLabel {
@@ -4824,10 +6045,16 @@ export class Node implements ModelUser {
         // Its animation starts on the first frame at rest with no style paint left to draw.
         oweLabelAnimations(scene);
         labelOptions.glyphs = this.context.getStyles().config.behavior.labels.labelText === "glyphs";
-        const label = new RichTextLabel(scene, labelOptions);
-        // The plane is pickable either way (Babylon's default), so unset it takes a click and
-        // answers no node; `pickable` makes `pickNodeId` read this node's id off it.
-        if (styleConfig.label?.pickable === true && label.labelMesh) {
+        const created = new RichTextLabel(scene, labelOptions);
+        // The plane lets the pointer through, so a click on a name drawn over its node reaches the
+        // node; `pickable` makes the plane itself answer this node's id. A card -- a label with a
+        // close button, or one drawn over the whole graph -- still takes the click, as the reader
+        // sees it on top: a click on it reaches no node behind it (`Graph.handledOnCloseLabel`).
+        const card = styleConfig.label?.closeButton === true || styleConfig.label?.onTop === true;
+        const label = card ? created : Node.passThrough(created);
+        // A node drawn only as its words picks by them (issue #10127): unset `pickable` follows Node.textIsNode.
+        if ((styleConfig.label?.pickable ?? Node.textIsNode(styleConfig)) && label.labelMesh) {
+            label.labelMesh.isPickable = true;
             label.labelMesh.metadata = { nodeId: this.id };
         }
 
@@ -4894,10 +6121,11 @@ export class Node implements ModelUser {
             return 0;
         }
         const { shape } = style;
-        return NodeMesh.borderFit(
+        return NodeMesh.drawnFit(
             shape,
             style.border,
             NodeMesh.extentsOf(shape ?? {}, Math.max(shape?.size ?? this.size, 1e-3)),
+            this.context.is2D(),
         ).inset;
     }
 

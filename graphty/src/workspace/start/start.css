@@ -819,9 +819,9 @@ html.ws-land-page #root {
 .ws-land-libhead {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-end;
     gap: 10px;
-    margin-bottom: 12px;
+    margin-bottom: 16px;
 }
 
 .ws-land-search {
@@ -840,64 +840,13 @@ html.ws-land-page #root {
     outline: none;
 }
 
-.ws-land-seg,
-.ws-land-facets {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
+.ws-land-field {
+    width: 180px;
 }
 
-.ws-land-seg {
-    display: inline-flex;
-    overflow: hidden;
-    border: 1px solid var(--ws-land-line-strong);
-    border-radius: 9px;
-    background: var(--ws-land-surface);
-}
-
-.ws-land .ws-land-seg button {
+.ws-land-view-choice {
     display: grid;
     place-items: center;
-    width: 38px;
-    height: 34px;
-    color: var(--ws-land-muted);
-}
-
-.ws-land .ws-land-seg button + button {
-    border-left: 1px solid var(--ws-land-line);
-}
-
-.ws-land .ws-land-seg button[aria-pressed="true"] {
-    background: var(--ws-land-chip-on);
-    color: var(--ws-land-text);
-}
-
-.ws-land-facets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 16px;
-}
-
-.ws-land .ws-land-facet {
-    height: 28px;
-    padding: 0 10px;
-    border: 1px solid var(--ws-land-line);
-    border-radius: 999px;
-    background: var(--ws-land-surface);
-    color: var(--ws-land-muted);
-    font-size: 13px;
-}
-
-.ws-land .ws-land-facet:hover {
-    border-color: var(--ws-land-line-strong);
-}
-
-.ws-land .ws-land-facet[aria-pressed="true"] {
-    border-color: var(--ws-land-text);
-    background: var(--ws-land-text);
-    color: var(--ws-land-surface);
 }
 
 .ws-land-samples {
@@ -961,11 +910,9 @@ html.ws-land-page #root {
     background: var(--ws-land-raised);
 }
 
+/* The sample's field: a word, not a pill (owner, 2026-11-17: no pills that add no value). */
 .ws-land-sample-tag {
     margin-bottom: 4px;
-    padding: 1px 8px;
-    border: 1px solid var(--ws-land-line);
-    border-radius: 999px;
     color: var(--ws-land-muted);
     font-size: 11.5px;
 }
@@ -1208,7 +1155,9 @@ html.ws-land-page #root {
     z-index: 10;
     display: grid;
     place-items: center;
-    background: color-mix(in srgb, var(--cm-bg) 80%, transparent);
+    /* An outline around the drop area (the window), never a wash over the page (#9282). */
+    outline: 3px dashed var(--ws-land-accent);
+    outline-offset: -8px;
     pointer-events: none;
 }
 

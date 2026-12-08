@@ -1,11 +1,11 @@
 /**
- * @file A peek on a real element: its halo is drawn on the canvas, the camera and the selection stay
- * where they were, and clearing it restores the picture.
+ * @file A peek on a real element: the default rows' Peeked row draws its halo on the canvas, the
+ * camera and the selection stay where they were, and clearing it restores the picture.
  */
 
 import "../../../src/graphty-element";
 
-import { afterEach, assert, beforeEach, describe, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../../index.js";
 
@@ -41,12 +41,13 @@ async function slatePixels(): Promise<number> {
 beforeEach(async () => {
     element = document.createElement("graphty-element");
     element.style.cssText = "display:block;width:400px;height:300px";
-    element.features = ["assistant"];
     document.body.appendChild(element);
     await element.waitForSettled();
     const { session } = element;
     await session.data.addNodes([{ id: "a" }, { id: "b" }, { id: "c" }]);
     await session.data.addEdges([{ source: "a", target: "b" }]);
+    // The Peeked row, an ordinary layer on the state "peeked", comes with the default rows.
+    await session.config.set({ startingRows: true });
     await element.graph.setLayout("circular", { scale: 0.2 });
     await element.waitForSettled();
 });
@@ -71,6 +72,26 @@ describe("selection.peek on an element", () => {
         assert.strictEqual(JSON.stringify(element.getCameraState()), camera);
         assert.deepEqual([...session.selection.nodes], ["c"]);
         assert.strictEqual(session.history.steps.length, steps);
+
+        await session.selection.peek(null);
+        assert.strictEqual(await slatePixels(), bare);
+    });
+
+    it("clears its halo while the list of what is drawn is frozen", async () => {
+        // A still graph freezes Babylon's list of what is drawn after a quiet frame. A peek cleared then hid its
+        // halo, the last of its look, and the frozen list went on drawing it where it was (#10827): the case above
+        // failed whenever a quiet frame landed between its read and the clear.
+        const { session } = element;
+        const { scene } = element.graph;
+        const bare = await slatePixels();
+        await session.selection.peek({ ids: ["a"] });
+        assert.isAbove(await slatePixels(), bare + 50, "the halo is on the canvas");
+        await vi.waitFor(() => {
+            assert.isTrue(
+                (scene as unknown as { _activeMeshesFrozen: boolean })._activeMeshesFrozen,
+                "the still scene's drawn list is frozen",
+            );
+        });
 
         await session.selection.peek(null);
         assert.strictEqual(await slatePixels(), bare);

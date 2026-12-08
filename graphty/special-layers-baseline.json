@@ -1,126 +1,5 @@
 {
-    "layerOperations": [
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "remove",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "delete row",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "rename",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "move up",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "move down",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "hide",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "lock",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "narrow selection",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "add property",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Node defaults/node",
-            "operation": "change property",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "remove",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "delete row",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "rename",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "move up",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "move down",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "hide",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "lock",
-            "reason": "the element seeds this base layer outside the style tree, so it has no row to act on",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "narrow selection",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "add property",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        },
-        {
-            "layer": "element:default/Edge defaults/edge",
-            "operation": "change property",
-            "reason": "refused with E_PROTECTED: the element seeds this base layer as its own",
-            "issue": "#5905"
-        }
-    ],
+    "layerOperations": [],
     "panelControls": [],
     "lint": [
         {
@@ -132,14 +11,6 @@
             "issue": "#5905"
         },
         {
-            "file": "graphty/src/workspace/Workspace.tsx",
-            "rule": "named",
-            "detail": "editableBase",
-            "count": 2,
-            "reason": "branches on the editableBase setting, which exists only for the base layers",
-            "issue": "#5905"
-        },
-        {
             "file": "graphty/src/workspace/style/coverage.ts",
             "rule": "named",
             "detail": "startingRows",
@@ -148,67 +19,11 @@
             "issue": "#5905"
         },
         {
-            "file": "graphty-element/src/session/styles/Layer.ts",
-            "rule": "source-by",
-            "detail": "element",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"element\"",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "named",
-            "detail": "protectedLayer",
-            "count": 5,
-            "reason": "refuses a change because of which layer it is",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "named",
-            "detail": "editableBase",
-            "count": 6,
-            "reason": "branches on the editableBase setting, which exists only for the base layers",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "kind-base",
-            "detail": "kind",
-            "count": 1,
-            "reason": "treats a layer of kind \"base\" differently",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "source-by",
-            "detail": "template",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"template\"",
-            "issue": "#5905"
-        },
-        {
             "file": "graphty-element/src/session/styles/StylesApi.ts",
             "rule": "template-id",
             "detail": "templateId",
-            "count": 4,
-            "reason": "editableBase's legend finds the Everything row by its template id",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "template-id",
-            "detail": "graphty:starting-everything",
-            "count": 1,
-            "reason": "editableBase's legend finds the Everything row by its template id",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/StylesApi.ts",
-            "rule": "source-by",
-            "detail": "element",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"element\"",
+            "count": 3,
+            "reason": "records and reads the template a layer was applied from (applyTemplate's templateId), for any template",
             "issue": "#5905"
         },
         {
@@ -217,70 +32,6 @@
             "detail": "startingRows",
             "count": 1,
             "reason": "writes the default rows once when startingRows turns on",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/autoApply.ts",
-            "rule": "named",
-            "detail": "editableBase",
-            "count": 2,
-            "reason": "branches on the editableBase setting, which exists only for the base layers",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/autoApply.ts",
-            "rule": "source-by",
-            "detail": "template",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"template\"",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/autoApply.ts",
-            "rule": "template-id",
-            "detail": "templateId",
-            "count": 1,
-            "reason": "singles out a starting row by its template id",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/autoApply.ts",
-            "rule": "template-id",
-            "detail": "graphty:starting-everything",
-            "count": 1,
-            "reason": "singles out a starting row by its template id",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/fileStyles/apply.ts",
-            "rule": "source-by",
-            "detail": "element",
-            "count": 1,
-            "reason": "treats a layer differently because its source is \"element\"",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/fileStyles/fromLayers.ts",
-            "rule": "source-by",
-            "detail": "element",
-            "count": 2,
-            "reason": "treats a layer differently because its source is \"element\"",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/fileStyles/fromLayers.ts",
-            "rule": "kind-base",
-            "detail": "kind",
-            "count": 1,
-            "reason": "treats a layer of kind \"base\" differently",
-            "issue": "#5905"
-        },
-        {
-            "file": "graphty-element/src/session/styles/legend.ts",
-            "rule": "kind-base",
-            "detail": "kind",
-            "count": 1,
-            "reason": "treats a layer of kind \"base\" differently",
             "issue": "#5905"
         },
         {
@@ -296,7 +47,7 @@
             "rule": "template-id",
             "detail": "graphty:starting-everything",
             "count": 3,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         },
         {
@@ -304,7 +55,7 @@
             "rule": "template-id",
             "detail": "graphty:starting-selected",
             "count": 3,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         },
         {
@@ -312,7 +63,7 @@
             "rule": "template-id",
             "detail": "graphty:starting-hovered",
             "count": 3,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         },
         {
@@ -320,7 +71,7 @@
             "rule": "template-id",
             "detail": "graphty:starting-pinned",
             "count": 1,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         },
         {
@@ -344,29 +95,14 @@
             "rule": "template-id",
             "detail": "graphty:timeline-ghost",
             "count": 1,
-            "reason": "the default rows carry template ids as saved data: editableBase finds Everything by them, and the tree hides Ghost by them while the timeline is off",
+            "reason": "the default rows carry template ids as saved data, so a file saved before still opens",
             "issue": "#5905"
         }
     ],
     "api": [
         {
             "mark": "\"E_PROTECTED\"",
-            "reason": "the code that refuses a change to the element's own layers; removal is breaking, waits for the grouped major",
-            "issue": "#5905"
-        },
-        {
-            "mark": "LayerKind.\"base\"",
-            "reason": "marks a layer as the element's own; removal is breaking, waits for the grouped major",
-            "issue": "#5905"
-        },
-        {
-            "mark": "LayerSource.\"element\"",
-            "reason": "marks a layer as the element's own; removal is breaking, waits for the grouped major",
-            "issue": "#5905"
-        },
-        {
-            "mark": "ElementLayerSpec.\"element\"",
-            "reason": "marks a layer as the element's own; removal is breaking, waits for the grouped major",
+            "reason": "the code a camera view's name answers when a saved view would take it; no style layer is refused with it",
             "issue": "#5905"
         }
     ]

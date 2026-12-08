@@ -21,7 +21,13 @@ the start of every round), the markers, the subagent rules, escalation and the f
 (`master`, `release_lanes`, `pull_requests`, `flaky_hotspots`, `runners`) narrow a step. The dashboard is a guide, up
 to 5 minutes old: before acting on it (revert, rerun, comment, close, merge), confirm the fact on GitHub, in the pull
 request status broker or in the local file it came from, never from the dashboard alone. A result with `stale: true`
-in its `freshness`, or an error, means fall back to this round's own checks. Also read the public status endpoint
+in its `freshness`, or an error, means fall back to this round's own checks -- and is itself an alarm when it is the
+dashboard as a whole: the status endpoint below not answering, or its `generated` over 15 minutes old (three missed
+5-minute collector runs, the page's stale limit), means the collector has stopped and nothing on the dashboard is
+watched (#11242: the AWS project paused six days unnoticed). File one `priority:high` issue "Health dashboard
+stopped" (or comment on the open one), with what the endpoint answered and the last `generated`, and end the round
+that files it with `ACTION NEEDED: health dashboard stopped since <time PT> -- check AWS Settings > Billing for a
+paused project` (once per outage, never every round). Also read the public status endpoint
 `curl -s https://bsn9dvawxd.execute-api.us-east-2.amazonaws.com/v1/status` each round: a member's issue column
 comes from strict title matching (#4468), so an issue it does not name is not linked to that member.
 
@@ -97,8 +103,9 @@ incident with a named cause (#5052).
 
 ### Every dashboard member owned
 
-Run `node tools/health-owner-sweep.mjs`: every health dashboard member that is not ok, and every row of the
-chronic, flaky-quarantine and owner tables, with its issue or pull request, whether that owner is live, and how long
+Run `node tools/health-owner-sweep.mjs`: every health dashboard member that is not ok, every row of the
+chronic, flaky-quarantine and owner tables, and every open red alarm issue (`alarm` lines: `Full run red`,
+`Failing on master`, `Red master`, `lane red on master`), with its issue or pull request, whether that owner is live, and how long
 the member has been not ok. Live means real work: a commit in 24 hours on a branch naming the issue, an open pull
 request that is green or has a commit in 24 hours, or a `taken` marker whose session is alive. A comment is not work:
 an owner with only status comments prints `IDLE ... (owned, idle <N> h)`. Exit 1 names each one with no live owner,
@@ -135,9 +142,10 @@ A red master build comes first: it also blocks canary and the build cache every 
   reopen it as graphty-agent (`gh pr close <n> && gh pr reopen <n>`). When master is green again without it, close
   it with a one-line reason. After three failed fix attempts on one problem, keep master green by reverting the
   culprit and start the next attempt from a different approach, with the earlier attempts' evidence in its prompt.
-- **While master's build is red:** no other pull request is opened (issue-round's `open` jobs wait); the same holds while the
-  newest full run is red. Issue jobs keep working and queue `ready` branches, and master's fix takes a test slot
-  first (see "While master is red" in the shared file).
+- **While master's build is red:** no other pull request is opened (issue-round's `open` jobs wait). While only the
+  newest full run is red, only the pull requests that touch its failing lane wait; the others open as normal (owner,
+  2026-11-20). Issue jobs keep working and queue the held `ready` branches, and master's fix takes a test slot first
+  (see "While master is red" in the shared file).
 - **A critical issue no later step owns** is still this skill's alarm (issue-round also takes free code-work
   `priority:critical` issues first; the `in-progress` label and `taken` marker keep the two off each other): mark it
   and start a fix subagent the same way.
@@ -158,6 +166,17 @@ shared file:
 per run, concurrency `bisect-<sha>`), which confirms the failing tests 5 times on the red commit and bisects master's
 first-parent merges since the last green full run.
 
+- **Every round, a live fix (#11251):** an `alarm` line of the sweep that is not `owned` (IDLE or NO OWNER) is a
+  red with no fix job; a released claim is not an owner. The same round, never a later one:
+    - name the newest red run's failing tests (the results store, or `gh run view <id> --log-failed`);
+    - find the issue or open pull request for each (the red issue, a `Failing on master` issue, a pull request
+      naming the test);
+    - start one fix subagent (step 1's fix prompt) per failing test nobody works, or issue-round's fix-red job for
+      a red pull request that fixes it, and mark its issue `in-progress` with a `taken` marker;
+    - a test already fixed by a pull request that only the owner can merge: comment that on the red issue and end
+      the round with `ACTION NEEDED` naming the pull request;
+    - a red whose failures no longer reproduce on master (fixed by a merged pull request): comment the merge and
+      run that show it on the red issue, and close it once a full run passes them.
 - **Dispatch a bisect** only when the results store shows a red verdict with no bisect record, or cannot be reached:
   `gh workflow run bisect.yml --ref master` with `good`, `bad` and the run id.
 - **GPU on the local card:** when `bisect.yml` records `gpu: local` (the T4 failure reproduces on no hosted runner),
@@ -202,9 +221,13 @@ first-parent merges since the last green full run.
 
 ### 4. Budget alarms
 
-- **`ci-budget` issues**, filed by a run's `timings` job (`tools/ci-budgets.mjs trend`, budgets in `ci-budgets.json`):
-  read the suspect merge range in the issue, find the task or step that slowed, and revert or fix it. A budget
-  raise is never the fix by itself: it is its own pull request with its new measurement, for the owner to review.
+- **`ci-budget` issues**, kept by a run's `timings` job (`tools/ci-budgets.mjs report`, budgets in `ci-budgets.json`):
+  one issue per workflow and run kind lists every key over its line, and each run strikes the keys back under and
+  closes it when none is left. `CI budget: <workflow> (<kind>) keys over the line`: read each key's suspect merge
+  range, find the task or step that slowed, and revert or fix it. `... shared slowdown` (`infrastructure`): the
+  whole run slowed (runner contention, a slower runner class): look at runner wait and queued runs, not the
+  merges. A budget raise is never the fix by itself: it is its own pull request with its new measurement, for the
+  owner to review.
 - A job killed at its `timeout-minutes` (labeled `hung`) is a defect: fix the hang, never re-run or raise it.
 - **`Nightly missed slot <date hh:mm> UTC: <cause>`** (`priority:critical`, from release.yml's slot job): act on
   the cause it names this round (see "Nightly every slot"). **`Nightly stalled since <date>`** (over a slot and a
@@ -292,15 +315,13 @@ Red or conflicting graphty-agent pull requests are issue-round's `fix-red` jobs,
 on 2026-11-17 it reported "nothing has changed" while 59 of 88 pull requests were red, because the work sat here and
 issue-round was forbidden to do it.
 
-**Unarmed agent pull requests**, every round. One GraphQL query lists the open graphty-agent pull requests with
-`autoMergeRequest` and `timelineItems(itemTypes:[AUTO_MERGE_DISABLED_EVENT]){totalCount}`. This rule is only for a
-pull request whose `pr-open.sh` died before it armed auto-merge: one with auto-merge off and a `totalCount` of 0
-(auto-merge was never on). Auto-merge turned off on purpose is a hold (an owner wording approval, an owner budget
-review, an owner decision): any pull request with a non-zero `totalCount`, or with any recorded hold (a comment
-saying auto-merge stays off, or that it needs the owner), is never armed by this rule. For one that qualifies, do
-not copy pr-open.sh's hold rules: re-run `tools/pr-open.sh --proof tmp/pipeline-round/<branch>-proof.md` from the
-branch's worktree; it finds the open pull request and arms it only when none of its own checks (`GUARD_PATHS`,
-breaking commits and footers, `release-not-breaking.json`, renames, large file lists) holds it for the owner. A
+**Unarmed agent pull requests**, every round: `node tools/armable-prs.mjs` (one paged GraphQL query) prints
+`armable: #n <priority>, ...`, the open graphty-agent pull requests that are CLEAN with checks SUCCESS, auto-merge
+off and never turned off (any disable is a hold: pr-open.sh's for the owner, issue-round's send-back for changes),
+with no breaking commit, no file holding an approval the owner keeps and no `GUARD_PATHS` file (the owner merges
+those), critical first, then high, then oldest by the issues each closes; and `green, held for the owner: ...` for
+the rest. While master is green, arm the first (`gh pr merge <n> --auto --merge`) unless a comment on it records a
+hold (auto-merge stays off, or it needs the owner). One at a time: the next round arms the next. A
 green pull request with auto-merge on that conflicts with master gets a fix subagent that merges `origin/master`
 (same as a red one above). The round's last line names every pull request armed and every conflicted one sent to a
 fix, by number.
@@ -399,8 +420,8 @@ Each: signal, meaning, action. Add to this list (see the next section).
   spender (a per-pull-request REST loop, a tight poll) and file or fix it.
 - **Worktrees git refuses to remove** because of untracked build output: leave them; a fix belongs in
   `tools/worktree-cleanup.mjs`, not a forced removal.
-- **The loop stopped running.** CronCreate jobs expire 7 days after they are created (the 2026-11-04 loop ran its last
-  round 2026-11-11 and nobody noticed for a day). Start it again and follow "Renewing the loop" in `shared.md`.
+- **The loop stopped running.** CronCreate jobs expire after their `maxAgeMs`, 30 days as of 2026-11 (the 2026-11-04
+  loop ran its last round 2026-11-11 and nobody noticed for a day). Start it again and follow "Renewing the loop" in `shared.md`.
 - **A full run canceled with every lane green.** An advisory `continue-on-error` job that hits its timeout (ci.yml's
   Performance Benchmarks, #7507) leaves a full run's GitHub conclusion `cancelled` (or `failure`) although every lane
   passed and the Verdict job recorded `green-clean` or `green-images` (runs 43389691481 and 43421576817 on
@@ -423,8 +444,8 @@ own.
 ## Running it
 
 One session runs each skill at a time; other sessions may still work by hand and are coordinated only through the
-`in-progress` label and markers. A /loop expires after seven days; each round renews it (`shared.md`, "Renewing the
-loop"). To pause, stop the loop.
+`in-progress` label and markers. A /loop expires after its job's `maxAgeMs` (30 days as of 2026-11); each round renews
+it (`shared.md`, "Renewing the loop"). To pause, stop the loop.
 
 - **Normal:** both skills. Two clients, `/loop 30m /pipeline-round` in one and `/loop 30m /issue-round` in the other;
   or one client, `/loop 30m run /pipeline-round, then /issue-round` (issue-round always after pipeline-round).

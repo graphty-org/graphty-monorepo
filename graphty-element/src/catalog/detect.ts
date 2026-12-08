@@ -50,6 +50,7 @@ import {
     pajekImporter,
     rankFormats,
     xgmmlImporter,
+    xlsxImporter,
 } from "@graphty/graph-io";
 
 import { GraphtyError } from "../errors";
@@ -90,6 +91,7 @@ const BUILT_IN_IMPORTERS: readonly { id: FormatId; importer: GraphImporter }[] =
     { id: "cx", importer: cxImporter },
     { id: "obo", importer: oboImporter },
     { id: "cys", importer: cysImporter },
+    { id: "xlsx", importer: xlsxImporter },
 ];
 
 /**
@@ -306,7 +308,7 @@ export function undetectedFormat(describes: string, hint: string): GraphtyError 
     return new GraphtyError({
         code: "E_UNKNOWN_FORMAT",
         message:
-            `nothing recognised the format of "${describes}". The formats this element can read are: ` +
+            `nothing recognized the format of "${describes}". The formats this element can read are: ` +
             `${available.join(", ")}. Name one explicitly: ${hint}`,
         source: "data",
         details: { source: describes, available: [...available] },

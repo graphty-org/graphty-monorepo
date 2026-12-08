@@ -7,11 +7,12 @@ import React, { useState } from "react";
 import { SettingsPopout } from "../options/SettingsPopout";
 import { SHADER_EVENTS, useSessionEvents } from "../sessionEvents";
 import { useWorkspace } from "../state/WorkspaceContext";
-import { type PasteInit, ShaderEditorDialog } from "../style/ShaderEditorDialog";
+import { ShaderEditorDialog } from "../style/ShaderEditorDialog";
 import { ShaderGallery } from "../style/ShaderGallery";
 import { ShaderParams } from "../style/ShaderParams";
 import { copyShaderText, pickedShader } from "../style/shaderSlots";
 import { headerBottom } from "../style/useFocusLine";
+import { useShaderEditorOn } from "../style/useShaderEditorOn";
 import {
     BACKGROUND_SECTION_WORDS,
     failureWords,
@@ -65,14 +66,17 @@ export function BackgroundShader({
     startOpen = false,
 }: Readonly<BackgroundShaderProps>): React.JSX.Element {
     const { store } = useWorkspace();
-    const [picking, setPicking] = useState(startOpen);
+    const [paste, setPaste] = useShaderEditorOn("background");
+    // The gallery opens by itself for a row just added, not under the shader editor a reload reopened.
+    // on reload: fresh: pointer: a gallery opened to pick from; nothing is written until a pick
+    const [picking, setPicking] = useState(startOpen && paste === null);
+    // on reload: fresh: pointer: a settings pop-out opened for a change; each change is written at once
     const [settings, setSettings] = useState(false);
     const fail =
         (what: string) =>
         (error: unknown): void => {
             store.set({ notice: { message: failureWords(what, "changed", error), error: true } });
         };
-    const [paste, setPaste] = useState<PasteInit | null>(null);
     const descriptor = shader === undefined ? undefined : session.shaders.describe(shader);
     const name = descriptor?.plainName ?? shader ?? "None";
     return (
@@ -97,8 +101,6 @@ export function BackgroundShader({
                 </Popout.Trigger>
                 <Popout.Panel
                     width={POPOUT_WIDTH}
-                    placement="left"
-                    alignment="start"
                     boundaryTop={picking ? headerBottom() : 0}
                     header={{ variant: "title", title: "Background" }}
                     closeLabel="Close Background"
@@ -192,6 +194,7 @@ function shaderPlaceWords(shader: ReturnType<typeof heldShaders>[number]): strin
  */
 function HeldShadersRow({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element | null {
     const { store } = useWorkspace();
+    // on reload: fresh: pointer: a pop-out opened for a look
     const [open, setOpen] = useState(false);
     const held = heldShaders(session);
     if (held.length === 0) {
@@ -224,8 +227,6 @@ function HeldShadersRow({ session }: Readonly<{ session: GraphSession }>): React
                 </Popout.Trigger>
                 <Popout.Panel
                     width={POPOUT_WIDTH}
-                    placement="left"
-                    alignment="start"
                     header={{ variant: "title", title: "Held shaders" }}
                     closeLabel="Close Held shaders"
                 >

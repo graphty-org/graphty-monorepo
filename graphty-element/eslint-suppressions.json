@@ -56,14 +56,6 @@
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
-    },
-    "unicorn/prefer-modern-math-apis": {
-      "count": 3
-    }
-  },
-  "src/NodeBehavior.ts": {
-    "unicorn/prefer-modern-math-apis": {
-      "count": 1
     }
   },
   "src/ai/AiController.ts": {
@@ -162,11 +154,6 @@
       "count": 1
     },
     "unicorn/no-array-method-this-argument": {
-      "count": 1
-    }
-  },
-  "src/ai/tools/families/style.ts": {
-    "unicorn/prefer-set-has": {
       "count": 1
     }
   },
@@ -480,9 +467,6 @@
   "src/managers/UpdateManager.ts": {
     "unicorn/no-useless-promise-resolve-reject": {
       "count": 1
-    },
-    "unicorn/prefer-modern-math-apis": {
-      "count": 1
     }
   },
   "src/meshes/CustomLineRenderer.ts": {
@@ -542,7 +526,7 @@
   },
   "src/session/GraphSession.ts": {
     "unicorn/no-array-callback-reference": {
-      "count": 14
+      "count": 11
     },
     "unicorn/no-array-method-this-argument": {
       "count": 2
@@ -578,11 +562,6 @@
   },
   "src/session/commands/data.ts": {
     "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
-  "src/session/commands/doors.ts": {
-    "unicorn/no-useless-promise-resolve-reject": {
       "count": 1
     }
   },
@@ -688,11 +667,6 @@
       "count": 1
     }
   },
-  "src/session/projectFile.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
   "src/session/query.ts": {
     "sonarjs/cognitive-complexity": {
       "count": 1
@@ -734,9 +708,6 @@
   },
   "src/session/runs/groupNumbers.ts": {
     "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
-    "unicorn/no-array-callback-reference": {
       "count": 1
     }
   },
@@ -844,14 +815,11 @@
     }
   },
   "src/session/styles/StylesApi.ts": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
     "sonarjs/use-type-alias": {
       "count": 1
     },
     "unicorn/no-array-callback-reference": {
-      "count": 4
+      "count": 2
     }
   },
   "src/session/styles/channels.ts": {
@@ -871,16 +839,6 @@
     "sonarjs/cognitive-complexity": {
       "count": 1
     },
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
-  "src/session/styles/fileStyles/apply.ts": {
-    "unicorn/no-array-callback-reference": {
-      "count": 1
-    }
-  },
-  "src/session/styles/fileStyles/labelGrid.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 1
     }

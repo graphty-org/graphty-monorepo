@@ -136,6 +136,8 @@ export type StyleArrowShape =
     | "kite"
     | "deltoid"
     | "open-vee"
+    /** The vee's outline, its inside empty. */
+    | "hollow-vee"
     /** A short piece of line, the end cap of an arrow drawn in several pieces. */
     | "stem"
     /** A slanted bar across the line. */
@@ -294,6 +296,11 @@ export interface NodeStyleValues {
      * word's space counts too, as Cytoscape desktop's does.
      */
     readonly labelWrapSkipEndSpace: boolean;
+    /**
+     * Whether a line is measured against `labelWrapWidth` without kerning between its letters, as Java measures text
+     * (Cytoscape desktop). Unset or false, kerned, as a browser draws text.
+     */
+    readonly labelWrapUnkerned: boolean;
     /**
      * Whether a line wider than `labelWrapWidth` is cut to fit with an ellipsis after it, in place of wrapping
      * (Cytoscape.js `text-wrap: ellipsis`). Unset or false, it wraps.
@@ -485,21 +492,25 @@ export interface NodeStyleValues {
     readonly labelRuns: string;
     /**
      * The label laid out as a table of cells (Graphviz's HTML-like `<TABLE>`), as JSON: `{ "border", "cellBorder",
-     * "cellSpacing", "cellPadding", "width"?, "height"?, "fixedSize"?, "align"?, "valign"?, "fill"?, "lineHeight"?,
+     * "cellSpacing", "cellPadding", "width"?, "height"?, "fixedSize"?, "align"?, "valign"?, "fill"?, "fillGradient"?,
+     * "fillGradientAngle"?, "radius"?, "lineHeight"?,
      * "textPixel"?, "baseline"?, "imagePixel"?, "rows" }`,
      * lengths in the unit of `width`. `border` is the table's outline width, `cellBorder` and `cellPadding` every
      * cell's own unless the cell gives one, `cellSpacing` the room between cells and round them, `width` and
      * `height` a least size (exact with `fixedSize`), `align` (`left`, `right`) and `valign` (`top`, `bottom`) where
-     * the table sits in a cell larger than it, `fill` its background color, `lineHeight` how tall a text line is (a multiple of its font size, or
+     * the table sits in a cell larger than it, `fill` its background color (of a gradient, its first color),
+     * `fillGradient` the color a gradient background runs to and `fillGradientAngle` which way (degrees clockwise on
+     * screen from left to right, as `fillGradientAngle` of a node), `radius` how round its corners are
+     * (`STYLE="rounded"`, capped by whoever draws it at a third of its shorter side), `lineHeight` how tall a text line is (a multiple of its font size, or
      * `"font"`: its font's ascent plus descent, each rounded up to whole `textPixel`s when that is given), `baseline`
      * how far a line's baseline sits below its top as a multiple of its font size (unset, its words centered in it),
      * `imagePixel` how long each of a picture's own pixels is when its cell is sized by it (unset, as it is drawn).
      * Each row is `{ "cells", "rule"? }` (`rule`: a line between it and the row above); each cell
      * `{ "lines"?, "table"?, "image"?, "colspan"?, "rowspan"?, "width"?, "height"?, "fixedSize"?, "align"?, "valign"?,
-     * "balign"?, "border"?, "padding"?, "fill"?, "rule"?, "hidden"? }`: its text as lines `{ "runs", "align"? }` (runs as in
+     * "balign"?, "border"?, "padding"?, "fill"?, "fillGradient"?, "fillGradientAngle"?, "rule"?, "hidden"? }`: its text as lines `{ "runs", "align"? }` (runs as in
      * `labelRuns`), a table of its own, or a picture `{ "src", "scale"? }` (its file as written; `scale` unset draws it
      * at its own size, `true` keeps its proportions inside the cell's padding, `both` stretches it there, `width` or
-     * `height` stretches that side only); `fill` is its background color; `align` is also `text` (the lines line up across the whole cell),
+     * `height` stretches that side only); `fill`, `fillGradient` and `fillGradientAngle` are its background, as the table's are; `align` is also `text` (the lines line up across the whole cell),
      * `balign` lines up the lines that give no `align`, `rule` is a line between it and the cell on its left, `hidden`
      * keeps the cell's room and draws nothing in it (Graphviz's `STYLE="invis"`). The
      * table's size, with `labelPaddingX` and `labelPaddingY` round it, is the label's box when the node grows to
@@ -509,7 +520,8 @@ export interface NodeStyleValues {
     /** The tooltip text. */
     readonly tooltip: string;
     /**
-     * A second label drawn outside the node, beside it, in the label's font, size and color (Graphviz's `xlabel`).
+     * A second label drawn outside the node, beside it, in the label's font, size and color unless the `xlabel` ones
+     * below say otherwise (Graphviz's `xlabel`).
      * Unset `xlabelOffsetX` and `xlabelOffsetY`, it sits against the node's top left corner, outside it.
      */
     readonly xlabel: string;
@@ -519,12 +531,22 @@ export interface NodeStyleValues {
     readonly xlabelOffsetY: number;
     /** How the lines of `xlabel` line up with one another; unset, as the label's (`labelTextAlign`). */
     readonly xlabelTextAlign: StyleLabelTextAlign;
+    /** The text color of `xlabel`; unset, the label's (`labelColor`). */
+    readonly xlabelColor: StyleColor;
+    /** The font family of `xlabel`, as the file names it; unset, the label's (`labelFont`). */
+    readonly xlabelFont: string;
+    /** The font weight of `xlabel`; unset, the label's (`labelWeight`). */
+    readonly xlabelWeight: StyleLabelWeight;
+    /** Whether `xlabel` is italic; unset, as the label is (`labelItalic`). */
+    readonly xlabelItalic: boolean;
     /** The label's font family, as the file names it. */
     readonly labelFont: string;
     /** The label's font weight. */
     readonly labelWeight: StyleLabelWeight;
     /** Whether the label is italic. */
     readonly labelItalic: boolean;
+    /** Whether a line is drawn under the label's words (yEd's `underlinedText`). */
+    readonly labelUnderline: boolean;
     /** Where the label sits relative to the node. */
     readonly labelPosition: StyleLabelPosition;
     /** How the label's lines line up with one another: `left`, `center` (the default) or `right`. */
@@ -576,6 +598,11 @@ export interface NodeStyleValues {
     readonly labelOnTop: boolean;
     /** How far the label is turned, in degrees clockwise on screen, 0 up to 360. */
     readonly labelRotation: number;
+    /**
+     * Whether a turned label outside its node is turned first and placed against the node by the box it is drawn in,
+     * as yEd places one; unset or false, it is placed unturned and then turned about its pivot (Cytoscape, Pajek).
+     */
+    readonly labelTurnFirst: boolean;
     /** The color of a box drawn behind the label's text (vis-network `font.background`). */
     readonly labelBackground: StyleColor;
     /** The opacity of that box, 0..1. */
@@ -623,9 +650,24 @@ export interface NodeStyleValues {
     /**
      * The shape of the box behind the label's words and its line: `rectangle` (rounded by `labelCornerRadius`), or
      * `circle`, a disc whose diameter is the box's shorter side, centered on it (Cytoscape.js
-     * `text-background-shape: circle`). Unset, `rectangle`.
+     * `text-background-shape: circle`); `pill`, half circles at its ends, or `hexagon`, ends that come to a point,
+     * either reaching past the words by half the box's height on each side (yFiles' PILL and HEXAGON label shapes).
+     * Unset, `rectangle`.
      */
     readonly labelBackgroundShape: string;
+    /**
+     * The URI of a picture drawn in the label beside or behind its words (yEd's label icon), its middle the words'
+     * middle moved by `labelImageOffsetX` and `labelImageOffsetY`. Unset, none.
+     */
+    readonly labelImage: string;
+    /** How wide `labelImage` is drawn, in the units of `labelSize`. Unset, the label's font size. */
+    readonly labelImageWidth: number;
+    /** How tall `labelImage` is drawn, in the units of `labelSize`. Unset, the label's font size. */
+    readonly labelImageHeight: number;
+    /** How far right of the words' middle `labelImage`'s middle is, in the units of `labelSize`. */
+    readonly labelImageOffsetX: number;
+    /** How far below the words' middle `labelImage`'s middle is, in the units of `labelSize`. */
+    readonly labelImageOffsetY: number;
     /**
      * What the label's box is sized to: `words`, a label inside the node too large for it being centered on it;
      * `words-at-side`, a label inside the node staying against the side `labelPosition` names however large it is;
@@ -904,6 +946,15 @@ export interface EdgeStyleValues {
      * middle, or `none` for a line in its `color` (Cytoscape.js `line-fill`).
      */
     readonly gradientKind: string;
+    /**
+     * The colors of the parallel strands the line is drawn as, side by side, `#rrggbb` separated by spaces: the first
+     * on the right of the line's direction from its source to its target, the last on its left, each over the one
+     * before (Graphviz's color list with no fractions, `color="red:green:blue"`). Fewer than two draw the line in its
+     * `color`.
+     */
+    readonly strandColors: string;
+    /** How far apart the strands' middles are, as a multiple of `width`; absent, 1 (strands that touch). */
+    readonly strandSpacing: number;
     /** The line width. */
     readonly width: number;
     /**
@@ -912,6 +963,10 @@ export interface EdgeStyleValues {
      * line is drawn at its width alone.
      */
     readonly minScreenWidth: number;
+    /**
+     * Where the line is drawn among crossing lines, 0 to 100: a higher one is drawn over a lower one. Unset, no order.
+     */
+    readonly drawOrder: number;
     /** The label's font size. */
     readonly labelSize: number;
     /** The arrow size as a factor: 1 is the writing tool's normal size. With `sourceArrowSize`, the target's alone. */
@@ -1036,6 +1091,18 @@ export interface EdgeStyleValues {
      */
     readonly fanSpacing: number;
     /**
+     * Where a fanned curved edge sits among the curved edges between the same two nodes: this many `fanSpacing`s to
+     * the left of its own direction (source to target, y up) at its middle, negative to the right. Unset, they spread
+     * to alternate sides of the first one's direction. Cytoscape desktop's fan, when the file has no node positions.
+     */
+    readonly fanSlot: number;
+    /**
+     * Where a fanned curved edge's bow is measured from: `"centers"`, a curve between the two node centers whose
+     * middle is the fan's offset off the line, or `"outlines"`, a curve through an anchor twice that offset off the
+     * middle of the line, from where the lines to it leave the two nodes (Cytoscape desktop).
+     */
+    readonly fanFrom: string;
+    /**
      * Whether a curved edge is spread apart from the other curved edges between the same two nodes (true), or drawn
      * as its own curve, bowing to the left of its direction whatever its siblings are (false, as Gephi draws them).
      */
@@ -1043,7 +1110,9 @@ export interface EdgeStyleValues {
     /**
      * How a curved edge is drawn through its bends: `"corners"`, straight through each bend with its corner rounded,
      * or `"midpoints"`, one smooth curve using the bends as control points, from the middle of each segment to the
-     * next and leaving each end along its first and last segments (Cytoscape desktop), or `"bezier"`, one Bezier curve
+     * next and leaving each end along its first and last segments, or `"midpoints-headroom"`, that curve with the
+     * control next to an arrowhead kept at least the head's length behind the line's end (Cytoscape desktop), or
+     * `"bezier"`, one Bezier curve
      * whose control points are the bends (one: quadratic, two: cubic; vis-network's smooth edges), or `"arc"`, the arc
      * of the circle through both ends and the one bend, which lies on it (yEd's arc edge).
      */
@@ -1116,6 +1185,8 @@ export interface EdgeStyleValues {
     readonly labelTextAlign: StyleLabelTextAlign;
     /** Whether the label is italic. */
     readonly labelItalic: boolean;
+    /** Whether a line is drawn under the label's words; see the node's. */
+    readonly labelUnderline: boolean;
     /** The width the label's lines wrap at (a length); see the node's. */
     readonly labelWrapWidth: number;
     /** Whether a line wider than `labelWrapWidth` is cut with an ellipsis; see the node's. */
@@ -1201,7 +1272,9 @@ export interface EdgeStyleValues {
     /**
      * The shape of the box behind the label's words and its line: `rectangle` (rounded by `labelCornerRadius`), or
      * `circle`, a disc whose diameter is the box's shorter side, centered on it (Cytoscape.js
-     * `text-background-shape: circle`). Unset, `rectangle`.
+     * `text-background-shape: circle`); `pill`, half circles at its ends, or `hexagon`, ends that come to a point,
+     * either reaching past the words by half the box's height on each side (yFiles' PILL and HEXAGON label shapes).
+     * Unset, `rectangle`.
      */
     readonly labelBackgroundShape: string;
     /**
@@ -1424,6 +1497,8 @@ export type StyleTool =
     | "cytoscape-fallbacks"
     /** Cytoscape.js 3.x. */
     | "cytoscape-js"
+    /** Cytoscape Web (web.cytoscape.org), which draws a CX2 file with Cytoscape.js. */
+    | "cytoscape-web"
     /** Graphviz. */
     | "graphviz"
     /** yEd and yFiles for Java 2.x. */
@@ -1442,7 +1517,7 @@ export type StyleTool =
     | "ogdf"
     /** NetworkX's matplotlib drawing (`draw_networkx`). */
     | "networkx"
-    /** The Tk canvas, which draws a plain GML file's graphics (the GML draft's, modelled after Tk's). */
+    /** The Tk canvas, which draws a plain GML file's graphics (the GML draft's, modeled after Tk's). */
     | "tk"
     /** graphty itself, for a file holding a `graphty.styles` block. */
     | "graphty"
@@ -1727,6 +1802,18 @@ export interface FileStyles {
         readonly dialect: StyleDialect | null;
         /** The program whose defaults were applied, or null when the writer is not identified. */
         readonly tool: StyleTool | null;
+        /**
+         * True when the import was given the program's settings (GEXF's `gephiPreview` option) and they differ from
+         * the program's defaults: the rules of `tool` origin then draw what those settings state, not the program's
+         * defaults alone.
+         */
+        readonly settingsGiven?: boolean;
+        /**
+         * How many times farther apart than the program's default the file's own layout settings lay out the nodes of
+         * a file that stores no positions (vis-network's `springLength` over its default), when the file changes it;
+         * settled into `lengths.spacing`.
+         */
+        readonly spacingScale?: number;
     };
     /** The unit of every length: pixels, or the writing tool's relative size factor. */
     readonly units: {
@@ -1758,6 +1845,23 @@ export interface StyleLengths {
     readonly units: "scene" | "file";
     /** How far apart the nodes of a file that stores no positions are laid out, in the file's lengths. */
     readonly spacing?: number;
+    /**
+     * The clear gap, in the file's lengths, the program's own layout keeps between the circles round any two nodes of
+     * a file that stores no positions (OGDF's energy layout: 20), so no two nodes are drawn over each other. Absent for
+     * a program whose layout lets nodes overlap.
+     */
+    readonly gap?: number;
+    /**
+     * The largest zoom the program's fit-to-content framing uses, in CSS px per one of the file's lengths: yEd never
+     * zooms past 100 percent (1), so a small drawing fills only part of its canvas. Absent for a program that enlarges
+     * a fit as far as the canvas allows.
+     */
+    readonly maxZoom?: number;
+    /**
+     * Whether the program's own layout of a file that stores no positions sets each connected component apart, in
+     * rows, largest first, rather than letting the components drift apart (Cytoscape desktop). Absent when it does not.
+     */
+    readonly packComponents?: boolean;
 }
 
 /**
@@ -1917,6 +2021,13 @@ export type ImporterStyles =
           readonly dialect?: StyleDialect | null;
           /** The program whose defaults apply, or null. */
           readonly tool?: StyleTool | null;
+          /** Whether the import was given program settings that differ from the program's defaults (see `FileStyles`). */
+          readonly settingsGiven?: boolean;
+          /**
+           * How many times farther apart than the program's default the file's own layout settings lay out its nodes
+           * when it stores no positions (vis-network's `springLength` over its default). Unset, 1.
+           */
+          readonly spacingScale?: number;
           /** The unit of every length. */
           readonly units?: "px" | "relative";
           /** Node output. */

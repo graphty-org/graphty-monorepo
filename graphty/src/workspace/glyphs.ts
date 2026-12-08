@@ -45,6 +45,8 @@ import {
     createLucideIcon,
     Database,
     Disc,
+    EqualApproximately,
+    Eraser,
     Eye,
     EyeOff,
     FilePlus,
@@ -88,7 +90,11 @@ import {
     Minus,
     MoreHorizontal,
     MousePointerClick,
+    MoveDown,
     MoveHorizontal,
+    MoveLeft,
+    MoveRight,
+    MoveUp,
     Network,
     Orbit,
     Paintbrush,
@@ -103,6 +109,7 @@ import {
     Redo2,
     RefreshCw,
     Rotate3d,
+    RotateCcw,
     RotateCcwSquare,
     RotateCw,
     RotateCwSquare,
@@ -144,6 +151,7 @@ import {
     Weight,
     X,
     Zap,
+    ZoomIn,
     ZoomOut,
 } from "lucide-react";
 
@@ -295,10 +303,14 @@ export const GLYPHS = {
     intersect: SquaresIntersect,
     // A step whose result depends on where it sits in its list.
     order: ArrowDownUp,
+    // Swap two fields, one above the other (the Join card).
+    swap: ArrowDownUp,
     // Take a value or a row out of a list.
     remove: Minus,
     // Delete a thing for good (a note).
     delete: Trash2,
+    // Empty a whole list at once (every join card), apart from deleting one thing.
+    clear: Eraser,
     link: Link2,
     // Take a property off the value it varies by, keeping one value.
     unlink: Unlink2,
@@ -307,6 +319,8 @@ export const GLYPHS = {
     next: ChevronRight,
     // The current choice in a list.
     check: Check,
+    // The likeliest choice, not picked.
+    suggested: EqualApproximately,
     expand: ChevronDown,
     show: Eye,
     hide: EyeOff,
@@ -390,6 +404,17 @@ export const GLYPHS = {
     jumpToSelection: LocateFixed,
     // The model preview's Reset view: back to the first view of the model.
     resetView: LocateFixed,
+    // The canvas's navigation buttons: zoom, and a turn (3D) or a pan (2D) each way, and a roll.
+    zoomIn: ZoomIn,
+    zoomOut: ZoomOut,
+    navUp: MoveUp,
+    navDown: MoveDown,
+    navLeft: MoveLeft,
+    navRight: MoveRight,
+    rollLeft: RotateCcw,
+    rollRight: RotateCw,
+    // Hide or show both side panels at once.
+    panels: Columns3,
 } as const satisfies Readonly<Record<string, LucideIcon>>;
 
 /** The icon of each thing the inspector shows; a style tree row draws the same icon. */

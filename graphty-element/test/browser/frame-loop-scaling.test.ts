@@ -38,7 +38,8 @@ type Graph = Graphty["graph"];
 
 /**
  * Mount a graphty-element with `size` nodes on a path, its render loop stopped, a static layout,
- * and every frame the load owes already drawn, so a counted frame starts from a graph at rest.
+ * every frame the load owes already drawn and the list of what is drawn frozen, so a counted
+ * frame starts from a graph at rest.
  * @param size - The node count.
  * @returns The element.
  */
@@ -59,7 +60,18 @@ async function mount(size: number): Promise<Graphty> {
     await graph.addNodes(ids.map((id) => ({ id })));
     await graph.addEdges(ids.slice(1).map((id, at) => ({ source: ids[at], target: id })));
     await settled(graph);
-    graph.getUpdateManager().renderFrames(3);
+    const manager = graph.getUpdateManager();
+    manager.renderFrames(3);
+    // At rest includes the frozen list of what is drawn. The first quiet frame asks Babylon to
+    // freeze it, and the freeze walks every mesh (`Scene.isReady`, `_evaluateActiveMeshes`) at
+    // once when the scene is ready, or on Babylon's next 100 ms poll when a shader is still
+    // compiling. Which of the two happened decided whether that one-time walk of the whole graph
+    // landed inside a counted frame, at one size and not the other (issue #10570).
+    while (!graph.scene._activeMeshesFrozen) {
+        manager.renderFrames(1);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+
     return element;
 }
 
@@ -327,9 +339,10 @@ async function hideEnds(graph: Graph): Promise<void> {
 
 const CASES: readonly Case[] = [
     {
-        // A frame on a graph at rest walks no edge; what it still visits is every node, to find
-        // out whether one moved (`nodesMoved`), which is the floor the code documents.
+        // A frame on a graph at rest walks no edge, and no node either: whether one moved is read
+        // off the counts of the writes that move one (`drawnPositionWrites`, issue #10582).
         methods: ["Graph.update", "UpdateManager.update"],
+        growth: "constant",
         prepare: (element) =>
             Promise.resolve(
                 counting(
@@ -377,9 +390,45 @@ const CASES: readonly Case[] = [
             ),
     },
     {
+        // Thawing only flips a flag; its cost lands on the draw after it, which walks every mesh
+        // again instead of reusing the frozen list, so the pair may grow with the graph.
+        methods: ["UpdateManager.thawActiveMeshes"],
+        prepare: async (element) => {
+            const scene = element.graph.getScene();
+            // Quiet frames freeze the list of what is drawn.
+            while (!scene._activeMeshesFrozen) {
+                element.graph.getUpdateManager().renderFrames(1);
+                await new Promise((resolve) => requestAnimationFrame(resolve));
+            }
+
+            return drawing(
+                element.graph,
+                1,
+                0,
+                () => {
+                    element.graph.getUpdateManager().thawActiveMeshes();
+                    element.graph.render();
+                },
+                () => {
+                    assert.isFalse(scene._activeMeshesFrozen, "the list was thawed");
+                },
+            );
+        },
+    },
+    {
         methods: ["UpdateManager.forceEdgeWalk"],
-        prepare: (element, size) => {
+        prepare: async (element, size) => {
             const manager = element.graph.getUpdateManager();
+            // a tail keeps every edge an object edge, which the walk places, on either render path: a head or a plain
+            // line is pulled from the row table on "batched", and the walk leaves a pulled line alone
+            await element.session.styles.add({
+                name: "tailed",
+                target: "edge",
+                selector: { match: "everything" },
+                set: { "edge.arrowTail": "normal" },
+            } as never);
+            await settled(element.graph);
+            manager.renderFrames(3);
             return Promise.resolve(
                 counting(
                     () => countCalls(Edge.prototype, "update"),
@@ -781,16 +830,20 @@ describe("the frame loop and the repaints do work in proportion to the graph", (
 
 // A finished run's layer repaints every node, and applying 3,214 nodes' paint in one frame took
 // 450 ms at a 6x CPU throttle. A frame now paints in batches and stops starting batches once its
-// time is up. Given no time at all, each frame paints exactly one batch.
+// time is up. Given no time at all, each frame paints exactly one batch. The repaint here changes
+// the look (a size), not only the color: on the "batched" path a color-only repaint is one color
+// write a row and finishes on one frame (batched-recolor-one-frame.test.ts, issue #11236).
 describe("a repaint of every node", () => {
     it("is drawn across several frames, one batch a frame when the frame has no time to spare", async () => {
         const size = 400;
         const element = await mount(size);
         try {
             const { graph } = element;
-            await graph
-                .getSession()
-                .styles.add({ name: "Red", selector: { match: "everything" }, set: { "node.color": "#ff0000" } });
+            await graph.getSession().styles.add({
+                name: "Red and larger",
+                selector: { match: "everything" },
+                set: { "node.color": "#ff0000", "node.size": 2 },
+            });
             await settled(graph);
             const painter = graph.getStylePainter();
             assert.isTrue(painter.hasPending, "the repaint is waiting for the next frame");
@@ -815,12 +868,14 @@ describe("a repaint of every node", () => {
     });
 
     // The walk that ends a repaint is owed by whichever kind of element the repaint painted, so a
-    // repaint of one kind has to bring it alone.
-    for (const [kind, spec] of [
-        ["nodes", { target: "node", set: { "node.color": "#123456" } }],
-        ["edges", { target: "edge", set: { "edge.color": "#123456" } }],
+    // repaint of one kind has to bring it alone. A node repaint owes it only when it moved where an
+    // edge stops (a new size); a new color moves no edge end and walks no edge (issue #10018).
+    for (const [kind, spec, nodeWalks] of [
+        ["resized nodes", { target: "node", set: { "node.size": 2 } }, 1],
+        ["recolored nodes", { target: "node", set: { "node.color": "#123456" } }, 0],
+        ["edges", { target: "edge", set: { "edge.color": "#123456" } }, 1],
     ] as const) {
-        it(`visits every edge once, on the last frame, after a repaint of only ${kind}`, async () => {
+        it(`visits every edge at most once, on the last frame, after a repaint of only ${kind}`, async () => {
             const size = 400;
             const minimumWork = minimumWorkPerFrame();
             const element = await mount(size);
@@ -844,7 +899,10 @@ describe("a repaint of every node", () => {
                 }
 
                 assert.isAbove(frames, 1, "the repaint was spread over frames");
-                assert.strictEqual(walk.mock.calls.length, 1);
+                // Under "batched" an edge drawn as a row line has no `Edge` to walk: its paint is written to its slot.
+                const walks =
+                    kind === "edges" ? Number(dataManagerInternals.edgesBuilt(graph.getDataManager()) > 0) : nodeWalks;
+                assert.strictEqual(walk.mock.calls.length, walks);
             } finally {
                 vi.restoreAllMocks();
                 setMinimumWorkPerFrame(minimumWork);

@@ -7,10 +7,15 @@
  * Statistics result for numeric values.
  */
 export interface NumericStatistics {
+    /** The smallest value; 0 when there are no values. */
     min: number;
+    /** The largest value; 0 when there are no values. */
     max: number;
+    /** The mean; 0 when there are no values. */
     avg: number;
+    /** The middle value (the mean of the two middle values for an even count); 0 when there are none. */
     median: number;
+    /** How many values were counted. */
     count: number;
 }
 
@@ -25,9 +30,13 @@ export interface NumericStatistics {
  * one name and no way to tell which it had.
  */
 export interface AttributeHistogramBin {
+    /** The bar's span printed as text, for a language model to read back. */
     range: string;
+    /** How many values fall in the bar. */
     count: number;
+    /** Where the bar starts. */
     min: number;
+    /** Where the bar ends. */
     max: number;
 }
 
@@ -150,8 +159,9 @@ export function generateHistogram(values: number[], binCount = 5): AttributeHist
         return [];
     }
 
-    const min = Math.min(...values);
-    const max = Math.max(...values);
+    // A fold, not Math.min(...values): a call holds only about 120,000 arguments (issue #11315).
+    const min = values.reduce((low, value) => Math.min(low, value), Infinity);
+    const max = values.reduce((high, value) => Math.max(high, value), -Infinity);
 
     // Handle case where all values are the same
     if (min === max) {

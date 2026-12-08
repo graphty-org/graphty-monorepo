@@ -14,12 +14,9 @@
  * legible, but nothing reads meaning back out of it: renaming a layer does not change its id, and
  * two layers with the same name get different ids. Parsing an id is a bug.
  *
- * EVERY LAYER NAMES ITS SOURCE, and that is what makes an element-owned layer safe. The base and
- * selection layers carry `{ by: "element" }` and are {@link Layer.locked}; a consumer may not
- * remove, edit or reorder one. The consumer that exists today identifies them BY NAME instead,
- * and its own comment admits that a reader who calls their layer "default" loses the suppression.
- * A source field is what ends that, so `source` is REQUIRED on a layer even though it is optional
- * on the spec that authored one -- an unstated source means `{ by: "user" }` and nothing else.
+ * EVERY LAYER NAMES ITS SOURCE, and no source makes a layer special: any layer may be changed,
+ * moved or removed. `source` is REQUIRED on a layer even though it is optional on the spec that
+ * authored one -- an unstated source means `{ by: "user" }` and nothing else.
  *
  * A LAYER IS CHECKED BEFORE IT IS ACCEPTED, AND THE CHECK WRITES NOTHING. {@link checkLayerSpec}
  * is the one door: it parses the selector, resolves every channel against the table the renderer
@@ -94,7 +91,7 @@ import {
     parseShaderParamAddress,
     toColorValue,
 } from "./channels";
-import { type RuleBinding, stopsProblem } from "./encoding";
+import { authoredValue, missingValue, type RuleBinding, stopsProblem } from "./encoding";
 import { parseTemplate, TEMPLATE_CHANNELS } from "./labelTemplate";
 import { colorsProblem } from "./palettes";
 import { columnsFor, type CompiledSelector, type SelectorSource, type SelectorTarget } from "./predicate";
@@ -126,16 +123,9 @@ export interface Layer {
      * Who put the layer in the stack.
      *
      * REQUIRED, unlike on the spec that authored it: a layer whose origin is unknown is a layer
-     * nothing can sweep up, protect or explain. An unstated source on a spec means `{by:"user"}`.
+     * nothing can sweep up or explain. An unstated source on a spec means `{by:"user"}`.
      */
     readonly source: LayerSource;
-    /**
-     * Whether the layer belongs to the element rather than to the consumer.
-     *
-     * Exactly `source.by === "element"`, never set on its own. A locked layer cannot be removed,
-     * edited or moved by a consumer; the way past one is to add a layer above it.
-     */
-    readonly locked: boolean;
     /** Whether the layer paints at all. A disabled layer keeps its place in the stack. */
     readonly enabled: boolean;
     /** Whether the layer paints nodes or edges. One layer never paints both. */
@@ -247,11 +237,11 @@ export interface ValidationResult {
      */
     readonly unresolvedPaths: readonly Path[];
     /**
-     * The bare `graphty.` paths read where the data also has a column of that name.
+     * The bare `graphty.` and `store.` paths read where the data also has a column of that name.
      *
-     * Not errors: every path starting `graphty.` reads a value graphty-element provides, never a
-     * column (`graphty.notes.count` is the note count). They are reported because the author may
-     * have meant the column, which reads as `data.graphty.<name>`.
+     * Not errors: every path starting `graphty.` or `store.` reads a value graphty-element provides,
+     * never a column (`store.graphty.notes.count` is the note count). They are reported because the
+     * author may have meant the column, which reads as `data.<name>`.
      */
     readonly shadowedPaths: readonly Path[];
     /**
@@ -460,7 +450,7 @@ const ID_FALLBACK = "layer";
 const RUN_PATH_PREFIX = "results.";
 
 /** The overflow policies a binding may name. */
-const OVERFLOW_POLICIES: readonly BindingOverflow[] = Object.freeze(["other", "shape", "pattern", "extend"]);
+const OVERFLOW_POLICIES: readonly BindingOverflow[] = Object.freeze(["other", "shape", "pattern", "extend", "wrap"]);
 
 /** The source a specification that named none is given. */
 const USER_SOURCE: LayerSource = Object.freeze({ by: "user" });
@@ -527,6 +517,45 @@ function alphaWarnings(spec: LayerSpec): readonly CodedFact<GraphtyWarningCode>[
     );
 }
 
+/** A saved layer or folder id a document may give back: the form {@link mintLayerId} writes. */
+export const SAVED_LAYER_ID = /^[a-z][a-z0-9_-]*$/;
+
+/**
+ * The ids a document's layers get: each one's saved id when it is a legible id not in `taken` (nor
+ * claimed by an earlier layer of the document), else one minted from its name. The saved ids are
+ * claimed first, so a minted id never takes one a later layer saved.
+ * @param names - Each layer's name, by place.
+ * @param saved - Each layer's saved id, by place.
+ * @param taken - The ids already in use.
+ * @returns The ids, by place.
+ */
+export function documentLayerIds(
+    names: readonly unknown[],
+    saved: readonly unknown[] | undefined,
+    taken: ReadonlySet<LayerId>,
+): LayerId[] {
+    const claimed = new Set(taken);
+    const kept = names.map((_name, index) => {
+        const own = saved?.[index];
+        if (typeof own !== "string" || !SAVED_LAYER_ID.test(own) || claimed.has(own)) {
+            return undefined;
+        }
+
+        claimed.add(own);
+        return own;
+    });
+    return names.map((name, index) => {
+        const own = kept[index];
+        if (own !== undefined) {
+            return own;
+        }
+
+        const id = mintLayerId(typeof name === "string" ? name : "", claimed);
+        claimed.add(id);
+        return id;
+    });
+}
+
 /**
  * Mint the id a new layer will carry.
  *
@@ -567,15 +596,6 @@ export function mintLayerId(name: string, taken: ReadonlySet<LayerId>): LayerId 
  */
 export function sourceOf(spec: LayerSpec): LayerSource {
     return spec.source ?? USER_SOURCE;
-}
-
-/**
- * Whether a source is the element's own, which is what makes a layer locked.
- * @param source - The source to test.
- * @returns True when the element owns the layer.
- */
-export function isElementSource(source: LayerSource): boolean {
-    return source.by === "element";
 }
 
 /**
@@ -716,7 +736,7 @@ export function checkStaticValue(
             return toColorValue(asColorInput(value)) === null
                 ? {
                       code: "E_BAD_LAYER",
-                      message: `${descriptor.plainName} takes a colour, such as "#ff9900" or "orange".`,
+                      message: `${descriptor.plainName} takes a color, such as "#ff9900" or "orange".`,
                       path,
                   }
                 : null;
@@ -1075,6 +1095,8 @@ function checkBinding(
 
     readsPath(log, binding.by);
     checkBindingOptions(descriptor, binding, path, options, log);
+    checkMissing(descriptor, binding, path, log);
+    checkOverrides(descriptor, binding, path, log);
 
     // Only a binding that paints a MISSING value reaches an element the run never measured: an
     // element with no value is otherwise not painted at all (encoding.ts), so a layer matching
@@ -1090,6 +1112,83 @@ function checkBinding(
             path: "selector",
             scope: { match: "has", path: binding.by },
         });
+    }
+}
+
+/**
+ * Check what a binding paints for a missing value with the same check the repaint applies, so a
+ * value the channel cannot draw is refused here rather than failing every repaint after (#9706).
+ * @param descriptor - The channel it writes.
+ * @param binding - The binding.
+ * @param path - Where in the specification it sits.
+ * @param log - Where problems are collected.
+ */
+function checkMissing(descriptor: ChannelDescriptor, binding: RuleBinding, path: string, log: ProblemLog): void {
+    const { missing } = binding;
+    if (missing === undefined || missing === "skip") {
+        return;
+    }
+
+    if (!isPlainObject(missing)) {
+        report(log, {
+            code: "E_BAD_LAYER",
+            message: 'What a missing value paints is "skip" or { value }.',
+            path: `${path}.missing`,
+        });
+
+        return;
+    }
+
+    try {
+        missingValue(descriptor, binding);
+    } catch (error) {
+        report(log, problemFrom(error, `${path}.missing.value`));
+    }
+}
+
+/**
+ * Check each value a binding names itself -- its `map` entries, its `other` bucket and its
+ * `otherwise` -- with the same check the repaint applies, so a value the channel cannot draw is
+ * refused here rather than failing every repaint after (#9715).
+ * @param descriptor - The channel it writes.
+ * @param binding - The binding.
+ * @param path - Where in the specification it sits.
+ * @param log - Where problems are collected.
+ */
+function checkOverrides(descriptor: ChannelDescriptor, binding: RuleBinding, path: string, log: ProblemLog): void {
+    const check = (value: unknown, at: string): void => {
+        try {
+            authoredValue(descriptor, value as ChannelValue, `The value at ${at}`);
+        } catch (error) {
+            report(log, problemFrom(error, at));
+        }
+    };
+    const { map, other, otherwise } = binding as { map?: unknown; other?: unknown; otherwise?: unknown };
+
+    if (map !== undefined) {
+        if (isPlainObject(map)) {
+            for (const [name, value] of Object.entries(map)) {
+                check(value, `${path}.map.${name}`);
+            }
+        } else {
+            report(log, { code: "E_BAD_LAYER", message: "A map is { category: value }.", path: `${path}.map` });
+        }
+    }
+
+    if (other !== undefined) {
+        if (isPlainObject(other)) {
+            check(other.value, `${path}.other.value`);
+        } else {
+            report(log, {
+                code: "E_BAD_LAYER",
+                message: "The other bucket is { threshold, value }.",
+                path: `${path}.other`,
+            });
+        }
+    }
+
+    if (otherwise !== undefined) {
+        check(otherwise, `${path}.otherwise`);
     }
 }
 
@@ -1223,6 +1322,21 @@ function resolveTarget(spec: LayerSpec, channels: readonly string[], log: Proble
     return null;
 }
 
+/** Every key a {@link LayerSpec} has. */
+const LAYER_SPEC_KEYS: readonly string[] = [
+    "name",
+    "target",
+    "kind",
+    "selector",
+    "set",
+    "encode",
+    "source",
+    "enabled",
+    "userData",
+    "row",
+    "unmatched",
+];
+
 /**
  * Check the parts of a specification that are neither channels nor a selector. Any layer may write
  * no channel: it paints nothing until a value is written into it, whoever made it.
@@ -1230,6 +1344,19 @@ function resolveTarget(spec: LayerSpec, channels: readonly string[], log: Proble
  * @param log - Where problems are collected.
  */
 function checkShape(spec: LayerSpec, log: ProblemLog): void {
+    // A key the specification does not have is refused, not ignored: `style:` written for
+    // `encode:` otherwise adds a layer that paints nothing, with no signal (#9708).
+    for (const key of Object.keys(spec)) {
+        if (!LAYER_SPEC_KEYS.includes(key)) {
+            report(log, {
+                code: "E_BAD_LAYER",
+                message: `"${key}" is not part of a layer.`,
+                path: key,
+                candidates: LAYER_SPEC_KEYS,
+            });
+        }
+    }
+
     if (typeof spec.name !== "string" || spec.name.trim() === "") {
         report(log, {
             code: "E_BAD_LAYER",
@@ -1238,12 +1365,12 @@ function checkShape(spec: LayerSpec, log: ProblemLog): void {
         });
     }
 
-    if (spec.kind !== undefined && !["base", "encoding", "highlight", "custom"].includes(spec.kind)) {
+    if (spec.kind !== undefined && !["encoding", "highlight", "custom"].includes(spec.kind)) {
         report(log, {
             code: "E_BAD_LAYER",
             message: `"${spec.kind}" is not a layer kind.`,
             path: "kind",
-            candidates: ["base", "encoding", "highlight", "custom"],
+            candidates: ["encoding", "highlight", "custom"],
         });
     }
 
@@ -1780,7 +1907,11 @@ export function checkLayerSpec(given: LayerSpec, options: LayerCheckOptions): La
         directory === undefined || target === null
             ? NO_PATHS
             : Object.freeze(
-                  log.paths.filter((path) => path.startsWith("graphty.") && directory.answers(`data.${path}`, target)),
+                  log.paths.filter(
+                      (path) =>
+                          (path.startsWith("graphty.") || path.startsWith("store.")) &&
+                          directory.answers(`data.${path}`, target),
+                  ),
               );
 
     if (log.problems.length > 0 || compiled === null || target === null) {
@@ -1835,7 +1966,6 @@ function buildLayer(
         name: spec.name,
         kind: spec.kind ?? "custom",
         source: frozen(source),
-        locked: isElementSource(source),
         enabled: spec.enabled ?? true,
         target,
         selector: frozen(spec.selector as Selector),

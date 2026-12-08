@@ -13,16 +13,11 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { sampleTile } from "../../../test/samples-dialog";
 import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { hexOf } from "../words";
-
-// The Style panel the app shows with file styles off; the panel by part of the drawing is tested
-// in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Les Miserables in the workspace with its starting rows.
@@ -40,7 +35,7 @@ async function openScene(): Promise<{ session: GraphSession; idOf: (name: string
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const idOf = (name: string): string => String(session.data.nodes().find((n) => n.name === name)?.id);
     return { session, idOf };
 }
@@ -64,10 +59,10 @@ async function fillRedFrom(session: GraphSession, node: string): Promise<void> {
     await act(async () => {
         await session.selection.apply({ nodes: [node] });
     });
-    await userEvent.click(await screen.findByRole("tab", { name: "Style" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Add to node fill" }));
-    // Fill also offers Picture, so its "+" opens a menu.
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Color" }));
+    await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
+    // Fill lists its paints, so its "+" opens a menu: Solid is the color.
+    await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
     await waitFor(() => {
         assert.isNotNull(document.activeElement?.closest('[data-line="node.color"]'), "focus in the new line");
     });
@@ -100,7 +95,7 @@ describe("the selected layer", () => {
         await page.viewport(1440, 900);
         const store = createWorkspaceStore();
         render(<Workspace store={store} />);
-        await userEvent.click(screen.getByRole("button", { name: sampleTile("Les Miserables") }));
+        await userEvent.click(page.getByRole("button", { name: sampleTile("Les Miserables"), exact: true }));
         await store.get().opened;
         const session = document.querySelector("graphty-element")?.session;
         const whole = session === undefined ? undefined : paintsEverything(session);
@@ -137,7 +132,7 @@ describe("the selected layer", () => {
         await act(async () => {
             await session.selection.apply({ nodes: [idOf("Cosette")] });
         });
-        await userEvent.click(await screen.findByRole("tab", { name: "Style" }));
+        await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
         // The row already holds the base look: its Color line is there to change.
         const box = await waitFor(() => {
             const found = screen

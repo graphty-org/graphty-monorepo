@@ -202,9 +202,9 @@ describe("yEd's fractional widths", () => {
         expect(yedDrawnWidth(width)).toBe(drawnWidth);
     });
 
-    it("leaves no width and a width of 0 as written", () => {
+    it("leaves no width as written and draws a width of 0 one wide, as Java draws its thinnest line", () => {
         expect(yedDrawnWidth(null)).toBeNull();
-        expect(yedDrawnWidth(0)).toBe(0);
+        expect(yedDrawnWidth(0)).toBe(1);
     });
 
     it("draws a node's border of 0.5 one wide", async () => {
@@ -229,5 +229,14 @@ describe("yEd's default node fill", () => {
         expect(graphml.nodes("fill")).toContain("#ccccff");
         const gml = await specimen("gml", "gml/specimen-node-fills-borders-p2.gml");
         expect(gml.nodes("fill")).toContain("#ccccff");
+    });
+});
+
+describe("yEd's default node size", () => {
+    it("draws a GML node whose graphics store no w and h 30 x 30", async () => {
+        const gml = await specimen("gml", "gml/specimen-node-shapes-p2.gml");
+        // node 4, "default": graphics [ x 120.0 y 162.6667 ], drawn by yEd as a 30 x 30 rect
+        expect(gml.nodes("width")[4]).toBe(30);
+        expect(gml.nodes("height")[4]).toBe(30);
     });
 });

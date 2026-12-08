@@ -9,21 +9,17 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
+import { channelsFor } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import axe from "axe-core";
 import { assert, describe, it } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { inBothSchemes, insetRing } from "../../../test/focus-ring";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** Where the pictures for the owner's review go, relative to this file. */
 const SHOTS = "../../../../../design/ui/studio/tier3/build/tree-key-settings";
@@ -53,7 +49,7 @@ async function scene(
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     const ids = session.data.nodes().map((node) => node.id);
     await session.styles.add({
         name: "Key people",
@@ -221,6 +217,27 @@ describe("the canvas key on the real element", () => {
         assert.notInclude(line.textContent, "SolidSolid", "the pattern is not printed twice");
     });
 
+    it("keys an edge layer whose only paint is no arrowhead on some edges, with how many it holds", async () => {
+        const { session } = await scene(1440, 900);
+        const edges = session.data.edges().length;
+        await session.styles.add({
+            name: "Reversible",
+            target: "edge",
+            selector: {
+                match: "ids",
+                edges: session.data
+                    .edges()
+                    .slice(0, 2)
+                    .map((edge) => edge.id),
+            },
+            set: { "edge.arrowHead": "none" },
+        });
+        await session.styles.settled();
+        const legend = await screen.findByRole("region", { name: "Legend" });
+        const section = await within(legend).findByRole("group", { name: /Reversible/ });
+        assert.include(section.textContent, `2 of ${edges} edges`);
+    });
+
     it("keys what encodes the data, never the Selected row's glow or halo, with a node selected", async () => {
         const { session } = await scene(1440, 900);
         const legend = await screen.findByRole("region", { name: "Legend" });
@@ -366,7 +383,7 @@ describe("the canvas key on the real element", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await element.waitForStableFrame();
         assert.isNull(screen.queryByRole("region", { name: "Legend" }), "no key yet: nothing is keyed");
 
@@ -416,7 +433,7 @@ describe("the canvas key on the real element", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await element.waitForStableFrame();
         assert.isFalse(element.cameraPlaced, "the element frames the graph on its own");
         const drawn = (): number[] =>
@@ -479,7 +496,7 @@ describe("the canvas key on the real element", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         const ids = session.data.nodes().map((node) => node.id);
         const layer = await session.styles.add({
             name: "Glowing",
@@ -530,5 +547,44 @@ vec4 shade(NodeInput n) {
         await waitFor(() => {
             assert.isNull(within(legend).queryByRole("group", { name: /^Shaders/ }));
         });
+    });
+});
+
+describe("the canvas key draws a list of colors as chips", () => {
+    it("draws a chip per color for stripes and every other list-of-colors property, never the color codes", async () => {
+        const { session } = await scene(1440, 900);
+        // Every property that holds a list of colors, as graphty-element ships them (some come with
+        // an experiment), so one the element adds later is swept too.
+        const lists = (["node", "edge"] as const).flatMap((target) =>
+            channelsFor(target).filter((descriptor) => descriptor.listOf === "color"),
+        );
+        assert.include(
+            lists.map((descriptor) => descriptor.channel),
+            "node.stripeColors",
+        );
+        for (const { channel, target } of lists) {
+            await session.styles.add({
+                name: `Bands ${channel}`,
+                target,
+                selector: { match: "everything" },
+                set: { [channel]: "#e69f00 #56b4e9 #009e73" },
+            });
+        }
+        await session.styles.settled();
+        const legend = await screen.findByRole("region", { name: "Legend" });
+        // Every property's row is up, whatever it draws for its colors.
+        await waitFor(() => {
+            for (const { channel } of lists) {
+                assert.include(legend.textContent, `Bands ${channel}`);
+            }
+        });
+        const rows = [...legend.querySelectorAll("[data-legend-colors]")];
+        assert.strictEqual(rows.length, lists.length, "a row of chips for each property");
+        for (const row of rows) {
+            const chips = [...row.querySelectorAll(".ws-legend-chit")].map((chip) => chip.getAttribute("aria-label"));
+            assert.strictEqual(chips.length, 3, "a chip per color");
+            assert.notInclude(chips, null);
+        }
+        assert.notMatch(legend.textContent, /#[\da-f]{3,8}\b/i, "no color code is printed");
     });
 });

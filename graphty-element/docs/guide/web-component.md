@@ -54,7 +54,7 @@ All configuration is done through HTML attributes or their corresponding JavaScr
 | `edgeWeightPath`         | `edge-weight-path`         | `string`                                                            | `'weight'`  | Path to an edge's weight, which every weighted algorithm reads                                                                                                                                                                                                                      |
 | `positionScale`          | `position-scale`           | `number`                                                            | `1`         | Multiplier from a record's own coordinates into scene units                                                                                                                                                                                                                         |
 | `directed`               | `directed`                 | `boolean \| 'auto'`                                                 | `'auto'`    | Overrules a file header's direction; `'auto'` lets the file decide                                                                                                                                                                                                                  |
-| `selectionStyle`         | property only              | `{ color?, scale?, opacity? }`                                      | blue halo   | What a selected node looks like                                                                                                                                                                                                                                                     |
+| `selectionStyle`         | property only              | `{ color?, scale?, opacity? }`                                      | gold halo   | What a selected node looks like                                                                                                                                                                                                                                                     |
 | `layoutBehavior`         | property only              | `object`                                                            | `{}`        | How the element drives the layout, whether overlapping labels are thinned out, and the two on-demand expansion functions                                                                                                                                                            |
 | `algorithmsOnLoad`       | (property only)            | `Array<string \| object>`                                           | unset       | Algorithms to run once data loads: names, or `{ algorithm, params?, style?, seed?, as? }` (see [Algorithms](./algorithms#running-algorithms-when-the-data-loads))                                                                                                                   |
 | `runAlgorithmsOnLoad`    | `run-algorithms-on-load`   | `boolean`                                                           | `false`     | Whether `algorithmsOnLoad` runs; a boolean attribute, on by presence                                                                                                                                                                                                                |
@@ -86,7 +86,7 @@ The Web Component exposes many methods directly. See [Direct Methods](#direct-me
 
 ### What a selected node looks like
 
-The highlight is a solid blue halo around the selected node (and a blue band along a selected edge), and it is configuration rather than a style
+The highlight is a solid gold halo around the selected node (and a blue band along a selected edge), and it is configuration rather than a style
 layer -- a selection is what a reader is pointing at, not a property of the data, so a layer
 drawing it would be reorderable, persistable and lost at a dataset boundary along with every other
 layer.
@@ -103,7 +103,7 @@ Merged over what is already set, so naming one field leaves the others alone, an
 on a selection that is already on screen. An `opacity` of `0` draws no halo at all, and an
 `edgeOpacity` of `0` no band, for a page that marks the selection its own way, such as with a
 `node.outline` style layer. With `startingRows` on, the Selected row draws the mark instead: delete
-it to stop drawing the selection ([Everything, Selected and Hovered](./starting-rows.md)).
+it to stop drawing the selection ([Everything, Filtered Out, Selected and Hovered](./starting-rows.md)).
 
 ### How 3D nodes are lit
 
@@ -150,6 +150,20 @@ Both are called on the double-click, so switching expansion on after the graph i
 the nodes already on screen. An edge record may spell its endpoints `source`/`target`, `src`/`dst`
 or `from`/`to`; the element decides once per batch. An edge the graph already holds is not
 duplicated.
+
+Those two draw a fresh neighborhood as a star: only the expanded node's own edges come back. To
+also get the edges among the new neighbors, and between them and the nodes already on screen,
+add a third function. It is handed the ids of the nodes just fetched, and the edges it returns
+are added in the same undoable step; an edge whose other end is neither in the graph nor just
+fetched is left out:
+
+```javascript
+element.layoutBehavior = {
+    fetchEdges: (node) => fetchEdgesFor(node.id),
+    fetchNodes: (nodeIds) => fetchNodesFor([...nodeIds]),
+    fetchNeighborEdges: (nodeIds) => fetchEdgesTouching([...nodeIds]), // an iterable of edge records
+};
+```
 
 ### Pacing the layout
 
@@ -216,6 +230,18 @@ element.layoutBehavior = { camera: { refitOnResize: true } };
 It only moves a camera the element framed itself or `zoomToFit()` framed. Once the reader zooms,
 turns or pans, or `setCameraState` places the camera, a resize leaves it alone until the next
 load or layout change. With `autoFrame` off it does nothing.
+
+### No hover while the camera is dragged
+
+By default a drag that turns or pans the camera hovers every node the pointer crosses on the way,
+which on a fast drag shows as a flicker of hover styles. Turn `layoutBehavior.camera.hoverWhileDragging`
+off and a camera drag hovers nothing: the `hovered` value stays as it was, no tooltip opens and no
+`node-hover` event fires. When the button is released, the node under the pointer is hovered at once.
+Dragging a node is not affected.
+
+```javascript
+element.layoutBehavior = { camera: { hoverWhileDragging: false } };
+```
 
 ### A sharp picture on a high-resolution screen
 

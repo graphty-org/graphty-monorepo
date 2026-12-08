@@ -20,7 +20,7 @@ import { type GraphSnapshot, maskTest, type U32 } from "@graphty/graph-format";
 import type { AttributeDescriptor, AttributeType, Measurement } from "../catalog/types";
 import type { MovedInput } from "./sets/notify";
 import { toColorValue } from "./styles/channels";
-import { isNumericText, readInstant } from "./time/parse";
+import { plainDateInstant } from "./time/plainDate";
 import { ATTRIBUTE_SAMPLE_CAP, ATTRIBUTE_UNIQUE_CAP, type SessionRecordSource } from "./types";
 
 /** What one attribute looked like as the walk accumulated it. */
@@ -45,32 +45,16 @@ interface Accumulator {
     dates: number;
 }
 
-/** A month's name or its three-letter abbreviation, as a whole word. */
-const MONTH_NAME = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b/i;
-/** A four-digit year, as a whole word. */
-const FOUR_DIGIT_YEAR = /\b\d{4}\b/;
 /** Of a column's values, at least this share must be plain dates for it to measure time. */
 const DATE_SHARE = 0.95;
 
 /**
- * Whether text is plainly a date, from the text alone: ISO 8601 (a year and month at least, such
- * as `2026-01`, `2026-01-31` or `2026-01-31T09:30Z`), or a month's name with a four-digit year
- * that the platform reads (`Mar 9, 2025`, `9 March 2025`). A bare number is never a date: `1995`
- * could as well be a count, and `1.10` a version.
+ * Whether text is plainly a date (see {@link plainDateInstant}).
  * @param text - the value
  * @returns true for a date
  */
 function isPlainDate(text: string): boolean {
-    const trimmed = text.trim();
-    if (trimmed.length < 7 || isNumericText(trimmed)) {
-        return false;
-    }
-
-    if (readInstant(trimmed, "ms").how === "strict") {
-        return true;
-    }
-
-    return MONTH_NAME.test(trimmed) && FOUR_DIGIT_YEAR.test(trimmed) && !Number.isNaN(Date.parse(trimmed));
+    return !Number.isNaN(plainDateInstant(text));
 }
 
 /**
@@ -111,7 +95,10 @@ function accumulate(accumulator: Accumulator, value: unknown, id?: string | numb
         return;
     }
 
-    accumulator.ids &&= id !== undefined && String(value) === String(id);
+    // Only text and numbers can name a node; a record value (a GML `graphics` block, built with no prototype) has no
+    // text form at all, and String() of it throws.
+    accumulator.ids &&=
+        id !== undefined && (typeof value === "string" || typeof value === "number") && String(value) === String(id);
 
     accumulator.present++;
     accumulator.types.add(type);
@@ -303,6 +290,34 @@ export function describeRows(
     const found = walk(rows.length, (index) => rows[index]);
     const names = new Set([...order, ...found.keys()]);
     return [...names].map((name) => describe(name, kind, found.get(name) ?? newAccumulator(), rows.length));
+}
+
+/**
+ * One column read value by value, described as {@link describeRows} describes a key of its rows.
+ * @param name - The column's key.
+ * @param kind - Whether its values are on nodes or on edges.
+ * @param total - How many elements of that kind there are.
+ * @param read - The value at a position below `total`; undefined where the element carries none.
+ * @returns The descriptor, or undefined when no element carries a value, as {@link describeRows}
+ *     lists no key no row has.
+ */
+export function describeColumn(
+    name: string,
+    kind: "node" | "edge",
+    total: number,
+    read: (index: number) => unknown,
+): AttributeDescriptor | undefined {
+    const accumulator = newAccumulator();
+    let seen = false;
+    for (let index = 0; index < total; index++) {
+        const value = read(index);
+        if (value !== undefined) {
+            seen = true;
+            accumulate(accumulator, value);
+        }
+    }
+
+    return seen ? describe(name, kind, accumulator, total) : undefined;
 }
 
 /**

@@ -393,12 +393,15 @@ export interface RepaintEngine extends ElementPaint {
      *
      * For a layer that has never been painted: until its pass, `encoding` answers nothing, and
      * every reading of the stack would read it as painting nothing and be read again once the pass
-     * lands (issue #11770). A pass asked for and waiting its turn has not touched the stores yet,
-     * so it does not stop this. Declined -- answering `encoding` unchanged -- while a pass is
-     * running (it owns the stores) or while the stores are not sized to the elements there are now
-     * (a domain settled against the wrong count would be invented, then reused by the pass).
+     * lands (issue #11770). Nor does a pass under way: preparing reads columns and fills only the
+     * engine's cache, never what the pass is painting, and on 50,000 nodes the panel reads between
+     * the slices of the pass a run's result starts, before its layer's own pass (issue #11798).
+     * Declined -- answering `encoding` unchanged -- while the stores are not sized to the elements
+     * there are now (a domain settled against the wrong count would be invented, then reused by
+     * the pass).
      * @param entry - The compiled layer, as `styles.compiled()` holds it.
-     * @param before - Called just before preparing, once the engine has agreed to.
+     * @param before - Called just before preparing outside a pass, once the engine has agreed to;
+     *     a pass under way has already brought the engine up to the current data.
      * @returns Its prepared bindings.
      */
     prepare(entry: CompiledLayer, before?: () => void): readonly PreparedBinding[];
@@ -1509,7 +1512,7 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
 
     /** How many passes have been asked for and not finished: the one running and those behind it. */
     let unfinished = 0;
-    /** Whether a pass is running now, and so owns the stores; one waiting its turn does not. */
+    /** Whether a pass is running now, and so has brought the engine up to the current data; one waiting its turn has not. */
     let passing = false;
 
     /** Who is told what a pass painted, in the order they asked. */
@@ -2964,9 +2967,19 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
         prepare(entry: CompiledLayer, before?: () => void): readonly PreparedBinding[] {
             const store = stores[entry.layer.target];
             const count = entry.layer.target === "node" ? sources.nodeCount() : sources.edgeCount();
-            if (!passing && store.count === count) {
-                before?.();
-                prepareLayer(entry);
+            if (store.count === count) {
+                if (!passing) {
+                    before?.();
+                }
+                // What the pass under way read is kept for the layers it paints; this layer reads
+                // its own columns.
+                const reads = passReads;
+                passReads = null;
+                try {
+                    prepareLayer(entry);
+                } finally {
+                    passReads = reads;
+                }
             }
 
             return encodingOf(entry);

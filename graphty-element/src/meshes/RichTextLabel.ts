@@ -122,6 +122,13 @@ const LABEL_MAX_FONT_PX = 64;
  */
 const TEXEL_STEPS_PER_DOUBLING = 4;
 
+/**
+ * How far below the line between shrunk and whole a label uploaded whole may measure and stay whole, as a share of its
+ * size on screen: far above the disagreement of the two ways its size is measured (about 4e-8; see `screenFit`), far
+ * below a step, so a label's texture still depends on its size on screen alone everywhere but on the line itself.
+ */
+const WHOLE_MARGIN = 1e-5;
+
 /** The fewest texture pixels per em a label is uploaded with, however small it is on screen. */
 const MIN_TEXELS_PER_EM = 4;
 
@@ -1628,13 +1635,20 @@ export class RichTextLabel {
         if (wanted >= own) {
             return null;
         }
-        // A label uploaded whole stays whole until its size drops a whole step below the line. Whole, the plane draws
-        // it, and its size is measured from the plane's camera-facing matrix; shrunk, the atlas draws it, measured from
-        // the atlas's unturned placement. The two differ in the last bits (about 4e-8 of the size), so a label between
-        // them was made whole by one and shrunk by the other, went in and out of the atlas on every walk of the texture
-        // sweep, and the frame was never final (issue #11844).
-        const whole = this.screenFitted && this.screenTexelsPerEm === null;
-        return whole && 2 ** ((step + 1) / TEXEL_STEPS_PER_DOUBLING) >= own ? null : wanted;
+        // A label uploaded whole stays whole while its size is within WHOLE_MARGIN below the line. Whole, the plane
+        // draws it, and its size is measured from the plane's camera-facing matrix; shrunk, the atlas draws it, measured
+        // from the atlas's unturned placement. The two differ in the last bits (about 4e-8 of the size), so a label
+        // between them was made whole by one and shrunk by the other, went in and out of the atlas on every walk of the
+        // texture sweep, and the frame was never final (issue #11844). The margin covers that disagreement and no more:
+        // a whole step of it kept a label whole that had been whole on its way to the view, so the same view drew
+        // another texture on each render path, by its history (issue #11887).
+        if (!this.screenFitted || this.screenTexelsPerEm !== null) {
+            return wanted;
+        }
+        const loose = Math.ceil(
+            Math.log2(Math.max(onScreen * (1 + WHOLE_MARGIN), MIN_TEXELS_PER_EM)) * TEXEL_STEPS_PER_DOUBLING,
+        );
+        return 2 ** (loose / TEXEL_STEPS_PER_DOUBLING) >= own ? null : wanted;
     }
 
     /**

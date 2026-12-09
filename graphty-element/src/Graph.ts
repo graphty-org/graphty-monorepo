@@ -399,7 +399,7 @@ import {
     type RendererRequest,
     type RendererStatus,
 } from "./managers/RenderManager";
-import { bootstrapEdgePaint, bootstrapNodePaint, isPlainPaint } from "./managers/StylePainter";
+import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter";
 import { columnBoxes, type ColumnFraming, columnRowBox } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
@@ -8258,21 +8258,13 @@ export class Graph implements GraphContext {
             edge.updateStyle();
         }
 
-        // The cache took every row's source with it: each row drawn with no `Node` is painted
-        // again onto the new dimension's source at the next frame, with the paint it is drawn with:
-        // the switch changed its source, not its style (issue #11867). A plain row is painted again
-        // the long way, which also offers its label to label sampling.
+        // The cache took every row's source with it: each row drawn with no `Node` is drawn again
+        // here, onto the new dimension's source, with the paint it is drawn with: the switch changed
+        // its source, not its style (issue #11867). A plain row, and one no batch draws now, is
+        // queued to be painted the long way, which also offers a plain row's label to label sampling.
         const painter = this.getStylePainter();
-        const unbuilt = dataManagerInternals.unbuiltRows(this.dataManager);
-        const batches = this.#nodeBatches;
-        for (const row of unbuilt) {
-            const paint = batches?.lookOf(row)?.paint;
-            if (paint === undefined || isPlainPaint(paint)) {
-                painter.queue("node", row);
-            } else {
-                painter.queueKept(row, paint);
-            }
-        }
+        this.#nodeBatches?.redrawOnNewSources();
+        const queuedRows = painter.pendingNodeCount > 0;
 
         for (const row of lineRows) {
             painter.queue("edge", row);
@@ -8281,7 +8273,7 @@ export class Graph implements GraphContext {
         // No frame draws until every row queued here is drawn on its new source: a frame drawn part
         // way, when the repaint is split across frames, showed every edge and a few nodes (#9866).
         // Only the batched path has such rows; every `Node` and `Edge` was drawn again above.
-        if (unbuilt.length > 0 || lineRows.length > 0) {
+        if (queuedRows || lineRows.length > 0) {
             this.dataManager.notePaintQueued();
         }
 

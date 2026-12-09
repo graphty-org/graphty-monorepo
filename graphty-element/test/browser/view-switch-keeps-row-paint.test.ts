@@ -1,9 +1,9 @@
 /**
  * @file A switch between 2D and 3D on the batched path draws each row with no `Node` again with the paint it was
  * drawn with, rather than resolving its style again (issue #11867): the switch replaces every row's source mesh and
- * changes no style, and resolving 100,000 rows' styles again was about 85 ms of the switch's first frame. Counted,
- * never timed: the switch resolves no row's style, and every row ends drawn with the paint its style resolves to,
- * from a live source.
+ * changes no style, and resolving 100,000 rows' styles again was about 85 ms of the switch's first frame, and queueing
+ * each row to the painter to be taken again one at a time about 55 ms more. Counted, never timed: the switch resolves
+ * no row's style and queues no row, and every row ends drawn with the paint its style resolves to, from a live source.
  *
  * Run (from graphty-element):
  *   ../tools/with-browser.sh ../tools/low-priority.sh npx vitest run --project=browser \
@@ -89,15 +89,25 @@ describe("a switch between 2D and 3D on the batched path", () => {
             resolved++;
             return resolve(index);
         };
+        // Each row is drawn again by the batches, one look at a time, not queued to the painter and taken again one
+        // row at a time (about 55 ms at 100,000 rows).
+        const queue = painter.queue.bind(painter);
+        let queued = 0;
+        painter.queue = (target, index, added) => {
+            queued += target === "node" ? 1 : 0;
+            queue(target, index, added);
+        };
         try {
             await element.setViewMode(to);
             await operationQueueOf(graph).waitForCompletion();
             await element.waitForStableFrame();
         } finally {
             painter.rowPaint = resolve;
+            painter.queue = queue;
         }
 
         assert.strictEqual(resolved, 0, "row styles resolved again by the switch");
+        assert.strictEqual(queued, 0, "node rows queued to the painter by the switch");
         for (const row of rows) {
             const drawn = batches?.columnRowOf(row);
             assert.isDefined(drawn, `row ${String(row)} is drawn with no Node`);

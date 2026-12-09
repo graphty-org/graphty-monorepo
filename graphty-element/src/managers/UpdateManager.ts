@@ -117,22 +117,28 @@ export function nodeFramingBox(
     extent: GraphFraming["extent"] = "drawn",
     columns?: ColumnFraming,
 ): FramingBox | undefined {
-    let min: Vector3 | undefined;
-    let max: Vector3 | undefined;
+    const min = new Vector3(Infinity, Infinity, Infinity);
+    const max = new Vector3(-Infinity, -Infinity, -Infinity);
     const spots: FramingSpot[] = [];
-
-    for (const box of framedBoxes(nodes, extent, columns)) {
+    const frame = (lo: Vector3, hi: Vector3): void => {
         // A spot is as wide as the node's widest half, so the turning fit keeps all of it in view.
-        const half = box.max.subtract(box.min).scaleInPlace(0.5);
-        spots.push({ pos: box.min.add(half), half: Math.max(half.x, half.y, half.z) });
+        const hx = (hi.x - lo.x) * 0.5;
+        const hy = (hi.y - lo.y) * 0.5;
+        const hz = (hi.z - lo.z) * 0.5;
+        spots.push({ pos: new Vector3(lo.x + hx, lo.y + hy, lo.z + hz), half: Math.max(hx, hy, hz) });
+        min.minimizeInPlace(lo);
+        max.maximizeInPlace(hi);
+    };
 
-        min ??= box.min.clone().setAll(Infinity);
-        max ??= box.max.clone().setAll(-Infinity);
-        min.minimizeInPlace(box.min);
-        max.maximizeInPlace(box.max);
+    for (const box of framedBoxes(nodes, extent)) {
+        frame(box.min, box.max);
     }
 
-    if (!min || !max) {
+    if (columns !== undefined) {
+        visitColumnBoxes(columns, extent, frame);
+    }
+
+    if (spots.length === 0) {
         return undefined;
     }
 
@@ -189,17 +195,12 @@ export interface ColumnFraming {
 }
 
 /**
- * The world box of every visible node and column row, as {@link nodeFramingBox} frames them.
+ * The world box of every visible node, as {@link nodeFramingBox} frames them.
  * @param nodes - The nodes.
  * @param extent - What each counts as.
- * @param columns - The rows with no `Node`, if any.
  * @yields Each box.
  */
-function* framedBoxes(
-    nodes: Iterable<Node>,
-    extent: GraphFraming["extent"],
-    columns: ColumnFraming | undefined,
-): Iterable<{ min: Vector3; max: Vector3 }> {
+function* framedBoxes(nodes: Iterable<Node>, extent: GraphFraming["extent"]): Iterable<{ min: Vector3; max: Vector3 }> {
     for (const node of nodes) {
         // A node the visibility mask has taken off screen keeps its position, but must not
         // stretch the box, or zooming to fit a filtered graph would frame what is hidden.
@@ -212,10 +213,6 @@ function* framedBoxes(
         // runs BEFORE that render. In world space, because a node mesh is parented to the
         // "graph-root" transform an XR gesture moves, rotates and scales.
         yield extent === "centers" ? centerOf(node) : node.framingBounds();
-    }
-
-    if (columns !== undefined) {
-        yield* columnBoxes(columns, extent);
     }
 }
 
@@ -249,7 +246,7 @@ export function columnRowBox(
 }
 
 /**
- * The world box of every visible row drawn with no `Node`, as {@link framedBoxes} frames them.
+ * The world box of every visible row drawn with no `Node`, as {@link nodeFramingBox} frames them.
  * @param columns - The rows, the table they are drawn from and the transform they are drawn in.
  * @param extent - What each counts as.
  * @yields Each box.
@@ -258,28 +255,61 @@ export function* columnBoxes(
     columns: ColumnFraming,
     extent: GraphFraming["extent"],
 ): Iterable<{ min: Vector3; max: Vector3 }> {
+    const boxes: { min: Vector3; max: Vector3 }[] = [];
+    visitColumnBoxes(columns, extent, (min, max) => boxes.push({ min: min.clone(), max: max.clone() }));
+    yield* boxes;
+}
+
+/**
+ * {@link columnBoxes}, each box handed over in the same two vectors, overwritten for the next row: a fit over 100,000
+ * rows made about ten vectors a row, about 35 ms of a 2D/3D switch's first frame (issue #11867).
+ * @param columns - The rows, the table they are drawn from and the transform they are drawn in.
+ * @param extent - What each counts as.
+ * @param visit - Takes each box's corners, valid until it returns.
+ */
+function visitColumnBoxes(
+    columns: ColumnFraming,
+    extent: GraphFraming["extent"],
+    visit: (min: Vector3, max: Vector3) => void,
+): void {
     const { rows, table, root, boxCenterOf } = columns;
     const world = root?.computeWorldMatrix(true);
     const scale = root?.absoluteScaling;
+    const min = new Vector3();
+    const max = new Vector3();
     for (const row of rows) {
         if (table.isHidden(row)) {
             continue;
         }
 
+        const center = columnCenter(table, row);
         if (extent === "centers") {
-            const local = columnCenter(table, row);
-            const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
-            yield { min: center, max: center.clone() };
+            if (world !== undefined) {
+                Vector3.TransformCoordinatesToRef(center, world, center);
+            }
+
+            visit(min.copyFrom(center), max.copyFrom(center));
             continue;
         }
 
-        const { center: local, half: size } = columnRowBox(table, row, boxCenterOf?.(row));
-        const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
-        if (scale !== undefined) {
-            size.multiplyInPlace(scale);
+        // as `columnRowBox` boxes the row
+        const { half, scale: drawn, border } = table.extentOf(row);
+        const off = boxCenterOf?.(row);
+        if (off !== undefined) {
+            center.addInPlaceFromFloats(off.x * drawn, off.y * drawn, off.z * drawn);
         }
 
-        yield { min: center.subtract(size), max: center.add(size) };
+        if (world !== undefined) {
+            Vector3.TransformCoordinatesToRef(center, world, center);
+        }
+
+        const sx = Math.fround(half.x + border) * (scale?.x ?? 1);
+        const sy = Math.fround(half.y + border) * (scale?.y ?? 1);
+        const sz = Math.fround(half.z + border) * (scale?.z ?? 1);
+        visit(
+            min.copyFromFloats(center.x - sx, center.y - sy, center.z - sz),
+            max.copyFromFloats(center.x + sx, center.y + sy, center.z + sz),
+        );
     }
 }
 
@@ -324,11 +354,7 @@ function centerOf(node: Node): { min: Vector3; max: Vector3 } {
  * @param labelMesh - The plane, or nothing.
  * @param inside - The hull of the nodes: a label strictly inside it is left out.
  */
-function growForLabel(
-    box: FramingBox,
-    labelMesh: LabelPlane | null | undefined,
-    inside: InnerHull | null = null,
-): void {
+function growForLabel(box: FramingBox, labelMesh: LabelPlane | null | undefined, inside: HullOf = noHull): void {
     if (!labelMesh) {
         return;
     }
@@ -346,9 +372,9 @@ function growForLabel(
  * @param mesh - The mesh.
  * @param inside - The hull of the nodes: a mesh strictly inside it is left out.
  */
-function growForMesh(box: FramingBox, mesh: Mesh | LabelPlane, inside: InnerHull | null = null): void {
+function growForMesh(box: FramingBox, mesh: Mesh | LabelPlane, inside: HullOf = noHull): void {
     const { minimumWorld, maximumWorld, vectorsWorld } = mesh.getBoundingInfo().boundingBox;
-    if (framingWalk.skipInside && boxInsideHull(inside, minimumWorld, maximumWorld)) {
+    if (framingWalk.skipInside && boxInsideHull(inside(), minimumWorld, maximumWorld)) {
         framingWalk.inside++;
         return;
     }
@@ -371,7 +397,7 @@ function growForMesh(box: FramingBox, mesh: Mesh | LabelPlane, inside: InnerHull
  * @param from - Where the curve's points start in `box.points`, from {@link appendDrawnCurveInWorld}.
  * @param inside - The hull of the nodes: a curve whose box lies strictly inside it is left out.
  */
-function growForCurve(box: FramingBox, from: number, inside: InnerHull | null = null): void {
+function growForCurve(box: FramingBox, from: number, inside: HullOf = noHull): void {
     const points = box.points ?? [];
     if (from >= points.length) {
         return;
@@ -390,7 +416,7 @@ function growForCurve(box: FramingBox, from: number, inside: InnerHull | null = 
 
     // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
     // is kept whole, and the fit drops it if it lies inside the outline it sees (issue #11330).
-    if (framingWalk.skipInside && boxInsideHull(inside, min, max)) {
+    if (framingWalk.skipInside && boxInsideHull(inside(), min, max)) {
         framingWalk.inside++;
         points.length = from;
         return;
@@ -404,9 +430,19 @@ function growForCurve(box: FramingBox, from: number, inside: InnerHull | null = 
  * The framing walk's work, for the tests that count it (issue #9420). No entry point exports it.
  * `edges` counts the edges {@link framingBox} grew the box by; `skipPlain` false walks every visible edge as
  * before the skip, which the tests compare the box against. `inside` counts the labels and curves left out for lying
- * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728).
+ * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728). `hulls` counts
+ * the hulls found, one per framing that has a label or curve to test against it (issue #11867).
  */
-export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true };
+export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true, hulls: 0 };
+
+/** The hull of the nodes a framing leaves out what lies inside of, found when first asked ({@link framingBox}). */
+type HullOf = () => InnerHull | null;
+
+/**
+ * No hull: nothing is left out.
+ * @returns Null.
+ */
+const noHull: HullOf = () => null;
 
 /**
  * The most rounds a framing takes to size the labels sized on screen for its own camera. Each round
@@ -464,7 +500,17 @@ export function framingBox(
     // A label or a curve strictly inside the hull of the nodes moves no fit: every fit is widest at a corner of the
     // hull of what it frames. A 10,000-node graph of curved edges handed the camera 1,370,000 points, and each fit
     // of a layout switch walked them nine times, about 450 ms (issue #10728).
-    const inside = innerHull(box.spots);
+    // Found at the first label or curve, from every spot: a graph with neither (most large ones) finds none, which at
+    // 100,000 rows was about 58 ms of a 2D/3D switch's first frame (issue #11867).
+    let hull: InnerHull | null | undefined;
+    const inside: HullOf = () => {
+        if (hull === undefined) {
+            framingWalk.hulls++;
+            hull = innerHull(box.spots);
+        }
+
+        return hull;
+    };
     const points: number[] = [];
     box.points = points;
     for (const node of nodes) {

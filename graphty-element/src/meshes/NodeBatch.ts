@@ -1848,6 +1848,52 @@ export class NodeBatches {
     recolored = 0;
 
     /**
+     * Draw every row with no `Node` again with the paint it is drawn with, onto the sources the view makes now, after a
+     * 2D/3D switch disposed the ones it was drawn from: one look at a time, each look's source found once. Handed to
+     * the style painter instead, every row's paint was queued, ranked by the view, read back and checked against the
+     * visibility mask one row at a time, about 55 ms of the switch's first frame at 100,000 rows (issue #11867).
+     * A plain row, and a row a batch can no longer draw, is handed to the painter (`repaint`), which paints it the
+     * long way.
+     * @returns How many rows were drawn again here.
+     * @internal
+     */
+    redrawOnNewSources(): number {
+        const looks = new Map<NodePaint, number[]>();
+        const left: number[] = [];
+        for (const [index, { paint }] of this.columnRows) {
+            if (isPlainPaint(paint)) {
+                // painted the long way, which also offers its label to label sampling
+                left.push(index);
+                continue;
+            }
+
+            const rows = looks.get(paint);
+            if (rows === undefined) {
+                looks.set(paint, [index]);
+            } else {
+                rows.push(index);
+            }
+        }
+
+        let redrawn = 0;
+        for (const [paint, rows] of looks) {
+            for (const index of rows) {
+                if (this.paintRow(index, paint)) {
+                    redrawn++;
+                } else {
+                    left.push(index);
+                }
+            }
+        }
+
+        if (left.length > 0) {
+            this.host.repaint?.(left);
+        }
+
+        return redrawn;
+    }
+
+    /**
      * Paint a row whose new paint keeps its style object and mesh key, so only its color can differ: one write into
      * its batch's color column, uploaded once at the flush. Repainted the long way (left, rejoined, measured, synced),
      * every row of a 50,000-row recolor freed and took back its slot, and the repaint spread over a second of frames

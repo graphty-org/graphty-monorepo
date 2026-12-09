@@ -157,6 +157,7 @@ export interface AddAssetOptions {
 // @public
 export interface AgreementOptions {
     readonly below?: StyleRowId;
+    readonly compare?: "value" | "layer";
     readonly over?: StyleRowId;
 }
 

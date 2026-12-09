@@ -871,9 +871,8 @@ export class EdgeIdTarget {
      * @returns The edges, and the row lines' edge rows.
      */
     private named(pixels: Uint8Array, count: number): EdgeCandidates {
-        const at = new Set<number>(this.loose);
-        // a curve drawn with no `Edge` is not drawn here, as a curved `Edge` is not: measured whatever the window names
-        const rows = new Set<number>(this.host.rowLines()?.shownCurveRows() ?? []);
+        const at = new Set<number>();
+        const rows = new Set<number>();
         for (let i = 0; i < count && !this.disposed; i++) {
             const id = pixels[i * 4] + pixels[i * 4 + 1] * 256 + pixels[i * 4 + 2] * 65536;
             const alpha = pixels[i * 4 + 3];
@@ -883,11 +882,40 @@ export class EdgeIdTarget {
         }
 
         const { edges } = this;
+        // The few the window names merged into the loose ones, already in walk order: a set and a sort of 200,000
+        // curves took a pick 150 ms (issue #11870). A curve drawn with no `Edge` is not drawn here, as a curved
+        // `Edge` is not: measured whatever the window names.
         return {
-            edges: [...at].sort((a, b) => a - b).flatMap((i) => edges[i] ?? []),
-            rows: [...rows].sort((a, b) => a - b),
+            edges: mergeSorted(this.loose, at).flatMap((i) => edges[i] ?? []),
+            rows: mergeSorted(this.host.rowLines()?.shownCurveRows() ?? [], rows),
         };
     }
+}
+
+/**
+ * Numbers in ascending order, with a few more merged in, each once.
+ * @param sorted - The numbers, ascending.
+ * @param more - The few more.
+ * @returns Both, ascending, with no number twice.
+ */
+function mergeSorted(sorted: readonly number[], more: Set<number>): number[] {
+    const extra = [...more].sort((a, b) => a - b);
+    const out: number[] = [];
+    let k = 0;
+    for (const value of sorted) {
+        while (k < extra.length && extra[k] < value) {
+            out.push(extra[k++]);
+        }
+
+        k += k < extra.length && extra[k] === value ? 1 : 0;
+        out.push(value);
+    }
+
+    for (; k < extra.length; k++) {
+        out.push(extra[k]);
+    }
+
+    return out;
 }
 
 /**

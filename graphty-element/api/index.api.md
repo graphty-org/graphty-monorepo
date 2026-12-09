@@ -9899,7 +9899,7 @@ export class UpdateManager implements Manager {
     stopAutoZoomToFit(): void;
     syncStyles(budgetMs?: number): void;
     syncViewMasks(): void;
-    thawActiveMeshes(): void;
+    thawActiveMeshes(cameraOnly?: boolean): void;
     update(frameMs?: number): void;
     updateConfig(config: Partial<UpdateManagerConfig>): void;
     viewMoved(): void;

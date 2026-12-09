@@ -778,7 +778,8 @@ export function beneathOf(
  * Which of a row's fields its own shader hides: a shader one of the row's own layers draws in place
  * of the channel (a sprite in place of the shape), while no layer above paints over it. Read from
  * graphty-element's answer over the row's own elements with the whole stack (`styles.agreement`
- * with `over`) and the row's counts (`styles.counts(...).covers`).
+ * with `over`, comparing deciding layers alone: only who decides each channel is read, never
+ * the values) and the row's counts (`styles.counts(...).covers`).
  * @param session - the element's session.
  * @param row - the tree row.
  * @param ids - the row's layers.
@@ -791,7 +792,7 @@ export function hiddenByOf(
 ): (channel: Channel) => string | undefined {
     let agreement: ReturnType<GraphSession["styles"]["agreement"]>;
     try {
-        agreement = session.styles.agreement("graph", undefined, { over: row });
+        agreement = session.styles.agreement("graph", undefined, { over: row, compare: "layer" });
     } catch (error) {
         logUnexpected("styles.agreement", error, ["E_UNKNOWN_LAYER"]);
         return () => undefined;

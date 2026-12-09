@@ -6840,7 +6840,7 @@ export class UpdateManager implements Manager {
      * A frozen scene draws the list it cached, so a mesh built for a draw of its own -- a node
      * thumbnail, drawn by its own camera into a render target -- is not in it and comes out as
      * nothing. The next quiet frame freezes the list again (see `settleActiveMeshFreeze`).
-     * @param cameraOnly - Only the camera moved: the nodes' table for picks still holds ({@link frozenListEpoch}).
+     * @param cameraOnly - Only the camera moved: the nodes' table for picks still holds (`frozenListEpoch`).
      */
     thawActiveMeshes(cameraOnly = false): void {
         // Withdraws a freeze Babylon has not run yet; see `settleActiveMeshFreeze`.

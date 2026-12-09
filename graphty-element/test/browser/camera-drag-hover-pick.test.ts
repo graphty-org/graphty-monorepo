@@ -10,7 +10,7 @@
 import "../../src/graphty-element";
 
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
-import { afterEach, assert, describe, it } from "vitest";
+import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { assertScalesLinearly } from "../helpers/cost";
@@ -28,7 +28,9 @@ afterEach(() => {
 });
 
 /**
- * A grid of `size` nodes on the objects path, settled, with the camera on its middle.
+ * A grid of `size` nodes on the objects path, settled, with the camera on its middle and its list of what is drawn
+ * frozen. The freeze can land a frame after the stable frame; a drag started before it builds the nodes' table for
+ * picks on its first move, once, which is not the per-move walk this file counts.
  * @param size - The node count.
  * @param viewMode - "2d" (a drag pans) or "3d" (a drag orbits).
  * @returns The element, and an empty point between four middle nodes.
@@ -56,6 +58,9 @@ async function grid(size: number, viewMode: "2d" | "3d"): Promise<{ element: Gra
     const ids = [corner, corner + 1, corner + side, corner + side + 1].map((at) => `n${String(at)}`);
     await element.zoomToNodes(ids);
     await element.waitForStableFrame();
+    await vi.waitFor(() => {
+        assert.isNotNull(element.graph.getUpdateManager().frozenListEpoch(), "the still graph's list froze");
+    });
     const a = element.nodeScreenPosition(ids[0]);
     const d = element.nodeScreenPosition(ids[3]);
     if (a === undefined || d === undefined) {

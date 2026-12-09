@@ -5,6 +5,7 @@ import type React from "react";
 import { closeAssistant } from "../assistant-door/commands";
 import { GLYPHS } from "../glyphs";
 import { formatKey } from "../keys/keys";
+import { RenderCount } from "../renderCount";
 import { useCommand, useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 
 /**
@@ -69,73 +70,75 @@ export function Rail(): React.JSX.Element {
     const assistantKey = assistant?.command.keys?.[0];
     const waiting = useWorkspaceState((state) => state.assistantWaiting > 0) && place !== "assistant";
     return (
-        <NavRail
-            aria-label="Places"
-            className="ws-rail"
-            footer={
-                settings === null ? undefined : (
-                    <RailButton
-                        icon={<GLYPHS.settings size={20} aria-hidden />}
-                        label="Settings"
-                        shortcut={settingsKey === undefined ? undefined : formatKey(settingsKey)}
-                        aria-haspopup="dialog"
-                        aria-expanded={settingsOpen}
-                        data-ph-capture-attribute-control="settings.open"
-                        onClick={settings.run}
-                    />
-                )
-            }
-        >
-            <RailButton
-                icon={<GLYPHS.graph size={20} aria-hidden />}
-                label="Graph"
-                active={place === "graph"}
-                aria-current={place === "graph" ? "page" : undefined}
-                data-ph-capture-attribute-control="place.graph"
-                onClick={() => {
-                    run("place.graph");
-                }}
-            />
-            <RailButton
-                icon={<GLYPHS.data size={20} aria-hidden />}
-                label="Data"
-                active={place === "data"}
-                aria-current={place === "data" ? "page" : undefined}
-                data-ph-capture-attribute-control="place.data"
-                onClick={() => {
-                    run("place.data");
-                }}
-            />
-            <ViewsButton active={place === "views"} />
-            {assistant === null ? null : (
+        <RenderCount id="rail">
+            <NavRail
+                aria-label="Places"
+                className="ws-rail"
+                footer={
+                    settings === null ? undefined : (
+                        <RailButton
+                            icon={<GLYPHS.settings size={20} aria-hidden />}
+                            label="Settings"
+                            shortcut={settingsKey === undefined ? undefined : formatKey(settingsKey)}
+                            aria-haspopup="dialog"
+                            aria-expanded={settingsOpen}
+                            data-ph-capture-attribute-control="settings.open"
+                            onClick={settings.run}
+                        />
+                    )
+                }
+            >
                 <RailButton
-                    icon={<AssistantGlyph waiting={waiting} />}
-                    label="Assistant"
-                    shortcut={assistantKey === undefined ? undefined : formatKey(assistantKey)}
-                    active={place === "assistant"}
-                    aria-current={place === "assistant" ? "page" : undefined}
-                    data-assistant-door=""
-                    data-ph-capture-attribute-control="place.assistant"
-                    aria-description={waiting ? "Waiting for you" : undefined}
+                    icon={<GLYPHS.graph size={20} aria-hidden />}
+                    label="Graph"
+                    active={place === "graph"}
+                    aria-current={place === "graph" ? "page" : undefined}
+                    data-ph-capture-attribute-control="place.graph"
                     onClick={() => {
-                        if (place === "assistant") {
-                            closeAssistant(store);
-                        } else {
-                            assistant.run();
-                        }
+                        run("place.graph");
                     }}
                 />
-            )}
-            <RailButton
-                icon={<GLYPHS.notes size={20} aria-hidden />}
-                label="Notes"
-                active={place === "notes"}
-                aria-current={place === "notes" ? "page" : undefined}
-                data-ph-capture-attribute-control="place.notes"
-                onClick={() => {
-                    run("place.notes");
-                }}
-            />
-        </NavRail>
+                <RailButton
+                    icon={<GLYPHS.data size={20} aria-hidden />}
+                    label="Data"
+                    active={place === "data"}
+                    aria-current={place === "data" ? "page" : undefined}
+                    data-ph-capture-attribute-control="place.data"
+                    onClick={() => {
+                        run("place.data");
+                    }}
+                />
+                <ViewsButton active={place === "views"} />
+                {assistant === null ? null : (
+                    <RailButton
+                        icon={<AssistantGlyph waiting={waiting} />}
+                        label="Assistant"
+                        shortcut={assistantKey === undefined ? undefined : formatKey(assistantKey)}
+                        active={place === "assistant"}
+                        aria-current={place === "assistant" ? "page" : undefined}
+                        data-assistant-door=""
+                        data-ph-capture-attribute-control="place.assistant"
+                        aria-description={waiting ? "Waiting for you" : undefined}
+                        onClick={() => {
+                            if (place === "assistant") {
+                                closeAssistant(store);
+                            } else {
+                                assistant.run();
+                            }
+                        }}
+                    />
+                )}
+                <RailButton
+                    icon={<GLYPHS.notes size={20} aria-hidden />}
+                    label="Notes"
+                    active={place === "notes"}
+                    aria-current={place === "notes" ? "page" : undefined}
+                    data-ph-capture-attribute-control="place.notes"
+                    onClick={() => {
+                        run("place.notes");
+                    }}
+                />
+            </NavRail>
+        </RenderCount>
     );
 }

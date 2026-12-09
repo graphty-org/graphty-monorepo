@@ -59,6 +59,20 @@ export interface CommandDoor {
 }
 
 /**
+ * What a door shows of a command now, as one comparable value.
+ * @param workspace - the workspace.
+ * @param id - the command id.
+ * @returns whether it is shown, why it is disabled and its tip.
+ */
+function doorKey(workspace: WorkspaceValue, id: string): string {
+    const command = workspace.registry.built(id);
+    if (command === undefined || command.shown?.(workspace) === false) {
+        return "";
+    }
+    return JSON.stringify([command.disabled?.(workspace) ?? null, command.tooltip?.(workspace) ?? command.label]);
+}
+
+/**
  * One built command for a door, or null when it is a stub, not registered or not shown now (so the
  * door is not drawn).
  * @param id - the command id.
@@ -66,8 +80,9 @@ export interface CommandDoor {
  */
 export function useCommand(id: string): CommandDoor | null {
     const workspace = useWorkspace();
-    // Re-render on chrome changes, which is what most `disabled` checks read.
-    useStoreValue(workspace.store, (state) => state);
+    // Re-render on a chrome change that changes what the door shows (`shown`, `disabled` and the
+    // tip read the chrome), not on every chrome write: each write redrew every door (#11868).
+    useStoreValue(workspace.store, () => doorKey(workspace, id));
     const command = workspace.registry.built(id);
     if (command === undefined || command.shown?.(workspace) === false) {
         return null;

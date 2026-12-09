@@ -99,6 +99,23 @@ function keptLanding(own: unknown, recovered: unknown): string {
 }
 
 /**
+ * The one status line. It reads the announcement itself, so a message redraws this line alone and
+ * not the whole workspace under it (#11868: a run's announcement redrew every panel and dialog).
+ * @param props - Component props
+ * @param props.store - the workspace store
+ * @returns the status line
+ */
+function StatusLine({ store }: Readonly<{ store: WorkspaceStore }>): React.JSX.Element {
+    const announcement = useStoreValue(store, (state) => state.announcement);
+    const announced = useStoreValue(store, (state) => state.announced);
+    return (
+        <VisuallyHidden role="status" aria-live="polite">
+            <span key={announced}>{announcement}</span>
+        </VisuallyHidden>
+    );
+}
+
+/**
  * The reader's workspace: the new graphty app shell (design/ui/tier1-real-app/tier1-design.md).
  * The start screen while no project is open, else the frame around one graphty-element; the
  * dialogs on top; every command's keys live.
@@ -400,8 +417,6 @@ export function Workspace({
         }
     }, [projectOpen, Frame]);
 
-    const announcement = useStoreValue(store, (state) => state.announcement);
-    const announced = useStoreValue(store, (state) => state.announced);
     // A message is spoken as it is written; the reader's next key or press empties the line, so
     // reading the page later (browse mode) never finds an old message. A message the key itself
     // causes is written after this runs, since it listens first.
@@ -502,9 +517,7 @@ export function Workspace({
                 page hides, so it is on the page, empty, before anything is written to it and a
                 message is spoken once, politely, as it happens. Each write puts in a new text node,
                 so the same words written again are spoken again. */}
-            <VisuallyHidden role="status" aria-live="polite">
-                <span key={announced}>{announcement}</span>
-            </VisuallyHidden>
+            <StatusLine store={store} />
             <SamplesDialog />
         </WorkspaceContext.Provider>
     );

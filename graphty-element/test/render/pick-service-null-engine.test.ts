@@ -164,6 +164,13 @@ function fakeEdge(fields: FakeEdgeFields): Edge {
         isDisposed: () => fields.disposed === true,
         isRenderVisible: () => fields.hidden !== true,
         drawnCurve: fields.curve ?? null,
+        appendDrawnCurve: (out: number[]) => {
+            for (const point of fields.curve ?? []) {
+                out.push(point.x, point.y, point.z);
+            }
+
+            return fields.curve?.length ?? 0;
+        },
         mesh: null,
         srcNode: { drawnWorldPosition: fields.a },
         dstNode: { drawnWorldPosition: fields.b },
@@ -559,7 +566,8 @@ describe("the edge test", () => {
 
         assert.strictEqual(pickEdgeId(scene, edges, CX, CY, toScreen), "rows", "the rows put the edge on the origin");
         assert.strictEqual(edgePickWork.fromRows - rowsBefore, 1);
-        assert.strictEqual(edgePickWork.measured - measuredBefore, 3, "the rest are measured point by point");
+        // the curve's box on screen is away from the point, so none of its points is measured (issue #11870)
+        assert.strictEqual(edgePickWork.measured - measuredBefore, 2, "the rest but the far curve are measured");
 
         assert.strictEqual(
             hoverEdgeAt(scene, () => edges, CX, CY, toScreen),

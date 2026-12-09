@@ -9043,8 +9043,8 @@ export class Graph implements GraphContext {
             forEachShown: (visit, only) => {
                 lines.forEachShown(visit, only);
             },
-            forEachShownCurve: (visit, only) => {
-                lines.forEachShownCurve(visit, only);
+            forEachShownCurve: (visit, only, near) => {
+                lines.forEachShownCurve(visit, only, near);
             },
             idOf: (row) => dataManagerInternals.unbuiltEdgeId(this.dataManager, row),
         };

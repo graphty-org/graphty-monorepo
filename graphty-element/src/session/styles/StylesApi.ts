@@ -2557,12 +2557,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const kept = createReadingCache(readingToken, reading);
     /**
      * The selector and paint answers of one moment, kept apart from the readings: a reading asks for
-     * them mid-read. A set's members are read by a selector that names the set and move with no
-     * other part of the token.
+     * them mid-read. A set's members are read by a selector that names the set, and a Top-N rule
+     * with no `within` ranks within what the working graph shows; both move with no other part of
+     * the token.
      */
     const keptMatches = createReadingCache((): readonly unknown[] | null => {
         const token = readingToken();
-        return token === null ? null : [...token, sources.setsRevision?.() ?? 0];
+        return token === null ? null : [...token, sources.setsRevision?.() ?? 0, sources.workingGraph?.() === true];
     }, reading);
     /**
      * What a layer's counts read of the stack, kept while the reading token stands: each layer's

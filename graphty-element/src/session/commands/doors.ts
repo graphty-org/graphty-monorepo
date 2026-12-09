@@ -2546,6 +2546,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             init: LIFECYCLE,
             dispose: LIFECYCLE,
             isCurrent: READ,
+            replacedFor: READ,
             building: READ,
             preStepsInFlight: READ,
             loadArrangement: DERIVED,

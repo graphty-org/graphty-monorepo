@@ -361,6 +361,55 @@ describe("styles.agreement, how several elements look in one read", () => {
         harness.session.dispose();
     });
 
+    it("compares layers alone without reading any node's own label (issue #11695)", async () => {
+        const harness = makeSession({});
+        const count = 2000;
+        harness.add(
+            Array.from({ length: count }, (_, index) => ({
+                id: `v${String(index)}`,
+                // Every tenth node has no name, so the label beneath it wins there.
+                ...(index % 10 === 0 ? {} : { name: `name ${String(index)}` }),
+            })),
+            [],
+        );
+        const { styles } = harness.session;
+        const ids = Array.from({ length: count }, (_, index) => `v${String(index)}`);
+        const base = (await styles.add(on("Base", ids, { "node.label": "base", "node.color": "#ff0000" }))).id;
+        const named = (
+            await styles.add({
+                name: "Label",
+                target: "node",
+                selector: { match: "everything" },
+                encode: { "node.label": { by: "data.name" } },
+            })
+        ).id;
+        const fixed = (await styles.add(on("Fixed label", ids.slice(0, 100), { "node.label": "fixed" }))).id;
+
+        const { walks, valueWalks } = agreementCounters;
+        const actual = styles.agreement("graph", undefined, { compare: "layer" }).channels;
+        assert.strictEqual(agreementCounters.valueWalks - valueWalks, 0, "no node's own label is read");
+        assert.isAtMost(agreementCounters.walks - walks, 8, "the stack is walked once per look and paint");
+
+        const label = find(actual, "node.label");
+        assert.strictEqual(label?.state, "mixed");
+        const byLayer = Object.fromEntries(
+            (label?.state === "mixed" ? label.breakdown : []).map((share) => [share.layerId, share.count]),
+        );
+        // Nodes 0-99 take the fixed label; of the rest, every tenth has no name and keeps the base.
+        assert.deepEqual(byLayer, { [named]: 1710, [fixed]: 100, [base]: 190 });
+        const color = find(actual, "node.color");
+        assert.strictEqual(color?.state, "agree");
+        assert.strictEqual(color?.state === "agree" ? color.layerId : undefined, base);
+
+        const everyValue = find(styles.agreement("graph", "node.label").channels, "node.label");
+        assert.strictEqual(
+            everyValue?.state === "mixed" ? everyValue.breakdown.length : 0,
+            1712,
+            "by value by default",
+        );
+        harness.session.dispose();
+    });
+
     it("folds a label read from every node's own name without spelling a key per node (issue #11695)", async () => {
         const keysAt = async (count: number): Promise<number> => {
             const harness = makeSession({});

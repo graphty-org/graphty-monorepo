@@ -1292,14 +1292,15 @@ function nodeIdentity(
  * Whether two resolved styles carry the same channels with the same values, by reference.
  * @param a - One style.
  * @param b - The other.
+ * @param anyColor - Whether the node color only has to be there in both or neither, whatever its value.
  * @returns True when they are the same.
  */
-function sameStyle(a: ResolvedStyle, b: ResolvedStyle): boolean {
+function sameStyle(a: ResolvedStyle, b: ResolvedStyle, anyColor = false): boolean {
     const left = a as Record<string, unknown>;
     const right = b as Record<string, unknown>;
     let count = 0;
     for (const channel in right) {
-        if (left[channel] !== right[channel]) {
+        if (anyColor && channel === "node.color" ? left[channel] === undefined : left[channel] !== right[channel]) {
             return false;
         }
 
@@ -1315,6 +1316,52 @@ function sameStyle(a: ResolvedStyle, b: ResolvedStyle): boolean {
     }
 
     return count === 0;
+}
+
+/** A node look and its paints by color; see {@link StylePainter.rowPaint}. */
+interface NodeLook {
+    readonly mesh: ResolvedStyle | undefined;
+    readonly paint: NodePaint;
+    readonly byHex: Map<string, NodePaint>;
+}
+
+/**
+ * A row's paint of a known look: the look's own, or under a color of the row's own, the one shared by its color.
+ * @param look - The look.
+ * @param resolved - Everything the stack painted the row.
+ * @returns The paint.
+ */
+function lookPaint(look: NodeLook, resolved: ResolvedStyle): NodePaint {
+    return look.paint.color === null ? look.paint : sharedColorPaint(look, resolved);
+}
+
+/**
+ * Whether a node row's look follows from its style's values alone, read by reference: every channel it carries keys
+ * its mesh (no gradient, whose start color is in the look), or is the color, the opacity, the visible flag, the halo
+ * or a tooltip. A word or other plain channel is in the look with whether its row draws it as plain text, which the
+ * values do not say ({@link nodeIdentity}).
+ * @param resolved - Everything the stack painted the row.
+ * @returns True when two rows with the same mesh key and the same values (the color but for its alpha) share a look.
+ */
+function lookFollowsFromValues(resolved: ResolvedStyle): boolean {
+    for (const name in resolved) {
+        const channel = name as Channel;
+        if (channelRole(channel) === "mesh") {
+            if (channel.startsWith("node.gradient")) {
+                return false;
+            }
+        } else if (
+            !HALO_CHANNELS.has(channel) &&
+            !NODE_TOOLTIP_CHANNELS.has(channel) &&
+            channel !== "node.color" &&
+            channel !== "node.opacity" &&
+            channel !== "node.visible"
+        ) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /**
@@ -1774,7 +1821,7 @@ export class StylePainter {
     }
 
     /** The minimums and the scheme the cached paints were built at; see {@link StylePainter.floorOf}. */
-    private floorSeen = "";
+    private floorSeen: { node: number; edge: number; dark: boolean } | null = null;
 
     /** What the last pass painted, or null while no session is bound. */
     private paint: ElementPaint | null = null;
@@ -1795,10 +1842,21 @@ export class StylePainter {
     } | null = null;
 
     /** The look of each node key, for rows painted by their key alone; see {@link StylePainter.rowPaint}. */
-    private readonly nodeLooks = new Map<
-        string,
-        { mesh: ResolvedStyle | undefined; paint: NodePaint; byHex: Map<string, NodePaint> }
-    >();
+    private readonly nodeLooks = new Map<string, NodeLook>();
+
+    /**
+     * The look the last node row {@link StylePainter.rowLook} found among {@link nodeLooks}, and what it was found
+     * from: the next row painted the same but for its color reuses it with no identity built, as the rows of a
+     * recolor mostly are (issue #11868: building each of 100,000 rows' identity was most of reading their paint).
+     */
+    private lastNodeLook: {
+        resolved: ResolvedStyle;
+        alpha: number | undefined;
+        meshKey: number;
+        low: boolean;
+        tag: string;
+        look: NodeLook;
+    } | null = null;
 
     /** The nodes whose paint the renderer has not applied yet. */
     private readonly pendingNodes = new PendingRows();
@@ -1864,6 +1922,7 @@ export class StylePainter {
         this.edgePaints.clear();
         this.lastEdgePaint = null;
         this.nodeLooks.clear();
+        this.lastNodeLook = null;
         this.pendingNodes.clear();
         this.pendingEdges.clear();
         this.nodesRowsOnly = false;
@@ -2152,12 +2211,15 @@ export class StylePainter {
         const minimums = this.minimums();
         const node = minimums?.node ?? 0;
         const edge = minimums?.edge ?? 0;
-        const seen = `${String(node)}|${String(edge)}|${String(this.dark())}`;
-        if (seen !== this.floorSeen) {
-            this.floorSeen = seen;
+        const dark = this.dark();
+        // compared, not written out as text: this is read for every row painted (issue #11868)
+        const seen = this.floorSeen;
+        if (seen === null || !Object.is(seen.node, node) || !Object.is(seen.edge, edge) || seen.dark !== dark) {
+            this.floorSeen = { node, edge, dark };
             this.edgePaints.clear();
             this.lastEdgePaint = null;
             this.nodeLooks.clear();
+            this.lastNodeLook = null;
         }
 
         return target === "node" ? node : edge;
@@ -2196,28 +2258,34 @@ export class StylePainter {
     /**
      * The resolved style of one node row, with its model's defaults under it, and how to build its
      * paint: used by {@link StylePainter.rowPaint}.
+     *
+     * The style is not copied to mark it low detail ({@link coarsened}): only the paint builder does that, once per
+     * look. Copied per row, every row of a 100,000-node PageRank recolor allocated a style it never drew from
+     * (issue #11868); `low` says what the copy would have.
      * @param paint - The bound paint source.
      * @param index - The row's dense index.
-     * @returns The resolved style, its mesh key, the model-defaults tag and the paint builder.
+     * @returns The resolved style, whether it is drawn at low detail, its mesh key, the model-defaults tag and the
+     *     paint builder.
      */
     private nodePaintMaker(
         paint: ElementPaint,
         index: number,
-    ): { resolved: ResolvedStyle; meshKey: number; tag: string; make: () => NodePaint } {
+    ): { resolved: ResolvedStyle; low: boolean; meshKey: number; tag: string; make: () => NodePaint } {
         const floor = this.floorOf("node");
         const defaulted = this.withModelDefaults(floored(paint.styleOf("node", index), "node.size", floor, NODE_SIZE));
-        const { tag } = defaulted;
-        const resolved = coarsened(defaulted.resolved, this.largeGraph());
+        const { tag, resolved } = defaulted;
+        const low = this.largeGraph() && resolved["node.meshDetail"] === undefined;
         const meshKey = paint.meshKeyOf("node", index);
         const make = (): NodePaint => {
+            const drawn = coarsened(resolved, low);
             const made = keyedByFloor(
-                nodePaintOf(resolved, meshKey, (channel) => paint.plainText("node", index, channel), this.dark()),
-                resolved,
+                nodePaintOf(drawn, meshKey, (channel) => paint.plainText("node", index, channel), this.dark()),
+                drawn,
                 floor,
             );
             return tag === "" ? made : { ...made, meshKey: made.meshKey + tag };
         };
-        return { resolved, meshKey, tag, make };
+        return { resolved, low, meshKey, tag, make };
     }
 
     /**
@@ -2248,6 +2316,43 @@ export class StylePainter {
     }
 
     /**
+     * The look of the last row {@link rowLook} found, when this row's is the same: the same mesh key, detail and model
+     * defaults, and the same values but for the color, whose alpha only has to match.
+     * @param paint - The bound paint source.
+     * @param row - What the row is painted from.
+     * @param row.resolved - Its resolved style.
+     * @param row.alpha - Its color's alpha.
+     * @param row.meshKey - Its mesh key.
+     * @param row.low - Whether it is drawn at low detail.
+     * @param row.tag - Its model-defaults tag.
+     * @returns The look, or null.
+     */
+    private lastLookFor(
+        paint: ElementPaint,
+        row: { resolved: ResolvedStyle; alpha: number | undefined; meshKey: number; low: boolean; tag: string },
+    ): NodeLook | null {
+        const last = this.lastNodeLook;
+        const same =
+            last !== null &&
+            last.meshKey === row.meshKey &&
+            last.low === row.low &&
+            last.tag === row.tag &&
+            last.alpha === row.alpha &&
+            sameStyle(last.resolved, row.resolved, true) &&
+            last.look.mesh === paint.meshStyleOf("node", row.meshKey);
+        return same ? last.look : null;
+    }
+
+    /**
+     * Keep a row's look for the next row {@link lastLookFor} reads, when it follows from the row's values alone.
+     * @param look - The look.
+     * @param row - What the row is painted from, as {@link lastLookFor} takes it.
+     */
+    private rememberLook(look: NodeLook, row: Omit<NonNullable<StylePainter["lastNodeLook"]>, "look">): void {
+        this.lastNodeLook = lookFollowsFromValues(row.resolved) ? { ...row, look } : null;
+    }
+
+    /**
      * {@link rowPaint}, with or without the row's own words written into a shared look's style.
      * @param index - The row's dense index.
      * @param ownWords - Whether a shared look gets this row's words.
@@ -2259,7 +2364,13 @@ export class StylePainter {
             return null;
         }
 
-        const { resolved, meshKey, tag, make } = this.nodePaintMaker(paint, index);
+        const { resolved, low, meshKey, tag, make } = this.nodePaintMaker(paint, index);
+        const alpha = asColorValue(resolved["node.color"])?.a;
+        const reused = this.lastLookFor(paint, { resolved, alpha, meshKey, low, tag });
+        if (reused !== null) {
+            return lookPaint(reused, resolved);
+        }
+
         const words = wordsOf(resolved);
         const bare = nodeIdentity(
             resolved,
@@ -2273,18 +2384,20 @@ export class StylePainter {
         }
 
         // A low-detail look is not the full one: the mesh key the identity is built from is the same.
-        const identity = COARSE.has(resolved) ? `${shared}|low` : shared;
+        const identity = low ? `${shared}|low` : shared;
         // The interned mesh style is held beside it because a released mesh key is minted again
         // for another style.
         const mesh = paint.meshStyleOf("node", meshKey);
         const known = this.nodeLooks.get(identity);
         if (known !== undefined && known.mesh === mesh) {
-            const look = known.paint.color === null ? known.paint : sharedColorPaint(known, resolved);
+            this.rememberLook(known, { resolved, alpha, meshKey, low, tag });
+            const look = lookPaint(known, resolved);
             return words.length === 0 || !ownWords ? look : withWords(look, words);
         }
 
         if (this.nodeLooks.size >= EDGE_PAINT_CACHE_LIMIT) {
             this.nodeLooks.clear();
+            this.lastNodeLook = null;
         }
 
         const made = make();
@@ -2294,7 +2407,9 @@ export class StylePainter {
             byHex.set(asColorValue(resolved["node.color"])?.hex ?? "", made);
         }
 
-        this.nodeLooks.set(identity, { mesh, paint: made, byHex });
+        const look = { mesh, paint: made, byHex };
+        this.nodeLooks.set(identity, look);
+        this.rememberLook(look, { resolved, alpha, meshKey, low, tag });
         return made;
     }
 

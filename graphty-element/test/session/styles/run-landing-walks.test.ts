@@ -9,9 +9,15 @@
 import { assert, it } from "vitest";
 
 import { createGraphSession } from "../../../session";
+import { detachedRunContext } from "../../../src/algorithms/metrics/context";
+import type { MetricMeasurement } from "../../../src/algorithms/metrics/types";
+import { PageRankAlgorithm } from "../../../src/algorithms/PageRankAlgorithm";
+import type { NodeId } from "../../../src/catalog/types";
 import { createRunResult } from "../../../src/session/results";
 import { rankOrder } from "../../../src/session/results/statistics";
 import { ManagedRun, type RunExecutionContext, type RunOutcome } from "../../../src/session/runs";
+import type { Layer } from "../../../src/session/styles/Layer";
+import { createSessionGraph } from "../../helpers/session-graph";
 
 const NODES = 2000;
 
@@ -76,7 +82,11 @@ function scored(context: RunExecutionContext): Promise<RunOutcome> {
     });
 }
 
-it("reads a run's value for every node without looking the run's status up per node", async () => {
+/**
+ * A session over a path of NODES nodes with a scored PageRank run landed and its layer painted.
+ * @returns The session and the run's layer.
+ */
+async function landedRun(): Promise<{ session: ReturnType<typeof createGraphSession>; layer: Layer }> {
     const session = createGraphSession({ runs: { execute: scored } });
     await session.config.set({ startingRows: true });
     const nodes = Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}` }));
@@ -89,6 +99,11 @@ it("reads a run's value for every node without looking the run's status up per n
     await session.styles.settled();
     const layer = session.styles.list().find((each) => each.source.by === "run");
     assert.isDefined(layer);
+    return { session, layer };
+}
+
+it("reads a run's value for every node without looking the run's status up per node", async () => {
+    const { session, layer } = await landedRun();
 
     const descriptor = Object.getOwnPropertyDescriptor(ManagedRun.prototype, "status");
     assert.isDefined(descriptor?.get);
@@ -112,4 +127,64 @@ it("reads a run's value for every node without looking the run's status up per n
     // Before the fix each node's value read the run's status (about 2,000 and more per walk).
     assert.isBelow(reads, 50, `status reads during a walk of ${String(NODES)} nodes: ${String(reads)}`);
     session.dispose();
+});
+
+it("looks a run's result up once per walk of every node, not once per node", async () => {
+    const { session, layer } = await landedRun();
+
+    const real = ManagedRun.prototype.resultUnlessRemoved;
+    let lookups = 0;
+    ManagedRun.prototype.resultUnlessRemoved = function (this: ManagedRun) {
+        lookups++;
+        return real.call(this) as unknown;
+    };
+    try {
+        // A fresh walk of every node through the run's layer: its selector and its binding read
+        // the run's value of each node.
+        const counts = session.styles.counts(layer.id, { scope: "graph" });
+        assert.isAbove(counts.matched, 0);
+    } finally {
+        ManagedRun.prototype.resultUnlessRemoved = real;
+    }
+
+    // Before the fix every value read looked the run up again: 8,001 lookups for 2,000 nodes.
+    assert.isBelow(lookups, 50, `run lookups during a walk of ${String(NODES)} nodes: ${String(lookups)}`);
+    session.dispose();
+});
+
+/** PageRank's measurement, reached as a run reaches it. */
+class MeasuredPageRank extends PageRankAlgorithm {
+    /**
+     * Measure every node of the graph.
+     * @param nodeIds - The nodes.
+     * @returns What the run publishes.
+     */
+    measureAll(nodeIds: readonly NodeId[]): Promise<MetricMeasurement> {
+        return this.measure(detachedRunContext("run-1"), nodeIds);
+    }
+}
+
+it("publishes PageRank's ranks as a column, with no object per node", async () => {
+    const graph = await createSessionGraph({
+        nodes: Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}` })),
+        edges: Array.from({ length: NODES - 1 }, (_unused, i) => ({
+            srcId: `n${String(i)}`,
+            dstId: `n${String(i + 1)}`,
+        })),
+    });
+    const ids = Array.from({ length: NODES }, (_unused, i) => `n${String(i)}`);
+    const { nodes } = await new MeasuredPageRank(graph).measureAll(ids);
+
+    // Before the fix each node was published as an object of its own (2,000 of them), which the
+    // result read back into a column.
+    const objects = "columns" in nodes ? 0 : nodes.length;
+    assert.strictEqual(objects, 0, "objects published, one per node");
+    if ("columns" in nodes) {
+        assert.deepEqual(nodes.ids, ids);
+        const ranks = nodes.columns.value;
+        assert.isDefined(ranks);
+        assert.lengthOf(ranks, NODES);
+        const sum = ranks.reduce((total, rank) => total + rank, 0);
+        assert.closeTo(sum, 1, 1e-6, "the ranks sum to one");
+    }
 });

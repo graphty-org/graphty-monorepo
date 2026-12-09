@@ -4426,6 +4426,9 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             readOwed: READ,
             owedWrites: READ,
             owedRowsRead: READ,
+            // Every row of an owed publish, read ahead without writing it (the pick scan, issue #11867).
+            aheadView: READ,
+            rowsReadAhead: READ,
             keeps: READ,
             unsettledView: READ,
             // The rows written since a count of changes, so a reader places only those; reads, writes nothing.

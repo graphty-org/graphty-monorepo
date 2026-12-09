@@ -3953,7 +3953,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      * count or a legend reads a value of every element, and each read asked the store for its
      * snapshot again (issue #10227). Null outside a read; empty inside one until first asked.
      */
-    let readingGraph: { graph?: WholeSnapshot } | null = null;
+    let readingGraph: { graph?: WholeSnapshot; results?: Map<RunId, ReturnType<SessionRunsApi["resultOf"]>> } | null =
+        null;
     const snapshot = (): WholeSnapshot => {
         if (readingGraph === null) {
             return wholeGraph(store.store);
@@ -4892,7 +4893,18 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // snapshot the session holds NOW.
     const elements: SessionSelectorSource = createSelectorSource({
         snapshot,
-        results: (runId) => runs.resultOf(runId),
+        // Inside one read of the stack, each run's result looked up once: a walk reads a run's value
+        // for every element, and each read looked the run up again (issue #11868).
+        results: (runId) => {
+            if (readingGraph === null) {
+                return runs.resultOf(runId);
+            }
+            readingGraph.results ??= new Map();
+            if (!readingGraph.results.has(runId)) {
+                readingGraph.results.set(runId, runs.resultOf(runId));
+            }
+            return readingGraph.results.get(runId);
+        },
         records,
         sourceSteps: sourceStepsOn,
         draft: (target, id) => {

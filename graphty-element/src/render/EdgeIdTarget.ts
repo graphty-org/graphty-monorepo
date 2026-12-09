@@ -633,8 +633,13 @@ export class EdgeIdTarget {
         // Room to grow, so a load that paints rows past the end writes all of them a few times, not once a row: a
         // quarter more, which keeps the total written within five times the rows while holding 24 bytes a row less
         // than doubling did (about 24 MB at a million edges).
-        const size =
-            rows <= this.rowVertices.length / ROW_FLOATS ? rows : Math.max(1024, rows + Math.ceil(rows / ROW_HEADROOM));
+        const held = this.rowVertices.length / ROW_FLOATS;
+        if (rows <= held && this.rowBuffer !== null) {
+            this.rewriteAllRows(lines, held);
+            return;
+        }
+
+        const size = rows <= held ? rows : Math.max(1024, rows + Math.ceil(rows / ROW_HEADROOM));
         if (size === 0) {
             return;
         }
@@ -652,6 +657,37 @@ export class EdgeIdTarget {
         // On WebGPU a draw in the frame that replaced the vertex buffer comes out empty, as after a rebuild.
         this.builtIn = this.scene.getFrameId();
         this.rowsChanged();
+    }
+
+    /**
+     * Write every row line again into the vertices held, when they have room: a 2D/3D switch repaints every row line
+     * with the same ends, so this usually finds nothing changed and sends nothing. A new buffer would cost a vertex
+     * buffer, the mesh's sub-mesh and an empty draw on WebGPU (issue #11867).
+     * @param lines - The row lines.
+     * @param held - Rows the vertices hold.
+     */
+    private rewriteAllRows(lines: IdRowLines, held: number): void {
+        const vertices = this.rowVertices;
+        let changed = false;
+        let next = 0;
+        // forEachShown visits in row order: the rows it skips have no shown line.
+        lines.forEachShown((row, source, target) => {
+            for (; next < row; next++) {
+                changed = this.setRow(vertices, next, undefined) || changed;
+            }
+
+            changed = this.setRow(vertices, row, [source, target]) || changed;
+            next = row + 1;
+        });
+        for (; next < held; next++) {
+            changed = this.setRow(vertices, next, undefined) || changed;
+        }
+
+        this.counts.rowsWritten += held;
+        if (changed) {
+            this.rowBuffer?.updateDirectly(vertices, 0, held * 2);
+            this.rowsChanged();
+        }
     }
 
     /**
@@ -871,9 +907,8 @@ export class EdgeIdTarget {
      * @returns The edges, and the row lines' edge rows.
      */
     private named(pixels: Uint8Array, count: number): EdgeCandidates {
-        const at = new Set<number>(this.loose);
-        // a curve drawn with no `Edge` is not drawn here, as a curved `Edge` is not: measured whatever the window names
-        const rows = new Set<number>(this.host.rowLines()?.shownCurveRows() ?? []);
+        const at = new Set<number>();
+        const rows = new Set<number>();
         for (let i = 0; i < count && !this.disposed; i++) {
             const id = pixels[i * 4] + pixels[i * 4 + 1] * 256 + pixels[i * 4 + 2] * 65536;
             const alpha = pixels[i * 4 + 3];
@@ -883,11 +918,40 @@ export class EdgeIdTarget {
         }
 
         const { edges } = this;
+        // The few the window names merged into the loose ones, already in walk order: a set and a sort of 200,000
+        // curves took a pick 150 ms (issue #11870). A curve drawn with no `Edge` is not drawn here, as a curved
+        // `Edge` is not: measured whatever the window names.
         return {
-            edges: [...at].sort((a, b) => a - b).flatMap((i) => edges[i] ?? []),
-            rows: [...rows].sort((a, b) => a - b),
+            edges: mergeSorted(this.loose, at).flatMap((i) => edges[i] ?? []),
+            rows: mergeSorted(this.host.rowLines()?.shownCurveRows() ?? [], rows),
         };
     }
+}
+
+/**
+ * Numbers in ascending order, with a few more merged in, each once.
+ * @param sorted - The numbers, ascending.
+ * @param more - The few more.
+ * @returns Both, ascending, with no number twice.
+ */
+function mergeSorted(sorted: readonly number[], more: Set<number>): number[] {
+    const extra = [...more].sort((a, b) => a - b);
+    const out: number[] = [];
+    let k = 0;
+    for (const value of sorted) {
+        while (k < extra.length && extra[k] < value) {
+            out.push(extra[k++]);
+        }
+
+        k += k < extra.length && extra[k] === value ? 1 : 0;
+        out.push(value);
+    }
+
+    for (; k < extra.length; k++) {
+        out.push(extra[k]);
+    }
+
+    return out;
 }
 
 /**

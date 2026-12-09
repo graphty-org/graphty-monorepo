@@ -28,7 +28,7 @@ import { INVALID_INDEX } from "@graphty/graph-format";
 
 import type { EdgeId } from "../catalog/types";
 import type { Edge } from "../Edge";
-import { drawnCurveInWorld } from "../edgeWorldCurve";
+import { appendDrawnCurveInWorld, drawnCurveInWorld } from "../edgeWorldCurve";
 import { convexRayHit } from "../meshes/convexHit";
 import { drawnAfter } from "../meshes/instanceRowOrder";
 import { isCloseLabel } from "../meshes/labelClose";
@@ -54,6 +54,8 @@ export const pickWork = { meshPicks: 0, rowScans: 0, pointerPicks: 0, pointerAns
  * the edges put on screen to build the objects path's index of edges on screen ({@link EdgeScreenIndex}),
  * a curve among them as one edge however many points it has.
  * `projections` counts the camera's matrices read for a projection to screen ({@link screenProjector}).
+ * `rowLines` counts the edges drawn with no `Edge` measured: a curve among them only when its box on screen is near
+ * the point (issue #11870).
  */
 export const edgePickWork = { measured: 0, fromRows: 0, rowLines: 0, indexed: 0, projections: 0 };
 
@@ -117,9 +119,14 @@ export interface RowLinePicks {
     forEachShown(visit: (row: number, source: number, target: number) => void, only?: readonly number[]): void;
     /**
      * Visit each shown curve, or only those of `only`, with its points in graph-root's space, four floats a point
-     * (`EdgeRowLines.forEachShownCurve`); `forEachShown` visits only straight lines.
+     * (`EdgeRowLines.forEachShownCurve`); `forEachShown` visits only straight lines. `near` is asked first with the box
+     * around a curve's points (least x, y, z, then most, at `at` in `box`), and a curve it answers false for is skipped.
      */
-    forEachShownCurve?(visit: (row: number, points: Float32Array) => void, only?: readonly number[]): void;
+    forEachShownCurve?(
+        visit: (row: number, points: Float32Array) => void,
+        only?: readonly number[],
+        near?: (box: Float32Array, at: number) => boolean,
+    ): void;
     /** The id of the edge a line draws, or undefined when the row no longer draws one. */
     idOf(row: number): EdgeId | undefined;
 }
@@ -171,7 +178,7 @@ export function pickAsDrawn(scene: Scene, x: number, y: number): TransformNode |
     return pickAtLayout(scene, () => {
         const scan = rowScans.get(scene) ?? frozenRowScanOf(scene);
         const hit = scan === undefined ? pickMeshes(scene, x, y, drawnPickable).info.pickedMesh : scan.pickPoint(x, y);
-        return hit ?? scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y);
+        return hit ?? scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y, scan);
     });
 }
 
@@ -196,10 +203,8 @@ function smallNodeIdNear(scene: Scene, x: number, y: number): NodeIdType | undef
  * @returns Its anchor, or null.
  */
 function smallNodeAnchorNear(scene: Scene, x: number, y: number): TransformNode | null {
-    return (
-        (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
-        smallNodeNear(scene, x, y)
-    );
+    const scan = rowScans.get(scene) ?? frozenRowScanOf(scene);
+    return scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y, scan);
 }
 
 /**
@@ -209,12 +214,17 @@ function smallNodeAnchorNear(scene: Scene, x: number, y: number): TransformNode 
  * ponytail: a linear walk over `scene.meshes` on every miss, a few multiplies per mesh (the exact pick walks them
  * too); rows are walked by {@link RowScan.smallRowNear}. A spatial index over node centers if misses on huge graphs
  * cost too much.
+ *
+ * A mesh whose row the scan holds is skipped before its bounds are read: {@link RowScan.smallRowNear} has answered for
+ * it, and reading every node's bounds on each pointer move over empty canvas cost a camera drag over 100,000 nodes
+ * about 20 ms a move (issue #11873).
  * @param scene - The scene.
  * @param x - X in CSS pixels from the canvas's left edge.
  * @param y - Y in CSS pixels from the canvas's top edge.
+ * @param scan - The rows' scan, when there is one.
  * @returns The mesh, or null.
  */
-function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null {
+function smallNodeNear(scene: Scene, x: number, y: number, scan?: RowScan): AbstractMesh | null {
     const camera = scene.activeCamera;
     if (!camera || scene.getFrameId() === 0) {
         return null;
@@ -233,6 +243,7 @@ function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null 
     for (const mesh of scene.meshes) {
         if (
             (mesh.metadata as { nodeId?: unknown } | null)?.nodeId === undefined ||
+            scan?.covers(mesh) === true ||
             !drawnPickable(mesh) ||
             !drawsFaces(mesh)
         ) {
@@ -544,9 +555,53 @@ interface NearRayState {
     widestSoFar: number;
     readonly ray: Ray;
     readonly inverse: Matrix;
+    /** The rows {@link rowsNearRay} found, kept from check to check so a check makes no object per row. */
+    found: Int32Array;
 }
 
 const nearRayStates = new WeakMap<Scene, NearRayState>();
+
+/**
+ * The rows whose place is within `reach` of a ray, in row order, for {@link nearRayScan}: numbers and typed arrays
+ * only, so V8's compiled walk holds nothing of one graph and outlives it, as {@link smallRowsNear} does. Read through
+ * an object, a graph's own, the compiled walk was thrown away when that graph was collected, and the next camera move
+ * under a still pointer walked every row in V8's interpreter, boxing each number (issue #11662).
+ * @param positions - Three floats a row.
+ * @param ray - The ray's origin, then its unit direction, in the rows' space.
+ * @param reach - How far from the ray a row is near it.
+ * @param out - Where the rows found are written, as far as it has room.
+ * @returns How many rows are near, which can be more than `out` holds.
+ */
+function rowsNearRay(positions: Readonly<Float32Array>, ray: Float64Array, reach: number, out: Int32Array): number {
+    const ox = ray[0];
+    const oy = ray[1];
+    const oz = ray[2];
+    const dx = ray[3];
+    const dy = ray[4];
+    const dz = ray[5];
+    const reach2 = reach * reach;
+    const room = out.length;
+    let found = 0;
+    for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
+        const cx = (positions[at] ?? 0) - ox;
+        const cy = (positions[at + 1] ?? 0) - oy;
+        const cz = (positions[at + 2] ?? 0) - oz;
+        const along = cx * dx + cy * dy + cz * dz;
+        // NaN (a row no layout placed) fails the test.
+        if (cx * cx + cy * cy + cz * cz - along * along <= reach2 && along + reach >= 0) {
+            if (found < room) {
+                out[found] = row;
+            }
+
+            found++;
+        }
+    }
+
+    return found;
+}
+
+/** The ray {@link nearRayScan} hands {@link rowsNearRay}: origin then direction. */
+const nearRay = new Float64Array(6);
 
 /**
  * A scan of only the nodes whose place, as the layout has it, is within the widest node's radius of the ray through a
@@ -566,7 +621,14 @@ const nearRayStates = new WeakMap<Scene, NearRayState>();
 function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowScan {
     let state = nearRayStates.get(scene);
     if (state === undefined) {
-        state = { pass: null, widest: 0, widestSoFar: 0, ray: Ray.Zero(), inverse: Matrix.Identity() };
+        state = {
+            pass: null,
+            widest: 0,
+            widestSoFar: 0,
+            ray: Ray.Zero(),
+            inverse: Matrix.Identity(),
+            found: new Int32Array(64),
+        };
         nearRayStates.set(scene, state);
     }
 
@@ -591,18 +653,18 @@ function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowS
     const { origin, direction } = state.ray;
     const o = Vector3.TransformCoordinates(origin, state.inverse);
     const d = Vector3.TransformNormal(direction, state.inverse).normalize();
+    nearRay.set([o.x, o.y, o.z, d.x, d.y, d.z]);
+    let count = rowsNearRay(positions, nearRay, reach, state.found);
+    if (count > state.found.length) {
+        state.found = new Int32Array(Math.max(count, state.found.length * 2));
+        count = rowsNearRay(positions, nearRay, reach, state.found);
+    }
+
     const near: FrozenNode[] = [];
-    for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
-        const cx = (positions[at] ?? 0) - o.x;
-        const cy = (positions[at + 1] ?? 0) - o.y;
-        const cz = (positions[at + 2] ?? 0) - o.z;
-        const along = cx * d.x + cy * d.y + cz * d.z;
-        // NaN (a row no layout placed) fails the test.
-        if (cx * cx + cy * cy + cz * cz - along * along <= reach * reach && along + reach >= 0) {
-            const node = rows.nodeAt(row);
-            if (node !== undefined) {
-                near.push(nearNode(node, near.length));
-            }
+    for (let slot = 0; slot < count; slot++) {
+        const node = rows.nodeAt(state.found[slot]);
+        if (node !== undefined) {
+            near.push(nearNode(node, near.length));
         }
     }
 
@@ -1252,36 +1314,44 @@ export class RowScan {
                 found = row;
             }
         }, only);
-        lines.forEachShownCurve?.((row, points) => {
-            measured++;
-            // The previous point on screen as two numbers, not an object per point (issue #11391); NaN when there is none.
-            let previousX = Number.NaN;
-            let previousY = Number.NaN;
-            for (let at = 0; at < points.length; at += 4) {
-                const x = points[at];
-                const y = points[at + 1];
-                const z = points[at + 2];
-                const depth = x * view[2] + y * view[6] + z * view[10] + view[14];
-                if (depth < minZ) {
-                    previousX = Number.NaN;
-                    continue;
-                }
-
-                const pointW = x * clip[3] + y * clip[7] + z * clip[11] + clip[15];
-                const screenX = ((x * clip[0] + y * clip[4] + z * clip[8] + clip[12]) / pointW + 1) * halfWidth;
-                const screenY = (1 - (x * clip[1] + y * clip[5] + z * clip[9] + clip[13]) / pointW) * halfHeight;
-                if (!Number.isNaN(previousX)) {
-                    const distance = segmentDistance(px, py, previousX, previousY, screenX, screenY);
-                    if (distance <= nearest) {
-                        nearest = distance;
-                        found = row;
+        // A curve whose box on screen is farther from the point than the nearest line so far is not measured: a pick
+        // reads the points of the curves near it only, not every point of every curve (issue #11870).
+        const near = (box: Float32Array, at: number): boolean =>
+            !boxFarFrom(box, at, { view, clip, minZ, halfWidth, halfHeight }, px, py, nearest);
+        lines.forEachShownCurve?.(
+            (row, points) => {
+                measured++;
+                // The previous point on screen as two numbers, not an object per point (issue #11391); NaN when there is none.
+                let previousX = Number.NaN;
+                let previousY = Number.NaN;
+                for (let at = 0; at < points.length; at += 4) {
+                    const x = points[at];
+                    const y = points[at + 1];
+                    const z = points[at + 2];
+                    const depth = x * view[2] + y * view[6] + z * view[10] + view[14];
+                    if (depth < minZ) {
+                        previousX = Number.NaN;
+                        continue;
                     }
-                }
 
-                previousX = screenX;
-                previousY = screenY;
-            }
-        }, only);
+                    const pointW = x * clip[3] + y * clip[7] + z * clip[11] + clip[15];
+                    const screenX = ((x * clip[0] + y * clip[4] + z * clip[8] + clip[12]) / pointW + 1) * halfWidth;
+                    const screenY = (1 - (x * clip[1] + y * clip[5] + z * clip[9] + clip[13]) / pointW) * halfHeight;
+                    if (!Number.isNaN(previousX)) {
+                        const distance = segmentDistance(px, py, previousX, previousY, screenX, screenY);
+                        if (distance <= nearest) {
+                            nearest = distance;
+                            found = row;
+                        }
+                    }
+
+                    previousX = screenX;
+                    previousY = screenY;
+                }
+            },
+            only,
+            near,
+        );
         edgePickWork.rowLines += measured;
         return found === -1 ? null : { row: found, distance: nearest };
     }
@@ -2303,6 +2373,131 @@ export function pickWorldPoint(scene: Scene, x: number, y: number): { x: number;
 }
 
 /**
+ * Whether a box is farther from a point on screen than a distance: its eight corners put on screen as an edge pick puts
+ * a point there, and the point outside the box around them by more than the distance and half a pixel (so a point
+ * put on screen a last bit apart never drops a line). False when a corner is behind the camera, which has no place on
+ * screen: then the line is measured point by point.
+ * @param box - The box: least x, y, z, then most, at `at`.
+ * @param at - Where in `box`.
+ * @param screen - How a point goes to the screen: the view (for the depth), the view projection, the camera's near
+ *   plane and half the canvas in CSS pixels.
+ * @param screen.view - The view matrix's values.
+ * @param screen.clip - The view projection's values.
+ * @param screen.minZ - The near plane.
+ * @param screen.halfWidth - Half the canvas's width.
+ * @param screen.halfHeight - Half its height.
+ * @param px - The point's x, in CSS pixels.
+ * @param py - Its y.
+ * @param distance - The distance, in CSS pixels.
+ * @returns True when the box is that far.
+ */
+function boxFarFrom(
+    box: Float32Array | Float64Array,
+    at: number,
+    screen: { view: Matrix["m"]; clip: Matrix["m"]; minZ: number; halfWidth: number; halfHeight: number },
+    px: number,
+    py: number,
+    distance: number,
+): boolean {
+    const { view, clip, minZ, halfWidth, halfHeight } = screen;
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (let corner = 0; corner < 8; corner++) {
+        const x = box[at + (corner & 1 ? 3 : 0)];
+        const y = box[at + (corner & 2 ? 4 : 1)];
+        const z = box[at + (corner & 4 ? 5 : 2)];
+        if (x * view[2] + y * view[6] + z * view[10] + view[14] < minZ) {
+            return false;
+        }
+
+        const w = x * clip[3] + y * clip[7] + z * clip[11] + clip[15];
+        const screenX = ((x * clip[0] + y * clip[4] + z * clip[8] + clip[12]) / w + 1) * halfWidth;
+        const screenY = (1 - (x * clip[1] + y * clip[5] + z * clip[9] + clip[13]) / w) * halfHeight;
+        left = Math.min(left, screenX);
+        top = Math.min(top, screenY);
+        right = Math.max(right, screenX);
+        bottom = Math.max(bottom, screenY);
+    }
+
+    const reach = distance + 0.5;
+    return px < left - reach || px > right + reach || py < top - reach || py > bottom + reach;
+}
+
+/** Each scene's {@link CurveBoxes}: a box read in one generation is good while the scene's key stays the same. */
+const curveBoxStates = new WeakMap<Scene, { key: Float64Array; generation: number }>();
+
+/** Each curved edge's box in the world (least x, y, z, then most), and the generation it was read in, last. */
+const curveBoxes = new WeakMap<Edge, Float64Array>();
+
+/** Generations handed out so far, across scenes, so a box from another scene's generation is never taken. */
+let curveBoxGenerations = 0;
+
+/** The boxes around curved edges a pick reads ({@link curveBoxesOf}). */
+interface CurveBoxes {
+    /**
+     * An edge's curve's box in the world, read from its points once a generation; null for a straight line.
+     * @param edge - The edge.
+     */
+    of(edge: Edge): Float64Array | null;
+}
+
+/** Scratch for {@link curveBoxesOf}'s points. */
+const curveScratch: number[] = [];
+
+/**
+ * The boxes around each curved edge's points in the world, as {@link drawnCurveInWorld} gives them, kept from pick to
+ * pick until what places a curve changed: any node's mesh moved ({@link nodeMeshMoves}), an edge was placed again
+ * ({@link edgePlacements}), shown, hidden, restyled or bent ({@link edgeDrawChanges}), or graph-root moved. Unlike
+ * the objects path's {@link EdgeScreenIndex}, a camera move keeps them.
+ * @param scene - The scene.
+ * @returns The boxes.
+ */
+function curveBoxesOf(scene: Scene): CurveBoxes {
+    const root = scene.getTransformNodeByName("graph-root");
+    const key = new Float64Array(19);
+    key.set(root === null ? Matrix.IdentityReadOnly.m : root.computeWorldMatrix().m, 0);
+    key[16] = nodeMeshMoves.count;
+    key[17] = edgeDrawChanges.count;
+    key[18] = edgePlacements.count;
+    let state = curveBoxStates.get(scene);
+    if (!state?.key.every((value, i) => value === key[i])) {
+        state = { key, generation: ++curveBoxGenerations };
+        curveBoxStates.set(scene, state);
+    }
+
+    const { generation } = state;
+    return {
+        of: (edge) => {
+            const held = curveBoxes.get(edge);
+            if (held?.[6] === generation) {
+                return Number.isNaN(held[0]) ? null : held;
+            }
+
+            const box = held ?? new Float64Array(7);
+            box[6] = generation;
+            curveScratch.length = 0;
+            if (appendDrawnCurveInWorld(edge, curveScratch) === 0) {
+                box[0] = Number.NaN;
+            } else {
+                box.fill(Infinity, 0, 3);
+                box.fill(-Infinity, 3, 6);
+                for (let at = 0; at < curveScratch.length; at += 3) {
+                    for (let axis = 0; axis < 3; axis++) {
+                        box[axis] = Math.min(box[axis], curveScratch[at + axis]);
+                        box[3 + axis] = Math.max(box[3 + axis], curveScratch[at + axis]);
+                    }
+                }
+            }
+
+            curveBoxes.set(edge, box);
+            return Number.isNaN(box[0]) ? null : box;
+        },
+    };
+}
+
+/**
  * The world points an edge's line is drawn through: its curve's points, or its two ends.
  * @param edge - The edge.
  * @returns The points, in order along the line.
@@ -2432,6 +2627,16 @@ export function pickEdgeAt(
         }
     };
     const project = rowEnds === undefined ? toScreen : screenProjector(scene, camera);
+    const boxes = curveBoxesOf(scene);
+    const clip = camera.getViewMatrix().multiply(camera.getProjectionMatrix()).m;
+    const engine = scene.getEngine();
+    const halfWidth = 0.5 * engine.getRenderWidth() * engine.getHardwareScalingLevel();
+    const halfHeight = 0.5 * engine.getRenderHeight() * engine.getHardwareScalingLevel();
+    // Whether a curve's box on screen is farther from the point than the nearest edge so far: then none of its points
+    // is put on screen. Every curve the edge ID target cannot draw used to be measured point by point on every pick,
+    // 200,000 curves of 64 points each 2-3 s an input at 100,000 nodes (issue #11870).
+    const far = (box: Float64Array): boolean =>
+        boxFarFrom(box, 0, { view, clip, minZ: camera.minZ, halfWidth, halfHeight }, px, py, best);
 
     // ponytail: a linear walk over every edge per pick; a spatial index if picking huge graphs on hover.
     for (const edge of edges) {
@@ -2443,6 +2648,11 @@ export function pickEdgeAt(
         if (ends !== null) {
             edgePickWork.fromRows++;
             segment(edge.id, ends[0], ends[1], project);
+            continue;
+        }
+
+        const box = boxes.of(edge);
+        if (box !== null && far(box)) {
             continue;
         }
 

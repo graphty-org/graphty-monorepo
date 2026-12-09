@@ -117,22 +117,28 @@ export function nodeFramingBox(
     extent: GraphFraming["extent"] = "drawn",
     columns?: ColumnFraming,
 ): FramingBox | undefined {
-    let min: Vector3 | undefined;
-    let max: Vector3 | undefined;
+    const min = new Vector3(Infinity, Infinity, Infinity);
+    const max = new Vector3(-Infinity, -Infinity, -Infinity);
     const spots: FramingSpot[] = [];
-
-    for (const box of framedBoxes(nodes, extent, columns)) {
+    const frame = (lo: Vector3, hi: Vector3): void => {
         // A spot is as wide as the node's widest half, so the turning fit keeps all of it in view.
-        const half = box.max.subtract(box.min).scaleInPlace(0.5);
-        spots.push({ pos: box.min.add(half), half: Math.max(half.x, half.y, half.z) });
+        const hx = (hi.x - lo.x) * 0.5;
+        const hy = (hi.y - lo.y) * 0.5;
+        const hz = (hi.z - lo.z) * 0.5;
+        spots.push({ pos: new Vector3(lo.x + hx, lo.y + hy, lo.z + hz), half: Math.max(hx, hy, hz) });
+        min.minimizeInPlace(lo);
+        max.maximizeInPlace(hi);
+    };
 
-        min ??= box.min.clone().setAll(Infinity);
-        max ??= box.max.clone().setAll(-Infinity);
-        min.minimizeInPlace(box.min);
-        max.maximizeInPlace(box.max);
+    for (const box of framedBoxes(nodes, extent)) {
+        frame(box.min, box.max);
     }
 
-    if (!min || !max) {
+    if (columns !== undefined) {
+        visitColumnBoxes(columns, extent, frame);
+    }
+
+    if (spots.length === 0) {
         return undefined;
     }
 
@@ -189,17 +195,12 @@ export interface ColumnFraming {
 }
 
 /**
- * The world box of every visible node and column row, as {@link nodeFramingBox} frames them.
+ * The world box of every visible node, as {@link nodeFramingBox} frames them.
  * @param nodes - The nodes.
  * @param extent - What each counts as.
- * @param columns - The rows with no `Node`, if any.
  * @yields Each box.
  */
-function* framedBoxes(
-    nodes: Iterable<Node>,
-    extent: GraphFraming["extent"],
-    columns: ColumnFraming | undefined,
-): Iterable<{ min: Vector3; max: Vector3 }> {
+function* framedBoxes(nodes: Iterable<Node>, extent: GraphFraming["extent"]): Iterable<{ min: Vector3; max: Vector3 }> {
     for (const node of nodes) {
         // A node the visibility mask has taken off screen keeps its position, but must not
         // stretch the box, or zooming to fit a filtered graph would frame what is hidden.
@@ -212,10 +213,6 @@ function* framedBoxes(
         // runs BEFORE that render. In world space, because a node mesh is parented to the
         // "graph-root" transform an XR gesture moves, rotates and scales.
         yield extent === "centers" ? centerOf(node) : node.framingBounds();
-    }
-
-    if (columns !== undefined) {
-        yield* columnBoxes(columns, extent);
     }
 }
 
@@ -249,7 +246,7 @@ export function columnRowBox(
 }
 
 /**
- * The world box of every visible row drawn with no `Node`, as {@link framedBoxes} frames them.
+ * The world box of every visible row drawn with no `Node`, as {@link nodeFramingBox} frames them.
  * @param columns - The rows, the table they are drawn from and the transform they are drawn in.
  * @param extent - What each counts as.
  * @yields Each box.
@@ -258,28 +255,61 @@ export function* columnBoxes(
     columns: ColumnFraming,
     extent: GraphFraming["extent"],
 ): Iterable<{ min: Vector3; max: Vector3 }> {
+    const boxes: { min: Vector3; max: Vector3 }[] = [];
+    visitColumnBoxes(columns, extent, (min, max) => boxes.push({ min: min.clone(), max: max.clone() }));
+    yield* boxes;
+}
+
+/**
+ * {@link columnBoxes}, each box handed over in the same two vectors, overwritten for the next row: a fit over 100,000
+ * rows made about ten vectors a row, about 35 ms of a 2D/3D switch's first frame (issue #11867).
+ * @param columns - The rows, the table they are drawn from and the transform they are drawn in.
+ * @param extent - What each counts as.
+ * @param visit - Takes each box's corners, valid until it returns.
+ */
+function visitColumnBoxes(
+    columns: ColumnFraming,
+    extent: GraphFraming["extent"],
+    visit: (min: Vector3, max: Vector3) => void,
+): void {
     const { rows, table, root, boxCenterOf } = columns;
     const world = root?.computeWorldMatrix(true);
     const scale = root?.absoluteScaling;
+    const min = new Vector3();
+    const max = new Vector3();
     for (const row of rows) {
         if (table.isHidden(row)) {
             continue;
         }
 
+        const center = columnCenter(table, row);
         if (extent === "centers") {
-            const local = columnCenter(table, row);
-            const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
-            yield { min: center, max: center.clone() };
+            if (world !== undefined) {
+                Vector3.TransformCoordinatesToRef(center, world, center);
+            }
+
+            visit(min.copyFrom(center), max.copyFrom(center));
             continue;
         }
 
-        const { center: local, half: size } = columnRowBox(table, row, boxCenterOf?.(row));
-        const center = world === undefined ? local : Vector3.TransformCoordinates(local, world);
-        if (scale !== undefined) {
-            size.multiplyInPlace(scale);
+        // as `columnRowBox` boxes the row
+        const { half, scale: drawn, border } = table.extentOf(row);
+        const off = boxCenterOf?.(row);
+        if (off !== undefined) {
+            center.addInPlaceFromFloats(off.x * drawn, off.y * drawn, off.z * drawn);
         }
 
-        yield { min: center.subtract(size), max: center.add(size) };
+        if (world !== undefined) {
+            Vector3.TransformCoordinatesToRef(center, world, center);
+        }
+
+        const sx = Math.fround(half.x + border) * (scale?.x ?? 1);
+        const sy = Math.fround(half.y + border) * (scale?.y ?? 1);
+        const sz = Math.fround(half.z + border) * (scale?.z ?? 1);
+        visit(
+            min.copyFromFloats(center.x - sx, center.y - sy, center.z - sz),
+            max.copyFromFloats(center.x + sx, center.y + sy, center.z + sz),
+        );
     }
 }
 
@@ -324,11 +354,7 @@ function centerOf(node: Node): { min: Vector3; max: Vector3 } {
  * @param labelMesh - The plane, or nothing.
  * @param inside - The hull of the nodes: a label strictly inside it is left out.
  */
-function growForLabel(
-    box: FramingBox,
-    labelMesh: LabelPlane | null | undefined,
-    inside: InnerHull | null = null,
-): void {
+function growForLabel(box: FramingBox, labelMesh: LabelPlane | null | undefined, inside: HullOf = noHull): void {
     if (!labelMesh) {
         return;
     }
@@ -346,9 +372,9 @@ function growForLabel(
  * @param mesh - The mesh.
  * @param inside - The hull of the nodes: a mesh strictly inside it is left out.
  */
-function growForMesh(box: FramingBox, mesh: Mesh | LabelPlane, inside: InnerHull | null = null): void {
+function growForMesh(box: FramingBox, mesh: Mesh | LabelPlane, inside: HullOf = noHull): void {
     const { minimumWorld, maximumWorld, vectorsWorld } = mesh.getBoundingInfo().boundingBox;
-    if (framingWalk.skipInside && boxInsideHull(inside, minimumWorld, maximumWorld)) {
+    if (framingWalk.skipInside && boxInsideHull(inside(), minimumWorld, maximumWorld)) {
         framingWalk.inside++;
         return;
     }
@@ -371,7 +397,7 @@ function growForMesh(box: FramingBox, mesh: Mesh | LabelPlane, inside: InnerHull
  * @param from - Where the curve's points start in `box.points`, from {@link appendDrawnCurveInWorld}.
  * @param inside - The hull of the nodes: a curve whose box lies strictly inside it is left out.
  */
-function growForCurve(box: FramingBox, from: number, inside: InnerHull | null = null): void {
+function growForCurve(box: FramingBox, from: number, inside: HullOf = noHull): void {
     const points = box.points ?? [];
     if (from >= points.length) {
         return;
@@ -390,7 +416,7 @@ function growForCurve(box: FramingBox, from: number, inside: InnerHull | null = 
 
     // ponytail: the curve's box alone, a few dozen products a curve; a curve hugging the rim of a round layout
     // is kept whole, and the fit drops it if it lies inside the outline it sees (issue #11330).
-    if (framingWalk.skipInside && boxInsideHull(inside, min, max)) {
+    if (framingWalk.skipInside && boxInsideHull(inside(), min, max)) {
         framingWalk.inside++;
         points.length = from;
         return;
@@ -404,9 +430,19 @@ function growForCurve(box: FramingBox, from: number, inside: InnerHull | null = 
  * The framing walk's work, for the tests that count it (issue #9420). No entry point exports it.
  * `edges` counts the edges {@link framingBox} grew the box by; `skipPlain` false walks every visible edge as
  * before the skip, which the tests compare the box against. `inside` counts the labels and curves left out for lying
- * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728).
+ * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728). `hulls` counts
+ * the hulls found, one per framing that has a label or curve to test against it (issue #11867).
  */
-export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true };
+export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true, hulls: 0 };
+
+/** The hull of the nodes a framing leaves out what lies inside of, found when first asked ({@link framingBox}). */
+type HullOf = () => InnerHull | null;
+
+/**
+ * No hull: nothing is left out.
+ * @returns Null.
+ */
+const noHull: HullOf = () => null;
 
 /**
  * The most rounds a framing takes to size the labels sized on screen for its own camera. Each round
@@ -464,7 +500,17 @@ export function framingBox(
     // A label or a curve strictly inside the hull of the nodes moves no fit: every fit is widest at a corner of the
     // hull of what it frames. A 10,000-node graph of curved edges handed the camera 1,370,000 points, and each fit
     // of a layout switch walked them nine times, about 450 ms (issue #10728).
-    const inside = innerHull(box.spots);
+    // Found at the first label or curve, from every spot: a graph with neither (most large ones) finds none, which at
+    // 100,000 rows was about 58 ms of a 2D/3D switch's first frame (issue #11867).
+    let hull: InnerHull | null | undefined;
+    const inside: HullOf = () => {
+        if (hull === undefined) {
+            framingWalk.hulls++;
+            hull = innerHull(box.spots);
+        }
+
+        return hull;
+    };
     const points: number[] = [];
     box.points = points;
     for (const node of nodes) {
@@ -708,6 +754,36 @@ const EDGE_PAINT_BATCH = 1024;
  * floor a frame there paints for about 60 ms, still a short task, and the switch takes 32 frames.
  */
 export const REPAINT_FRAMES = 32;
+
+/**
+ * The places of the `count` smallest distances, smallest first, equal ones in the order they came: the first `count`
+ * of a stable sort of every distance, without sorting every one with a comparison of its own.
+ * @param distances - The distances.
+ * @param count - How many to keep.
+ * @returns Their places in `distances`.
+ */
+function nearestFirst(distances: readonly number[], count: number): number[] {
+    let kept: number[];
+    if (distances.length <= count) {
+        kept = distances.map((_distance, at) => at);
+    } else {
+        // The largest distance kept, from a numeric sort that calls no comparison: those below it, then as many
+        // equal to it as there is room for, in the order they came.
+        const cut = Float64Array.from(distances).sort()[count - 1] ?? Number.POSITIVE_INFINITY;
+        kept = [];
+        distances.forEach((distance, at) => {
+            if (distance < cut) {
+                kept.push(at);
+            }
+        });
+        for (let at = 0; at < distances.length && kept.length < count; at++) {
+            if (distances[at] === cut) {
+                kept.push(at);
+            }
+        }
+    }
+    return kept.sort((a, b) => (distances[a] ?? 0) - (distances[b] ?? 0) || a - b);
+}
 
 /** What an unbound renderer reads: no selection, no filter, nothing hidden. */
 const EMPTY_MASKS: ViewMasks = Object.freeze({});
@@ -3041,17 +3117,22 @@ export class UpdateManager implements Manager {
         // name made every node a look of its own (issue #11462). The nearest are checked, nearest first, until a
         // batch's worth keep their mesh (or twice that many were checked); the rest keep their row's turn.
         const near: { row: number; node: Node | undefined; distance: number }[] = [];
+        const distances: number[] = [];
         for (const row of painter.peekNodes(waiting)) {
             const node = rows.get(row);
             const at = UpdateManager.inViewAt(row, node, table, planes);
             if (at !== null) {
-                near.push({ row, node, distance: offAxis(at) });
+                const distance = offAxis(at);
+                near.push({ row, node, distance });
+                distances.push(distance);
             }
         }
-        near.sort((a, b) => a.distance - b.distance);
         const first = new Map<number, number>();
-        for (let at = 0; at < near.length && first.size < least && at < 2 * least; at++) {
-            const { row, node, distance } = near[at];
+        // Only the nearest twice a batch's worth are ranked: sorting every node in view took about 25 ms of the first
+        // frame of a repaint at 100,000 nodes (issue #11868).
+        const order = nearestFirst(distances, 2 * least);
+        for (let at = 0; at < order.length && first.size < least; at++) {
+            const { row, node, distance } = near[order[at]];
             let keeps: boolean;
             if (node === undefined) {
                 keeps = batches !== null && this.rowKeepsLook(painter, batches, row);
@@ -4423,6 +4504,7 @@ export class UpdateManager implements Manager {
         // A framing this pass may have sized them already, for the camera it framed.
         const scaled = this.sizeNodesForView() || this.sizedForFraming;
         this.sizedForFraming = false;
+        this.rowsSizedForView ||= scaled;
         // A node drawn at a new scale is a new picture: its label's texture is fitted to its size on screen again.
         // Only the view: a scale brings no new shader.
         if (scaled) {
@@ -5609,6 +5691,22 @@ export class UpdateManager implements Manager {
     /** Whether that freeze has landed: Babylon draws the frozen list now. */
     private freezeLanded = false;
 
+    /**
+     * Whether nothing but the camera changed since a freeze last landed: the list may be thawed for a camera move, but
+     * no node moved, resized, came, went, or was shown or hidden. The nodes' table for picks holds while this does
+     * ({@link UpdateManager.frozenListEpoch}).
+     */
+    private rowsStill = false;
+
+    /** The number {@link UpdateManager.frozenListEpoch} answers while {@link UpdateManager.rowsStill} holds. */
+    private rowsEpoch = 0;
+
+    /** The camera thawed the list before this frame's draw (`watchHandDrawnFrames`); the next settle reads it. */
+    private cameraThawed = false;
+
+    /** This frame sized nodes or rebuilt a border for the camera's view: their rows changed with the camera. */
+    private rowsSizedForView = false;
+
     /** The halos shown, hidden or built since the last frame, each with whether it was shown before or just built. */
     private readonly touchedHalos = new Map<AbstractMesh, { readonly shownBefore: boolean; readonly built: number }>();
 
@@ -6713,9 +6811,13 @@ export class UpdateManager implements Manager {
      */
     private watchHandDrawnFrames(scene: Scene): void {
         this.watchingHeld = scene.onBeforeRenderObservable.add(() => {
-            if (this.heldMeshesChanged() || (this.activeMeshesFrozen && this.cameraMoved())) {
+            if (this.heldMeshesChanged()) {
                 this.sceneChanged = true;
                 this.thawActiveMeshes();
+            } else if (this.activeMeshesFrozen && this.cameraMoved()) {
+                // The camera alone: the next settle thaws again for it, and the nodes' table for picks still holds.
+                this.cameraThawed = true;
+                this.thawActiveMeshes(true);
             }
         });
     }
@@ -6753,13 +6855,18 @@ export class UpdateManager implements Manager {
     }
 
     /**
-     * A number that stays the same while Babylon draws the frozen list of what is drawn, and changes at every thaw:
-     * nothing moved while it stands, so a table of the nodes made under it still holds (`useFrozenRows`).
-     * @returns The number, or null while the list is not frozen.
+     * A number that stays the same while no node moves, and changes at every thaw for anything but the camera: nothing
+     * moved while it stands, so a table of the nodes made under it still holds (`useFrozenRows`).
+     *
+     * A CAMERA MOVE KEEPS IT. The table holds the nodes' places and sizes in the world, which a camera move leaves be,
+     * and a pick turns the pointer into a ray through the camera of the moment. Ended by every camera move, a camera
+     * drag's hover pick over 100,000 nodes on the "objects" path walked every node's mesh, about 45 ms a pointer move
+     * on top of the frame (issue #11873).
+     * @returns The number, or null since something other than the camera changed and the list has not frozen again.
      * @internal
      */
     frozenListEpoch(): number | null {
-        return this.activeMeshesFrozen && this.freezeLanded && !this.sceneChanged ? this.freezeRequest : null;
+        return this.rowsStill && !this.sceneChanged ? this.rowsEpoch : null;
     }
 
     /**
@@ -6768,10 +6875,12 @@ export class UpdateManager implements Manager {
      * A frozen scene draws the list it cached, so a mesh built for a draw of its own -- a node
      * thumbnail, drawn by its own camera into a render target -- is not in it and comes out as
      * nothing. The next quiet frame freezes the list again (see `settleActiveMeshFreeze`).
+     * @param cameraOnly - Only the camera moved: the nodes' table for picks still holds (`frozenListEpoch`).
      */
-    thawActiveMeshes(): void {
+    thawActiveMeshes(cameraOnly = false): void {
         // Withdraws a freeze Babylon has not run yet; see `settleActiveMeshFreeze`.
         this.freezeRequest++;
+        this.rowsStill &&= cameraOnly;
 
         if (this.activeMeshesFrozen) {
             clearActiveMarks([this.frozenSources, this.patchedHaloSources]);
@@ -6959,13 +7068,17 @@ export class UpdateManager implements Manager {
         const halosTouched = this.touchedHalos.size > 0;
         this.touchedHalos.clear();
 
-        const changed =
-            !patched && (this.sceneChanged || halosTouched || structureChanged || shownChanged || this.cameraMoved());
+        const rowsChanged =
+            this.sceneChanged || halosTouched || structureChanged || shownChanged || this.rowsSizedForView;
+        const { cameraThawed } = this;
+        const changed = !patched && (rowsChanged || cameraThawed || this.cameraMoved());
 
         this.sceneChanged = false;
+        this.cameraThawed = false;
+        this.rowsSizedForView = false;
 
         if (changed) {
-            this.thawActiveMeshes();
+            this.thawActiveMeshes(!rowsChanged);
             return;
         }
 
@@ -6996,6 +7109,10 @@ export class UpdateManager implements Manager {
                 this.activeMeshesFrozen = true;
                 this.freezeInstanceSources(scene);
                 this.freezeLanded = true;
+                if (!this.rowsStill) {
+                    this.rowsStill = true;
+                    this.rowsEpoch = this.freezeRequest;
+                }
             }
         }
     }
@@ -7033,6 +7150,7 @@ export class UpdateManager implements Manager {
             return;
         }
 
+        this.rowsSizedForView = true;
         // An edge ends at its node's border, so a ring rebuilt wider or narrower moves the edge's
         // ends (#3532). Only the edges of the nodes whose ring changed, and only on a zoom that
         // crossed one of the ring's 1/16-doubling steps.

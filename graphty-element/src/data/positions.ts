@@ -411,6 +411,60 @@ export class ElementPositions {
         return written !== null;
     }
 
+    /** {@link ElementPositions.aheadView}'s rows, and the `moves` and `rows` they were read at. */
+    private ahead: F32 | null = null;
+    private aheadAt = [-1, -1];
+    /**
+     * Rows {@link ElementPositions.aheadView} read from an owed publish, ever: what the readers of every row cost
+     * while landings are owed.
+     * @internal
+     */
+    rowsReadAhead = 0;
+
+    /**
+     * Every live row as it stands once the owed publish is written, read without writing it: for a reader of every
+     * row at once that only looks (the pick scan's walk over the rows, a hover under a still pointer), which wrote
+     * the whole publish and had the row table repack every row, every third frame of a running layout under a still
+     * pointer (issue #11867). Read once per publish owed, and not counted toward the rows the readers of a few rows
+     * may read one at a time. With nothing owed it is {@link ElementPositions.view} of every row.
+     * @returns Three floats a row, not to be written or kept past the next change; null when the publish cannot answer
+     *     one row, when the reader writes it ({@link ElementPositions.view}).
+     * @internal
+     */
+    aheadView(): Readonly<F32> | null {
+        const answer = this.owedRow;
+        if (this.owed === null) {
+            return this.view(this.rows);
+        }
+
+        const floats = POSITION_COMPONENTS * this.rows;
+        if (answer === null) {
+            return null;
+        }
+
+        if (this.ahead !== null && this.aheadAt[0] === this.moves && this.aheadAt[1] === this.rows) {
+            return this.ahead.subarray(0, floats);
+        }
+
+        const ahead = (this.ahead?.length ?? 0) >= floats ? (this.ahead as F32) : new Float32Array(this.array.length);
+        const out = this.owedScratch;
+        for (let row = 0, at = 0; row < this.rows; row++, at += POSITION_COMPONENTS) {
+            const written = answer(row, out);
+            if (written === null) {
+                return null;
+            }
+
+            ahead[at] = written ? out.x : (this.array[at] ?? Number.NaN);
+            ahead[at + 1] = written ? out.y : (this.array[at + 1] ?? Number.NaN);
+            ahead[at + 2] = written ? out.z : (this.array[at + 2] ?? Number.NaN);
+        }
+
+        this.rowsReadAhead += this.rows;
+        this.ahead = ahead;
+        this.aheadAt = [this.moves, this.rows];
+        return ahead.subarray(0, floats);
+    }
+
     /**
      * Whether the owed publish writes this row, read without writing it: a row it writes is one a landing
      * on the card already draws there.

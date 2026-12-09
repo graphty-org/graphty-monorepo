@@ -17,6 +17,7 @@ import { afterEach, assert, describe, it } from "vitest";
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
+import { ColumnRow } from "../../src/meshes/NodeBatch";
 
 const IDS = Array.from({ length: 40 }, (_, i) => `n${String(i)}`);
 
@@ -97,6 +98,15 @@ describe("a switch between 2D and 3D on the batched path", () => {
             queued += target === "node" ? 1 : 0;
             queue(target, index, added);
         };
+        // Each look is measured once, not each row (issue #11867): `measure` works one row's extent out.
+        const table = graph.getRowTable();
+        assert.isNotNull(table);
+        let measureCalls = 0;
+        const measure = table.measure.bind(table);
+        table.measure = (node) => {
+            measureCalls += node instanceof ColumnRow ? 1 : 0;
+            measure(node);
+        };
         try {
             await element.setViewMode(to);
             await operationQueueOf(graph).waitForCompletion();
@@ -104,7 +114,10 @@ describe("a switch between 2D and 3D on the batched path", () => {
         } finally {
             painter.rowPaint = resolve;
             painter.queue = queue;
+            table.measure = measure;
         }
+
+        assert.strictEqual(measureCalls, 0, "rows with no Node measured one at a time by the switch");
 
         assert.strictEqual(resolved, 0, "row styles resolved again by the switch");
         assert.strictEqual(queued, 0, "node rows queued to the painter by the switch");

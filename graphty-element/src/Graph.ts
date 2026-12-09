@@ -3240,8 +3240,9 @@ export class Graph implements GraphContext {
             nodes: () => dataManagerInternals.builtNodes(this.dataManager),
             root: () => this.renderManager.graphRoot,
             positions: () => {
+                // a landing the lane owes read ahead, written for no row (issue #11867)
                 const lane = this.dataManager[WRITABLE_LANE];
-                return lane.view(lane.count);
+                return lane.aheadView() ?? lane.view(lane.count);
             },
             nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
             idAt: (row) => this.dataManager.nodeIdAtRow(row),
@@ -6385,10 +6386,20 @@ export class Graph implements GraphContext {
     openRowTable(): RowTable {
         if (this.#rowTable === null) {
             this.#rowTable = new RowTable(this.scene, () => this.dataManager[WRITABLE_LANE]);
-            this.#rowTable.replaced(null, dataManagerInternals.builtNodes(this.dataManager));
+            const table = this.#rowTable;
+            table.replaced(null, dataManagerInternals.builtNodes(this.dataManager));
             openRowScan(
                 this.scene,
-                this.#rowTable,
+                // the scan reads a landing the lane owes ahead, and writes it for no row (issue #11867)
+                {
+                    get rows() {
+                        return table.rows;
+                    },
+                    get rowBounds() {
+                        return table.scanBounds;
+                    },
+                    centerOf: (row) => table.centerOf(row),
+                },
                 (row) => this.dataManager.nodeAtRow(row),
                 this.renderManager.graphRoot,
                 (row) => this.#nodeBatches?.columnRowOf(row) ?? this.dataManager.nodeAtRow(row),

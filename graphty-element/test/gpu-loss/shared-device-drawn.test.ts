@@ -10,7 +10,8 @@
 import { assert, describe, it } from "vitest";
 
 import { WRITABLE_LANE } from "../../src/data/lane";
-import { click } from "../helpers/real-input";
+import { stillHoverWork } from "../../src/NodeBehavior";
+import { click, hover } from "../helpers/real-input";
 import { edgeBetween } from "../helpers/testSetup";
 import {
     adapterSays,
@@ -515,5 +516,31 @@ describe("the layout filling the row table on a shared device", () => {
         }
 
         assert.strictEqual(graph.getSelectedNode()?.id, target);
+    });
+
+    // A pointer held still over the canvas is checked every third frame for what the layout moved under it. The check
+    // walked the rows' bounds, which wrote the owed landing into every row and repacked the table first: about 77 ms
+    // at 100,000 rows, every third frame of the run (issue #11867). It reads the owed landing ahead instead.
+    it("checks what lies under a still pointer while the layout copies, writing no row", async () => {
+        const graph = await running("batched");
+        const table = graph.getRowTable();
+        assert.isNotNull(table);
+        await copied(graph);
+        await landed(graph);
+        await hover(graph.canvas, { x: 240, y: 180 });
+        await landed(graph);
+        const lane = graph.getDataManager()[WRITABLE_LANE];
+        const written = lane.changes;
+        const { repackedRows } = table;
+        const { rowsReadAhead } = lane;
+        const { checks } = stillHoverWork;
+        while (stillHoverWork.checks - checks < 3) {
+            await landed(graph);
+        }
+
+        assert.isFalse(layoutOf(graph).isSettled, "the layout still runs");
+        assert.strictEqual(lane.changes - written, 0, "no row written for the still pointer");
+        assert.strictEqual(table.repackedRows - repackedRows, 0, "no row repacked for the still pointer");
+        assert.isAbove(lane.rowsReadAhead - rowsReadAhead, 0, "the scan read the owed landing ahead");
     });
 });

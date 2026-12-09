@@ -563,6 +563,75 @@ export class RowTable {
         return this.bounds;
     }
 
+    /** {@link RowTable.scanBounds} read ahead of a publish the lane owes, and what it was read at. */
+    private ahead: Float32Array<ArrayBuffer> | null = null;
+    /** The lane's generation, the table's `drawnWrites`, its rows and the view when {@link ahead} was read. */
+    private readonly aheadAt = [-1, -1, -1, -1];
+    /**
+     * {@link RowTable.rowBounds} as they stand once the publish the lane owes is written, read without writing it:
+     * what the pick scan walks over every row (a hover under a still pointer, a click). Bringing every row up to a
+     * running layout's owed landing for that walk wrote the whole publish (about 55 ms at 100,000 rows) and repacked
+     * every row (about 22 ms), every third frame of a running layout under a still pointer, undoing the owed publish
+     * (issue #11867). Read once per lane generation and table write; the table's own rows are left as they were.
+     * @returns The bounds, four floats a row as `rowBounds` holds them.
+     */
+    get scanBounds(): Float32Array<ArrayBuffer> {
+        const lane = this.lane();
+        if (!lane.owesRows) {
+            return this.rowBounds;
+        }
+
+        const twoD = (this.scene.metadata as GraphSceneMetadata | null)?.twoD === true;
+        const key = [lane.generation, this.drawnWrites, this.rows, twoD ? 1 : 0];
+        const { aheadAt } = this;
+        if (this.ahead?.length === this.bounds.length && key.every((value, i) => aheadAt[i] === value)) {
+            return this.ahead;
+        }
+
+        const ahead = this.ahead?.length === this.bounds.length ? this.ahead : new Float32Array(this.bounds.length);
+        // rows the repack leaves (held, shrunk, past the lane) stand as the table holds them
+        ahead.set(this.bounds);
+        const rows = lane.aheadView();
+        if (rows === null) {
+            // the publish cannot be read by row: write it, as before
+            return this.rowBounds;
+        }
+
+        this.readAhead(rows, ahead, twoD);
+        this.ahead = ahead;
+        key.forEach((value, i) => {
+            aheadAt[i] = value;
+        });
+        return ahead;
+    }
+
+    /**
+     * Fill {@link RowTable.scanBounds}' rows from the lane's rows read ahead of its owed publish, as `repackRowAt`
+     * writes them.
+     * @param lane - The lane's rows, three floats a row.
+     * @param ahead - The bounds, holding the table's own.
+     * @param twoD - Whether the view is 2D.
+     */
+    private readAhead(lane: Readonly<Float32Array>, ahead: Float32Array, twoD: boolean): void {
+        const radii = this.extents.floats;
+        const last = Math.min(this.rows, lane.length / 3);
+        for (let row = 0; row < last; row++) {
+            const flags = this.flags[row] ?? 0;
+            if ((flags & (HELD | SHRUNK)) !== 0) {
+                continue;
+            }
+
+            const x = lane[3 * row] ?? Number.NaN;
+            const placed = Number.isFinite(x);
+            const to = row * POSITION_FLOATS;
+            ahead[to] = placed ? x : 0;
+            ahead[to + 1] = placed ? (lane[3 * row + 1] ?? 0) : 0;
+            ahead[to + 2] = placed && !twoD ? (lane[3 * row + 2] ?? 0) : 0;
+            ahead[to + 3] =
+                placed && (flags & HIDDEN) === 0 ? (radii[row * EXTENT_FLOATS + EXTENT_BOUNDING_RADIUS] ?? 0) : 0;
+        }
+    }
+
     /**
      * The CPU copy of `rowExtent`.
      * @returns The array.
@@ -1095,30 +1164,46 @@ export class RowTable {
      * @param node - The node, or the row drawn with no `Node` (`ColumnRow`).
      */
     measure(node: RowMeasure): void {
-        const row = node.index;
-        const flags = this.flags[row] ?? SHRUNK;
-        if (row >= this.rows || (flags & SHRUNK) !== 0) {
-            return;
+        const flags = this.flags[node.index] ?? SHRUNK;
+        if (node.index < this.rows && (flags & SHRUNK) === 0) {
+            this.writeExtent(node.index, this.measureOf(node));
         }
+    }
 
+    /**
+     * {@link RowTable.measure} for rows that all measure as one does (rows drawn with no `Node` from one paint and
+     * source): measured once, written to each. Measured a row at a time, a 2D/3D switch measured 100,000 rows of a
+     * few looks (issue #11867).
+     * @param like - What every row measures as.
+     * @param rows - The rows.
+     */
+    measureAll(like: RowMeasure, rows: readonly number[]): void {
+        let extent: number[] | null = null;
+        for (const row of rows) {
+            if (row < this.rows && ((this.flags[row] ?? SHRUNK) & SHRUNK) === 0) {
+                extent ??= this.measureOf(like);
+                this.writeExtent(row, extent);
+            }
+        }
+    }
+
+    /**
+     * What {@link RowTable.measure} writes for a row, but for {@link ROW_EXTENT_HIDDEN_PLACED}, which hide and place
+     * keep.
+     * @param node - The row.
+     * @returns Its `rowExtent` floats.
+     */
+    private measureOf(node: RowMeasure): number[] {
         const half = node.drawnHalfExtents;
         this.widest = Math.max(this.widest, half.x, half.y, half.z);
         const outline = node.outlineHalfExtents;
         const round = node.roundRadius;
-        const base = row * EXTENT_FLOATS;
         const extentFlags =
             (round === null ? 0 : ROW_EXTENT_ROUND) |
             (node.shapeType === "ellipse" ? ROW_EXTENT_ELLIPSE : 0) |
             (node.paintedOpacity < 1 ? ROW_EXTENT_SEEN_THROUGH : 0) |
-            (node.screenBorder === true ? ROW_EXTENT_SCREEN_BORDER : 0) |
-            // not a measure: hide and place keep it
-            ((this.extents.floats[base + 3] ?? 0) & ROW_EXTENT_HIDDEN_PLACED);
-        if (((this.extents.floats[base + 3] ?? 0) & TURN_FLAGS) !== (extentFlags & TURN_FLAGS)) {
-            this.roundWrites++;
-            this.turned = this.turned === null || this.turned.size >= MAX_TURNED ? null : this.turned.add(row);
-        }
-
-        const extent = [
+            (node.screenBorder === true ? ROW_EXTENT_SCREEN_BORDER : 0);
+        return [
             node.drawnScale,
             round ?? 0,
             node.borderReach,
@@ -1132,13 +1217,35 @@ export class RowTable {
             outline.z,
             (extentFlags & ROW_EXTENT_SEEN_THROUGH) === 0 ? 0 : this.outlineCode(node.reachOutline),
         ];
+    }
+
+    /**
+     * Write one row's measure ({@link RowTable.measureOf}).
+     * @param row - The row, in the table and not shrunk.
+     * @param measured - Its `rowExtent` floats.
+     */
+    private writeExtent(row: number, measured: readonly number[]): void {
+        const base = row * EXTENT_FLOATS;
         const { floats } = this.extents;
-        if (extent.some((value, i) => floats[base + i] !== Math.fround(value))) {
+        // not a measure: hide and place keep it
+        const extentFlags = (measured[3] ?? 0) | ((floats[base + 3] ?? 0) & ROW_EXTENT_HIDDEN_PLACED);
+        if (((floats[base + 3] ?? 0) & TURN_FLAGS) !== (extentFlags & TURN_FLAGS)) {
+            this.roundWrites++;
+            this.turned = this.turned === null || this.turned.size >= MAX_TURNED ? null : this.turned.add(row);
+        }
+
+        let changed = false;
+        for (let i = 0; i < EXTENT_FLOATS && !changed; i++) {
+            changed = floats[base + i] !== Math.fround(i === 3 ? extentFlags : (measured[i] ?? 0));
+        }
+
+        if (changed) {
             this.drawnWrites++;
         }
 
-        floats.set(extent, base);
-        this.flags[row] = flags | KNOWN;
+        floats.set(measured, base);
+        floats[base + 3] = extentFlags;
+        this.flags[row] = (this.flags[row] ?? 0) | KNOWN;
         this.extents.touch(row);
         // A measure keeps the row's place and w: only its bound moves. Writing w through `writeW` uploaded
         // and mirrored a row nothing moved, one GPU queue write per ring slot per row (a restyle of 50,000

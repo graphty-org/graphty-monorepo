@@ -264,6 +264,10 @@ describe("the Project package", () => {
             saveProblemSentence("Karate", unsupported("storage-failed")),
             "Karate could not be saved: this browser's storage refused it. Save a local copy instead.",
         );
+        assert.equal(
+            saveProblemSentence("Karate", unsupported("storage-blocked")),
+            "Karate could not be saved: another graphty tab is holding this browser's storage. Close it, then save again.",
+        );
     });
 });
 

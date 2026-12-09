@@ -539,6 +539,11 @@ export interface ExplainSources {
      * same moment already tested ({@link createSelectorMatches}). Absent, every test is run.
      */
     readonly matches?: SelectorMatches;
+    /**
+     * Whether a binding that reads data paints an element, answered from what an earlier reading
+     * of the same moment already worked out ({@link createPaintAnswers}). Absent, each is painted.
+     */
+    readonly paints?: PaintAnswers;
 }
 
 /**
@@ -557,22 +562,66 @@ export type SelectorMatches = (test: ElementPredicate, index: number) => boolean
  * @returns The answers, filled as they are asked for.
  */
 export function createSelectorMatches(): SelectorMatches {
-    const masks = new WeakMap<ElementPredicate, Uint8Array>();
-    // The last test's mask: a walk asks one test of every element in a run (`groupByApplies`).
-    let lastTest: ElementPredicate | null = null;
+    return keptAnswers(testSelector);
+}
+
+/**
+ * Whether a binding that reads data paints the element on a row.
+ * @param prepared - The binding.
+ * @param index - The element's dense index.
+ * @param columns - Where the element's value is read from.
+ * @returns True when it paints the element.
+ */
+export type PaintAnswers = (prepared: PreparedBinding, index: number, columns: ElementColumns) => boolean;
+
+/**
+ * Paint answers kept per binding, one byte per element row, as {@link createSelectorMatches} keeps
+ * selector answers: a run's layer landing at 100,000 nodes was painted per node by each layer's
+ * count the legend took, by the Style panel's two agreements over its row, and once more to tell
+ * a value outside the scale, only to learn whether it paints (issue #11868). Valid only while
+ * nothing a binding reads changes: the caller drops it when the moment moves.
+ * @returns The answers, filled as they are asked for.
+ */
+export function createPaintAnswers(): PaintAnswers {
+    return keptAnswers(paintsElement);
+}
+
+/**
+ * Work out whether one binding paints one element, counted.
+ * @param prepared - The binding.
+ * @param index - The element.
+ * @param columns - Where its value is read from.
+ * @returns True when it paints the element.
+ */
+function paintsElement(prepared: PreparedBinding, index: number, columns: ElementColumns): boolean {
+    agreementCounters.paintsWorked++;
+    return prepared.paint(prepared.path === null ? undefined : columns.value(index, prepared.path)) !== undefined;
+}
+
+/**
+ * Yes-or-no answers kept per question and element row (0 unasked, 1 no, 2 yes).
+ * @param work - Works one answer out.
+ * @returns The answers, filled as they are asked for.
+ */
+function keptAnswers<K extends object, R extends unknown[]>(
+    work: (key: K, index: number, ...rest: R) => boolean,
+): (key: K, index: number, ...rest: R) => boolean {
+    const masks = new WeakMap<K, Uint8Array>();
+    // The last question's mask: a walk asks one question of every element in a run (`groupByApplies`).
+    let lastKey: K | null = null;
     let lastMask: Uint8Array | undefined;
-    return (test, index) => {
-        let mask = test === lastTest ? lastMask : masks.get(test);
+    return (key, index, ...rest) => {
+        let mask = key === lastKey ? lastMask : masks.get(key);
         if (mask === undefined || index >= mask.length) {
             const grown = new Uint8Array(Math.max(index + 1, (mask?.length ?? 0) * 2, 64));
             grown.set(mask ?? []);
             mask = grown;
-            masks.set(test, mask);
+            masks.set(key, mask);
         }
-        lastTest = test;
+        lastKey = key;
         lastMask = mask;
         if (mask[index] === 0) {
-            mask[index] = testSelector(test, index) ? 2 : 1;
+            mask[index] = work(key, index, ...rest) ? 2 : 1;
         }
         return mask[index] === 2;
     };
@@ -1098,6 +1147,8 @@ export const agreementCounters = {
     valueWalks: 0,
     /** Selector tests run to find which layers apply to an element. */
     selectorTests: 0,
+    /** Bindings painted on one element only to learn whether they paint it ({@link createPaintAnswers}). */
+    paintsWorked: 0,
     /** Answers spelled as a text key to fold equal ones together (a value an object holds). */
     keys: 0,
     /** Bound bindings spelled as text for the key a kept agreement or count is held under. */
@@ -1234,7 +1285,7 @@ export function styleAgreement(
 
     const read = (target: SelectorTarget, indices: Iterable<number>): void => {
         const columns = columnsFor(sources.elements, target);
-        const paints = byPaints ? paintsOf(stack, target, columns) : [];
+        const paints = byPaints ? paintsOf(stack, target, columns, sources.paints ?? createPaintAnswers()) : [];
         if (!grouped) {
             for (const index of indices) {
                 one(target, columns, index, 1);
@@ -1325,22 +1376,21 @@ function walkPlan(
  * @param stack - The stack.
  * @param target - Nodes or edges.
  * @param columns - Their columns.
+ * @param paints - The paint answers of this moment.
  * @returns One test per such binding.
  */
 function paintsOf(
     stack: readonly StackEntry[],
     target: SelectorTarget,
     columns: ElementColumns,
+    paints: PaintAnswers,
 ): ((index: number) => boolean)[] {
     return stack
         .filter(({ entry }) => entry.layer.target === target)
         .flatMap(({ bindings }) =>
-            bindings.flatMap((prepared) => {
-                const { path } = prepared;
-                return path === null
-                    ? []
-                    : [(index: number): boolean => prepared.paint(columns.value(index, path)) !== undefined];
-            }),
+            bindings.flatMap((prepared) =>
+                prepared.path === null ? [] : [(index: number): boolean => paints(prepared, index, columns)],
+            ),
         );
 }
 
@@ -1367,12 +1417,16 @@ function zeroPerChannel(layer: Layer): Partial<Record<Channel, number>> {
  * @param own - The layer's prepared bindings.
  * @param columns - What the session can read about elements of the layer's kind.
  * @param index - The element.
+ * @param paints - The paint answers of this moment: with no value hidden, a binding paints exactly
+ *     what it would paint ignoring hidden values, so the kept answer says whether a value is outside
+ *     its scale without painting it again.
  * @returns Whether it lacks a value for some field, and whether some value has no place on its scale.
  */
 function readValues(
     own: readonly PreparedBinding[],
     columns: ElementColumns,
     index: number,
+    paints: PaintAnswers,
 ): { readonly missing: boolean; readonly outside: boolean } {
     let missing = false;
     let outside = false;
@@ -1384,7 +1438,11 @@ function readValues(
         const value = columns.value(index, prepared.path);
         if (value === undefined || value === null) {
             missing = true;
-        } else if (prepared.paintIgnoringHidden(value) === undefined) {
+        } else if (
+            prepared.hidden.size === 0
+                ? !paints(prepared, index, columns)
+                : prepared.paintIgnoringHidden(value) === undefined
+        ) {
             outside = true;
         }
     }
@@ -2007,6 +2065,7 @@ export function styleCounts(
     const painted = zeroPerChannel(layer);
     const stack = prepareStack(sources);
     const columns = readOnce(columnsFor(sources.elements, layer.target));
+    const paintsAt = sources.paints ?? createPaintAnswers();
     let matched = 0;
     let noValue = 0;
     let outsideScale = 0;
@@ -2045,7 +2104,7 @@ export function styleCounts(
     // What the layer reads of the element itself: per element when its bindings read data.
     const countOwn = (index: number, weight: number): void => {
         matched += weight;
-        const { missing, outside } = readValues(own, columns, index);
+        const { missing, outside } = readValues(own, columns, index, paintsAt);
         noValue += missing ? weight : 0;
         outsideScale += outside ? weight : 0;
         countAdjustments(own, columns, index, adjusted, weight);
@@ -2092,7 +2151,7 @@ export function styleCounts(
     const paints = dataBindings.map(
         (prepared) =>
             (index: number): boolean =>
-                prepared.paint(prepared.path === null ? undefined : columns.value(index, prepared.path)) !== undefined,
+                paintsAt(prepared, index, columns),
     );
     // A selector that lists its rows (a state's) is walked over those, not tested on every element.
     const members = selector.members?.() ?? null;
@@ -2100,9 +2159,14 @@ export function styleCounts(
     const walked = inScope === null ? indices : indices.filter((at) => inScope.has(at));
     const selected: number[] = [];
     for (const index of walked) {
+        // Through the kept answers when there are some: the walk of the stack below tests this
+        // selector again on every element, and so does every other reading of this moment.
         if (inScope === null && selector.test !== null) {
-            countCounters.ownTests++;
-            if (!selector.test(index)) {
+            const { matches } = sources;
+            if (matches === undefined) {
+                countCounters.ownTests++;
+            }
+            if (!(matches === undefined ? selector.test(index) : matches(selector.test, index))) {
                 continue;
             }
         }

@@ -1,7 +1,8 @@
 /**
  * @file Building a run's result does no work a reader has not asked for: it reads its nodes
- * through the snapshot's id index rather than building a Map of its own, and it sorts for the
- * `rank` and `percentile` fields only when one is first read, once however often it is read. And
+ * through the snapshot's id index rather than building a Map of its own, it numbers the `rank` and
+ * `percentile` fields only when one is first read and without ranking the elements, it ranks every
+ * element once however often a whole ranking is read, and a summary ranks only its best few. And
  * starting a run does work in proportion to the graph.
  */
 
@@ -103,14 +104,39 @@ describe("building a run result", () => {
         assert.strictEqual(vi.mocked(rankOrder).mock.calls.length, 0, "values read");
 
         assert.strictEqual(record?.rank, 1);
-        assert.strictEqual(vi.mocked(rankOrder).mock.calls.length, 1, "first rank read");
+        assert.strictEqual(vi.mocked(rankOrder).mock.calls.length, 0, "ranks numbered without a ranking");
 
         assert.deepStrictEqual(Object.keys(result.node(ids.idOf(0)) ?? {}), ["value", "rank", "percentile"]);
-        result.ranking("value", 5);
         result.top("value", 10);
+        assert.strictEqual(vi.mocked(rankOrder).mock.calls.length, 1, "a top ranks every element");
+        result.ranking("value", 5);
         result.summary();
         result.column("rank");
+        result.ranking("value");
         assert.strictEqual(vi.mocked(rankOrder).mock.calls.length, 1, "every later read");
+    });
+
+    it("ranks only the best few for a summary, and numbers the rank column without ranking", () => {
+        const { result, ids } = degreeOverSnapshot();
+        const summary = result.summary();
+        assert.strictEqual(result.column("rank").min, 1);
+        const rankedFor = vi.mocked(rankOrder).mock.calls.map(([length]) => length);
+        // Before the fix the summary's top ten ranked all 1,000 elements.
+        assert.deepStrictEqual(rankedFor, [], "no element ranked by comparison");
+
+        const whole = degreeOverSnapshot().result.ranking("value");
+        assert.deepStrictEqual(
+            summary.top.map(({ id, value, rank, percentile }) => ({ id, value, rank, percentile })),
+            whole
+                .slice(0, summary.top.length)
+                .map(({ id, value, rank, percentile }) => ({ id, value, rank, percentile })),
+            "the same top as the whole ranking, ties in the same order",
+        );
+        for (const entry of whole) {
+            assert.strictEqual(result.node(entry.id)?.rank, entry.rank);
+            assert.strictEqual(result.node(entry.id)?.percentile, entry.percentile);
+        }
+        assert.strictEqual(result.node(ids.idOf(6))?.rank, 1);
     });
 });
 

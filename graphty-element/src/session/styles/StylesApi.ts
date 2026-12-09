@@ -5368,20 +5368,28 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         // The row's elements: those of the scope some layer of the row matches, hidden or not.
         const parts = layersOfRows([over]).flatMap((layer) => byId().get(layer.id) ?? []);
         const scoped = shownElementsOf(scope);
-        const nodes = [...scoped.nodes];
-        const edges = [...scoped.edges];
-        const within = (target: "node" | "edge", indices: readonly number[]): readonly number[] => {
-            const mine = parts.filter(({ layer }) => layer.target === target);
+        // Read in place, never copied: at 100,000 nodes a copy of every shown node and edge, and a
+        // walk of every edge for a row of node layers only, were a click's work (issue #11868).
+        const within = (target: "node" | "edge", indices: Iterable<number>): Iterable<number> => {
+            const tests = parts.filter(({ layer }) => layer.target === target).map(({ selector }) => selector.test);
             // A layer of the row that matches every element keeps them all: no test per element.
-            if (mine.some(({ selector }) => selector.test === null)) {
+            if (tests.includes(null)) {
                 return indices;
             }
-            return indices.filter((index) =>
-                mine.some(({ selector }) => selector.test !== null && matches(selector.test, index)),
-            );
+            const kept: number[] = [];
+            if (tests.length === 0) {
+                return kept;
+            }
+            for (const index of indices) {
+                if (tests.some((test) => test !== null && matches(test, index))) {
+                    kept.push(index);
+                }
+            }
+            return kept;
         };
-        const matched = { nodes: within("node", nodes), edges: within("edge", edges) };
-        if (matched.nodes.length + matched.edges.length > 0) {
+        const matched = { nodes: within("node", scoped.nodes), edges: within("edge", scoped.edges) };
+        const isEmpty = (indices: Iterable<number>): boolean => indices[Symbol.iterator]().next().done === true;
+        if (!isEmpty(matched.nodes) || !isEmpty(matched.edges)) {
             const own = new Set(parts.map(({ layer }) => layer.id));
             return { ...styleAgreement(matched, read, channel, own, byLayer), readOver: "row" };
         }
@@ -5390,8 +5398,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const kinds = new Set(parts.map(({ layer }) => layer.target));
         const floor = { ...read, stack: () => read.stack().filter((entry) => entry.selector.test === null) };
         const every = {
-            nodes: kinds.has("node") ? nodes : [],
-            edges: kinds.has("edge") ? edges : [],
+            nodes: kinds.has("node") ? scoped.nodes : [],
+            edges: kinds.has("edge") ? scoped.edges : [],
         };
 
         return { ...styleAgreement(every, floor, channel, undefined, byLayer), readOver: "everyElement" };

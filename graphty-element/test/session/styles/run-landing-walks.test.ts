@@ -220,3 +220,39 @@ it("publishes PageRank's ranks as a column, with no object per node", async () =
         assert.closeTo(sum, 1, 1e-6, "the ranks sum to one");
     }
 });
+
+it("reads the agreement over a run's row without copying the shown elements or walking an edge", async () => {
+    const { session, layer } = await landedRun();
+    const row = layer.row ?? layer.id;
+
+    // Every element a typed index list hands out, counted: the shown nodes and edges are such lists.
+    const typed = Object.getPrototypeOf(Uint32Array.prototype) as { [Symbol.iterator]: () => Iterator<number> };
+    const real = Object.getOwnPropertyDescriptor(typed, Symbol.iterator);
+    assert.isDefined(real);
+    const values = real.value as (this: unknown) => Iterator<number>;
+    let stepped = 0;
+    Object.defineProperty(typed, Symbol.iterator, {
+        ...real,
+        value(this: unknown): Iterator<number> {
+            const inner = values.call(this);
+            return {
+                next: (): IteratorResult<number> => {
+                    stepped++;
+                    return inner.next();
+                },
+            };
+        },
+    });
+    let readOver: string | undefined;
+    try {
+        ({ readOver } = session.styles.agreement("graph", undefined, { over: row, compare: "layer" }));
+    } finally {
+        Object.defineProperty(typed, Symbol.iterator, real);
+    }
+
+    assert.strictEqual(readOver, "row", "read over the row's own nodes");
+    // Before the fix every shown node and every shown edge was copied for a row of node layers
+    // (about 4,000 steps over 2,000 nodes), and the nodes were then walked again.
+    assert.isAtMost(stepped, NODES + 50, `typed list steps over ${String(NODES)} nodes: ${String(stepped)}`);
+    session.dispose();
+});

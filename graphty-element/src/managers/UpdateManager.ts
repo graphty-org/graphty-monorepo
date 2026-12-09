@@ -431,9 +431,10 @@ function growForCurve(box: FramingBox, from: number, inside: HullOf = noHull): v
  * `edges` counts the edges {@link framingBox} grew the box by; `skipPlain` false walks every visible edge as
  * before the skip, which the tests compare the box against. `inside` counts the labels and curves left out for lying
  * strictly inside the hull of the nodes, and `skipInside` false keeps them, as before (issue #10728). `hulls` counts
- * the hulls found, one per framing that has a label or curve to test against it (issue #11867).
+ * the hulls found, one per framing that has a label or curve to test against it (issue #11867). `measures` counts the
+ * graph's measures for a fit or a check of one (`UpdateManager.measure`), each a walk of every node (issue #11870).
  */
-export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true, hulls: 0 };
+export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true, hulls: 0, measures: 0 };
 
 /** The hull of the nodes a framing leaves out what lies inside of, found when first asked ({@link framingBox}). */
 type HullOf = () => InnerHull | null;
@@ -2099,7 +2100,12 @@ export class UpdateManager implements Manager {
         try {
             if (painter.hasPendingNodes) {
                 this.syncNodeStyles(painter, deadline);
-                this.repaintedSinceFit = this.fitRead !== null;
+                // A paint that only gave nodes a halo or took one away (a selection) leaves every node's framing box
+                // as it was: `framingBounds` reads no halo. Counted as a repaint, it re-measured the whole graph on
+                // the next drawn frame, about 0.8 s at 100,000 nodes, for a tap within seconds of a fit (issue #11870).
+                if (this.paintedBeyondHalos) {
+                    this.repaintedSinceFit = this.fitRead !== null;
+                }
                 this.objectReach = null;
             }
 
@@ -5407,6 +5413,7 @@ export class UpdateManager implements Manager {
      * @returns The box, or undefined when nothing is visible.
      */
     private measure(): FramingBox | undefined {
+        framingWalk.measures++;
         const kept = !this.explicitZoomToFit && this.framingKept?.() === true ? this.lastFramed : undefined;
         return (
             kept ??

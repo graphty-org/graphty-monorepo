@@ -633,8 +633,13 @@ export class EdgeIdTarget {
         // Room to grow, so a load that paints rows past the end writes all of them a few times, not once a row: a
         // quarter more, which keeps the total written within five times the rows while holding 24 bytes a row less
         // than doubling did (about 24 MB at a million edges).
-        const size =
-            rows <= this.rowVertices.length / ROW_FLOATS ? rows : Math.max(1024, rows + Math.ceil(rows / ROW_HEADROOM));
+        const held = this.rowVertices.length / ROW_FLOATS;
+        if (rows <= held && this.rowBuffer !== null) {
+            this.rewriteAllRows(lines, held);
+            return;
+        }
+
+        const size = rows <= held ? rows : Math.max(1024, rows + Math.ceil(rows / ROW_HEADROOM));
         if (size === 0) {
             return;
         }
@@ -652,6 +657,37 @@ export class EdgeIdTarget {
         // On WebGPU a draw in the frame that replaced the vertex buffer comes out empty, as after a rebuild.
         this.builtIn = this.scene.getFrameId();
         this.rowsChanged();
+    }
+
+    /**
+     * Write every row line again into the vertices held, when they have room: a 2D/3D switch repaints every row line
+     * with the same ends, so this usually finds nothing changed and sends nothing. A new buffer would cost a vertex
+     * buffer, the mesh's sub-mesh and an empty draw on WebGPU (issue #11867).
+     * @param lines - The row lines.
+     * @param held - Rows the vertices hold.
+     */
+    private rewriteAllRows(lines: IdRowLines, held: number): void {
+        const vertices = this.rowVertices;
+        let changed = false;
+        let next = 0;
+        // forEachShown visits in row order: the rows it skips have no shown line.
+        lines.forEachShown((row, source, target) => {
+            for (; next < row; next++) {
+                changed = this.setRow(vertices, next, undefined) || changed;
+            }
+
+            changed = this.setRow(vertices, row, [source, target]) || changed;
+            next = row + 1;
+        });
+        for (; next < held; next++) {
+            changed = this.setRow(vertices, next, undefined) || changed;
+        }
+
+        this.counts.rowsWritten += held;
+        if (changed) {
+            this.rowBuffer?.updateDirectly(vertices, 0, held * 2);
+            this.rowsChanged();
+        }
     }
 
     /**

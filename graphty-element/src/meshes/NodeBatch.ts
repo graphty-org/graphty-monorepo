@@ -514,7 +514,16 @@ export class NodeBatch {
     }
 
     /**
-     * Make room, doubling.
+     * Make room for a number of slots at once, so filling them hands Babylon its buffers once instead of at each
+     * doubling: a refill of 100k rows from an empty batch handed them over 13 times (issue #11867).
+     * @param slots - The slots to hold.
+     */
+    reserve(slots: number): void {
+        this.grow(slots);
+    }
+
+    /**
+     * Make room, doubling until the slots fit.
      * @param wanted - The slots to hold.
      */
     private grow(wanted: number): void {
@@ -523,7 +532,11 @@ export class NodeBatch {
             return;
         }
 
-        const next = capacity * 2;
+        let next = capacity * 2;
+        while (next < wanted) {
+            next *= 2;
+        }
+
         const { rows, colors } = this;
         this.rows = new Float32Array(next);
         this.rows.set(rows);
@@ -2129,6 +2142,15 @@ export class NodeBatches {
     }
 
     /**
+     * Whether a row is drawn with no `Node` ({@link NodeBatches.columnRowIndices}), without gathering every such row.
+     * @param index - The row.
+     * @returns True when it is.
+     */
+    drawsColumnRow(index: number): boolean {
+        return this.columnRows.get(index) !== undefined;
+    }
+
+    /**
      * The row drawn with no `Node` at a row number, if that row is one ({@link NodeBatches.paintRow}).
      * @param index - The row.
      * @returns The row, or undefined while a `Node` draws it or nothing does.
@@ -2647,6 +2669,7 @@ export class NodeBatches {
         if (rows.length > 0) {
             family.batch ??= this.host.cache.batchFor(family.canonical, this.host.places, this.host.root());
             family.batch.mesh.visibility = restVisibility;
+            family.batch.reserve(rows.length);
 
             rows.sort((a, b) => a.group.rank - b.group.rank || a.node.index - b.node.index);
             for (const { node, group } of rows) {

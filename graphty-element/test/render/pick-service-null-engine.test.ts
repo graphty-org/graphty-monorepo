@@ -151,6 +151,8 @@ interface FakeEdgeFields {
     disposed?: boolean;
     hidden?: boolean;
     rows?: [number, number];
+    /** Counts each read of the edge's curve points (`drawnCurve`, `appendDrawnCurve`). */
+    reads?: { curve: number };
 }
 
 /**
@@ -163,8 +165,18 @@ function fakeEdge(fields: FakeEdgeFields): Edge {
         id: fields.id,
         isDisposed: () => fields.disposed === true,
         isRenderVisible: () => fields.hidden !== true,
-        drawnCurve: fields.curve ?? null,
+        get drawnCurve() {
+            if (fields.reads !== undefined) {
+                fields.reads.curve++;
+            }
+
+            return fields.curve ?? null;
+        },
         appendDrawnCurve: (out: number[]) => {
+            if (fields.reads !== undefined) {
+                fields.reads.curve++;
+            }
+
             for (const point of fields.curve ?? []) {
                 out.push(point.x, point.y, point.z);
             }
@@ -587,5 +599,27 @@ describe("the edge test", () => {
             hoverEdgeAt(scene, () => [across("plain", 0)], CX, CY, toScreen),
             "plain",
         );
+    });
+
+    it("reads no curve's points on a pick once its box is held (issue #11870)", () => {
+        const { scene, toScreen } = drawnScene();
+        openRows(scene, [
+            [-5, 0, 0],
+            [5, 0, 0],
+        ]);
+        useEdgeIdTarget(scene, { candidates: () => null } as unknown as EdgeIdTarget);
+        const reads = { curve: 0 };
+        const curve = [new Vector3(-5, 3, 0), new Vector3(0, 4, 0), new Vector3(5, 3, 0)];
+        const edges = [across("rows", 9, { rows: [0, 1], reads })];
+        for (let i = 0; i < 100; i++) {
+            edges.push(across(`curve${i}`, 3, { rows: [0, 1], curve, reads }));
+        }
+
+        assert.strictEqual(pickEdgeId(scene, edges, CX, CY, toScreen), "rows");
+        assert.strictEqual(reads.curve, 101, "the first pick reads each edge's points once, to hold its box");
+        reads.curve = 0;
+        assert.strictEqual(pickEdgeId(scene, edges, CX, CY, toScreen), "rows");
+        assert.strictEqual(reads.curve, 0, "a second pick of the same picture reads none");
+        useEdgeIdTarget(scene, null);
     });
 });

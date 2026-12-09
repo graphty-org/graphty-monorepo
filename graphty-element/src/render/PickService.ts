@@ -555,9 +555,53 @@ interface NearRayState {
     widestSoFar: number;
     readonly ray: Ray;
     readonly inverse: Matrix;
+    /** The rows {@link rowsNearRay} found, kept from check to check so a check makes no object per row. */
+    found: Int32Array;
 }
 
 const nearRayStates = new WeakMap<Scene, NearRayState>();
+
+/**
+ * The rows whose place is within `reach` of a ray, in row order, for {@link nearRayScan}: numbers and typed arrays
+ * only, so V8's compiled walk holds nothing of one graph and outlives it, as {@link smallRowsNear} does. Read through
+ * an object, a graph's own, the compiled walk was thrown away when that graph was collected, and the next camera move
+ * under a still pointer walked every row in V8's interpreter, boxing each number (issue #11662).
+ * @param positions - Three floats a row.
+ * @param ray - The ray's origin, then its unit direction, in the rows' space.
+ * @param reach - How far from the ray a row is near it.
+ * @param out - Where the rows found are written, as far as it has room.
+ * @returns How many rows are near, which can be more than `out` holds.
+ */
+function rowsNearRay(positions: Readonly<Float32Array>, ray: Float64Array, reach: number, out: Int32Array): number {
+    const ox = ray[0];
+    const oy = ray[1];
+    const oz = ray[2];
+    const dx = ray[3];
+    const dy = ray[4];
+    const dz = ray[5];
+    const reach2 = reach * reach;
+    const room = out.length;
+    let found = 0;
+    for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
+        const cx = (positions[at] ?? 0) - ox;
+        const cy = (positions[at + 1] ?? 0) - oy;
+        const cz = (positions[at + 2] ?? 0) - oz;
+        const along = cx * dx + cy * dy + cz * dz;
+        // NaN (a row no layout placed) fails the test.
+        if (cx * cx + cy * cy + cz * cz - along * along <= reach2 && along + reach >= 0) {
+            if (found < room) {
+                out[found] = row;
+            }
+
+            found++;
+        }
+    }
+
+    return found;
+}
+
+/** The ray {@link nearRayScan} hands {@link rowsNearRay}: origin then direction. */
+const nearRay = new Float64Array(6);
 
 /**
  * A scan of only the nodes whose place, as the layout has it, is within the widest node's radius of the ray through a
@@ -577,7 +621,14 @@ const nearRayStates = new WeakMap<Scene, NearRayState>();
 function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowScan {
     let state = nearRayStates.get(scene);
     if (state === undefined) {
-        state = { pass: null, widest: 0, widestSoFar: 0, ray: Ray.Zero(), inverse: Matrix.Identity() };
+        state = {
+            pass: null,
+            widest: 0,
+            widestSoFar: 0,
+            ray: Ray.Zero(),
+            inverse: Matrix.Identity(),
+            found: new Int32Array(64),
+        };
         nearRayStates.set(scene, state);
     }
 
@@ -602,18 +653,18 @@ function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowS
     const { origin, direction } = state.ray;
     const o = Vector3.TransformCoordinates(origin, state.inverse);
     const d = Vector3.TransformNormal(direction, state.inverse).normalize();
+    nearRay.set([o.x, o.y, o.z, d.x, d.y, d.z]);
+    let count = rowsNearRay(positions, nearRay, reach, state.found);
+    if (count > state.found.length) {
+        state.found = new Int32Array(Math.max(count, state.found.length * 2));
+        count = rowsNearRay(positions, nearRay, reach, state.found);
+    }
+
     const near: FrozenNode[] = [];
-    for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
-        const cx = (positions[at] ?? 0) - o.x;
-        const cy = (positions[at + 1] ?? 0) - o.y;
-        const cz = (positions[at + 2] ?? 0) - o.z;
-        const along = cx * d.x + cy * d.y + cz * d.z;
-        // NaN (a row no layout placed) fails the test.
-        if (cx * cx + cy * cy + cz * cz - along * along <= reach * reach && along + reach >= 0) {
-            const node = rows.nodeAt(row);
-            if (node !== undefined) {
-                near.push(nearNode(node, near.length));
-            }
+    for (let slot = 0; slot < count; slot++) {
+        const node = rows.nodeAt(state.found[slot]);
+        if (node !== undefined) {
+            near.push(nearNode(node, near.length));
         }
     }
 
@@ -2378,7 +2429,7 @@ function boxFarFrom(
 const curveBoxStates = new WeakMap<Scene, { key: Float64Array; generation: number }>();
 
 /** Each curved edge's box in the world (least x, y, z, then most), and the generation it was read in, last. */
-const curveBoxes = new WeakMap<Edge, Float64Array>();
+const curveBoxes = new WeakMap<Edge, Float64Array | number>();
 
 /** Generations handed out so far, across scenes, so a box from another scene's generation is never taken. */
 let curveBoxGenerations = 0;
@@ -2419,29 +2470,35 @@ function curveBoxesOf(scene: Scene): CurveBoxes {
     const { generation } = state;
     return {
         of: (edge) => {
+            // a straight line holds only the generation it was seen straight in, with no box made for it
             const held = curveBoxes.get(edge);
-            if (held?.[6] === generation) {
-                return Number.isNaN(held[0]) ? null : held;
+            if (held === generation) {
+                return null;
             }
 
-            const box = held ?? new Float64Array(7);
-            box[6] = generation;
+            if (typeof held !== "number" && held?.[6] === generation) {
+                return held;
+            }
+
             curveScratch.length = 0;
             if (appendDrawnCurveInWorld(edge, curveScratch) === 0) {
-                box[0] = Number.NaN;
-            } else {
-                box.fill(Infinity, 0, 3);
-                box.fill(-Infinity, 3, 6);
-                for (let at = 0; at < curveScratch.length; at += 3) {
-                    for (let axis = 0; axis < 3; axis++) {
-                        box[axis] = Math.min(box[axis], curveScratch[at + axis]);
-                        box[3 + axis] = Math.max(box[3 + axis], curveScratch[at + axis]);
-                    }
+                curveBoxes.set(edge, generation);
+                return null;
+            }
+
+            const box = typeof held === "number" || held === undefined ? new Float64Array(7) : held;
+            box[6] = generation;
+            box.fill(Infinity, 0, 3);
+            box.fill(-Infinity, 3, 6);
+            for (let at = 0; at < curveScratch.length; at += 3) {
+                for (let axis = 0; axis < 3; axis++) {
+                    box[axis] = Math.min(box[axis], curveScratch[at + axis]);
+                    box[3 + axis] = Math.max(box[3 + axis], curveScratch[at + axis]);
                 }
             }
 
             curveBoxes.set(edge, box);
-            return Number.isNaN(box[0]) ? null : box;
+            return box;
         },
     };
 }
@@ -2593,14 +2650,16 @@ export function pickEdgeAt(
             continue;
         }
 
-        const ends = rowEnds?.(edge) ?? null;
+        // The held box says whether the edge is curved: asking the edge (`drawnCurve`) builds every point of its curve,
+        // 200,000 curves of 65 points each about 400 ms a pick at 100,000 nodes (issue #11870).
+        const box = boxes.of(edge);
+        const ends = box === null ? (rowEnds?.(edge) ?? null) : null;
         if (ends !== null) {
             edgePickWork.fromRows++;
             segment(edge.id, ends[0], ends[1], project);
             continue;
         }
 
-        const box = boxes.of(edge);
         if (box !== null && far(box)) {
             continue;
         }
@@ -2658,7 +2717,8 @@ export function pickEdgeId(
             // Rows, not Nodes: measuring every edge must build no Node for an end drawn without one (issue #9166).
             const src = edge.batchEndRow("source");
             const dst = src === INVALID_INDEX ? INVALID_INDEX : edge.batchEndRow("target");
-            if (dst === INVALID_INDEX || edge.drawnCurve !== null) {
+            // pickEdgeAt asks only for an edge its held boxes say is straight
+            if (dst === INVALID_INDEX) {
                 return null;
             }
 

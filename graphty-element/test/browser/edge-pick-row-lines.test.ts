@@ -784,3 +784,34 @@ describe("the edge ID target's row line vertices on batched", () => {
         assert.isAtMost(rows, Math.max(1024, edges + Math.ceil(edges / 4)), "and at most a quarter more");
     });
 });
+
+// A 2D/3D switch repaints every row line with the same ends. The edge ID target wrote them whole into a new vertex
+// buffer each time, which costs the buffer, the mesh's sub-mesh and, on WebGPU, an empty draw: about 21 ms of the
+// switch's first frame at 100k nodes (issue #11867).
+describe("the edge ID target on a 2D/3D switch on batched", () => {
+    it("keeps its row lines' vertex buffer when the lines did not change", async () => {
+        const element = await plainEdges("batched", "2d", "webgl");
+        await hover(element, { x: 5, y: 5 });
+        await element.waitForStableFrame();
+        type Rows = { rowBuffer: unknown; counts: { draws: number; rowsWritten: number } };
+        const target = element.graph.getEdgeIdTarget() as unknown as Rows | null;
+        assert.isNotNull(target);
+        const buffer = target?.rowBuffer;
+        assert.isNotNull(buffer ?? null, "the row lines have a buffer");
+
+        for (const viewMode of ["3d", "2d"] as const) {
+            const [draws, written] = [target?.counts.draws ?? 0, target?.counts.rowsWritten ?? 0];
+            await element.setViewMode(viewMode);
+            await graphModule.operationQueueOf(element.graph).waitForCompletion();
+            await element.waitForStableFrame();
+            // A hover draws the target, which writes the rows the switch repainted.
+            await hover(element, between(element, "a", "b"));
+            await element.waitForStableFrame();
+            assert.isAbove(target?.counts.draws ?? 0, draws, `the target is drawn in ${viewMode}`);
+            assert.isAbove(target?.counts.rowsWritten ?? 0, written, `the switch to ${viewMode} rewrote its rows`);
+            assert.strictEqual(target?.rowBuffer, buffer, `into the same buffer in ${viewMode}`);
+            const [ab] = dataManagerInternals.incidentEdgeIds(element.graph.getDataManager(), "a");
+            assert.deepEqual(element.elementAt(between(element, "a", "b")), { kind: "edge", id: ab }, "and finds it");
+        }
+    });
+});

@@ -2161,6 +2161,16 @@ export class LayoutManager implements Manager {
     }
 
     /**
+     * {@link LayoutManager.columnRows} for an engine that takes rows, which alone is handed them: gathering them cost
+     * about 10 ms at 100k rows of every build of any other engine (issue #11867).
+     * @param bodies - The engine's row taker, or null for an engine that takes none.
+     * @returns The mask, or null.
+     */
+    private columnRowsFor(bodies: unknown): Uint8Array | null {
+        return bodies === null ? null : this.columnRows();
+    }
+
+    /**
      * A row as the row table measured it, under renderPath "batched" only: the "objects" path reads its `Node`s.
      * @param row - The row; INVALID_INDEX for none.
      * @returns Its extent; null off "batched", for no row, or before the row is measured.
@@ -2306,9 +2316,18 @@ export class LayoutManager implements Manager {
         const nodes = byRow
             ? [...dataManagerInternals.builtNodes(this.dataManager)]
             : [...this.dataManager.nodes.values()];
-        // No `Node` to leave out (a batched load builds none): the rows need not be gathered.
-        const rows = nodes.length === 0 ? null : this.columnRows();
-        return rows === null ? nodes : nodes.filter((n) => rows[n.index] !== 1);
+        // Each `Node` is asked about its own row: gathering every row drawn with no `Node` cost about 10 ms at 100k
+        // rows, and a build asked twice (issue #11867).
+        if (nodes.length === 0 || this.dataManager.renderLimits?.batched() !== true) {
+            return nodes;
+        }
+
+        const batches = this.graphContext?.getNodeBatches?.() ?? null;
+        return nodes.filter(
+            (n) =>
+                batches?.drawsColumnRow(n.index) !== true &&
+                dataManagerInternals.unbuiltAt(this.dataManager, n.index) === undefined,
+        );
     }
 
     /**
@@ -2320,8 +2339,8 @@ export class LayoutManager implements Manager {
      * @param nodes - Its `Node`s.
      */
     private addBodies(engine: LayoutEngine, nodes: Node[]): void {
-        const rows = this.columnRows();
         const bodies = layoutEngineInternals.rowTaker(engine);
+        const rows = this.columnRowsFor(bodies);
         if (!bodies || rows === null) {
             layoutEngineInternals.addNodes(engine, nodes);
             return;

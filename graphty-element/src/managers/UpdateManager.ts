@@ -755,6 +755,36 @@ const EDGE_PAINT_BATCH = 1024;
  */
 export const REPAINT_FRAMES = 32;
 
+/**
+ * The places of the `count` smallest distances, smallest first, equal ones in the order they came: the first `count`
+ * of a stable sort of every distance, without sorting every one with a comparison of its own.
+ * @param distances - The distances.
+ * @param count - How many to keep.
+ * @returns Their places in `distances`.
+ */
+function nearestFirst(distances: readonly number[], count: number): number[] {
+    let kept: number[];
+    if (distances.length <= count) {
+        kept = distances.map((_distance, at) => at);
+    } else {
+        // The largest distance kept, from a numeric sort that calls no comparison: those below it, then as many
+        // equal to it as there is room for, in the order they came.
+        const cut = Float64Array.from(distances).sort()[count - 1] ?? Number.POSITIVE_INFINITY;
+        kept = [];
+        distances.forEach((distance, at) => {
+            if (distance < cut) {
+                kept.push(at);
+            }
+        });
+        for (let at = 0; at < distances.length && kept.length < count; at++) {
+            if (distances[at] === cut) {
+                kept.push(at);
+            }
+        }
+    }
+    return kept.sort((a, b) => (distances[a] ?? 0) - (distances[b] ?? 0) || a - b);
+}
+
 /** What an unbound renderer reads: no selection, no filter, nothing hidden. */
 const EMPTY_MASKS: ViewMasks = Object.freeze({});
 
@@ -3087,17 +3117,22 @@ export class UpdateManager implements Manager {
         // name made every node a look of its own (issue #11462). The nearest are checked, nearest first, until a
         // batch's worth keep their mesh (or twice that many were checked); the rest keep their row's turn.
         const near: { row: number; node: Node | undefined; distance: number }[] = [];
+        const distances: number[] = [];
         for (const row of painter.peekNodes(waiting)) {
             const node = rows.get(row);
             const at = UpdateManager.inViewAt(row, node, table, planes);
             if (at !== null) {
-                near.push({ row, node, distance: offAxis(at) });
+                const distance = offAxis(at);
+                near.push({ row, node, distance });
+                distances.push(distance);
             }
         }
-        near.sort((a, b) => a.distance - b.distance);
         const first = new Map<number, number>();
-        for (let at = 0; at < near.length && first.size < least && at < 2 * least; at++) {
-            const { row, node, distance } = near[at];
+        // Only the nearest twice a batch's worth are ranked: sorting every node in view took about 25 ms of the first
+        // frame of a repaint at 100,000 nodes (issue #11868).
+        const order = nearestFirst(distances, 2 * least);
+        for (let at = 0; at < order.length && first.size < least; at++) {
+            const { row, node, distance } = near[order[at]];
             let keeps: boolean;
             if (node === undefined) {
                 keeps = batches !== null && this.rowKeepsLook(painter, batches, row);

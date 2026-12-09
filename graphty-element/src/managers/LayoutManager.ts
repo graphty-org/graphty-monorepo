@@ -29,7 +29,7 @@ import { isStorableCoordinate, POSITION_COMPONENTS } from "../data/positions";
 import type { Edge } from "../Edge";
 import { GraphtyError, isGraphtyError } from "../errors";
 import type { GraphSnapshotReplacedEvent, LayoutChangedEvent, LayoutWarningEvent } from "../events";
-import { type D3RowSource, type RowExtent, spacingOf } from "../layout/D3GraphLayoutEngine";
+import { type D3RowSource, type RowExtent } from "../layout/D3GraphLayoutEngine";
 import { FixedLayout } from "../layout/FixedLayoutEngine";
 import { ForceAtlas2Layout } from "../layout/ForceAtlas2LayoutEngine";
 import { laidGroupMargins } from "../layout/groupMargins";
@@ -1993,9 +1993,14 @@ export class LayoutManager implements Manager {
                         this.dataManager.renderLimits?.batched() === true
                             ? dataManagerInternals.builtNodes(this.dataManager)
                             : this.dataManager.nodes.values(),
-                    rowSpacingRadius: (row, flat) => {
-                        const size = this.rowExtent(row);
-                        return size === null ? null : spacingOf(size, flat);
+                    rowSpacingRadius: () => {
+                        const table =
+                            this.dataManager.renderLimits?.batched() === true
+                                ? (this.graphContext?.getRowTable?.() ?? null)
+                                : null;
+                        return table === null
+                            ? null
+                            : (row, flat) => (row === INVALID_INDEX ? null : table.spacingRadiusOf(row, flat));
                     },
                     fromSeed: how.fromSeed,
                     weightMeaning: this.weightMeaningFor(type),

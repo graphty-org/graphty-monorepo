@@ -9,6 +9,10 @@
  * - a switch to 2D asked every row one call at a time whether it was still off the plane.
  * - a switch to 2D reloaded the 3D engine with the flattened rows just before replacing it with a 2D engine, which
  *   reads them itself (26 ms at 100k rows for the GPU force simulation).
+ * - the new dimension's simulation measured each row's spacing through an extent object built per row, about 7 ms
+ *   at 100k rows; it now reads the row table's floats.
+ * - framing the switched graph built an extent object for every row, twice in the first frame; it now reads each
+ *   row's box into one reused array.
  */
 import "../../src/graphty-element";
 
@@ -20,6 +24,7 @@ import { ElementPositions } from "../../src/data/positions";
 import { operationQueueOf } from "../../src/Graph";
 import { RandomLayout } from "../../src/layout/RandomLayoutEngine";
 import { LayoutManager } from "../../src/managers/LayoutManager";
+import { RowTable } from "../../src/render/RowTable";
 
 const NODES = 600;
 
@@ -129,5 +134,31 @@ describe("a 2D/3D switch on batched", () => {
         await switchDimension(element);
 
         assert.strictEqual(reloaded.mock.calls.length, 0, "the 3D engine was not handed the rows it is replaced over");
+    });
+
+    it("measures the new simulation's row spacing from the row table, with no extent built per row", async () => {
+        const element = await batchedGraph("forceatlas2");
+        const built = vi.spyOn(LayoutManager.prototype as unknown as { rowExtent(row: number): unknown }, "rowExtent");
+        const limits = element.graph.getDataManager().renderLimits;
+        assert.isNotNull(limits, "the graph set its render limits");
+        const asked = vi.spyOn(limits, "batched");
+
+        await switchDimension(element);
+
+        assert.strictEqual(built.mock.calls.length, 0, "no row's extent was built to space the new simulation");
+        assert.isBelow(
+            asked.mock.calls.length,
+            NODES,
+            `the render path was looked up once per measure, not once for each of ${String(NODES)} rows`,
+        );
+    });
+
+    it("frames the switched rows without building an extent object per row", async () => {
+        const element = await batchedGraph();
+        const built = vi.spyOn(RowTable.prototype, "extentOf");
+
+        await switchDimension(element);
+
+        assert.isBelow(built.mock.calls.length, NODES, `fewer extents built than the ${String(NODES)} rows framed`);
     });
 });

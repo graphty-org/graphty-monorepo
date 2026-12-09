@@ -841,11 +841,8 @@ export class RowTable {
     extentOf(row: number): RowExtent {
         const { floats } = this.extents;
         const base = row * EXTENT_FLOATS;
-        const flags = this.flags[row] ?? 0;
-        // a shrunk row keeps its whole size here, and how much of it is drawn in w, which hiding zeroes
-        const part =
-            (flags & SHRUNK) !== 0 && (flags & HIDDEN) === 0 ? this.positions.floats[row * POSITION_FLOATS + 3] : 1;
-        const of = (i: number): number => (floats[base + i] ?? 0) * (part ?? 1);
+        const part = this.drawnPart(row);
+        const of = (i: number): number => (floats[base + i] ?? 0) * part;
         return {
             scale: of(0),
             round: ((floats[base + 3] ?? 0) & ROW_EXTENT_ROUND) === 0 ? null : of(1),
@@ -866,6 +863,35 @@ export class RowTable {
     }
 
     /**
+     * How far a row keeps others away for `nodeGap`, from {@link RowTable.extentOf} with nothing allocated: a round
+     * row's radius plus its border, any other row's half extents' length. A simulation asks it of every row when it
+     * starts, about 7 ms at 100,000 rows through `extentOf` on a 2D/3D switch (issue #11867).
+     * @param row - The row.
+     * @param flat - Whether depth does not count.
+     * @returns The radius; null before the row is measured.
+     */
+    spacingRadiusOf(row: number, flat: boolean): number | null {
+        const { floats } = this.extents;
+        const base = row * EXTENT_FLOATS;
+        const part = this.drawnPart(row);
+        if ((floats[base] ?? 0) * part <= 0) {
+            return null;
+        }
+
+        const code = floats[base + 3] ?? 0;
+        if ((code & ROW_EXTENT_ROUND) !== 0) {
+            const border = (code & ROW_EXTENT_SCREEN_BORDER) === 0 ? (floats[base + 2] ?? 0) * part : 0;
+            return (floats[base + 1] ?? 0) * part + border;
+        }
+
+        return Math.hypot(
+            (floats[base + 4] ?? 0) * part,
+            (floats[base + 5] ?? 0) * part,
+            flat ? 0 : (floats[base + 6] ?? 0) * part,
+        );
+    }
+
+    /**
      * {@link RowTable.extentOf}'s scale, round radius and border, written into `out`, with nothing allocated: what a
      * rest placement reads of every row (`restPlacement.ts`).
      * @param row - The row.
@@ -880,13 +906,43 @@ export class RowTable {
             return false;
         }
 
-        const flags = this.flags[row] ?? 0;
-        const part =
-            (flags & SHRUNK) !== 0 && (flags & HIDDEN) === 0 ? this.positions.floats[row * POSITION_FLOATS + 3] : 1;
-        out[0] = (floats[base] ?? 0) * (part ?? 1);
-        out[1] = (floats[base + 1] ?? 0) * (part ?? 1);
-        out[2] = (code & ROW_EXTENT_SCREEN_BORDER) === 0 ? (floats[base + 2] ?? 0) * (part ?? 1) : 0;
+        const part = this.drawnPart(row);
+        out[0] = (floats[base] ?? 0) * part;
+        out[1] = (floats[base + 1] ?? 0) * part;
+        out[2] = (code & ROW_EXTENT_SCREEN_BORDER) === 0 ? (floats[base + 2] ?? 0) * part : 0;
         return true;
+    }
+
+    /**
+     * {@link RowTable.extentOf}'s scale and its half extents grown by its border, written into `out`, with nothing
+     * allocated: the box a fit frames a row drawn with no `Node` by, which a 2D/3D switch asks of every row twice in
+     * its first frame (issue #11867).
+     * @param row - The row.
+     * @param out - Written with its scale, then its half extents plus its border along x, y and z.
+     */
+    boxExtentOf(row: number, out: Float64Array): void {
+        const { floats } = this.extents;
+        const base = row * EXTENT_FLOATS;
+        const part = this.drawnPart(row);
+        const border = ((floats[base + 3] ?? 0) & ROW_EXTENT_SCREEN_BORDER) === 0 ? (floats[base + 2] ?? 0) * part : 0;
+        out[0] = (floats[base] ?? 0) * part;
+        out[1] = (floats[base + 4] ?? 0) * part + border;
+        out[2] = (floats[base + 5] ?? 0) * part + border;
+        out[3] = (floats[base + 6] ?? 0) * part + border;
+    }
+
+    /**
+     * How much of a row's measure is drawn: a shrunk row keeps its whole size in the table, and how much of it is
+     * drawn in w, which hiding zeroes.
+     * @param row - The row.
+     * @returns The part, 1 for a row drawn whole.
+     */
+    private drawnPart(row: number): number {
+        const flags = this.flags[row] ?? 0;
+        return (
+            ((flags & SHRUNK) !== 0 && (flags & HIDDEN) === 0 ? this.positions.floats[row * POSITION_FLOATS + 3] : 1) ??
+            1
+        );
     }
 
     /**

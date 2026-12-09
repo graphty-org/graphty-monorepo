@@ -1002,8 +1002,12 @@ async function retarget(page, t) {
 async function hoverUntimed(page, t) {
     await retarget(page, t);
     await page.mouse.move(t.x, t.y);
-    if (!(await until(page, "String(el.session.selection.hovered) === p.id", { id: t.id }, 600)))
+    const cond = t.crowded ? "el.session.selection.hovered !== null" : "String(el.session.selection.hovered) === p.id";
+    if (!(await until(page, cond, { id: t.id }, 600)))
         throw new Error(`set-up: the pointer on node ${t.id} did not hover it`);
+    // A crowded cold target becomes the node the element reports under the pointer, as a reader's click would.
+    if (t.crowded)
+        t.id = String(await page.evaluate(() => document.querySelector("graphty-element").session.selection.hovered));
 }
 
 async function clickEmptyUntimed(page, ctx) {
@@ -1472,8 +1476,9 @@ const ELEMENT = [
                 page,
                 {
                     type: "pointermove",
-                    cond: "String(el.session.selection.hovered) === p.id",
-                    params: { id: t.id },
+                    // A crowded cold target (issue #11923) counts whichever node the element's pick finds there.
+                    cond: "p.crowded ? el.session.selection.hovered !== null : String(el.session.selection.hovered) === p.id",
+                    params: { id: t.id, crowded: !!t.crowded },
                     event: "graphty-node-hover",
                     pix: at(t, 40, 40),
                 },
@@ -3673,7 +3678,7 @@ async function coldPages(list, load, contextOf, base, out) {
             b = await load();
             const ctx = await contextOf(b.page);
             ctx.cdp = b.cdp;
-            if (ctx.nodes.length < 1) throw new Error("no isolated node drawn for a cold input");
+            if (ctx.nodes.length < 1) throw new Error("no node drawn in the canvas's middle for a cold input");
             await roundRobin(b.page, ctx, [inter], 1, base, out, b.cdp);
         } catch (e) {
             const err = String(e?.message ?? e)
@@ -3934,17 +3939,19 @@ async function coldContext(page, spec) {
             return d;
         };
         const mid = (p) => p.x > 0.2 * r.width && p.x < 0.8 * r.width && p.y > 0.2 * r.height && p.y < 0.8 * r.height;
-        // The three clearest (a diagram of large nodes side by side has none 30 px clear), at least 4 px clear.
+        // The three clearest (a diagram of large nodes side by side has none 30 px clear). One under 4 px clear is
+        // crowded (every node in the middle of a 100,000-node page, issue #11923): another node may be drawn over its
+        // center, so the cold input counts whichever node the element's own pick finds at that point.
         const ranked = pts
             .filter((p) => mid(p))
             .map((p) => ({ p, c: clearance(p) }))
-            .filter(({ c }) => c >= 4)
             .sort((a, b) => b.c - a.c);
         const nodes = [];
-        for (const { p } of ranked) {
+        for (const { p, c } of ranked) {
             if (nodes.length >= 3) break;
             const top = document.elementFromPoint(r.left + p.x, r.top + p.y);
-            if (top === el || el.contains(top)) nodes.push({ id: p.id, x: r.left + p.x, y: r.top + p.y });
+            if (top === el || el.contains(top))
+                nodes.push({ id: p.id, x: r.left + p.x, y: r.top + p.y, ...(c < 4 && { crowded: true }) });
         }
         const outs = [
             { x: r.left + 20, y: r.top - 10 },

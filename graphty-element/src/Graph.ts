@@ -1913,6 +1913,7 @@ export class Graph implements GraphContext {
             holdDrawn: (ids) => {
                 layoutManagerInternals.holdDrawn(this.layoutManager, ids);
             },
+            replacedFor: (choice) => this.layoutManager.replacedFor(choice),
             pin: (id, pinned) => {
                 const node = this.getNode(id);
                 const engine = this.layoutManager.layoutEngine;

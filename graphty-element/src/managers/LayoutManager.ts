@@ -25,6 +25,7 @@ import type { GraphLayoutBehavior } from "../config/GraphBehavior";
 import { type OptionsSchema, toZodSchema } from "../config/OptionsSchema";
 import type { NodeGroup } from "../data/groups";
 import { WRITABLE_LANE } from "../data/lane";
+import { isStorableCoordinate, POSITION_COMPONENTS } from "../data/positions";
 import type { Edge } from "../Edge";
 import { GraphtyError, isGraphtyError } from "../errors";
 import type { GraphSnapshotReplacedEvent, LayoutChangedEvent, LayoutWarningEvent } from "../events";
@@ -757,6 +758,16 @@ function unscopedLayout(type: string): GraphtyError {
 interface DrawingOptionsTaker {
     /** Takes the options and returns true when only such options changed; false asks for a new run. */
     takeDrawingOptions: (options: Readonly<Record<string, unknown>>) => boolean;
+}
+
+/**
+ * Whether a row of the element's array, as it stands, is placed off the Z = 0 plane.
+ * @param array - The array, three floats a row.
+ * @param row - The row.
+ * @returns True when its x is a coordinate and its z is not 0.
+ */
+function offPlane(array: Float32Array, row: number): boolean {
+    return array[POSITION_COMPONENTS * row + 2] !== 0 && isStorableCoordinate(array[POSITION_COMPONENTS * row]);
 }
 
 /**
@@ -2450,6 +2461,7 @@ export class LayoutManager implements Manager {
             this.eventManager.emitLayoutInitialized(type, true);
         } else {
             this.ownArrangement = true;
+            let published = false;
             // Run layout pre-steps -- unless there is nothing to step yet, in which case they
             // are owed to the first frame that has something. See `preStepsOwed`.
             // Under renderPath "batched" a row with no Node is something to step as well.
@@ -2468,15 +2480,22 @@ export class LayoutManager implements Manager {
                 this.#holdOneFrame = true;
             } else if (this.sizesToCome(engine)) {
                 this.preStepsOwed = true;
-            } else if (!(await this.spendPreSteps(engine, how.live))) {
+            } else if (await this.spendPreSteps(engine, how.live)) {
+                published = true;
+            } else {
                 throw canceledBuild();
             }
 
             // PUBLISHING IS THE ELEMENT'S JOB. An engine's coordinates reach
             // `session.positions` -- the array a drag writes, a re-freeze preserves and an
             // accelerator reads -- only through this call, and an engine that never made it
-            // rendered perfectly while leaving every node unplaced.
-            engine.publishPositions();
+            // rendered perfectly while leaving every node unplaced. Not twice: the pre-steps
+            // publish what they landed as they return, and writing every row again changed
+            // nothing (about 22 ms of a 2D/3D switch at 100,000 nodes, issue #11867).
+            if (!published) {
+                engine.publishPositions();
+            }
+
             this.putOnPlane(engine);
 
             // STARTED, NOT RESUMED, so a simulation its pre-steps settled is not reheated. The
@@ -2681,6 +2700,36 @@ export class LayoutManager implements Manager {
      */
     isCurrent(choice: LayoutChoice): boolean {
         return (this.#wanted ?? this.#built) === choice;
+    }
+
+    /**
+     * Whether bringing the engine to this value of the `layout` slice builds a new engine, as
+     * {@link LayoutManager.build} decides: another layout, or the same one in a dimension it draws differently.
+     * The new engine takes the lane as it is when it is built. False while a build is under way or another
+     * value's build is queued.
+     * @param choice - The value.
+     * @returns True when the engine running now is about to be replaced.
+     * @internal
+     */
+    replacedFor(choice: LayoutChoice): boolean {
+        const built = this.#built;
+        const queued = this.#wanted === choice && this.#building === 0;
+        if (built === null || this.layoutEngine === undefined || (!queued && (this.#wanted ?? built) !== built)) {
+            return false;
+        }
+
+        const dimension = choice.dimension === "2d" ? 2 : 3;
+        if (built.engine === choice.engine && built.scope === choice.scope && this.engineDimension === dimension) {
+            // The same layout in the same dimension: new options may be taken by the engine as it stands.
+            return false;
+        }
+
+        if (built.engine !== choice.engine || built.options !== choice.options || built.scope !== choice.scope) {
+            return true;
+        }
+
+        const dimensionOpts = LayoutEngine.getOptionsForDimensionByType(choice.engine, dimension);
+        return dimensionOpts !== null && Object.keys(dimensionOpts).length > 0;
     }
 
     /**
@@ -2984,8 +3033,13 @@ export class LayoutManager implements Manager {
         const { ids, nodeCount } = wholeGraph(this.dataManager);
         const placed = { x: 0, y: 0, z: 0 };
         let rowsWritten = false;
-        for (let row = 0; row < Math.min(lane.count, nodeCount); row++) {
-            if (!lane.isPlaced(row)) {
+        const rowCount = Math.min(lane.count, nodeCount);
+        // Rows already on the plane are skipped straight from the array, which is the whole graph after
+        // a 2D engine's own publish, instead of each row asked and read one call at a time (issue #11867).
+        // Not while a publish is owed: reading the array would write it.
+        const array = lane.owesRows ? null : lane.view(rowCount);
+        for (let row = 0; row < rowCount; row++) {
+            if ((array !== null && !offPlane(array, row)) || !lane.isPlaced(row)) {
                 continue;
             }
 

@@ -6165,6 +6165,8 @@ export class LayoutManager implements Manager {
     reducedMotion: boolean;
     // @internal
     releaseDetachedScope(): void;
+    // @internal
+    replacedFor(choice: LayoutChoice): boolean;
     replacing: () => boolean;
     restoring: () => boolean;
     get running(): boolean;

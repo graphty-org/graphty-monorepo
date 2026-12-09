@@ -759,6 +759,55 @@ const EDGE_PAINT_BATCH = 1024;
 export const REPAINT_FRAMES = 32;
 
 /**
+ * Partition some values about the value at the middle of a range: those below it to the left, those above to the right.
+ * @param values - The values, reordered.
+ * @param lo - The range's first place.
+ * @param hi - Its last place.
+ * @returns The end of the left part and the start of the right; the places between hold the pivot.
+ */
+function partitionAround(values: Float64Array, lo: number, hi: number): [number, number] {
+    const pivot = values[(lo + hi) >> 1];
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+        while (values[i] < pivot) {
+            i++;
+        }
+        while (values[j] > pivot) {
+            j--;
+        }
+        if (i <= j) {
+            const swap = values[i];
+            values[i++] = values[j];
+            values[j--] = swap;
+        }
+    }
+    return [j, i];
+}
+
+/**
+ * The `k`-th smallest of some values (0 the smallest), found by partitioning them in place rather than sorting them.
+ * @param values - The values, reordered.
+ * @param k - Which one, from 0.
+ * @returns The value.
+ */
+function kthSmallest(values: Float64Array, k: number): number {
+    let lo = 0;
+    let hi = values.length - 1;
+    while (lo < hi) {
+        const [j, i] = partitionAround(values, lo, hi);
+        if (k <= j) {
+            hi = j;
+        } else if (k >= i) {
+            lo = i;
+        } else {
+            break;
+        }
+    }
+    return values[k];
+}
+
+/**
  * The places of the `count` smallest distances, smallest first, equal ones in the order they came: the first `count`
  * of a stable sort of every distance, without sorting every one with a comparison of its own.
  * @param distances - The distances.
@@ -770,9 +819,10 @@ function nearestFirst(distances: readonly number[], count: number): number[] {
     if (distances.length <= count) {
         kept = distances.map((_distance, at) => at);
     } else {
-        // The largest distance kept, from a numeric sort that calls no comparison: those below it, then as many
-        // equal to it as there is room for, in the order they came.
-        const cut = Float64Array.from(distances).sort()[count - 1] ?? Number.POSITIVE_INFINITY;
+        // The largest distance kept, selected rather than sorted (a sort of 100,000 distances was about 8 ms of the
+        // first frame of a repaint, issue #11868): those below it, then as many equal to it as there is room for, in
+        // the order they came.
+        const cut = kthSmallest(Float64Array.from(distances), count - 1);
         kept = [];
         distances.forEach((distance, at) => {
             if (distance < cut) {
@@ -2869,9 +2919,11 @@ export class UpdateManager implements Manager {
         taken: readonly number[],
         painted: [Node, NodePaint][],
     ): void {
+        // read once for the rows, not once a row: each read checks the mask is up to date (issue #11868)
+        const visible = this.viewMasks?.visibility?.nodes();
         for (const index of taken) {
             const own = rows.get(index);
-            const node = own ?? this.unbuiltPainted(painter, index, true);
+            const node = own ?? this.unbuiltPainted(painter, index, true, visible);
             const paint = node === undefined ? null : this.paintOf(painter, index);
             if (node === undefined || paint === null) {
                 // A row painted with no paint of a Node's is not known to be a halo's alone.
@@ -2918,15 +2970,23 @@ export class UpdateManager implements Manager {
      * @param index - The row.
      * @param taken - Whether a repaint batch took the row and paints its new `Node` on this frame: then the build
      *     does not queue the row to be painted again, which went over every row of a label build twice (issue #11649).
+     * @param visible - The visibility mask, when the caller read it once for many rows.
      * @returns The row's new `Node` to paint, or undefined when the batches drew it or no row is stored there.
      */
-    private unbuiltPainted(painter: StylePainter, index: number, taken = false): Node | undefined {
+    private unbuiltPainted(
+        painter: StylePainter,
+        index: number,
+        taken = false,
+        visible?: ElementMask<NodeId>,
+    ): Node | undefined {
         const id = dataManagerInternals.unbuiltAt(this.dataManager, index);
-        // one style per look, not per row (`StylePainter.rowPaint`)
-        const paint = id === undefined ? null : this.paintOf(painter, index);
+        // one style per look, not per row (`StylePainter.rowPaint`); kept for the frame only when a `Node` is built
+        // below, whose paint is read again: keeping every row's was a map entry per row of a 100,000-row recolor
+        // (issue #11868)
+        const paint = id === undefined ? null : this.paintOf(painter, index, false);
         const batches = this.graphContext.getNodeBatches?.() ?? null;
         const table = this.graphContext.getRowTable?.() ?? null;
-        const filtered = (): boolean => this.viewMasks?.visibility?.nodes()?.has(index) === false;
+        const filtered = (): boolean => (visible ?? this.viewMasks?.visibility?.nodes())?.has(index) === false;
         // A row a style hides (what lies outside a time window) draws nothing, and needs no `Node` to hide it.
         // Its bound goes to 0 as a hidden `Node`'s does, so a pick or a region skips it.
         if (paint?.style.visible === false) {
@@ -2971,6 +3031,7 @@ export class UpdateManager implements Manager {
         }
 
         // The paint read above, not read again by the build: no pass is painting while a frame paints (`syncStyles`).
+        this.framePaints?.set(index, paint);
         return dataManagerInternals.buildRow(this.dataManager, id, taken, paint);
     }
 
@@ -3220,9 +3281,10 @@ export class UpdateManager implements Manager {
      * the paint cannot move under it.
      * @param painter - Where the paint is read from.
      * @param row - The node row.
+     * @param keep - Whether a paint read here is kept for the rest of the call.
      * @returns Its paint.
      */
-    private paintOf(painter: StylePainter, row: number): NodePaint | null {
+    private paintOf(painter: StylePainter, row: number, keep = true): NodePaint | null {
         const kept = this.framePaints;
         if (kept === null) {
             return painter.nodePaint(row);
@@ -3230,7 +3292,9 @@ export class UpdateManager implements Manager {
         let paint = kept.get(row);
         if (paint === undefined) {
             paint = painter.nodePaint(row);
-            kept.set(row, paint);
+            if (keep) {
+                kept.set(row, paint);
+            }
         }
         return paint;
     }

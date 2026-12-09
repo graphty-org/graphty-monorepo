@@ -2709,6 +2709,7 @@ export class LayoutManager implements Manager {
      * value's build is queued.
      * @param choice - The value.
      * @returns True when the engine running now is about to be replaced.
+     * @internal
      */
     replacedFor(choice: LayoutChoice): boolean {
         const built = this.#built;

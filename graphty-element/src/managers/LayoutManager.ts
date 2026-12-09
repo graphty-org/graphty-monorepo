@@ -1993,10 +1993,15 @@ export class LayoutManager implements Manager {
                         this.dataManager.renderLimits?.batched() === true
                             ? dataManagerInternals.builtNodes(this.dataManager)
                             : this.dataManager.nodes.values(),
-                    rowSpacingRadius: (row, flat) =>
-                        row === INVALID_INDEX || this.dataManager.renderLimits?.batched() !== true
+                    rowSpacingRadius: () => {
+                        const table =
+                            this.dataManager.renderLimits?.batched() === true
+                                ? (this.graphContext?.getRowTable?.() ?? null)
+                                : null;
+                        return table === null
                             ? null
-                            : (this.graphContext?.getRowTable?.()?.spacingRadiusOf(row, flat) ?? null),
+                            : (row, flat) => (row === INVALID_INDEX ? null : table.spacingRadiusOf(row, flat));
+                    },
                     fromSeed: how.fromSeed,
                     weightMeaning: this.weightMeaningFor(type),
                     drawnTarget: () => this.graphContext?.getDrawnTarget?.() ?? null,

@@ -139,10 +139,20 @@ describe("a 2D/3D switch on batched", () => {
     it("measures the new simulation's row spacing from the row table, with no extent built per row", async () => {
         const element = await batchedGraph("forceatlas2");
         const built = vi.spyOn(LayoutManager.prototype as unknown as { rowExtent(row: number): unknown }, "rowExtent");
+        const limits = element.graph.getDataManager().renderLimits;
+        assert.isNotNull(limits, "the graph set its render limits");
+        const asked = vi.spyOn(limits, "batched");
+        const measured = vi.spyOn(RowTable.prototype, "spacingRadiusOf");
 
         await switchDimension(element);
 
         assert.strictEqual(built.mock.calls.length, 0, "no row's extent was built to space the new simulation");
+        assert.isAbove(measured.mock.calls.length, 0, "the new simulation measured its rows' spacing");
+        assert.isBelow(
+            asked.mock.calls.length,
+            NODES,
+            `the render path was looked up once per measure, not once for each of ${String(NODES)} rows`,
+        );
     });
 
     it("frames the switched rows without building an extent object per row", async () => {

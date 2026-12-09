@@ -537,10 +537,12 @@ export interface SimulationEngineInit {
      */
     readonly builtNodes?: () => Iterable<Node>;
     /**
-     * The spacing radius (`Node.spacingRadius`) of a row with no `Node`, read from how it is drawn, for `nodeGap`;
-     * null for a row it cannot answer. Omitted, such a row is kept apart by nothing.
+     * What reads the spacing radius (`Node.spacingRadius`) of a row with no `Node`, from how it is drawn, for
+     * `nodeGap`: asked once per measure of every row, so what holds for all of them (the render path, the row table)
+     * is looked up once and not once a row (issue #11867). The reader answers null for a row it cannot; no reader, or
+     * this omitted, and such a row is kept apart by nothing.
      */
-    readonly rowSpacingRadius?: (row: number, flat: boolean) => number | null;
+    readonly rowSpacingRadius?: () => ((row: number, flat: boolean) => number | null) | null;
     /**
      * Start the first load from the seed rather than from the arrangement the element holds: the
      * rebuild a seeded layout makes when new data arrives, so the frames that stepped the graph
@@ -721,7 +723,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
     readonly #dataManager: DataManager;
     readonly #builtEdges: () => Iterable<Edge>;
     readonly #builtNodes: () => Iterable<Node>;
-    readonly #rowSpacingRadius: ((row: number, flat: boolean) => number | null) | undefined;
+    readonly #rowSpacingRadius: SimulationEngineInit["rowSpacingRadius"];
     readonly #weightMeaning: () => "strength" | "distance" | null;
     readonly #drawnTarget: () => DrawnTarget | null;
     /** The simulation filling the row table on the card, or null on the upload path. */
@@ -2522,8 +2524,8 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * @param gap - The `nodeGap`.
      */
     #rowRadii(radii: F32, byNode: NodeMask, flat: boolean, gap: number): void {
-        const ofRow = this.#rowSpacingRadius;
-        if (ofRow === undefined) {
+        const ofRow = this.#rowSpacingRadius?.() ?? null;
+        if (ofRow === null) {
             return;
         }
 

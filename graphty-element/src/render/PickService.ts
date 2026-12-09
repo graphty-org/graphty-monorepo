@@ -2374,7 +2374,7 @@ function boxFarFrom(
 const curveBoxStates = new WeakMap<Scene, { key: Float64Array; generation: number }>();
 
 /** Each curved edge's box in the world (least x, y, z, then most), and the generation it was read in, last. */
-const curveBoxes = new WeakMap<Edge, Float64Array>();
+const curveBoxes = new WeakMap<Edge, Float64Array | number>();
 
 /** Generations handed out so far, across scenes, so a box from another scene's generation is never taken. */
 let curveBoxGenerations = 0;
@@ -2415,29 +2415,35 @@ function curveBoxesOf(scene: Scene): CurveBoxes {
     const { generation } = state;
     return {
         of: (edge) => {
+            // a straight line holds only the generation it was seen straight in, with no box made for it
             const held = curveBoxes.get(edge);
-            if (held?.[6] === generation) {
-                return Number.isNaN(held[0]) ? null : held;
+            if (held === generation) {
+                return null;
             }
 
-            const box = held ?? new Float64Array(7);
-            box[6] = generation;
+            if (typeof held !== "number" && held?.[6] === generation) {
+                return held;
+            }
+
             curveScratch.length = 0;
             if (appendDrawnCurveInWorld(edge, curveScratch) === 0) {
-                box[0] = Number.NaN;
-            } else {
-                box.fill(Infinity, 0, 3);
-                box.fill(-Infinity, 3, 6);
-                for (let at = 0; at < curveScratch.length; at += 3) {
-                    for (let axis = 0; axis < 3; axis++) {
-                        box[axis] = Math.min(box[axis], curveScratch[at + axis]);
-                        box[3 + axis] = Math.max(box[3 + axis], curveScratch[at + axis]);
-                    }
+                curveBoxes.set(edge, generation);
+                return null;
+            }
+
+            const box = typeof held === "number" || held === undefined ? new Float64Array(7) : held;
+            box[6] = generation;
+            box.fill(Infinity, 0, 3);
+            box.fill(-Infinity, 3, 6);
+            for (let at = 0; at < curveScratch.length; at += 3) {
+                for (let axis = 0; axis < 3; axis++) {
+                    box[axis] = Math.min(box[axis], curveScratch[at + axis]);
+                    box[3 + axis] = Math.max(box[3 + axis], curveScratch[at + axis]);
                 }
             }
 
             curveBoxes.set(edge, box);
-            return Number.isNaN(box[0]) ? null : box;
+            return box;
         },
     };
 }
@@ -2589,14 +2595,16 @@ export function pickEdgeAt(
             continue;
         }
 
-        const ends = rowEnds?.(edge) ?? null;
+        // The held box says whether the edge is curved: asking the edge (`drawnCurve`) builds every point of its curve,
+        // 200,000 curves of 65 points each about 400 ms a pick at 100,000 nodes (issue #11870).
+        const box = boxes.of(edge);
+        const ends = box === null ? (rowEnds?.(edge) ?? null) : null;
         if (ends !== null) {
             edgePickWork.fromRows++;
             segment(edge.id, ends[0], ends[1], project);
             continue;
         }
 
-        const box = boxes.of(edge);
         if (box !== null && far(box)) {
             continue;
         }
@@ -2654,7 +2662,8 @@ export function pickEdgeId(
             // Rows, not Nodes: measuring every edge must build no Node for an end drawn without one (issue #9166).
             const src = edge.batchEndRow("source");
             const dst = src === INVALID_INDEX ? INVALID_INDEX : edge.batchEndRow("target");
-            if (dst === INVALID_INDEX || edge.drawnCurve !== null) {
+            // pickEdgeAt asks only for an edge its held boxes say is straight
+            if (dst === INVALID_INDEX) {
                 return null;
             }
 

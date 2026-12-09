@@ -425,6 +425,24 @@ describe("style fidelity gate", () => {
         assert.deepEqual(kept.gone, {});
     });
 
+    it("prunes a known failure the oracle draws with nothing to judge, and keeps one graphty draws with no line", () => {
+        // cx-radiation-bibliography: the program's 776->6 runs under its source node's fill (only its tee shows), so its
+        // line color is never judged though the edge still is (edge.route); 764->6 has a line on the oracle's side and
+        // none on graphty's, which is graphty's to fix, so it stays
+        const judged = { "edge.color": ["1->2"], "edge.route": ["776->6", "764->6"] };
+        const known = { "edge.color": ["776->6", "764->6"] };
+        const gate = judgeKey(
+            "s",
+            { ...run({}, { "edge.color": 1 }, judged), oracleBlank: { "edge.color": ["776->6"] } },
+            known,
+            undefined,
+        );
+        assert.deepEqual(gate.notMeasurable, { "edge.color": ["776->6", "764->6"] });
+        assert.deepEqual(gate.gone, { "edge.color": ["776->6"] });
+        const pruned = ratchetKnown(records({ s: known }), [gate], undefined, true);
+        assert.deepEqual(pruned.records.known.s, { "edge.color": ["764->6"] });
+    });
+
     it("raises a floor and records a new one, and never lowers one", () => {
         const table: Record<string, Record<string, number>> = { s: { "node.fill": 0.5, "edge.color": 0.9 } };
         assert.strictEqual(raiseFloors(table, "s", { "node.fill": 0.6, "edge.color": 0.1, "node.shape": 1 }), 2);

@@ -38,6 +38,11 @@ export interface Judgement {
      * these judges no element one by one, so a known failure of one element there can never pass or fail.
      */
     wholeDrawing?: string[];
+    /**
+     * Per property, the elements the oracle draws with nothing to judge it against (an edge drawn with no line has no
+     * line color): a known failure of one of them there can never pass or fail while the oracle stays as it is.
+     */
+    oracleBlank?: Partial<Record<string, string[]>>;
     /** Pass rate per judged property (and the raster regions' similarity as `raster.<region>`). */
     scores: Record<string, number>;
 }
@@ -121,8 +126,9 @@ export interface KeyGate {
     notMeasurable: Record<string, string[]>;
     /**
      * The not-measurable known failures whose element neither drawing has any more (no property judges or fails it,
-     * under the program's id or graphty's `graphty:<id>`): `npm run fidelity:ratchet -- --prune` takes them off. Absent
-     * from gate files written before it existed.
+     * under the program's id or graphty's `graphty:<id>`), or that the oracle draws with nothing to judge the property
+     * against (`Judgement.oracleBlank`): `npm run fidelity:ratchet -- --prune` takes them off. Absent from gate files
+     * written before it existed.
      */
     gone?: Record<string, string[]>;
     /** Pass rates that moved from their recorded value, or are not measurable any more. */
@@ -228,8 +234,10 @@ function measured(run: Judgement, property: string, ids: readonly string[]): str
 /**
  * The not-measurable elements that neither drawing has any more: no property of the run judges or fails them, under
  * either side's id; and every one of a property the run judges only on the drawing as a whole (an own-layout sample's
- * `edge.curve`, judged as the share of lines bent since comparator round 5), however drawn. A run that names no judged
- * elements at all (a sample that drew nothing) says nothing is gone.
+ * `edge.curve`, judged as the share of lines bent since comparator round 5), however drawn; and every one the oracle
+ * draws with nothing to judge the property against (an edge with no line: cx-radiation-bibliography's 776 -> 6 runs
+ * under its source node's fill, so it has no line color), however drawn. A run that names no judged elements at all (a
+ * sample that drew nothing) says nothing is gone.
  * @param run - the judgment
  * @param notMeasurable - the known failures not judged now, by property
  * @returns those whose element is gone, by property
@@ -258,7 +266,8 @@ function goneFromBoth(run: Judgement, notMeasurable: Record<string, string[]>): 
     for (const [p, ids] of Object.entries(notMeasurable)) {
         const seen = isEdge(p) ? among.edges : among.others;
         const exists = (id: string): boolean => seen.has(bare(id)) || seen.has(`graphty:${bare(id)}`);
-        const left = wholeOnly(p) ? ids : ids.filter((id) => !exists(id));
+        const blank = new Set(run.oracleBlank?.[p] ?? []);
+        const left = wholeOnly(p) ? ids : ids.filter((id) => !exists(id) || blank.has(id));
         if (left.length > 0) {
             gone[p] = left;
         }
@@ -786,7 +795,7 @@ export function gateReportText(gates: readonly KeyGate[], gpu: string, baseline:
             listed((g) => g.notMeasurable),
         ),
         ...section(
-            "Of those, gone from both drawings or judged only on the whole drawing now (`npm run fidelity:ratchet -- --prune` takes them off)",
+            "Of those, gone from both drawings, judged only on the whole drawing, or with nothing in the oracle to judge now (`npm run fidelity:ratchet -- --prune` takes them off)",
             listed((g) => g.gone ?? {}),
         ),
         ...section("Scores below their recorded value (raster regions past 0.02 only)", changes("drop")),

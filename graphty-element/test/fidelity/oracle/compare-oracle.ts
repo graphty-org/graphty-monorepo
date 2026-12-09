@@ -385,6 +385,11 @@ export interface OracleReport {
      * property judging only these judges no element of the drawing one by one.
      */
     wholeDrawing: string[];
+    /**
+     * Per property, the elements the oracle draws with nothing to judge it against (an edge drawn with no line has no
+     * line color): not measurable there for as long as the oracle stays as it is.
+     */
+    oracleBlank: Partial<Record<OracleProperty, string[]>>;
     association: unknown;
     transform: {
         scale: number;
@@ -1651,13 +1656,38 @@ const chordAngle = (pts: readonly Pt[]): number => {
  */
 export type OracleJudges = (property: OracleProperty, id: string, subject?: string) => boolean;
 
+/** The properties an edge's line is judged by, only where both sides draw a line. */
+const EDGE_LINE_PROPERTIES: readonly OracleProperty[] = [
+    "edge.color",
+    "edge.width",
+    "edge.opacity",
+    "edge.dash",
+    "edge.dashPeriod",
+    "edge.gradient",
+];
+
 class Judge {
     readonly results = new Map<OracleProperty, OracleJudged[]>();
     readonly failed = new Map<string, Set<OracleProperty>>();
     /** The ids judged as the drawing as a whole (kind "graph"). */
     readonly wholeDrawing = new Set<string>();
+    /** Per property, the elements the oracle draws with nothing there to judge it against. */
+    readonly oracleBlank = new Map<OracleProperty, Set<string>>();
 
     constructor(private readonly judges: OracleJudges = () => true) {}
+
+    /**
+     * Records that the oracle draws an element with nothing to judge these properties against (an edge with no line).
+     * @param properties - the properties
+     * @param id - the element
+     */
+    blank(properties: readonly OracleProperty[], id: string): void {
+        for (const p of properties.filter((q) => this.judges(q, id))) {
+            const set = this.oracleBlank.get(p) ?? new Set();
+            set.add(id);
+            this.oracleBlank.set(p, set);
+        }
+    }
 
     add(
         p: OracleProperty,
@@ -3123,6 +3153,10 @@ export function compareOracle(
                 g: gAngle === null ? null : turnOf(angleToOracle(gAngle) - chordAngle(vg)),
             });
             j.add("edge.gradient", "edge", id, grad.miss, grad.oracle, grad.graphty);
+        } else if (o.stroke === null) {
+            // the program draws no line here (cx-radiation-bibliography's 776 -> 6 runs under its source node's fill,
+            // only its tee shows): its line's properties have nothing to be judged against, whatever graphty draws
+            j.blank(EDGE_LINE_PROPERTIES, id);
         }
         // a band under the line and one over it, each judged wherever either side draws one
         judgeBand(j, "edge.outline", id, [o.outline, g.outline], lengthScale);
@@ -3681,6 +3715,7 @@ export function compareOracle(
         failures,
         judged,
         wholeDrawing: [...j.wholeDrawing].sort(cmp),
+        oracleBlank: Object.fromEntries([...j.oracleBlank].map(([p, ids]) => [p, [...ids].sort(cmp)])),
         association,
         transform,
         counts: {

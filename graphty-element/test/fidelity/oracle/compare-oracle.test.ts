@@ -1272,6 +1272,25 @@ describe("oracle comparison", () => {
         ]);
     });
 
+    it("names an edge the program draws with no line as having nothing to judge its line against", () => {
+        // cx-radiation-bibliography's 776 -> 6: Cytoscape desktop's line runs under its source node's fill and only
+        // its tee shows, so the edge's line color, width and dash are not judged while the edge itself still is
+        const g = graphtyScene();
+        const oracle: PScene = {
+            ...g,
+            side: "oracle",
+            edges: [
+                { ...g.edges[0], id: "a->b#g0", stroke: null },
+                { ...g.edges[1], id: "b->c#g0" },
+            ],
+        };
+        const r = compareOracle("t", oracle, g);
+        assert.deepEqual(r.judged["edge.color"], ["b->c#g0"]);
+        assert.deepEqual(r.oracleBlank["edge.color"], ["a->b#g0"]);
+        assert.deepEqual(r.oracleBlank["edge.dash"], ["a->b#g0"]);
+        assert.include(r.judged["edge.route"] ?? [], "a->b#g0");
+    });
+
     it("pairs parallel edges found by geometry alone with the graphty edge drawn nearest each", () => {
         const g = graphtyScene();
         const bow: PScene["edges"][number] = {

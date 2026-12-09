@@ -337,6 +337,7 @@ const judgementOf = (scored: OracleScored): Judgement => ({
     failures: scored.report.failures,
     judged: scored.report.judged,
     wholeDrawing: scored.report.wholeDrawing,
+    oracleBlank: scored.report.oracleBlank,
     scores: scored.scores,
 });
 

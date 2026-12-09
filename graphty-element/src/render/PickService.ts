@@ -178,7 +178,7 @@ export function pickAsDrawn(scene: Scene, x: number, y: number): TransformNode |
     return pickAtLayout(scene, () => {
         const scan = rowScans.get(scene) ?? frozenRowScanOf(scene);
         const hit = scan === undefined ? pickMeshes(scene, x, y, drawnPickable).info.pickedMesh : scan.pickPoint(x, y);
-        return hit ?? scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y);
+        return hit ?? scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y, scan);
     });
 }
 
@@ -203,10 +203,8 @@ function smallNodeIdNear(scene: Scene, x: number, y: number): NodeIdType | undef
  * @returns Its anchor, or null.
  */
 function smallNodeAnchorNear(scene: Scene, x: number, y: number): TransformNode | null {
-    return (
-        (rowScans.get(scene) ?? frozenRowScanOf(scene))?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ??
-        smallNodeNear(scene, x, y)
-    );
+    const scan = rowScans.get(scene) ?? frozenRowScanOf(scene);
+    return scan?.smallRowNear(x, y, NODE_PICK_MIN_RADIUS_PX) ?? smallNodeNear(scene, x, y, scan);
 }
 
 /**
@@ -216,12 +214,17 @@ function smallNodeAnchorNear(scene: Scene, x: number, y: number): TransformNode 
  * ponytail: a linear walk over `scene.meshes` on every miss, a few multiplies per mesh (the exact pick walks them
  * too); rows are walked by {@link RowScan.smallRowNear}. A spatial index over node centers if misses on huge graphs
  * cost too much.
+ *
+ * A mesh whose row the scan holds is skipped before its bounds are read: {@link RowScan.smallRowNear} has answered for
+ * it, and reading every node's bounds on each pointer move over empty canvas cost a camera drag over 100,000 nodes
+ * about 20 ms a move (issue #11873).
  * @param scene - The scene.
  * @param x - X in CSS pixels from the canvas's left edge.
  * @param y - Y in CSS pixels from the canvas's top edge.
+ * @param scan - The rows' scan, when there is one.
  * @returns The mesh, or null.
  */
-function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null {
+function smallNodeNear(scene: Scene, x: number, y: number, scan?: RowScan): AbstractMesh | null {
     const camera = scene.activeCamera;
     if (!camera || scene.getFrameId() === 0) {
         return null;
@@ -240,6 +243,7 @@ function smallNodeNear(scene: Scene, x: number, y: number): AbstractMesh | null 
     for (const mesh of scene.meshes) {
         if (
             (mesh.metadata as { nodeId?: unknown } | null)?.nodeId === undefined ||
+            scan?.covers(mesh) === true ||
             !drawnPickable(mesh) ||
             !drawsFaces(mesh)
         ) {
@@ -551,9 +555,53 @@ interface NearRayState {
     widestSoFar: number;
     readonly ray: Ray;
     readonly inverse: Matrix;
+    /** The rows {@link rowsNearRay} found, kept from check to check so a check makes no object per row. */
+    found: Int32Array;
 }
 
 const nearRayStates = new WeakMap<Scene, NearRayState>();
+
+/**
+ * The rows whose place is within `reach` of a ray, in row order, for {@link nearRayScan}: numbers and typed arrays
+ * only, so V8's compiled walk holds nothing of one graph and outlives it, as {@link smallRowsNear} does. Read through
+ * an object, a graph's own, the compiled walk was thrown away when that graph was collected, and the next camera move
+ * under a still pointer walked every row in V8's interpreter, boxing each number (issue #11662).
+ * @param positions - Three floats a row.
+ * @param ray - The ray's origin, then its unit direction, in the rows' space.
+ * @param reach - How far from the ray a row is near it.
+ * @param out - Where the rows found are written, as far as it has room.
+ * @returns How many rows are near, which can be more than `out` holds.
+ */
+function rowsNearRay(positions: Readonly<Float32Array>, ray: Float64Array, reach: number, out: Int32Array): number {
+    const ox = ray[0];
+    const oy = ray[1];
+    const oz = ray[2];
+    const dx = ray[3];
+    const dy = ray[4];
+    const dz = ray[5];
+    const reach2 = reach * reach;
+    const room = out.length;
+    let found = 0;
+    for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
+        const cx = (positions[at] ?? 0) - ox;
+        const cy = (positions[at + 1] ?? 0) - oy;
+        const cz = (positions[at + 2] ?? 0) - oz;
+        const along = cx * dx + cy * dy + cz * dz;
+        // NaN (a row no layout placed) fails the test.
+        if (cx * cx + cy * cy + cz * cz - along * along <= reach2 && along + reach >= 0) {
+            if (found < room) {
+                out[found] = row;
+            }
+
+            found++;
+        }
+    }
+
+    return found;
+}
+
+/** The ray {@link nearRayScan} hands {@link rowsNearRay}: origin then direction. */
+const nearRay = new Float64Array(6);
 
 /**
  * A scan of only the nodes whose place, as the layout has it, is within the widest node's radius of the ray through a
@@ -573,7 +621,14 @@ const nearRayStates = new WeakMap<Scene, NearRayState>();
 function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowScan {
     let state = nearRayStates.get(scene);
     if (state === undefined) {
-        state = { pass: null, widest: 0, widestSoFar: 0, ray: Ray.Zero(), inverse: Matrix.Identity() };
+        state = {
+            pass: null,
+            widest: 0,
+            widestSoFar: 0,
+            ray: Ray.Zero(),
+            inverse: Matrix.Identity(),
+            found: new Int32Array(64),
+        };
         nearRayStates.set(scene, state);
     }
 
@@ -598,18 +653,18 @@ function nearRayScan(scene: Scene, rows: FrozenRows, x: number, y: number): RowS
     const { origin, direction } = state.ray;
     const o = Vector3.TransformCoordinates(origin, state.inverse);
     const d = Vector3.TransformNormal(direction, state.inverse).normalize();
+    nearRay.set([o.x, o.y, o.z, d.x, d.y, d.z]);
+    let count = rowsNearRay(positions, nearRay, reach, state.found);
+    if (count > state.found.length) {
+        state.found = new Int32Array(Math.max(count, state.found.length * 2));
+        count = rowsNearRay(positions, nearRay, reach, state.found);
+    }
+
     const near: FrozenNode[] = [];
-    for (let row = 0, at = 0; at + 2 < positions.length; row++, at += 3) {
-        const cx = (positions[at] ?? 0) - o.x;
-        const cy = (positions[at + 1] ?? 0) - o.y;
-        const cz = (positions[at + 2] ?? 0) - o.z;
-        const along = cx * d.x + cy * d.y + cz * d.z;
-        // NaN (a row no layout placed) fails the test.
-        if (cx * cx + cy * cy + cz * cz - along * along <= reach * reach && along + reach >= 0) {
-            const node = rows.nodeAt(row);
-            if (node !== undefined) {
-                near.push(nearNode(node, near.length));
-            }
+    for (let slot = 0; slot < count; slot++) {
+        const node = rows.nodeAt(state.found[slot]);
+        if (node !== undefined) {
+            near.push(nearNode(node, near.length));
         }
     }
 

@@ -26,6 +26,7 @@ import { cdp } from "vitest/browser";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
+import { stillHoverWork } from "../../src/NodeBehavior";
 import { pickWork, RowScan, type ScannedRow } from "../../src/render/PickService";
 import { dispatcherOf } from "../../src/session/GraphSession";
 import { whenIdle } from "../../src/session/nextTask";
@@ -219,10 +220,22 @@ async function bytesPerEmptyHover(count: number): Promise<number> {
             await frames(element, 1);
         }
     };
+    // A frame on which the camera's view or projection changed under the resting pointer (a resize, a framing)
+    // re-picks there (hoverUnderStillPointer): walks over every row on the CPU, the scan near the ray among them,
+    // which no move runs, so moves alone leave them uncompiled. One such frame in the counted moves walked 6,000 rows
+    // in V8's interpreter, about 1.6 MB cold and 320 KB on the call where V8 compiles them, which failed this test
+    // at 6.98 bytes a row (issue #11662). So each warm round ends with the canvas a pixel wider for two frames, with
+    // the pointer resting on it: compiled, a re-pick allocates the same at either size.
+    const { checks } = stillHoverWork;
     for (let round = 0; round < WARM_ROUNDS; round++) {
         await moveOver();
+        element.style.width = "401px";
+        await frames(element, 2);
+        element.style.width = "400px";
+        await element.waitForStableFrame();
     }
 
+    assert.isAtLeast(stillHoverWork.checks - checks, WARM_ROUNDS, "each resize re-picked under the resting pointer");
     const stop = await countBytes();
     await moveOver();
     const bytes = await stop();

@@ -5059,26 +5059,65 @@ const PANEL_IDS = [
     "drag-pan",
 ];
 
+/** Opens Analyze with PageRank chosen; false when the app offers no PageRank (the popover closed again). */
+async function openPagerank(page) {
+    await page.getByRole("button", { name: "Analyze", exact: true }).click();
+    const opt = page.getByRole("option", { name: /^PageRank\b/ }).first();
+    if (!(await opt.count())) {
+        await dismiss(page);
+        return false;
+    }
+    await opt.click();
+    return true;
+}
+
+/**
+ * The PageRank layer's look at a node, from one untimed run and its undo: a node target whose box shows the color the
+ * layer gives it once the run is drawn, and did not show it before.
+ * @returns {Promise<{id: string, rgb: number[], w: number, h: number} | null>} The look, or null when no node shows it.
+ */
+async function pagerankLook(page, ctx) {
+    await clickEmptyUntimed(page, ctx);
+    if (!(await openPagerank(page))) return null;
+    const before = await page.evaluate(TREE_COUNT);
+    await page.getByRole("button", { name: /^Run PageRank/ }).click();
+    await until(page, `${TREE_COUNT} > p.before`, { before }, 600);
+    await page.evaluate(() => document.querySelector("graphty-element").waitForPainted());
+    await frames(page, 3);
+    const drawn = [];
+    for (const t of (ctx.nodes ?? []).slice(0, 6)) {
+        const hex = await page.evaluate(
+            `(() => { const el = document.querySelector('graphty-element'); return ${COLOR_OF(t.id)}; })()`,
+        );
+        const m = typeof hex === "string" && /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})/i.exec(hex);
+        const look = m && { id: t.id, rgb: [1, 2, 3].map((i) => Number.parseInt(m[i], 16)), w: 30, h: 30 };
+        if (look && (await until(page, "globalThis.__lat.lookSeen(p)", look, 10))) drawn.push(look);
+    }
+    await undoUntimed(page, ctx);
+    await until(page, `${TREE_COUNT} === p.before`, { before }, 300);
+    // Shown before the run, the color would read as drawn at once (the probe marks that preTrue).
+    for (const look of drawn) if (!(await until(page, "globalThis.__lat.lookSeen(p)", look, 1))) return look;
+    return null;
+}
+
 const APP_LATE_MORE = [
     {
         id: "app-run-pagerank",
-        name: "Analyze > PageRank > Run (its layer listed and drawn)",
+        name: "Analyze > PageRank > Run (its layer drawn: the layer's color at a node; listed as state)",
         async run(page, ctx) {
+            // The result's look, found once by an untimed run: ending on any changed pixel ended on the Analyze
+            // popover closing (~50 ms), long before the result was drawn (issue #11868).
+            if (ctx.pagerankLook === undefined) ctx.pagerankLook = await pagerankLook(page, ctx);
+            if (ctx.pagerankLook === null) throw new Error("set-up: no node shows the PageRank layer's color");
             await clickEmptyUntimed(page, ctx);
-            await page.getByRole("button", { name: "Analyze", exact: true }).click();
-            const opt = page.getByRole("option", { name: /^PageRank\b/ }).first();
-            if (!(await opt.count())) {
-                await dismiss(page);
-                return { skip: "no PageRank in Analyze" };
-            }
-            await opt.click();
+            if (!(await openPagerank(page))) return { skip: "no PageRank in Analyze" };
             const before = await page.evaluate(TREE_COUNT);
             const RUNS = "document.querySelector('graphty-element').session.runs.list().length";
             const runs = await page.evaluate(RUNS);
             const r = await clickTimed(page, page.getByRole("button", { name: /^Run PageRank/ }), {
                 cond: `${TREE_COUNT} > p.before`,
                 params: { before },
-                pix: "all",
+                look: ctx.pagerankLook,
             });
             // A click that started no run is a set-up failure, and is never followed by an undo: the undo would take
             // back earlier history instead (it once emptied the graph for every later repetition).

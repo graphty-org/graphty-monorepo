@@ -755,6 +755,36 @@ const EDGE_PAINT_BATCH = 1024;
  */
 export const REPAINT_FRAMES = 32;
 
+/**
+ * The places of the `count` smallest distances, smallest first, equal ones in the order they came: the first `count`
+ * of a stable sort of every distance, without sorting every one with a comparison of its own.
+ * @param distances - The distances.
+ * @param count - How many to keep.
+ * @returns Their places in `distances`.
+ */
+function nearestFirst(distances: readonly number[], count: number): number[] {
+    let kept: number[];
+    if (distances.length <= count) {
+        kept = distances.map((_distance, at) => at);
+    } else {
+        // The largest distance kept, from a numeric sort that calls no comparison: those below it, then as many
+        // equal to it as there is room for, in the order they came.
+        const cut = Float64Array.from(distances).sort()[count - 1] ?? Number.POSITIVE_INFINITY;
+        kept = [];
+        distances.forEach((distance, at) => {
+            if (distance < cut) {
+                kept.push(at);
+            }
+        });
+        for (let at = 0; at < distances.length && kept.length < count; at++) {
+            if (distances[at] === cut) {
+                kept.push(at);
+            }
+        }
+    }
+    return kept.sort((a, b) => (distances[a] ?? 0) - (distances[b] ?? 0) || a - b);
+}
+
 /** What an unbound renderer reads: no selection, no filter, nothing hidden. */
 const EMPTY_MASKS: ViewMasks = Object.freeze({});
 
@@ -3087,17 +3117,22 @@ export class UpdateManager implements Manager {
         // name made every node a look of its own (issue #11462). The nearest are checked, nearest first, until a
         // batch's worth keep their mesh (or twice that many were checked); the rest keep their row's turn.
         const near: { row: number; node: Node | undefined; distance: number }[] = [];
+        const distances: number[] = [];
         for (const row of painter.peekNodes(waiting)) {
             const node = rows.get(row);
             const at = UpdateManager.inViewAt(row, node, table, planes);
             if (at !== null) {
-                near.push({ row, node, distance: offAxis(at) });
+                const distance = offAxis(at);
+                near.push({ row, node, distance });
+                distances.push(distance);
             }
         }
-        near.sort((a, b) => a.distance - b.distance);
         const first = new Map<number, number>();
-        for (let at = 0; at < near.length && first.size < least && at < 2 * least; at++) {
-            const { row, node, distance } = near[at];
+        // Only the nearest twice a batch's worth are ranked: sorting every node in view took about 25 ms of the first
+        // frame of a repaint at 100,000 nodes (issue #11868).
+        const order = nearestFirst(distances, 2 * least);
+        for (let at = 0; at < order.length && first.size < least; at++) {
+            const { row, node, distance } = near[order[at]];
             let keeps: boolean;
             if (node === undefined) {
                 keeps = batches !== null && this.rowKeepsLook(painter, batches, row);
@@ -4469,6 +4504,7 @@ export class UpdateManager implements Manager {
         // A framing this pass may have sized them already, for the camera it framed.
         const scaled = this.sizeNodesForView() || this.sizedForFraming;
         this.sizedForFraming = false;
+        this.rowsSizedForView ||= scaled;
         // A node drawn at a new scale is a new picture: its label's texture is fitted to its size on screen again.
         // Only the view: a scale brings no new shader.
         if (scaled) {
@@ -5655,6 +5691,22 @@ export class UpdateManager implements Manager {
     /** Whether that freeze has landed: Babylon draws the frozen list now. */
     private freezeLanded = false;
 
+    /**
+     * Whether nothing but the camera changed since a freeze last landed: the list may be thawed for a camera move, but
+     * no node moved, resized, came, went, or was shown or hidden. The nodes' table for picks holds while this does
+     * ({@link UpdateManager.frozenListEpoch}).
+     */
+    private rowsStill = false;
+
+    /** The number {@link UpdateManager.frozenListEpoch} answers while {@link UpdateManager.rowsStill} holds. */
+    private rowsEpoch = 0;
+
+    /** The camera thawed the list before this frame's draw (`watchHandDrawnFrames`); the next settle reads it. */
+    private cameraThawed = false;
+
+    /** This frame sized nodes or rebuilt a border for the camera's view: their rows changed with the camera. */
+    private rowsSizedForView = false;
+
     /** The halos shown, hidden or built since the last frame, each with whether it was shown before or just built. */
     private readonly touchedHalos = new Map<AbstractMesh, { readonly shownBefore: boolean; readonly built: number }>();
 
@@ -6759,9 +6811,13 @@ export class UpdateManager implements Manager {
      */
     private watchHandDrawnFrames(scene: Scene): void {
         this.watchingHeld = scene.onBeforeRenderObservable.add(() => {
-            if (this.heldMeshesChanged() || (this.activeMeshesFrozen && this.cameraMoved())) {
+            if (this.heldMeshesChanged()) {
                 this.sceneChanged = true;
                 this.thawActiveMeshes();
+            } else if (this.activeMeshesFrozen && this.cameraMoved()) {
+                // The camera alone: the next settle thaws again for it, and the nodes' table for picks still holds.
+                this.cameraThawed = true;
+                this.thawActiveMeshes(true);
             }
         });
     }
@@ -6799,13 +6855,18 @@ export class UpdateManager implements Manager {
     }
 
     /**
-     * A number that stays the same while Babylon draws the frozen list of what is drawn, and changes at every thaw:
-     * nothing moved while it stands, so a table of the nodes made under it still holds (`useFrozenRows`).
-     * @returns The number, or null while the list is not frozen.
+     * A number that stays the same while no node moves, and changes at every thaw for anything but the camera: nothing
+     * moved while it stands, so a table of the nodes made under it still holds (`useFrozenRows`).
+     *
+     * A CAMERA MOVE KEEPS IT. The table holds the nodes' places and sizes in the world, which a camera move leaves be,
+     * and a pick turns the pointer into a ray through the camera of the moment. Ended by every camera move, a camera
+     * drag's hover pick over 100,000 nodes on the "objects" path walked every node's mesh, about 45 ms a pointer move
+     * on top of the frame (issue #11873).
+     * @returns The number, or null since something other than the camera changed and the list has not frozen again.
      * @internal
      */
     frozenListEpoch(): number | null {
-        return this.activeMeshesFrozen && this.freezeLanded && !this.sceneChanged ? this.freezeRequest : null;
+        return this.rowsStill && !this.sceneChanged ? this.rowsEpoch : null;
     }
 
     /**
@@ -6814,10 +6875,12 @@ export class UpdateManager implements Manager {
      * A frozen scene draws the list it cached, so a mesh built for a draw of its own -- a node
      * thumbnail, drawn by its own camera into a render target -- is not in it and comes out as
      * nothing. The next quiet frame freezes the list again (see `settleActiveMeshFreeze`).
+     * @param cameraOnly - Only the camera moved: the nodes' table for picks still holds (`frozenListEpoch`).
      */
-    thawActiveMeshes(): void {
+    thawActiveMeshes(cameraOnly = false): void {
         // Withdraws a freeze Babylon has not run yet; see `settleActiveMeshFreeze`.
         this.freezeRequest++;
+        this.rowsStill &&= cameraOnly;
 
         if (this.activeMeshesFrozen) {
             clearActiveMarks([this.frozenSources, this.patchedHaloSources]);
@@ -7005,13 +7068,17 @@ export class UpdateManager implements Manager {
         const halosTouched = this.touchedHalos.size > 0;
         this.touchedHalos.clear();
 
-        const changed =
-            !patched && (this.sceneChanged || halosTouched || structureChanged || shownChanged || this.cameraMoved());
+        const rowsChanged =
+            this.sceneChanged || halosTouched || structureChanged || shownChanged || this.rowsSizedForView;
+        const { cameraThawed } = this;
+        const changed = !patched && (rowsChanged || cameraThawed || this.cameraMoved());
 
         this.sceneChanged = false;
+        this.cameraThawed = false;
+        this.rowsSizedForView = false;
 
         if (changed) {
-            this.thawActiveMeshes();
+            this.thawActiveMeshes(!rowsChanged);
             return;
         }
 
@@ -7042,6 +7109,10 @@ export class UpdateManager implements Manager {
                 this.activeMeshesFrozen = true;
                 this.freezeInstanceSources(scene);
                 this.freezeLanded = true;
+                if (!this.rowsStill) {
+                    this.rowsStill = true;
+                    this.rowsEpoch = this.freezeRequest;
+                }
             }
         }
     }
@@ -7079,6 +7150,7 @@ export class UpdateManager implements Manager {
             return;
         }
 
+        this.rowsSizedForView = true;
         // An edge ends at its node's border, so a ring rebuilt wider or narrower moves the edge's
         // ends (#3532). Only the edges of the nodes whose ring changed, and only on a zoom that
         // crossed one of the ring's 1/16-doubling steps.

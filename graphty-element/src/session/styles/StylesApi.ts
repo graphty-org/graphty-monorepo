@@ -197,10 +197,12 @@ import {
     agreementCounters,
     type AgreementElements,
     countedChannels,
+    createPaintAnswers,
     createSelectorMatches,
     type ExplainSources,
     explainStyle,
     type ExplainTarget,
+    type PaintAnswers,
     read as readAt,
     resolveToStatic as resolveRule,
     type SelectorMatches,
@@ -2553,8 +2555,15 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         sources.elements.reading === undefined ? read() : sources.elements.reading(read);
     /** A reading of the stack, kept while nothing it reads changes (see `readingCache.ts`). */
     const kept = createReadingCache(readingToken, reading);
-    /** The selector answers of one moment, kept apart from the readings: a reading asks for them mid-read. */
-    const keptMatches = createReadingCache(readingToken, reading);
+    /**
+     * The selector and paint answers of one moment, kept apart from the readings: a reading asks for
+     * them mid-read. A set's members are read by a selector that names the set and move with no
+     * other part of the token.
+     */
+    const keptMatches = createReadingCache((): readonly unknown[] | null => {
+        const token = readingToken();
+        return token === null ? null : [...token, sources.setsRevision?.() ?? 0];
+    }, reading);
     /**
      * What a layer's counts read of the stack, kept while the reading token stands: each layer's
      * spec with the fixed values no count reads left out, and the bindings the counts walk with.
@@ -3018,6 +3027,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         ...explainSources,
         stack: () => basePainting(current()),
         matches: selectorMatches(),
+        paints: paintAnswers(),
     });
 
     /**
@@ -3026,6 +3036,11 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @returns The selector answers of this moment.
      */
     const selectorMatches = (): SelectorMatches => keptMatches("selectorMatches", createSelectorMatches);
+    /**
+     * Whether each binding that reads data paints each element, kept as the selector answers are.
+     * @returns The paint answers of this moment.
+     */
+    const paintAnswers = (): PaintAnswers => keptMatches("paintAnswers", createPaintAnswers);
 
     /** What an explanation, an unbound report and a resolved rule are read from. */
     const explainSources: ExplainSources = {
@@ -3179,11 +3194,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const edges = compiled?.layer.target === "edge";
         const drawn = sources.drawn?.() ?? elementsOf(DRAWN);
         const test = compiled?.selector.test ?? null;
+        // Through the kept answers: the layer's counts test the same selector on the same elements.
+        const matches = selectorMatches();
         let matched = 0;
         let of = 0;
         for (const index of edges ? drawn.edges : drawn.nodes) {
             of++;
-            if (test === null || test(index)) {
+            if (test === null || matches(test, index)) {
                 matched++;
             }
         }
@@ -5336,7 +5353,12 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const read =
             below === undefined
                 ? countSources()
-                : { ...explainSources, stack: () => stackBelow(below), matches: selectorMatches() };
+                : {
+                      ...explainSources,
+                      stack: () => stackBelow(below),
+                      matches: selectorMatches(),
+                      paints: paintAnswers(),
+                  };
         const matches = read.matches ?? createSelectorMatches();
         if (over === undefined) {
             return styleAgreement(shownElementsOf(scope), read, channel, undefined, byLayer);

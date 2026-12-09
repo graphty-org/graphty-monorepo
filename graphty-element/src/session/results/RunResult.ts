@@ -39,6 +39,8 @@ import {
     type NumericColumnSource,
     rankedPrefix,
     rankOrder,
+    rankOrderHead,
+    ranksOf,
     topOfRanking,
 } from "./statistics";
 import {
@@ -712,23 +714,17 @@ function fillPendingRanks(table: ElementTable, field: string, percentile: boolea
         }
     }
 
-    const order = orderOf(table, field);
-    const measured = order.length;
-    let rank = 0;
-    let previous = Number.NaN;
-    for (let index = 0; index < measured; index++) {
-        const position = order[index];
-        const value = numberOf(valueAt(table, field, position));
-        if (value !== previous) {
-            rank = index + 1;
-            previous = value;
+    // Numbered without ordering the elements: only a ranking read later needs their order.
+    const { ranks, measured } = ranksOf(table.length, (position) => numberOf(valueAt(table, field, position)));
+    ranks.forEach((rank, position) => {
+        if (rank === 0) {
+            return;
         }
-
         fillElement(table, "rank", position, rank);
         if (percentile) {
             fillElement(table, "percentile", position, (measured - rank + 1) / measured);
         }
-    }
+    });
 
     sealColumn(table, "rank");
     if (percentile) {
@@ -1095,15 +1091,17 @@ class Result implements RunResult {
         }
 
         const table = this.#tableFor(field);
-        const order = orderOf(table, field);
         const column = tableColumn(table, field);
+        const valueOf = (position: number): number => column.get(position);
+        const idOf = (position: number): NodeId => table.index.idOf(position);
+        // A few of the best, with no ranking kept yet, rank only as far as the few reach.
+        if (limit !== undefined && limit < table.length && !table.orders.has(field)) {
+            const head = rankOrderHead(table.length, limit, valueOf, idOf);
+            return rankedPrefix(head.order, limit, valueOf, idOf, head.measured);
+        }
+        const order = orderOf(table, field);
 
-        return rankedPrefix(
-            order,
-            limit ?? order.length,
-            (position) => column.get(position),
-            (position) => table.index.idOf(position),
-        );
+        return rankedPrefix(order, limit ?? order.length, valueOf, idOf);
     }
 
     /**

@@ -152,6 +152,38 @@ it("looks a run's result up once per walk of every node, not once per node", asy
     session.dispose();
 });
 
+it("reads each node's run value about twice across the legend, the counts and the row's agreements", async () => {
+    const { session, layer } = await landedRun();
+    const result = session.runs.list()[0]?.result;
+    assert.isDefined(result);
+    const proto = Object.getPrototypeOf(result) as { fieldAt: (...args: unknown[]) => unknown };
+    const real = proto.fieldAt;
+    let reads = 0;
+    proto.fieldAt = function (this: unknown, ...args: unknown[]) {
+        reads++;
+        return real.apply(this, args);
+    };
+    try {
+        // What the graphty app reads of one moment after the run lands: the legend (the counts of
+        // the run's layer and of the base layer beneath it), and the Style panel's two
+        // agreements over the run's row.
+        assert.isNotEmpty(session.styles.legend());
+        session.styles.agreement("graph", undefined, { over: layer.id, compare: "layer" });
+        session.styles.agreement("graph", "node.color", { below: layer.id, over: layer.id });
+        for (const each of session.styles.list()) {
+            session.styles.counts(each.id);
+        }
+    } finally {
+        proto.fieldAt = real;
+    }
+
+    // Once to test the layer's "has a value" selector and once for the value it paints. Before
+    // the fix every reading tested the selector again and painted every node again only to learn
+    // whether it paints: 14,000 reads for 2,000 nodes.
+    assert.isAtMost(reads, 2 * NODES + 50, `run value reads over ${String(NODES)} nodes: ${String(reads)}`);
+    session.dispose();
+});
+
 /** PageRank's measurement, reached as a run reaches it. */
 class MeasuredPageRank extends PageRankAlgorithm {
     /**

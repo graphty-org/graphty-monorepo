@@ -363,12 +363,19 @@ function withWords(paint: NodePaint, words: readonly [readonly string[], unknown
     if (words.every(([path, value]) => valueAt(paint.style, path) === value)) {
         return paint;
     }
+    paintCounters.wordsWritten++;
     let style = paint.style as unknown as Record<string, unknown>;
     for (const [path, value] of words) {
         style = copiedWith(style, path, value);
     }
     return { ...paint, style: style };
 }
+
+/** Work done by {@link StylePainter}, for a test that counts it rather than times it. */
+export const paintCounters = {
+    /** Row paints copied to hold one row's own words ({@link withWords}). */
+    wordsWritten: 0,
+};
 
 /** The edge style every painted edge is filled out from, parsed once. */
 const EDGE_BASE: EdgeStyleConfig = EdgeStyle.parse(defaultEdgeStyle);
@@ -2222,6 +2229,31 @@ export class StylePainter {
      * @returns The paint, or null when nothing is bound or the index is not an element's.
      */
     rowPaint(index: number): NodePaint | null {
+        return this.rowLook(index, true);
+    }
+
+    /**
+     * What one node row is drawn with, for a reader that needs its mesh key and color but not its words: the
+     * paint of its look, whose style may hold another row's words (a label read from each node's name).
+     *
+     * Ranking the rows in view to paint them first checks a batch's worth of them (3,126 at 50,000 nodes) for
+     * whether their paint keeps the look the batch draws them with, which the mesh key decides; copying each one's
+     * style to write its words in was about 7 ms of the frame that turns labels on, for the 32 that frame paints
+     * (issue #11695).
+     * @param index - The row's dense index.
+     * @returns The paint, or null when nothing is bound or the index is not an element's.
+     */
+    nodeLook(index: number): NodePaint | null {
+        return this.rowLook(index, false);
+    }
+
+    /**
+     * {@link rowPaint}, with or without the row's own words written into a shared look's style.
+     * @param index - The row's dense index.
+     * @param ownWords - Whether a shared look gets this row's words.
+     * @returns The paint, or null when nothing is bound or the index is not an element's.
+     */
+    private rowLook(index: number, ownWords: boolean): NodePaint | null {
         const { paint } = this;
         if (paint === null || index < 0) {
             return null;
@@ -2248,7 +2280,7 @@ export class StylePainter {
         const known = this.nodeLooks.get(identity);
         if (known !== undefined && known.mesh === mesh) {
             const look = known.paint.color === null ? known.paint : sharedColorPaint(known, resolved);
-            return words.length === 0 ? look : withWords(look, words);
+            return words.length === 0 || !ownWords ? look : withWords(look, words);
         }
 
         if (this.nodeLooks.size >= EDGE_PAINT_CACHE_LIMIT) {

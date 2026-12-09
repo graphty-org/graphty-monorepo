@@ -399,6 +399,12 @@ export interface SessionRunsApi extends RunsApi {
      */
     heldOf(id: RunId): HeldCaptures;
     /**
+     * `get(id)?.result` with the run's entry looked up once: what a style walk reads per element.
+     * @param id - The run id.
+     * @returns The result, or undefined when this session lists no such run or it has none.
+     */
+    resultOf(id: RunId): RunResult | undefined;
+    /**
      * Start one algorithm as `start()` does, except that a listed run of other settings is never
      * re-run in place: a run of these settings is reused, or a new one is started under the next
      * free id (`louvain_2`). What a selection step reads, so changing a step's settings never
@@ -1337,6 +1343,17 @@ class Runs implements SessionRunsApi {
         const run = this.runs.get(id);
 
         return run !== undefined && this.listed(run) ? run : undefined;
+    }
+
+    /**
+     * `get(id)?.result` in one lookup of the run's entry: what a style walk reads once per element.
+     * @param id - The run id.
+     * @returns The result, or undefined when this session lists no such run or it has none.
+     */
+    resultOf(id: RunId): RunResult | undefined {
+        const run = this.runs.get(id);
+
+        return run === undefined || this.dropped.has(id) ? undefined : run.resultUnlessRemoved();
     }
 
     /**

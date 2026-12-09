@@ -8258,13 +8258,13 @@ export class Graph implements GraphContext {
             edge.updateStyle();
         }
 
-        // The cache took every row's source with it: each row drawn with no `Node` is painted
-        // again onto the new dimension's source at the next frame.
+        // The cache took every row's source with it: each row drawn with no `Node` is drawn again
+        // here, onto the new dimension's source, with the paint it is drawn with: the switch changed
+        // its source, not its style (issue #11867). A plain row, and one no batch draws now, is
+        // queued to be painted the long way, which also offers a plain row's label to label sampling.
         const painter = this.getStylePainter();
-        const unbuilt = dataManagerInternals.unbuiltRows(this.dataManager);
-        for (const row of unbuilt) {
-            painter.queue("node", row);
-        }
+        this.#nodeBatches?.redrawOnNewSources();
+        const queuedRows = painter.pendingNodeCount > 0;
 
         for (const row of lineRows) {
             painter.queue("edge", row);
@@ -8273,7 +8273,7 @@ export class Graph implements GraphContext {
         // No frame draws until every row queued here is drawn on its new source: a frame drawn part
         // way, when the repaint is split across frames, showed every edge and a few nodes (#9866).
         // Only the batched path has such rows; every `Node` and `Edge` was drawn again above.
-        if (unbuilt.length > 0 || lineRows.length > 0) {
+        if (queuedRows || lineRows.length > 0) {
             this.dataManager.notePaintQueued();
         }
 
@@ -11869,6 +11869,11 @@ export class Graph implements GraphContext {
             throw new Error("No active camera");
         }
 
+        // The canvas's box first: the element's ResizeObserver delivers it only after the page's animation frames, so
+        // a view asked for right after the element joined the page (`zoomToNodes` after `waitForSettled`) was framed
+        // for the canvas's default 300 by 150 pixels, and the 400 by 400 canvas it then took drew the graph at half the
+        // size, whichever came first deciding the picture (issue #11889).
+        this.renderManager.resize();
         const engine = camera.getEngine();
         const width = engine.getRenderWidth() * engine.getHardwareScalingLevel();
         const height = engine.getRenderHeight() * engine.getHardwareScalingLevel();

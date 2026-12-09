@@ -17,6 +17,7 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
+import { paintCounters } from "../../src/managers/StylePainter";
 import { REPAINT_FRAMES } from "../../src/managers/UpdateManager";
 import { RichTextLabel } from "../../src/meshes/RichTextLabel";
 import { Node } from "../../src/Node";
@@ -48,6 +49,7 @@ describe.each([2500, 10_000])("turning labels on at %i batched nodes", (count) =
         await graph.addNodes(
             Array.from({ length: count }, (_unused, index) => ({
                 id: `n${String(index)}`,
+                name: `node ${String(index)}`,
                 position: { x: (index % side) * 2, y: Math.floor(index / side) * 2, z: 0 },
             })),
         );
@@ -102,7 +104,8 @@ describe.each([2500, 10_000])("turning labels on at %i batched nodes", (count) =
             name: "labels",
             target: "node" as const,
             selector: { match: "everything" as const },
-            set: { "node.label": "label" },
+            // Read from each node's name, as the app's labels are: every row's words differ.
+            encode: { "node.label": { by: "data.name" } },
         };
         // Twice: the second time every row already has the `Node` its first label built, as when a reader turns
         // labels off and on again.
@@ -111,6 +114,7 @@ describe.each([2500, 10_000])("turning labels on at %i batched nodes", (count) =
             built = 0;
             reads = 0;
             bounded = 0;
+            const wordsBefore = paintCounters.wordsWritten;
             const { id } = await styles.add(layer);
             await graph.waitForPainted();
             await graph.waitForStableFrame();
@@ -129,6 +133,12 @@ describe.each([2500, 10_000])("turning labels on at %i batched nodes", (count) =
             // Rows a batch draws are ranked by their row, built `Node` or not: before, a second build put each of the
             // 50,000 `Node`s through its bounds, a world matrix each.
             assert.strictEqual(bounded, 0, `${round}: Nodes placed in the view by their bounds`);
+            // Rows a batch draws are ranked by their look's mesh key, which their words do not change: each row's words
+            // are written into its paint once, when it is painted. Before, the ranking wrote them for the 2 * least
+            // rows it checked as well, and the frames that painted them wrote them again (issue #11695).
+            if (round === "first") {
+                assert.isAtMost(paintCounters.wordsWritten - wordsBefore, count, `${round}: row words written`);
+            }
 
             await styles.remove(id);
             await graph.waitForPainted();

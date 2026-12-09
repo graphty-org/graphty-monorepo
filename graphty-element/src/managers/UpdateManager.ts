@@ -277,6 +277,7 @@ function visitColumnBoxes(
     const scale = root?.absoluteScaling;
     const min = new Vector3();
     const max = new Vector3();
+    const box = new Float64Array(4);
     for (const row of rows) {
         if (table.isHidden(row)) {
             continue;
@@ -293,7 +294,8 @@ function visitColumnBoxes(
         }
 
         // as `columnRowBox` boxes the row
-        const { half, scale: drawn, border } = table.extentOf(row);
+        table.boxExtentOf(row, box);
+        const drawn = box[0] ?? 0;
         const off = boxCenterOf?.(row);
         if (off !== undefined) {
             center.addInPlaceFromFloats(off.x * drawn, off.y * drawn, off.z * drawn);
@@ -303,9 +305,9 @@ function visitColumnBoxes(
             Vector3.TransformCoordinatesToRef(center, world, center);
         }
 
-        const sx = Math.fround(half.x + border) * (scale?.x ?? 1);
-        const sy = Math.fround(half.y + border) * (scale?.y ?? 1);
-        const sz = Math.fround(half.z + border) * (scale?.z ?? 1);
+        const sx = Math.fround(box[1] ?? 0) * (scale?.x ?? 1);
+        const sy = Math.fround(box[2] ?? 0) * (scale?.y ?? 1);
+        const sz = Math.fround(box[3] ?? 0) * (scale?.z ?? 1);
         visit(
             min.copyFromFloats(center.x - sx, center.y - sy, center.z - sz),
             max.copyFromFloats(center.x + sx, center.y + sy, center.z + sz),

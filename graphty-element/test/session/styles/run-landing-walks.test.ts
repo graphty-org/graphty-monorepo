@@ -16,6 +16,7 @@ import type { NodeId } from "../../../src/catalog/types";
 import { createRunResult } from "../../../src/session/results";
 import { rankOrder } from "../../../src/session/results/statistics";
 import { ManagedRun, type RunExecutionContext, type RunOutcome } from "../../../src/session/runs";
+import { columnSorts } from "../../../src/session/styles/encoding";
 import { agreementCounters, countGrouping, ownFactWalks } from "../../../src/session/styles/explain";
 import type { Layer } from "../../../src/session/styles/Layer";
 import { createSessionGraph } from "../../helpers/session-graph";
@@ -341,4 +342,62 @@ it("counts a run's layer for the legend without testing its selector or reading 
     );
     session.dispose();
     oracle.session.dispose();
+});
+
+it("reads beneath and over a run's row through the rows its column lists, testing no node", async () => {
+    const { session, layer } = await landedEvenRun();
+    const row = layer.row ?? layer.id;
+
+    const { selectorTests: tests } = agreementCounters;
+    const beneath = session.styles.agreement("graph", undefined, { below: row, over: row });
+    const selectorTests = agreementCounters.selectorTests - tests;
+    // Before the fix the row's elements were found by testing its `has` selector on every node (2,000).
+    assert.strictEqual(selectorTests, 0, `selector tests for the row's elements: ${String(selectorTests)}`);
+    assert.strictEqual(beneath.elements?.nodes, NODES / 2, "read over the scored nodes, and only those");
+    assert.strictEqual(beneath.readOver, "row");
+    session.dispose();
+});
+
+it("prepares a run layer's color over its column without sorting the column", async () => {
+    const { sorts } = columnSorts;
+    const { session, layer } = await landedRun();
+    assert.isAbove(session.styles.counts(layer.id).matched, 0);
+    assert.isNotEmpty(session.styles.legend());
+    // Before the fix preparing the layer's linear color sorted the run's column once per
+    // preparation, only to read its lowest and highest value.
+    assert.strictEqual(columnSorts.sorts - sorts, 0, "column sorts");
+
+    // A clamp at percentiles reads the sorted column: sorted once, when it is first read.
+    const clamped = await session.styles.add({
+        name: "Clamped",
+        target: "node",
+        selector: { match: "everything" },
+        encode: {
+            "node.size": {
+                by: layer.selector.match === "has" ? layer.selector.path : "",
+                scale: "linear",
+                clamp: [5, 95],
+            },
+        },
+    });
+    await session.styles.settled();
+    assert.isAbove(columnSorts.sorts - sorts, 0, "a clamped binding sorts its column");
+    assert.isDefined(session.styles.get(clamped.id));
+    session.dispose();
+});
+
+it("groups a count's elements by look with a lookup per run of one look, not per element", async () => {
+    const { session, layer } = await landedRun();
+    const base = session.styles.list().filter((each) => each.selector.match === "everything" && each.target === "node");
+    assert.isNotEmpty(base);
+
+    const { groupLookups } = agreementCounters;
+    for (const each of [...base, layer]) {
+        session.styles.counts(each.id);
+    }
+    const lookups = agreementCounters.groupLookups - groupLookups;
+    // Every node of the path draws one look: before the fix each node was looked up in its group,
+    // 2,000 lookups a count.
+    assert.isBelow(lookups, 50, `group lookups over ${String(NODES)} nodes: ${String(lookups)}`);
+    session.dispose();
 });

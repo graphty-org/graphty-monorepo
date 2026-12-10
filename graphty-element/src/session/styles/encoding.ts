@@ -471,7 +471,18 @@ interface ColumnFacts {
     readonly seen: number;
     /** How many of them the scale's domain cannot read at all. */
     readonly unreadable: number;
-    /** Every finite number, ascending, for the percentiles and the cut points. */
+    /** How many numbers the scale can read. */
+    readonly numbers: number;
+    /** The lowest of them, or NaN when there are none. */
+    readonly min: number;
+    /** The highest of them, or NaN when there are none. */
+    readonly max: number;
+    /** The lowest of them above zero, or null when none is. */
+    readonly smallestPositive: number | null;
+    /**
+     * Every number, ascending, for the percentiles and the cut points: sorted on its first read,
+     * since a scale with neither a clamp nor cut points reads only the lowest and the highest.
+     */
     readonly sorted: Float64Array;
     /** How many numbers are at or below zero, which is what a logarithm has no place for. */
     readonly nonPositive: number;
@@ -493,11 +504,16 @@ interface ColumnFacts {
  */
 function walkColumn(column: Iterable<unknown> | undefined, numeric: boolean): ColumnFacts {
     const numbers: number[] = [];
+    const range = {
+        min: Number.POSITIVE_INFINITY,
+        max: Number.NEGATIVE_INFINITY,
+        positive: Number.POSITIVE_INFINITY,
+        nonPositive: 0,
+    };
     const categoryCounts = new Map<string, number>();
     const categoryValues = new Map<string, unknown>();
     let seen = 0;
     let unreadable = 0;
-    let nonPositive = 0;
 
     for (const value of column ?? []) {
         seen++;
@@ -510,9 +526,7 @@ function walkColumn(column: Iterable<unknown> | undefined, numeric: boolean): Co
             }
 
             numbers.push(asNumber);
-            if (asNumber <= 0) {
-                nonPositive++;
-            }
+            widen(range, asNumber);
 
             continue;
         }
@@ -531,12 +545,56 @@ function walkColumn(column: Iterable<unknown> | undefined, numeric: boolean): Co
         categoryCounts.set(name, (count ?? 0) + 1);
     }
 
-    // Sorted as a typed array: its sort is numeric without a comparator call per comparison, about
-    // a fifth of the cost over the 100,000 values a run publishes (issue #11868).
-    const sorted = Float64Array.from(numbers).sort();
+    let sorted: Float64Array | undefined;
 
-    return { seen, unreadable, sorted, nonPositive, categoryCounts, categoryValues };
+    return {
+        seen,
+        unreadable,
+        numbers: numbers.length,
+        min: numbers.length === 0 ? Number.NaN : range.min,
+        max: numbers.length === 0 ? Number.NaN : range.max,
+        smallestPositive: range.positive === Number.POSITIVE_INFINITY ? null : range.positive,
+        // Sorted as a typed array: its sort is numeric without a comparator call per comparison.
+        // Sorted only when read: a run's layer landing at 100,000 nodes sorted its column only to
+        // read the lowest and the highest value (issue #11868).
+        get sorted(): Float64Array {
+            if (sorted === undefined) {
+                columnSorts.sorts++;
+                sorted = Float64Array.from(numbers).sort();
+            }
+            return sorted;
+        },
+        nonPositive: range.nonPositive,
+        categoryCounts,
+        categoryValues,
+    };
 }
+
+/**
+ * Take one number into the lowest, the highest, the lowest above zero and how many are at or below
+ * zero, seen so far.
+ * @param range - What was seen so far, updated.
+ * @param range.min - The lowest.
+ * @param range.max - The highest.
+ * @param range.positive - The lowest above zero.
+ * @param range.nonPositive - How many are at or below zero.
+ * @param value - The number.
+ */
+function widen(range: { min: number; max: number; positive: number; nonPositive: number }, value: number): void {
+    range.min = Math.min(range.min, value);
+    range.max = Math.max(range.max, value);
+    if (value > 0) {
+        range.positive = Math.min(range.positive, value);
+    } else {
+        range.nonPositive++;
+    }
+}
+
+/**
+ * How often a bound column's numbers were sorted ({@link walkColumn}), for a test that counts it.
+ * @internal
+ */
+export const columnSorts = { sorts: 0 };
 
 /**
  * The value at a percentile of a sorted column.
@@ -554,21 +612,6 @@ function percentileValue(sorted: ArrayLike<number>, percentile: number): number 
     const above = Math.min(below + 1, sorted.length - 1);
 
     return sorted[below] + (sorted[above] - sorted[below]) * (at - below);
-}
-
-/**
- * The smallest value above zero in a sorted column.
- * @param sorted - The finite values, ascending.
- * @returns That value, or null when every value is at or below zero.
- */
-function smallestPositive(sorted: Iterable<number>): number | null {
-    for (const value of sorted) {
-        if (value > 0) {
-            return value;
-        }
-    }
-
-    return null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -666,7 +709,7 @@ function settleDomain(
 
         return {
             domain: explicit,
-            notPlottable: places ? 0 : facts.sorted.length,
+            notPlottable: places ? 0 : facts.numbers,
             clamped: 0,
             facts: places
                 ? []
@@ -694,10 +737,9 @@ function settleAutomaticDomain(
     base: DomainlessContext,
     scale: string,
 ): SettledDomain {
-    const { sorted } = column;
     const facts: LegendFact[] = [];
 
-    if (sorted.length === 0) {
+    if (column.numbers === 0) {
         return {
             domain: [0, 1],
             notPlottable: 0,
@@ -706,12 +748,13 @@ function settleAutomaticDomain(
         };
     }
 
-    let low = sorted[0];
-    let high = sorted[sorted.length - 1];
+    let low = column.min;
+    let high = column.max;
     let clamped = 0;
 
     if (clamp !== undefined) {
         assertClamp(clamp);
+        const { sorted } = column;
         low = percentileValue(sorted, clamp[0]);
         high = percentileValue(sorted, clamp[1]);
         clamped = sorted.filter((value) => value < low || value > high).length;
@@ -727,7 +770,7 @@ function settleAutomaticDomain(
         return { domain: [low, high], notPlottable: 0, clamped, facts };
     }
 
-    const floor = smallestPositive(sorted);
+    const floor = column.smallestPositive;
     if (floor !== null && floor <= high && placesDomain(map, base, [floor, high])) {
         facts.push({ code: "legend.not-plottable", params: { count: column.nonPositive, scale } });
 
@@ -736,7 +779,7 @@ function settleAutomaticDomain(
 
     facts.push({ code: "legend.none-plottable", params: { scale } });
 
-    return { domain: [low, high], notPlottable: sorted.length, clamped, facts };
+    return { domain: [low, high], notPlottable: column.numbers, clamped, facts };
 }
 
 // ---------------------------------------------------------------------------------------------

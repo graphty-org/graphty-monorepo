@@ -779,19 +779,16 @@ function rankFigures(table: ElementTable, name: string): RankFigures | undefined
     ) {
         return undefined;
     }
-    const values = table.columns.get(pending.field);
-    const seen = rankedValues(table.length, (position) => numberOf(values?.[position]));
+    const seen = rankedWalk(table, pending);
     const { measured, counts } = seen;
     const beaten = (asked: readonly number[]): number[] =>
-        counts === null
-            ? beatenInWalk(table.length, (position) => numberOf(values?.[position]), asked)
-            : asked.map((each) => {
-                  let beat = 0;
-                  for (const [value, count] of counts) {
-                      beat += value > each ? count : 0;
-                  }
-                  return beat;
-              });
+        asked.map((each) => {
+            let beat = 0;
+            for (const [value, count] of counts ?? []) {
+                beat += value > each ? count : 0;
+            }
+            return beat;
+        });
     const of =
         name === "rank" ? (rank: number): number => rank : (rank: number): number => (measured - rank + 1) / measured;
     const lastRank = measured - seen.atLowest + 1;
@@ -802,26 +799,60 @@ function rankFigures(table: ElementTable, name: string): RankFigures | undefined
         distinct: counts === null ? null : beaten([...counts.keys()]).map((beat) => of(beat + 1)),
         min: Math.min(of(1), of(lastRank)),
         max: Math.max(of(1), of(lastRank)),
-        samples: beaten(seen.samples).map((beat) => of(beat + 1)),
+        samples: seen.samplesBeaten.map((beat) => of(beat + 1)),
     };
 }
 
+/** What one walk of a table's ranked values saw ({@link rankedValues}). */
+interface RankedWalk {
+    readonly measured: number;
+    readonly atLowest: number;
+    readonly samplesBeaten: readonly number[];
+    readonly counts: ReadonlyMap<number, number> | null;
+}
+
+/** Each pending table's walk of its ranked values, kept while the ranks stay pending. */
+const rankedWalks = new WeakMap<ElementTable, { pending: object; seen: RankedWalk }>();
+
 /**
- * One walk of the ranked values: how many are measured, the lowest and how many share it, the
- * first few, and how many carry each distinct value while there are few enough to count.
+ * Walks of a table's ranked values ({@link rankedValues}), for a test that counts them.
+ * @internal
+ */
+export const rankedValueWalks = { walks: 0 };
+
+/**
+ * The table's ranked values walked once for its pending rank and percentile columns both: a run's
+ * columns described at 100,000 nodes walked them four times (issue #11868).
+ * @param table - The table.
+ * @param pending - Its pending ranks.
+ * @returns What the walk saw.
+ */
+function rankedWalk(table: ElementTable, pending: NonNullable<ElementTable["pendingRanks"]>): RankedWalk {
+    const kept = rankedWalks.get(table);
+    if (kept?.pending === pending) {
+        return kept.seen;
+    }
+    const values = table.columns.get(pending.field);
+    const seen = rankedValues(table.length, (position) => numberOf(values?.[position]));
+    rankedWalks.set(table, { pending, seen });
+    return seen;
+}
+
+/**
+ * One walk of the ranked values: how many are measured, how many share the lowest, how many beat
+ * each of the first few, and how many carry each distinct value while there are few enough to count.
  * @param length - How many positions there are.
  * @param valueAt - The value at a position.
  * @returns What the walk saw.
  */
-function rankedValues(
-    length: number,
-    valueAt: (position: number) => number,
-): { measured: number; atLowest: number; samples: number[]; counts: Map<number, number> | null } {
+function rankedValues(length: number, valueAt: (position: number) => number): RankedWalk {
+    rankedValueWalks.walks++;
     let measured = 0;
     let lowest = Number.POSITIVE_INFINITY;
     let atLowest = 0;
     let counts: Map<number, number> | null = new Map();
     const samples: number[] = [];
+    const samplesBeaten: number[] = [];
     for (let position = 0; position < length; position++) {
         const value = valueAt(position);
         if (!Number.isFinite(value)) {
@@ -832,35 +863,31 @@ function rankedValues(
             atLowest = value === lowest ? atLowest + 1 : 1;
             lowest = value;
         }
-        if (samples.length < ATTRIBUTE_SAMPLE_CAP) {
-            samples.push(value);
-        }
+        tallySamples(samples, samplesBeaten, value);
         counts?.set(value, (counts.get(value) ?? 0) + 1);
         if (counts !== null && counts.size > ATTRIBUTE_UNIQUE_CAP) {
             counts = null;
         }
     }
-    return { measured, atLowest, samples, counts };
+    return { measured, atLowest, samplesBeaten, counts };
 }
 
 /**
- * How many measured values beat each one asked about, in one walk.
- * @param length - How many positions there are.
- * @param valueAt - The value at a position.
- * @param asked - The values asked about.
- * @returns How many beat each.
+ * Count one measured value against the first few, and keep it as one while there is room. The
+ * samples are the first values measured, so what beats a new one before it is among the samples
+ * before it, and what beats it after is counted here as it comes.
+ * @param samples - The first values measured, added to.
+ * @param beaten - How many values beat each sample, by place, updated.
+ * @param value - The value.
  */
-function beatenInWalk(length: number, valueAt: (position: number) => number, asked: readonly number[]): number[] {
-    const beat = asked.map(() => 0);
-    for (let position = 0; position < length; position++) {
-        const value = valueAt(position);
-        if (Number.isFinite(value)) {
-            asked.forEach((each, at) => {
-                beat[at] += value > each ? 1 : 0;
-            });
-        }
+function tallySamples(samples: number[], beaten: number[], value: number): void {
+    samples.forEach((sample, at) => {
+        beaten[at] = (beaten[at] ?? 0) + (value > sample ? 1 : 0);
+    });
+    if (samples.length < ATTRIBUTE_SAMPLE_CAP) {
+        beaten.push(samples.filter((sample) => sample > value).length);
+        samples.push(value);
     }
-    return beat;
 }
 
 /**

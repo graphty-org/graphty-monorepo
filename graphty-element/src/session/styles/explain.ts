@@ -1160,6 +1160,8 @@ export const agreementCounters = {
     keyChars: 0,
     /** Elements {@link valueReach} walked the stack over to find what a legend row reaches. */
     reachWalks: 0,
+    /** Elements looked up in their look's group by key, not added to the run of elements before them. */
+    groupLookups: 0,
 };
 
 /**
@@ -1840,16 +1842,21 @@ export const countCounters = {
  */
 function readOnce(columns: ElementColumns): ElementColumns {
     const held = new Map<Path, { values: unknown[]; read: Uint8Array }>();
+    // The last path's store: a walk reads one path of every element in a run.
+    let lastPath: Path | null = null;
+    let last: { values: unknown[]; read: Uint8Array } | undefined;
     return {
         ...columns,
         value: (index, path) => {
-            let kept = held.get(path);
+            let kept = path === lastPath ? last : held.get(path);
             if (kept === undefined || index >= kept.read.length) {
                 const read = new Uint8Array(Math.max(index + 1, 2 * (kept?.read.length ?? 0), 64));
                 read.set(kept?.read ?? []);
                 kept = { values: kept?.values ?? [], read };
                 held.set(path, kept);
             }
+            lastPath = path;
+            last = kept;
             if (kept.read[index] === 1) {
                 return kept.values[index];
             }
@@ -1915,6 +1922,7 @@ function countInGroup(
     key: number | string,
     index: number,
 ): void {
+    agreementCounters.groupLookups++;
     const group = groups.get(key);
     if (group === undefined) {
         groups.set(key, { index, weight: 1 });
@@ -2019,9 +2027,20 @@ function groupByApplies(
             }
         }
     });
+    // A run of elements with one key, the common case (one look for most of a graph), adds to the
+    // group it is in with no lookup per element (issue #11868).
+    let runKey = -1;
+    let runGroup: { index: number; weight: number } | undefined;
     for (let i = 0; i < indices.length; i++) {
-        keyOf?.push(keys[i] ?? 0);
-        countInGroup(groups, keys[i] ?? 0, indices[i] ?? 0);
+        const key = keys[i] ?? 0;
+        keyOf?.push(key);
+        if (key === runKey && runGroup !== undefined) {
+            runGroup.weight++;
+            continue;
+        }
+        countInGroup(groups, key, indices[i] ?? 0);
+        runKey = key;
+        runGroup = groups.get(key);
     }
     return groups;
 }

@@ -9,7 +9,12 @@ import { assert, describe, it } from "vitest";
 
 import { describeColumn, describeNumberFigures } from "../../../src/session/attributes";
 import { createRunResult } from "../../../src/session/results";
-import { pendingRankFigures, rankFillCounters, resultFieldColumn } from "../../../src/session/results/RunResult";
+import {
+    pendingRankFigures,
+    rankedValueWalks,
+    rankFillCounters,
+    resultFieldColumn,
+} from "../../../src/session/results/RunResult";
 import type { RunResult } from "../../../src/session/results/types";
 
 /**
@@ -51,13 +56,18 @@ describe("a pending rank column described from the ranked values", () => {
         it(`describes ${name} as the filled column is described, with no fill`, () => {
             const result = metric(values);
             const { fills } = rankFillCounters;
-            const pending = ["rank", "percentile"].map((field) => {
+            const { walks } = rankedValueWalks;
+            const pending = ["rank", "percentile", "rank"].map((field) => {
                 const figures = pendingRankFigures(result, "node", field);
                 assert.isDefined(figures, `${field} is pending`);
                 return describeNumberFigures(field, "node", values.length, figures);
             });
             // Before the fix describing either column filled both: a sort of every element.
             assert.strictEqual(rankFillCounters.fills - fills, 0, "fills while describing");
+            // One walk of the ranked values for both columns and every later read; before, each
+            // read walked them twice (four walks for the two columns).
+            assert.strictEqual(rankedValueWalks.walks - walks, 1, "walks of the ranked values");
+            pending.pop();
 
             const filled = ["rank", "percentile"].map((field) => {
                 const column = resultFieldColumn(result, "node", field);

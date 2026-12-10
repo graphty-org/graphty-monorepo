@@ -5396,13 +5396,26 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         // Read in place, never copied: at 100,000 nodes a copy of every shown node and edge, and a
         // walk of every edge for a row of node layers only, were a click's work (issue #11868).
         const within = (target: "node" | "edge", indices: Iterable<number>): Iterable<number> => {
-            const tests = parts.filter(({ layer }) => layer.target === target).map(({ selector }) => selector.test);
+            const own = parts.filter(({ layer }) => layer.target === target);
+            const tests = own.map(({ selector }) => selector.test);
             // A layer of the row that matches every element keeps them all: no test per element.
             if (tests.includes(null)) {
                 return indices;
             }
             const kept: number[] = [];
             if (tests.length === 0) {
+                return kept;
+            }
+            // Layers that list their rows (a run's "has a value"): those rows, with no test per
+            // element; a run's row at 100,000 nodes tested each node (issue #11868).
+            const listed = own.map(({ selector }) => selector.members?.() ?? null);
+            if (listed.every((rows) => rows !== null)) {
+                const masks = listed.map((rows) => rowMask(rows ?? []));
+                for (const index of indices) {
+                    if (masks.some((mask) => mask[index] === 1)) {
+                        kept.push(index);
+                    }
+                }
                 return kept;
             }
             for (const index of indices) {

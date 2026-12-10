@@ -450,8 +450,15 @@ export function RowStyle({
                   side,
                   fresh,
                   ctx.layers,
-                  // Its revision moves with every repaint, whatever it painted.
-                  ctx.layers.map((layer) => ({ ...session.styles.counts(layer.id), revision: undefined })),
+                  // The counts the sections draw. Not its revision, which moves with every repaint
+                  // whatever it painted, nor the value facts (noValue, outsideScale, adjusted) no
+                  // section draws: graphty-element works those out on their first read, a walk of
+                  // every element the layer matches (about 6 ms of a 100,000-node run, #11868).
+                  ctx.layers.map((layer) => {
+                      const { matched, visible, painted, reads, paintedBy, covers, undrawn, leftOut, tops } =
+                          session.styles.counts(layer.id);
+                      return { matched, visible, painted, reads, paintedBy, covers, undrawn, leftOut, tops };
+                  }),
                   // What a bound field draws: a repaint can change it while the counts stay put (a
                   // fixed color bound to Degree paints the same nodes, #9981).
                   ctx.layers.map((layer) => session.styles.legendOf(layer.id)),

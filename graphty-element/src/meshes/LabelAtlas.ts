@@ -163,15 +163,8 @@ function readPlacement(mesh: LabelPlane, into: Placement): boolean {
     const { parent, position, scaling, rotationQuaternion: q, rotation } = mesh;
     let moved = into.parent !== parent;
     into.parent = parent;
-    if (parent instanceof TransformNode && !(!moved && parentHolds(parent, into))) {
-        // As of now, not as of the last render: the node it hangs from may have been rescaled this frame.
-        const world = syncWorldMatrix(parent);
-        if (world.updateFlag !== into.parentFlag) {
-            into.parentFlag = world.updateFlag;
-            moved = copyIfChanged(world.m, into.parentWorld) || moved;
-        }
-        const { parent: grand } = parent;
-        into.grandVersion = grand instanceof TransformNode ? versionOf(grand) : -1;
+    if (parent instanceof TransformNode) {
+        moved = readParent(parent, into, moved) || moved;
     }
     const { own } = into;
     let changed = own[0] !== mesh.facing;
@@ -204,7 +197,34 @@ function readPlacement(mesh: LabelPlane, into: Placement): boolean {
     return moved || changed;
 }
 
-/** A parent's parent's world matrix as {@link parentHolds} last read it, and a count of the times its numbers changed. */
+/**
+ * Bring a placement's copy of the parent's world matrix up to date, unless it still holds.
+ * @param parent - The label's parent.
+ * @param into - The placement.
+ * @param reparented - Whether the label was hung from another parent since the placement was read.
+ * @returns True when the parent's matrix changed.
+ */
+function readParent(parent: TransformNode, into: Placement, reparented: boolean): boolean {
+    const current = !reparented && parentCurrent(parent, into);
+    if (current && parent.worldMatrixFromCache.updateFlag === into.parentFlag) {
+        return false;
+    }
+    // As of now, not as of the last render: the node it hangs from may have been rescaled this frame. A parent computed
+    // again since, with nothing of its own or its parent's moved, is read as it was computed: computed again here,
+    // every label's node was, when the graph root was stale to Babylon (a pick's target computes it, forced) --
+    // 100,000 of them on the first hover after a read of every node's place (issue #11925).
+    const world = current ? parent.worldMatrixFromCache : syncWorldMatrix(parent);
+    let changed = false;
+    if (world.updateFlag !== into.parentFlag) {
+        into.parentFlag = world.updateFlag;
+        changed = copyIfChanged(world.m, into.parentWorld);
+    }
+    const { parent: grand } = parent;
+    into.grandVersion = grand instanceof TransformNode ? versionOf(grand) : -1;
+    return changed;
+}
+
+/** A parent's parent's world matrix as {@link parentCurrent} last read it, and a count of the times its numbers changed. */
 interface Grandparent {
     flag: number;
     readonly world: Float64Array;
@@ -272,22 +292,21 @@ function versionOf(node: TransformNode): number {
 }
 
 /**
- * Whether a label's parent's world matrix is still the one its placement copied, without asking Babylon to compute it:
- * the parent was not computed since (its update flag is the one copied), nothing of its own moved since its last
- * compute, and its own parent's world matrix holds the same numbers as when the placement was read.
+ * Whether a label's parent's cached world matrix is its world matrix now, without asking Babylon to compute it:
+ * nothing of its own moved since its last compute, and its own parent's world matrix holds the same numbers as when
+ * the placement was read. When its update flag is also the one copied, the placement still holds.
  * @param parent - The label's parent.
  * @param into - The placement, which keeps the parent's parent's {@link versionOf} it was read under.
- * @returns True when the parent's matrix still holds.
+ * @returns True when the parent's cached matrix is current.
  */
-function parentHolds(parent: TransformNode, into: Placement): boolean {
+function parentCurrent(parent: TransformNode, into: Placement): boolean {
     const { parent: grand } = parent;
     const version = grand instanceof TransformNode ? versionOf(grand) : -1;
-    const holds =
-        parent.worldMatrixFromCache.updateFlag === into.parentFlag &&
+    return (
         version === into.grandVersion &&
         !(parent as unknown as { _isDirty: boolean })._isDirty &&
-        parent._isSynchronized();
-    return holds;
+        parent._isSynchronized()
+    );
 }
 
 /**

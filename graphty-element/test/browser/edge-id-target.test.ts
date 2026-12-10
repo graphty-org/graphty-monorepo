@@ -315,6 +315,24 @@ describe("the edge ID target", () => {
         assert.isBelow(rows, EDGES / 4, "only the edges near the pointer are read from the rows");
     });
 
+    it("draws the target no second time in the frame after its first read (#11925)", async () => {
+        // Babylon draws a render-once target in the first frame after it joins the scene's targets, which the first
+        // read does; on WebGL that read draws it itself, so the frame drew it a second time.
+        const element = await edgeGraph("2d");
+        const target = element.graph.getEdgeIdTarget();
+        if (target === null) {
+            assert.fail("the batched path keeps an edge target");
+        }
+
+        while (target.candidates(1, 1, 1) === null) {
+            await nextFrame();
+        }
+
+        const { draws } = target.counts;
+        element.graph.scene.render();
+        assert.strictEqual(target.counts.draws - draws, 0, "a frame no read asked for drew the target");
+    });
+
     it.skipIf(ADAPTER === "")("hovers an edge with a real pointer on WebGPU", async () => {
         const element = await edgeGraph("2d", "batched", "webgpu");
         const { graph } = element;

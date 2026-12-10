@@ -80,13 +80,13 @@ const REPO = "graphty-org/graphty-monorepo";
 const defaultLedger = () => join(roundDir(), "groups.json");
 
 // The cap of a source group; docs and tests groups carry more (CAPS). Set from the 2026-11-16 measurement of
-// first-run failures per class, lowered 2026-11-29 (#10646) and 2026-11-30 (#10795) on guardrail breaches
-// (design/ci/issue-grouping.md section 1, "Size cap").
+// first-run failures per class, lowered 2026-11-29 (#10646), 2026-11-30 (#10795) and 2026-12-10
+// (#11940) on guardrail breaches (design/ci/issue-grouping.md section 1, "Size cap").
 export const MAX_ISSUES = 2;
-export const MAX_POINTS = 3;
+export const MAX_POINTS = 2;
 // When each class's cap last changed: its guardrails count only pull requests opened since, so a cap is judged on
 // its own data and a 7-day window of the old cap cannot breach again after the fix (#10795).
-export const CAP_SINCE = { source: "2026-11-30T08:36:00Z" };
+export const CAP_SINCE = { source: "2026-12-10T08:13:00Z" };
 /** Risk classes, least risky first. A group's class is its riskiest member's. */
 export const CLASSES = ["docs", "tests", "source"];
 export const CAPS = {

@@ -1257,33 +1257,32 @@ export class EdgeLineBatch {
         this.fitCurveTemplate();
         this.fitTemplate();
         this.followAges();
-        const { uploads } = this;
         if (this.ageRuns.dirty && this.ages !== null) {
-            const runs = this.ageRuns.take(uploads.on);
+            const runs = this.ageRuns.take();
             this.send(runs, this.ages, this.ageBuffer, 1);
         }
 
         if (this.staticRuns.dirty && this.statics !== null) {
-            const runs = this.staticRuns.take(uploads.on);
+            const runs = this.staticRuns.take();
             this.send(runs, this.statics, this.staticBuffer, EDGE_STATIC_FLOATS);
         }
 
         const shown = this.hiddenRuns.dirty;
         if (shown) {
-            const runs = this.hiddenRuns.take(uploads.on);
+            const runs = this.hiddenRuns.take();
             if (this.hidden !== null) {
                 this.send(runs, this.hidden, this.hiddenBuffer, 1);
             }
         }
 
         if (this.colorRuns.dirty && this.colors !== null) {
-            const runs = this.colorRuns.take(uploads.on);
+            const runs = this.colorRuns.take();
             this.send(runs, this.colors, this.colorBuffer, FLOATS_PER_COLOR);
         }
 
         const placed = this.slotRuns.dirty;
         if (placed) {
-            const runs = this.slotRuns.take(uploads.on);
+            const runs = this.slotRuns.take();
             if (this.buffer) {
                 this.send(runs, this.slots, this.buffer, this.stride);
             } else {

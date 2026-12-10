@@ -28,6 +28,7 @@ import { retainedChanged } from "../project/retained";
 import type { Caveats } from "../runs/types";
 import { edgeSpaceOf } from "../scope/spaces";
 import type { CodedFact } from "../shared";
+import { ATTRIBUTE_SAMPLE_CAP, ATTRIBUTE_UNIQUE_CAP } from "../types";
 import { englishReading, readingFactOf } from "./reading";
 import { nearestNames } from "./ResultsApi";
 import {
@@ -705,6 +706,7 @@ function deferRanks(table: ElementTable, field: string, percentile: boolean): vo
  * @param percentile - Whether to fill the percentile too.
  */
 function fillPendingRanks(table: ElementTable, field: string, percentile: boolean): void {
+    rankFillCounters.fills++;
     table.pendingRanks = null;
     // Numbered without ordering the elements: only a ranking read later needs their order. The
     // ranked column is found once, not once per element (issue #11868).
@@ -739,6 +741,138 @@ function fillPendingRanks(table: ElementTable, field: string, percentile: boolea
     if (percentile) {
         fill("percentile", (rank) => (measured - rank + 1) / measured);
     }
+}
+
+/**
+ * How often a result filled its pending rank and percentile columns, for tests that count the work.
+ * @internal
+ */
+export const rankFillCounters = { fills: 0 };
+
+/** What a walk of a rank or percentile column would see: see {@link pendingRankFigures}. */
+export interface RankFigures {
+    /** How many elements the result's half holds. */
+    readonly length: number;
+    readonly present: number;
+    readonly types: readonly ("integer" | "number")[];
+    readonly distinct: readonly number[] | null;
+    readonly min: number;
+    readonly max: number;
+    readonly samples: readonly number[];
+}
+
+/**
+ * The figures of a pending rank or percentile column, read from the ranked values without filling
+ * it: describing a run's columns filled both only to describe them, a sort of every element (about
+ * 15 ms of the PageRank click at 100,000 nodes, issue #11868). A rank is one more than how many
+ * values beat the element's, so it is known for the few values the figures name.
+ * @param table - The table.
+ * @param name - "rank" or "percentile".
+ * @returns The figures, or undefined when the column is not pending or holds ranks of its own.
+ */
+function rankFigures(table: ElementTable, name: string): RankFigures | undefined {
+    const pending = table.pendingRanks;
+    if (
+        pending === null ||
+        table.columns.has(name) ||
+        !(name === "rank" || (name === "percentile" && pending.percentile))
+    ) {
+        return undefined;
+    }
+    const values = table.columns.get(pending.field);
+    const seen = rankedValues(table.length, (position) => numberOf(values?.[position]));
+    const { measured, counts } = seen;
+    const beaten = (asked: readonly number[]): number[] =>
+        counts === null
+            ? beatenInWalk(table.length, (position) => numberOf(values?.[position]), asked)
+            : asked.map((each) => {
+                  let beat = 0;
+                  for (const [value, count] of counts) {
+                      beat += value > each ? count : 0;
+                  }
+                  return beat;
+              });
+    const of =
+        name === "rank" ? (rank: number): number => rank : (rank: number): number => (measured - rank + 1) / measured;
+    const lastRank = measured - seen.atLowest + 1;
+    return {
+        length: table.length,
+        present: measured,
+        types: name === "rank" || lastRank === 1 ? ["integer"] : ["integer", "number"],
+        distinct: counts === null ? null : beaten([...counts.keys()]).map((beat) => of(beat + 1)),
+        min: Math.min(of(1), of(lastRank)),
+        max: Math.max(of(1), of(lastRank)),
+        samples: beaten(seen.samples).map((beat) => of(beat + 1)),
+    };
+}
+
+/**
+ * One walk of the ranked values: how many are measured, the lowest and how many share it, the
+ * first few, and how many carry each distinct value while there are few enough to count.
+ * @param length - How many positions there are.
+ * @param valueAt - The value at a position.
+ * @returns What the walk saw.
+ */
+function rankedValues(
+    length: number,
+    valueAt: (position: number) => number,
+): { measured: number; atLowest: number; samples: number[]; counts: Map<number, number> | null } {
+    let measured = 0;
+    let lowest = Number.POSITIVE_INFINITY;
+    let atLowest = 0;
+    let counts: Map<number, number> | null = new Map();
+    const samples: number[] = [];
+    for (let position = 0; position < length; position++) {
+        const value = valueAt(position);
+        if (!Number.isFinite(value)) {
+            continue;
+        }
+        measured++;
+        if (value <= lowest) {
+            atLowest = value === lowest ? atLowest + 1 : 1;
+            lowest = value;
+        }
+        if (samples.length < ATTRIBUTE_SAMPLE_CAP) {
+            samples.push(value);
+        }
+        counts?.set(value, (counts.get(value) ?? 0) + 1);
+        if (counts !== null && counts.size > ATTRIBUTE_UNIQUE_CAP) {
+            counts = null;
+        }
+    }
+    return { measured, atLowest, samples, counts };
+}
+
+/**
+ * How many measured values beat each one asked about, in one walk.
+ * @param length - How many positions there are.
+ * @param valueAt - The value at a position.
+ * @param asked - The values asked about.
+ * @returns How many beat each.
+ */
+function beatenInWalk(length: number, valueAt: (position: number) => number, asked: readonly number[]): number[] {
+    const beat = asked.map(() => 0);
+    for (let position = 0; position < length; position++) {
+        const value = valueAt(position);
+        if (Number.isFinite(value)) {
+            asked.forEach((each, at) => {
+                beat[at] += value > each ? 1 : 0;
+            });
+        }
+    }
+    return beat;
+}
+
+/**
+ * The figures of a result's rank or percentile column while it is still pending, without filling
+ * it ({@link rankFigures}).
+ * @param result - The result.
+ * @param half - Nodes or edges.
+ * @param field - The field.
+ * @returns The figures, or undefined when the field is not a pending rank column.
+ */
+export function pendingRankFigures(result: RunResult, half: "node" | "edge", field: string): RankFigures | undefined {
+    return result instanceof Result ? result.pendingRankFigures(half, field) : undefined;
 }
 
 /**
@@ -1557,6 +1691,16 @@ class Result implements RunResult {
             const value = column[position];
             return value === MISSING ? undefined : value;
         };
+    }
+
+    /**
+     * See {@link pendingRankFigures}.
+     * @param half - Nodes or edges.
+     * @param field - The field.
+     * @returns The figures, or undefined.
+     */
+    pendingRankFigures(half: "node" | "edge", field: string): RankFigures | undefined {
+        return rankFigures(half === "node" ? this.#nodes : this.#edges, field);
     }
 
     /**

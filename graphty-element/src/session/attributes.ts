@@ -321,6 +321,57 @@ export function describeColumn(
 }
 
 /**
+ * A column of numbers described from figures already known of it, as {@link describeColumn}
+ * describes the same values read one by one: for a column whose figures follow from another's
+ * without filling it (a run's ranks, read from the ranked values; issue #11868).
+ * @param name - The column's key.
+ * @param kind - Whether its values are on nodes or on edges.
+ * @param total - How many elements of that kind there are.
+ * @param figures - What a walk of its values would see.
+ * @param figures.present - How many elements carry a value.
+ * @param figures.types - The types of its values: "integer", "number" or both.
+ * @param figures.distinct - Its distinct values, or null when there are more than the cap.
+ * @param figures.min - The smallest value.
+ * @param figures.max - The largest value.
+ * @param figures.samples - Its first values, in element order.
+ * @returns The descriptor, or undefined when no element carries a value.
+ */
+export function describeNumberFigures(
+    name: string,
+    kind: "node" | "edge",
+    total: number,
+    figures: {
+        readonly present: number;
+        readonly types: readonly ("integer" | "number")[];
+        readonly distinct: readonly number[] | null;
+        readonly min: number;
+        readonly max: number;
+        readonly samples: readonly number[];
+    },
+): AttributeDescriptor | undefined {
+    if (figures.present === 0) {
+        return undefined;
+    }
+
+    return describe(
+        name,
+        kind,
+        {
+            present: figures.present,
+            types: new Set(figures.types),
+            unique: figures.distinct === null ? null : new Set(figures.distinct),
+            min: figures.min,
+            max: figures.max,
+            samples: figures.samples.slice(0, ATTRIBUTE_SAMPLE_CAP),
+            colors: false,
+            ids: false,
+            dates: 0,
+        },
+        total,
+    );
+}
+
+/**
  * Walk one kind of element and accumulate every attribute its records carry.
  * @param total - how many rows there are
  * @param read - the attribute bag of one row, by index

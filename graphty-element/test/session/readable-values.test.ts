@@ -14,6 +14,7 @@ import { exportSession } from "../../src/data/export";
 import { createGraphSession, type GraphSession } from "../../src/session";
 import { describeRunCounters } from "../../src/session/readable";
 import { createRunResult } from "../../src/session/results";
+import { rankFillCounters } from "../../src/session/results/RunResult";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
 import { lesMiserables } from "../helpers/les-miserables";
 
@@ -194,6 +195,16 @@ describe("session.data.readableValues()", () => {
         assert.isDefined(entry(values, ".value").range, "the runs are still described");
         // Before the fix one lookup per element per field: 77 nodes times every field of both runs.
         assert.strictEqual(lookups, 0, "per-element field lookups");
+    });
+
+    // Issue #11868: describing a run's rank and percentile columns filled them, a sort of every element, only to
+    // describe them; they are described from the ranked values.
+    it("describes a run's pending rank columns without filling them", async () => {
+        const session = await lesMisAfterRuns();
+        const { fills } = rankFillCounters;
+        const values = session.data.readableValues();
+        assert.isDefined(entry(values, ".rank").range, "the rank column is still described");
+        assert.strictEqual(rankFillCounters.fills - fills, 0, "rank columns filled to describe them");
     });
 
     // Issue #11770: the list was laid out again on every read, about 30 ms at 50,000 nodes.

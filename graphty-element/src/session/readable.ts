@@ -22,8 +22,8 @@ import type {
     RuleTestKind,
     ValueKind,
 } from "../catalog/types";
-import { describeColumn } from "./attributes";
-import { resultFieldColumn } from "./results/RunResult";
+import { describeColumn, describeNumberFigures } from "./attributes";
+import { pendingRankFigures, resultFieldColumn } from "./results/RunResult";
 import { fieldMeasurement } from "./results/types";
 import type { Run } from "./runs/types";
 import { CHANNEL_DESCRIPTORS } from "./styles/channels";
@@ -220,13 +220,7 @@ function describeRun(
         // Each field read straight from its column: a record per element was most of the cost
         // (issue #11798).
         for (const field of fields) {
-            const values = resultFieldColumn(result, half, field.name);
-            const column = describeColumn(
-                field.name,
-                half,
-                Math.max(values.length, half === "node" ? nodes : edges),
-                (at) => (at < values.length ? values.at(at) : undefined),
-            );
+            const column = describeResultField(result, half, field.name, half === "node" ? nodes : edges);
             if (column === undefined) {
                 continue;
             }
@@ -246,6 +240,32 @@ function describeRun(
 
     describedRuns.set(result, { directed: input.directed, nodes, edges, described });
     return described;
+}
+
+/**
+ * One field of a run's result described as a data column. A rank or percentile column not filled
+ * yet is described from the ranked values: filling it sorted every element only to describe it
+ * (issue #11868).
+ * @param result - The result.
+ * @param half - Nodes or edges.
+ * @param name - The field.
+ * @param own - How many elements of that kind the graph holds.
+ * @returns The descriptor, or undefined when no element carries the field.
+ */
+function describeResultField(
+    result: NonNullable<Run["result"]>,
+    half: "node" | "edge",
+    name: string,
+    own: number,
+): AttributeDescriptor | undefined {
+    const figures = pendingRankFigures(result, half, name);
+    if (figures !== undefined) {
+        return describeNumberFigures(name, half, Math.max(figures.length, own), figures);
+    }
+    const values = resultFieldColumn(result, half, name);
+    return describeColumn(name, half, Math.max(values.length, own), (at) =>
+        at < values.length ? values.at(at) : undefined,
+    );
 }
 
 /** Each finished run's described columns, by its result, and the graph they were described for ({@link describeRun}). */

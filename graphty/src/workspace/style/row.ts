@@ -790,32 +790,43 @@ export function hiddenByOf(
     row: string,
     ids: readonly LayerId[],
 ): (channel: Channel) => string | undefined {
-    let agreement: ReturnType<GraphSession["styles"]["agreement"]>;
-    try {
-        agreement = session.styles.agreement("graph", undefined, { over: row, compare: "layer" });
-    } catch (error) {
-        logUnexpected("styles.agreement", error, ["E_UNKNOWN_LAYER"]);
-        return () => undefined;
-    }
-    if (agreement.readOver !== "row") {
-        return () => undefined;
-    }
+    // Read only for a channel a shader of the row's own covers, from the counts the legend already
+    // took: most rows draw no shader, and the agreement is a walk of every element the row matches
+    // (about 16 ms of the PageRank click at 100,000 nodes, issue #11868).
+    let agreement: ReturnType<GraphSession["styles"]["agreement"]> | null | undefined;
+    const read = (): ReturnType<GraphSession["styles"]["agreement"]> | null => {
+        if (agreement === undefined) {
+            try {
+                agreement = session.styles.agreement("graph", undefined, { over: row, compare: "layer" });
+            } catch (error) {
+                logUnexpected("styles.agreement", error, ["E_UNKNOWN_LAYER"]);
+                agreement = null;
+            }
+        }
+        return agreement;
+    };
+    // Each layer's counts read once for every channel asked about, not once per channel.
+    const counts = ids.map((id) => (session.styles.get(id) === undefined ? undefined : session.styles.counts(id)));
     return (channel) => {
-        const entry = agreement.channels.find((c) => c.channel === channel);
+        const shaded = shaderCovers(counts, channel);
+        if (shaded.length === 0 || !shaded.every((share) => ids.includes(share.layerId))) {
+            return undefined;
+        }
+        const answer = read();
+        if (answer?.readOver !== "row") {
+            return undefined;
+        }
+        const entry = answer.channels.find((c) => c.channel === channel);
         if (entry === undefined || (entry.covered ?? 0) === 0) {
             return undefined;
         }
-        const read = agreement.elements ?? { nodes: 0, edges: 0 };
-        const of = channel.startsWith("node.") ? read.nodes : read.edges;
+        const elements = answer.elements ?? { nodes: 0, edges: 0 };
+        const of = channel.startsWith("node.") ? elements.nodes : elements.edges;
         const shares =
             entry.state === "agree"
                 ? [{ layerId: entry.layerId, count: of - entry.unpainted }]
                 : entry.breakdown.map((share) => ({ layerId: share.layerId, count: share.count }));
         if (shares.some((share) => !ids.includes(share.layerId) && share.count > 0)) {
-            return undefined;
-        }
-        const shaded = shaderCovers(session, ids, channel);
-        if (shaded.length === 0 || !shaded.every((share) => ids.includes(share.layerId))) {
             return undefined;
         }
         return shaded.map((share) => ownShaderName(session, share.layerId, channel)).find((n) => n !== undefined);
@@ -847,20 +858,17 @@ function ownShaderName(session: GraphSession, id: LayerId, channel: Channel): st
  * The layers that draw a shader in place of a channel the row writes, from graphty-element's
  * counts of the row's own layers (`styles.counts(...).covers`), each with how many elements. The
  * row's own layer is among them when its own shader covers its own row (a sprite over Shape).
- * @param session - the element's session.
- * @param ids - the row's layers.
+ * @param counts - the counts of the row's layers.
  * @param channel - the channel.
  * @returns the covering layers, most elements first.
  */
 function shaderCovers(
-    session: GraphSession,
-    ids: readonly LayerId[],
+    counts: readonly (ReturnType<GraphSession["styles"]["counts"]> | undefined)[],
     channel: Channel,
 ): { readonly layerId: LayerId; readonly count: number }[] {
     const found = new Map<LayerId, number>();
-    for (const id of ids) {
-        const covers = session.styles.get(id) === undefined ? undefined : session.styles.counts(id).covers[channel];
-        for (const share of covers?.layers ?? []) {
+    for (const each of counts) {
+        for (const share of each?.covers[channel]?.layers ?? []) {
             found.set(share.layerId, Math.max(found.get(share.layerId) ?? 0, share.count));
         }
     }

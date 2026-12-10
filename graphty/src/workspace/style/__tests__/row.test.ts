@@ -7,6 +7,7 @@ import { CHANNEL_HOMES } from "../coverage";
 import {
     addLabelLine,
     EVERYTHING_LAYER,
+    hiddenByOf,
     labelRow,
     propose,
     sourceName,
@@ -191,6 +192,43 @@ describe("the name a bound value goes by", () => {
 
         assert.equal(sourceName(session, { by: "graphty.degree" }), "Degree");
         assert.isNull(sourceName(session, { by: "data.nothing" }));
+        session.dispose();
+    });
+});
+
+describe("which of a row's fields its own shader hides", () => {
+    // Issue #11868: every row read graphty-element's agreement over its elements to learn this, a
+    // walk of every element the row matches (about 16 ms of the PageRank click at 100,000 nodes),
+    // though most rows draw no shader; and its counts once per channel. Counted, never timed.
+    it("reads no agreement for a row that draws no shader", async () => {
+        const session = createGraphSession();
+        await session.data.addNodes([{ id: "a" }, { id: "b" }]);
+        const layer = await session.styles.add({
+            name: "Boxes",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.shape": "box", "node.color": "#ff0000" },
+        });
+        await session.styles.settled();
+        let agreements = 0;
+        const real = session.styles.agreement.bind(session.styles);
+        session.styles.agreement = (...args) => {
+            agreements++;
+            return real(...args);
+        };
+        let counts = 0;
+        const count = session.styles.counts.bind(session.styles);
+        session.styles.counts = (...args) => {
+            counts++;
+            return count(...args);
+        };
+        const hiddenBy = hiddenByOf(session, layer.row ?? layer.id, [layer.id]);
+        for (const channel of ["node.shape", "node.color", "node.size"] as const) {
+            assert.isUndefined(hiddenBy(channel), channel);
+        }
+        assert.strictEqual(agreements, 0, "agreements read");
+        // A panel asks about every channel of a row on every render: its counts are read once.
+        assert.strictEqual(counts, 1, "counts read");
         session.dispose();
     });
 });

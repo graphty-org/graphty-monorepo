@@ -133,7 +133,9 @@ on the per-class guardrails (section 9). The source cap was lowered from 5 issue
 2026-11-29, after grouped source pull requests breached three guardrails (15% closed unmerged, 59% with commits after
 opening, 13 h to merge at p75; #10646), and to 2 and 3 on 2026-11-30 when they still did (16%, 57%, 13 h; #10795): the
 three grouped source pull requests opened since the first change were too few to judge, and two of their three
-measures were still over (one in three took commits after opening, 14 h to merge at p75).
+measures were still over (one in three took commits after opening, 14 h to merge at p75), and to 2 and 2 on 2026-12-10
+when the 25 grouped source pull requests opened since still breached two (8% closed unmerged, 8.6 h to merge at p75;
+#11940).
 Never wait to fill a group: the median time from opening
 to master is 26 minutes.
 
@@ -346,7 +348,7 @@ then the collision check of the issue-round skill keeps lane branches apart.
 
 ## 6. Bounded growth
 
-- **Size:** the class caps of section 1 (source 2 issues and 3 points); trackers never count. A combined branch
+- **Size:** the class caps of section 1 (source 2 issues and 2 points); trackers never count. A combined branch
   stays within its family's class cap.
 - **Joins:** a ready branch takes at most 2 joins over its life.
 - **Follow-ups:** a frozen group has at most one follow-up group, which itself grows only to the cap; it gets its
@@ -432,7 +434,7 @@ an issue waiting for a group's branch or pull request); an X6 wait is a dependen
 owner, another branch, a measurement), counted beside it and never a breach (on 2026-11-30 all 96 waits over 24 hours
 were X6). `metrics` lists any breach, named with its class.
 **One breach:** issue-round files a `priority:high` issue naming it; its fix lowers that class's cap by about a quarter
-(source 2 issues and 3 points to 2 and 2) and sets that class's `CAP_SINCE`. **Two breaches in a week:** that issue
+(as source went from 2 issues and 3 points to 2 and 2 on 2026-12-10, #11940) and sets that class's `CAP_SINCE`. **Two breaches in a week:** that issue
 becomes `priority:critical` and the round runs `node tools/issue-groups.mjs folds-only <class> --issue <n>`: until it
 closes, `jobs` splits that class's groups into a lead with its T1 folds and single issues, and `check --fix` ends it
 once the issue closes. Reverts caused by a member's fix and members reopened within 7

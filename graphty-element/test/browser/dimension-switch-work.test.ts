@@ -186,7 +186,7 @@ describe("a 2D/3D switch on batched", () => {
         assert.strictEqual(built, 0, `no color array built for any of the ${String(NODES)} rows drawn again`);
     });
 
-    it("sorts no list of every row to refill the node batches", async () => {
+    it("sorts no list of every row to refill node batches whose rows joined in row order", async () => {
         const element = await batchedGraph();
         let sorted = 0;
         const real = Array.prototype.sort;

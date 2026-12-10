@@ -1831,6 +1831,8 @@ export const countCounters = {
     ownTests: 0,
     /** Values read from the element columns for one count. */
     valueReads: 0,
+    /** Elements copied into a count's own list of the elements it walks. */
+    listed: 0,
 };
 
 /**
@@ -1973,7 +1975,7 @@ const MOST_KEY_BITS = 30;
 function groupByApplies(
     stack: readonly StackEntry[],
     target: SelectorTarget,
-    indices: readonly number[],
+    indices: ArrayLike<number>,
     matches: SelectorMatches | undefined,
     extras: readonly ((index: number) => boolean)[],
     keyOf?: (number | string)[],
@@ -1981,7 +1983,8 @@ function groupByApplies(
     const groups = new Map<number | string, { index: number; weight: number }>();
     const own = stack.filter(({ entry }) => entry.layer.target === target);
     if (own.length + extras.length > MOST_KEY_BITS) {
-        for (const index of indices) {
+        for (let i = 0; i < indices.length; i++) {
+            const index = indices[i] ?? 0;
             const key =
                 appliesKey(stack, { target, index }, matches) +
                 extras.map((fact) => (fact(index) ? "1" : "0")).join("");
@@ -1991,58 +1994,126 @@ function groupByApplies(
         return groups;
     }
 
-    const keys = new Int32Array(indices.length);
-    const test = matches ?? testSelector;
-    let places: Int32Array | null = null;
-    own.forEach(({ entry: { layer, selector } }, at) => {
-        const bit = 1 << at;
-        if (!layer.enabled) {
-            return;
-        }
-        // A selector that lists its rows (a state's: the selection, the hovered node) sets its bit on those, not by
-        // a test of every element: on 50,000 nodes the state layers' tests were most of a panel's agreement.
-        const listed = selector.test === null ? null : (selector.members?.() ?? null);
-        if (listed !== null) {
-            places ??= placesOf(indices);
-            for (let m = 0; m < listed.length; m++) {
-                const member = listed[m] ?? -1;
-                const place = member < places.length ? places[member] : -1;
-                if (place >= 0) {
-                    keys[place] |= bit;
-                }
-            }
-            return;
-        }
-        for (let i = 0; i < indices.length; i++) {
-            if (selector.test === null || test(selector.test, indices[i] ?? 0)) {
-                keys[i] = (keys[i] ?? 0) | bit;
-            }
-        }
-    });
-    extras.forEach((fact, at) => {
-        const bit = 1 << (own.length + at);
-        for (let i = 0; i < indices.length; i++) {
-            if (fact(indices[i] ?? 0)) {
-                keys[i] = (keys[i] ?? 0) | bit;
-            }
-        }
-    });
+    // ONE PASS OVER THE ELEMENTS. A layer that applies to every element sets its bit once for all
+    // of them, a layer that lists its rows (a state's, a run's column) sets its bit from a mask of
+    // those rows, kept per list, and the data facts are read in the same pass. After a run landed
+    // at 100,000 nodes the base layer's count passed over every node six times (issue #11868).
+    const { keys, always, listed } = layerBits(own, indices, matches ?? testSelector);
+    const extraBase = own.length;
     // A run of elements with one key, the common case (one look for most of a graph), adds to the
     // group it is in with no lookup per element (issue #11868).
     let runKey = -1;
     let runGroup: { index: number; weight: number } | undefined;
     for (let i = 0; i < indices.length; i++) {
-        const key = keys[i] ?? 0;
+        const index = indices[i] ?? 0;
+        const key = keyAt(index, (keys[i] ?? 0) | always, listed, extras, extraBase);
         keyOf?.push(key);
         if (key === runKey && runGroup !== undefined) {
             runGroup.weight++;
             continue;
         }
-        countInGroup(groups, key, indices[i] ?? 0);
+        countInGroup(groups, key, index);
         runKey = key;
         runGroup = groups.get(key);
     }
     return groups;
+}
+
+/**
+ * One element's key ({@link groupByApplies}): its tested bits, with the bits of the layers that
+ * list it and of the facts true of it.
+ * @param index - The element.
+ * @param tested - The bits already known for it.
+ * @param listed - The mask of each layer that lists its rows.
+ * @param extras - The facts.
+ * @param extraBase - The bit of the first fact.
+ * @returns The key.
+ */
+function keyAt(
+    index: number,
+    tested: number,
+    listed: readonly { bit: number; mask: Uint8Array }[],
+    extras: readonly ((index: number) => boolean)[],
+    extraBase: number,
+): number {
+    let key = tested;
+    for (const { bit, mask } of listed) {
+        if (index < mask.length && mask[index] === 1) {
+            key |= bit;
+        }
+    }
+    let bit = 1 << extraBase;
+    for (const fact of extras) {
+        if (fact(index)) {
+            key |= bit;
+        }
+        bit <<= 1;
+    }
+    return key;
+}
+
+/**
+ * Where each layer of a kind applies, one bit a layer ({@link groupByApplies}).
+ * @param own - The kind's layers.
+ * @param indices - The elements.
+ * @param test - Answers a selector's test on one element.
+ * @returns By place in `indices`, the bits of the layers that test each element; the bits of the
+ *     layers that apply to every element; and the mask of each layer that lists its rows.
+ */
+function layerBits(
+    own: readonly StackEntry[],
+    indices: ArrayLike<number>,
+    test: SelectorMatches,
+): { keys: Int32Array; always: number; listed: { bit: number; mask: Uint8Array }[] } {
+    const keys = new Int32Array(indices.length);
+    let always = 0;
+    const listed: { bit: number; mask: Uint8Array }[] = [];
+    own.forEach(({ entry: { layer, selector } }, at) => {
+        const bit = 1 << at;
+        if (!layer.enabled) {
+            return;
+        }
+        if (selector.test === null) {
+            always |= bit;
+            return;
+        }
+        // A selector that lists its rows (a state's: the selection, the hovered node) sets its bit on those, not by
+        // a test of every element: on 50,000 nodes the state layers' tests were most of a panel's agreement.
+        const rows = selector.members?.() ?? null;
+        if (rows !== null) {
+            if (rows.length > 0) {
+                listed.push({ bit, mask: keptRowMask(rows) });
+            }
+            return;
+        }
+        for (let i = 0; i < indices.length; i++) {
+            if (test(selector.test, indices[i] ?? 0)) {
+                keys[i] = (keys[i] ?? 0) | bit;
+            }
+        }
+    });
+    return { keys, always, listed };
+}
+
+/** Each list of rows' mask ({@link rowMask}), kept while the list is: a run's column lists its rows once. */
+const rowMasks = new WeakMap<object, Uint8Array>();
+
+/** Masks {@link keptRowMask} made, for a test that counts them. */
+export const rowMaskCounters = { made: 0 };
+
+/**
+ * A list of rows as a mask, made once per list: every count of a moment reads the same run column's rows.
+ * @param rows - The rows, which never change once listed.
+ * @returns By row, 1 for a row listed.
+ */
+export function keptRowMask(rows: ArrayLike<number>): Uint8Array {
+    let mask = rowMasks.get(rows);
+    if (mask === undefined) {
+        rowMaskCounters.made++;
+        mask = rowMask(rows);
+        rowMasks.set(rows, mask);
+    }
+    return mask;
 }
 
 /**
@@ -2063,20 +2134,14 @@ export function rowMask(rows: ArrayLike<number>): Uint8Array {
 }
 
 /**
- * Where each element stands in a list of them.
- * @param indices - The elements.
- * @returns By element, its place in `indices`, or -1 for an element not in it.
+ * A list of elements that reads by place, as handed when it already does (a scope's kept typed list).
+ * @param elements - The elements.
+ * @returns The list, or null when it only iterates.
  */
-function placesOf(indices: readonly number[]): Int32Array {
-    let most = -1;
-    for (const index of indices) {
-        most = Math.max(most, index);
-    }
-    const places = new Int32Array(most + 1).fill(-1);
-    indices.forEach((index, place) => {
-        places[index] = place;
-    });
-    return places;
+function indexable(elements: Iterable<number>): (ArrayLike<number> & Iterable<number>) | null {
+    return Array.isArray(elements) || ArrayBuffer.isView(elements)
+        ? (elements as unknown as ArrayLike<number> & Iterable<number>)
+        : null;
 }
 
 /**
@@ -2115,8 +2180,7 @@ export function styleCounts(
     const liftFlat = layer.target === "edge" && sources.liftDrawn?.() === false;
     let flatLifts = 0;
     const perChannel = new Map<Channel, Map<LayerId, number>>();
-    // The elements once, as an array: the walk below and the tops' ranking both read them.
-    const indices = [...(layer.target === "node" ? elements.nodes : elements.edges)];
+    const handed = layer.target === "node" ? elements.nodes : elements.edges;
 
     const tally: WinTally = {
         painted,
@@ -2200,8 +2264,16 @@ export function styleCounts(
     );
     // A selector that lists its rows (a state's) is walked over those, not tested on every element.
     const members = selector.members?.() ?? null;
-    const inScope = members === null ? null : rowMask(members);
-    const walked = inScope === null ? indices : indices.filter((at) => inScope[at] === 1);
+    // A layer that matches every element (the base Everything layer) groups the list it is handed
+    // as it is: no copy, no pass to select. After a run landed at 100,000 nodes the base layer's
+    // count copied every node twice before grouping them (issue #11868).
+    const whole = grouped && !ownReadsData && selector.test === null && members === null ? indexable(handed) : null;
+    // Otherwise the elements once, as an array: the walk below and the tops' ranking both read them.
+    const copied = whole === null ? [...handed] : [];
+    countCounters.listed += copied.length;
+    const indices = whole ?? copied;
+    const inScope = members === null ? null : keptRowMask(members);
+    const walked = inScope === null ? copied : copied.filter((at) => inScope[at] === 1);
     const selected: number[] = [];
     for (const index of walked) {
         // Through the kept answers when there are some: the walk of the stack below tests this
@@ -2228,8 +2300,9 @@ export function styleCounts(
 
     // An edge's own direction decides the head no layer chose, so edges of differing direction
     // never stand for each other.
+    countCounters.listed += selected.length;
     const groups = grouped
-        ? groupByApplies(relevant, layer.target, selected, sources.matches, [
+        ? groupByApplies(relevant, layer.target, whole ?? selected, sources.matches, [
               ...(layer.target === "edge" ? [edgeDirected] : []),
               ...paints,
           ])
@@ -2484,7 +2557,7 @@ function topsOf(selector: Layer["selector"], shownByDefault: boolean): NamedTop[
 function topFacts(
     selector: Layer["selector"],
     columns: ElementColumns,
-    elements: readonly number[],
+    elements: Iterable<number>,
     shown: Iterable<number> | undefined,
     shownByDefault: boolean,
 ): Pick<StyleCounts, "leftOut" | "tops"> {

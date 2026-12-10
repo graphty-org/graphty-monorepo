@@ -17,7 +17,13 @@ import { createRunResult } from "../../../src/session/results";
 import { rankOrder } from "../../../src/session/results/statistics";
 import { ManagedRun, type RunExecutionContext, type RunOutcome } from "../../../src/session/runs";
 import { columnSorts } from "../../../src/session/styles/encoding";
-import { agreementCounters, countGrouping, ownFactWalks } from "../../../src/session/styles/explain";
+import {
+    agreementCounters,
+    countCounters,
+    countGrouping,
+    ownFactWalks,
+    rowMaskCounters,
+} from "../../../src/session/styles/explain";
 import type { Layer } from "../../../src/session/styles/Layer";
 import { createSessionGraph } from "../../helpers/session-graph";
 
@@ -400,4 +406,42 @@ it("groups a count's elements by look with a lookup per run of one look, not per
     // 2,000 lookups a count.
     assert.isBelow(lookups, 50, `group lookups over ${String(NODES)} nodes: ${String(lookups)}`);
     session.dispose();
+});
+
+it("counts the base layer under a run's layer with no copy of the nodes, reading the run's rows from the mask its own count kept", async () => {
+    const { session, layer } = await landedRun();
+    const base = session.styles.list().find((each) => each.selector.match === "everything" && each.target === "node");
+    assert.isDefined(base);
+
+    // As the graphty app reads them after the run: the legend counts the run's layer, then the
+    // style tree counts every row, the base layer among them.
+    assert.isNotEmpty(session.styles.legend());
+    session.styles.counts(layer.id);
+    const { listed } = countCounters;
+    const { made } = rowMaskCounters;
+    const counts = session.styles.counts(base.id);
+    // Before the fix the base layer's count copied every node into a list twice (4,000 for 2,000
+    // nodes) and placed each node again to find the run's rows among them.
+    assert.strictEqual(countCounters.listed - listed, 0, "nodes copied for the base layer's count");
+    // The run's rows were masked once already, for its own layer's count.
+    assert.strictEqual(rowMaskCounters.made - made, 0, "masks made for the base layer's count");
+    assert.strictEqual(counts.matched, NODES);
+
+    const oracle = await landedRun();
+    const oracleBase = oracle.session.styles.get(base.id);
+    assert.isDefined(oracleBase);
+    countGrouping.enabled = false;
+    let walked;
+    try {
+        walked = oracle.session.styles.counts(base.id);
+    } finally {
+        countGrouping.enabled = true;
+    }
+    assert.deepEqual(
+        { ...counts, revision: undefined },
+        { ...walked, revision: undefined },
+        "the base layer's counts equal a walk of every node",
+    );
+    session.dispose();
+    oracle.session.dispose();
 });

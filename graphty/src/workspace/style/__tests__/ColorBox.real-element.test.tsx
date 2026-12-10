@@ -103,6 +103,8 @@ describe("a style line's color box", () => {
             assert.equal(hexBox().value, "0000FF");
             assert.strictEqual(document.activeElement, hexBox(), "focus is in the box drawn now");
         });
+        // The line's name is read from the written layer, drawn after the frame that shows the write.
+        await panelsCaughtUp(session);
         assert.match(hexBox().getAttribute("aria-label") ?? "", /, blue$/, "read with its color word");
 
         await userEvent.keyboard("red{Enter}");

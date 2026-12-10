@@ -85,6 +85,16 @@ const inspector = (canvasElement: HTMLElement): ReturnType<typeof within> =>
     within(within(canvasElement).getByRole("complementary", { name: "Inspector" }));
 
 /**
+ * The selected node's Summary values, once the inspector shows the node: it follows a selection
+ * made in script on its next render, so until then it still shows the graph, whose own Degree and
+ * Style a click would reach.
+ * @param canvasElement - the story's root.
+ * @returns the node's Summary values.
+ */
+const nodeValues = (canvasElement: HTMLElement): Promise<HTMLElement> =>
+    inspector(canvasElement).findByRole("group", { name: "Summary values" });
+
+/**
  * Open the inspector's Values tab, where a row's readings are; a run's row opens on Style.
  * @param canvasElement - the story's root.
  */
@@ -161,6 +171,7 @@ export const NodeWhyThisLook: Story = {
         const element = await loadRings(canvasElement);
         await runToEnd(element, "louvain");
         await element.session.selection.apply({ nodes: ["n3"] });
+        await nodeValues(canvasElement);
         await userEvent.click(await inspector(canvasElement).findByRole("tab", { name: "Style" }));
         await element.waitForStableFrame();
     },
@@ -172,7 +183,7 @@ export const SeveralElementsNeighborhood: Story = {
     play: async ({ canvasElement }) => {
         const element = await loadRings(canvasElement);
         await element.session.selection.apply({ nodes: ["n0"] });
-        await userEvent.click(await inspector(canvasElement).findByRole("button", { name: /Degree/ }));
+        await userEvent.click(await within(await nodeValues(canvasElement)).findByRole("button", { name: /Degree/ }));
         await inspector(canvasElement).findByRole("group", { name: "Node 0 and 3 connections" });
         await element.waitForStableFrame();
     },

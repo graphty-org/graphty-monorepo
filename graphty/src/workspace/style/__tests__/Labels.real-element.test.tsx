@@ -711,6 +711,8 @@ describe("a label entry's size, keys, lists and widths", () => {
         await waitFor(() => {
             assert.equal(writer(session, "node.label")?.set?.["node.label"], "Volunteer");
         });
+        // The entry is drawn from the written layer after the frame that shows the write.
+        await panelsCaughtUp(session);
         const typed = within(textList()).getByRole<HTMLInputElement>("textbox", { name: "Node label text" });
         assert.isAtMost(typed.scrollWidth, typed.clientWidth, "the words are not cut once written");
         assert.equal((await shapeBox()).getBoundingClientRect().width, before, "the Shape box keeps its width");

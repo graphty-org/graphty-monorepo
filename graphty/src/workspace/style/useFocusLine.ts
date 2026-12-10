@@ -181,8 +181,11 @@ export function focusSectionNext(session: GraphSession, from: Element, channel: 
 export function useFocusLine<T extends HTMLElement>(session: GraphSession, panel: string): RefObject<T | null> {
     const scope = useRef<T>(null);
     const handed = useRef<Ask | null>(null);
-    // No dependency list: the line appears on whatever render the element's change causes.
-    useEffect(() => {
+    const observed = useRef<{ readonly node: T; readonly observer: MutationObserver } | null>(null);
+    // The newest render's handoff, which the observer runs: it reads this render's session and panel.
+    const latest = useRef<() => void>(() => undefined);
+    // The handoff, read from the tab's lines as drawn now.
+    const handoff = (): void => {
         const node = scope.current;
         if (node === null) {
             return;
@@ -222,7 +225,39 @@ export function useFocusLine<T extends HTMLElement>(session: GraphSession, panel
                 control.select();
             }
         }
+    };
+    // The line appears on whatever render the element's change causes, often a section's own
+    // render and not this tab's (#11933): the tab's own renders hand off, and so does any change
+    // to the lines drawn under it.
+    useEffect(() => {
+        latest.current = handoff;
+        handoff();
+        const node = scope.current;
+        if (observed.current?.node === node) {
+            return;
+        }
+        observed.current?.observer.disconnect();
+        observed.current = null;
+        if (node !== null) {
+            const observer = new MutationObserver(() => {
+                latest.current();
+            });
+            observer.observe(node, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["data-line", "data-bound", "data-section", "data-plus", "disabled"],
+            });
+            observed.current = { node, observer };
+        }
     });
+    useEffect(
+        () => () => {
+            observed.current?.observer.disconnect();
+            observed.current = null;
+        },
+        [],
+    );
     // A layout cleanup runs before the tab's nodes leave the page, while focus is still in them.
     useLayoutEffect(() => {
         const node = scope.current;

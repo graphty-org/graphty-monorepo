@@ -121,6 +121,30 @@ function stepOf(rule: RuleTree): RuleTree | undefined {
     return rule.kind === "union" ? rule.branches[0]?.steps[0]?.rule : undefined;
 }
 
+/**
+ * The range a style layer's first step holds.
+ * @param session - the session.
+ * @param id - the layer.
+ * @returns its from and to, or undefined.
+ */
+function rangeOf(session: GraphSession, id: string): { min?: number; max?: number } | undefined {
+    const selector = session.styles.get(id)?.selector;
+    return selector?.match === "rule" && selector.where.kind === "union"
+        ? (selector.where.branches[0]?.steps[0]?.rule as { min?: number; max?: number })
+        : undefined;
+}
+
+/**
+ * Switches a date card to Between by its how-to-match picker.
+ * @param card - the card.
+ */
+async function pickBetween(card: HTMLElement): Promise<void> {
+    await userEvent.click(
+        page.elementLocator(card).getByRole("combobox", { name: "installed: how to match", exact: true }),
+    );
+    await userEvent.click(page.getByRole("option", { name: "Between", exact: true }));
+}
+
 describe("the date condition card", () => {
     beforeAll(async () => {
         await page.viewport(1366, 768);
@@ -275,12 +299,7 @@ describe("the date condition card", () => {
         });
         const boxValue = (name: string): string =>
             within(card).getByRole<HTMLInputElement>("combobox", { name: `installed ${name}, a date or a year` }).value;
-        const rule = (): { min?: number; max?: number } | undefined => {
-            const selector = session.styles.get(layer.id)?.selector;
-            return selector?.match === "rule" && selector.where.kind === "union"
-                ? (selector.where.branches[0]?.steps[0]?.rule as { min?: number; max?: number })
-                : undefined;
-        };
+        const rule = (): { min?: number; max?: number } | undefined => rangeOf(session, layer.id);
         // Before 2005 in New York ends at its midnight there, 05:00 UTC, and reads back as "2005".
         await typeBefore2005(card);
         await userEvent.keyboard("{Enter}");
@@ -288,10 +307,7 @@ describe("the date condition card", () => {
             assert.strictEqual(rule()?.max, Date.UTC(2005, 0, 1, 5) - 1);
         });
         assert.strictEqual(boxValue("before"), "2005");
-        await userEvent.click(
-            page.elementLocator(card).getByRole("combobox", { name: "installed: how to match", exact: true }),
-        );
-        await userEvent.click(page.getByRole("option", { name: "Between", exact: true }));
+        await pickBetween(card);
         await waitFor(() => {
             assert.strictEqual(boxValue("to"), "2005");
         });
@@ -313,6 +329,50 @@ describe("the date condition card", () => {
             assert.strictEqual(rule()?.max, Date.UTC(2005, 3, 3, 13) - 1);
         });
         assert.strictEqual(boxValue("to"), "2005-04-03 08:59");
+    });
+
+    it("a Between whose from is after its to keeps what it held until the boxes agree", async () => {
+        const session = await openWithDates("graph");
+        const layer = await session.styles.add({
+            name: "Order",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.color": "#d55e00" },
+        });
+        await session.styles.settled();
+        const tree = await screen.findByRole("tree", { name: "Style layers" });
+        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Order, / }));
+        await startCondition();
+        await userEvent.click(page.getByRole("option", { name: /^installed(,|$)/ }));
+        const card = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>("[data-step-pane]");
+            assert.isNotNull(found);
+            return found;
+        });
+        const range = (): { min?: number; max?: number } | undefined => rangeOf(session, layer.id);
+        await pickBetween(card);
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "installed to, a date or a year", exact: true }),
+        );
+        await userEvent.keyboard("2005{Enter}");
+        await waitFor(() => {
+            assert.deepEqual([range()?.min, range()?.max], [undefined, Date.UTC(2006, 0, 1) - 1]);
+        });
+        // From 2010 lies after to 2005: the step keeps the range it held.
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "installed from, a date or a year", exact: true }),
+        );
+        await userEvent.keyboard("2010{Enter}");
+        await session.styles.settled();
+        assert.deepEqual([range()?.min, range()?.max], [undefined, Date.UTC(2006, 0, 1) - 1], "nothing written");
+        // From 2000 agrees with to: the range is written.
+        await userEvent.click(
+            page.elementLocator(card).getByRole("combobox", { name: "installed from, a date or a year", exact: true }),
+        );
+        await userEvent.keyboard("{Control>}a{/Control}2000{Enter}");
+        await waitFor(() => {
+            assert.deepEqual([range()?.min, range()?.max], [Date.UTC(2000, 0, 1), Date.UTC(2006, 0, 1) - 1]);
+        });
     });
 
     it("keeps the mode picked, and the date typed, across Before, After and Between", async () => {

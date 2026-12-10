@@ -3049,7 +3049,14 @@ export interface SessionDataApi {
      * ```
      * @returns The draft and its source, or null when none is held.
      */
-    prepared(): { readonly draft: LoadDraft; readonly source: DataSourceInput; readonly onto?: "graph" } | null;
+    prepared(): {
+        /** The draft `prepare` handed back. */
+        readonly draft: LoadDraft;
+        /** What the draft was read from, as `prepare` was given it. */
+        readonly source: DataSourceInput;
+        /** `"graph"` when the draft was prepared to join onto the graph; absent otherwise. */
+        readonly onto?: "graph";
+    } | null;
     /**
      * Every table joined onto the graph and still loaded, oldest first: the join each was made
      * with. Saved with the project.
@@ -5181,9 +5188,19 @@ export interface SourceDraftRow {
     /** For an edge, or a pair of nodes: its two ends; null for anything else. */
     readonly ends: {
         /** The node it starts at. */
-        readonly source: { readonly space: SourceSpaceName; readonly key: string };
+        readonly source: {
+            /** The id space the node's key lives in. */
+            readonly space: SourceSpaceName;
+            /** The node's key in that space. */
+            readonly key: string;
+        };
         /** The node it ends at. */
-        readonly target: { readonly space: SourceSpaceName; readonly key: string };
+        readonly target: {
+            /** The id space the node's key lives in. */
+            readonly space: SourceSpaceName;
+            /** The node's key in that space. */
+            readonly key: string;
+        };
     } | null;
     /** That element's values in the committed graph; null when the committed graph holds none. */
     readonly held: Readonly<Record<string, SourceValue>> | null;

@@ -107,7 +107,18 @@ export type { ExportStyleLossCode } from "../session/styles/fileStyles/codes";
  * An edge is written only when both its ends are.
  */
 export type ExportScope =
-    RuleTree | "all" | "shown" | "selection" | { readonly set: SetId } | { readonly nodes: readonly NodeId[] };
+    | RuleTree
+    | "all"
+    | "shown"
+    | "selection"
+    | {
+          /** The kept set whose members are written. */
+          readonly set: SetId;
+      }
+    | {
+          /** The nodes written, with the edges between them. */
+          readonly nodes: readonly NodeId[];
+      };
 
 /**
  * Options of one export: the writer's own, graph-io's common ones, and the element's `scope`
@@ -121,8 +132,11 @@ export type ExportScope =
  */
 export type ExportGraphOptions = Readonly<Record<string, unknown>> &
     CommonExportOptions & {
+        /** Which nodes and edges to write; the whole graph (or what is shown under `workingGraph`) when absent. */
         readonly scope?: ExportScope;
+        /** Which attribute columns to write, by name, `data.<name>` or result path; every column when absent. */
         readonly columns?: readonly string[];
+        /** Write one row per group instead of the graph. */
         readonly groupTable?: ExportGroupTable;
         /** Told how much queued work the export waits behind, until it starts writing. */
         readonly onProgress?: (fact: PendingWorkProgress) => void;

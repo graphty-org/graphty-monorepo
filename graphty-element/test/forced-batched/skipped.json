@@ -217,5 +217,9 @@
     {
         "file": "test/browser/edge-ends-one-rule.test.ts",
         "reason": "Sets renderPath itself and compares each Edge object's ends on the objects path with the same edge's ends on the batched path"
+    },
+    {
+        "file": "test/browser/node-press-and-xr-placement.test.ts",
+        "reason": "Tests a Node object's own pointer handler and the XR placement it takes, which a batched row has not got"
     }
 ]

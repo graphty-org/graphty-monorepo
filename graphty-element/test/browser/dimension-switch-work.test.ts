@@ -13,6 +13,11 @@
  *   at 100k rows; it now reads the row table's floats.
  * - framing the switched graph built an extent object for every row, twice in the first frame; it now reads each
  *   row's box into one reused array.
+ * - refilling a node batch built a four-float color array for every row, wrapped every row in an object and sorted
+ *   them all; the rows now go in a look at a time, in draw order, straight into the batch's floats.
+ * - settling a node batch handed each row with no `Node` over one at a time, though it has no scene node to hand.
+ * - drawing the rows on the new dimension's sources wrote every row's measure again, though the switch left most
+ *   rows the size they were.
  */
 import "../../src/graphty-element";
 
@@ -24,6 +29,7 @@ import { ElementPositions } from "../../src/data/positions";
 import { operationQueueOf } from "../../src/Graph";
 import { RandomLayout } from "../../src/layout/RandomLayoutEngine";
 import { LayoutManager } from "../../src/managers/LayoutManager";
+import { ColumnRow } from "../../src/meshes/NodeBatch";
 import { RowTable } from "../../src/render/RowTable";
 
 const NODES = 600;
@@ -160,5 +166,59 @@ describe("a 2D/3D switch on batched", () => {
         await switchDimension(element);
 
         assert.isBelow(built.mock.calls.length, NODES, `fewer extents built than the ${String(NODES)} rows framed`);
+    });
+
+    it("fills each node batch with no color array built per row", async () => {
+        const element = await batchedGraph();
+        let built = 0;
+        const real = Float32Array.prototype.set;
+        vi.spyOn(Float32Array.prototype, "set").mockImplementation(function (
+            this: Float32Array,
+            source: ArrayLike<number>,
+            offset?: number,
+        ) {
+            built += Array.isArray(source) && source.length === 4 ? 1 : 0;
+            real.call(this, source, offset);
+        });
+
+        await switchDimension(element);
+
+        assert.strictEqual(built, 0, `no color array built for any of the ${String(NODES)} rows drawn again`);
+    });
+
+    it("sorts no list of every row to refill node batches whose rows joined in row order", async () => {
+        const element = await batchedGraph();
+        let sorted = 0;
+        const real = Array.prototype.sort;
+        vi.spyOn(Array.prototype, "sort").mockImplementation(function <T>(this: T[], compare?: (a: T, b: T) => number) {
+            sorted += this.length >= NODES ? 1 : 0;
+            return real.call(this, compare) as T[];
+        });
+
+        await switchDimension(element);
+
+        assert.strictEqual(sorted, 0, `no list of ${String(NODES)} rows was sorted`);
+    });
+
+    it("hands no scene node over for a row a batch draws with no node of its own", async () => {
+        const element = await batchedGraph();
+        const handed = vi.spyOn(ColumnRow.prototype, "drawInBatch");
+
+        await switchDimension(element);
+
+        assert.strictEqual(handed.mock.calls.length, 0, "no row with no node of its own was handed over one at a time");
+    });
+
+    it("writes the measure of no row whose measure the switch left as it was", async () => {
+        const element = await batchedGraph();
+        const written = vi.spyOn(RowTable.prototype as unknown as { writeExtent(row: number): void }, "writeExtent");
+
+        await switchDimension(element);
+
+        assert.strictEqual(
+            written.mock.calls.length,
+            0,
+            `no measure written for the ${String(NODES)} rows of one size`,
+        );
     });
 });

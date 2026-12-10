@@ -400,14 +400,17 @@ describe("a waiting source (source-steps)", () => {
             `nothing of the graph: ${offered.join(", ")}`,
         );
         await userEvent.keyboard("floor{Enter}");
-        const from = (): Locator =>
-            page.elementLocator(modal).getByRole("textbox", { name: "floor from, number", exact: true });
+        // Found by its own name, not inside the modal's: a locator from an element names it by its
+        // label as it is now, and the workspace's title follows its card ("New filter", then the
+        // card's step once the editor hands it on after its transitions), so a locator made under
+        // one title never finds the box under the next.
+        const from = (): Locator => page.getByRole("textbox", { name: "floor from, number", exact: true });
         await userEvent.clear(from());
         await userEvent.type(from(), "3{Enter}");
         await waitFor(() => {
             assert.include(modal.querySelector(".sel-ws-head")?.textContent ?? "", "2 of 4");
         });
-        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Done/ }));
+        await userEvent.click(page.getByRole("button", { name: /^Done/ }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"));
         });

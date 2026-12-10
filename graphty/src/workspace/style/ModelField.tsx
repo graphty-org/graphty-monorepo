@@ -10,7 +10,7 @@ import type { ChannelDescriptor } from "@graphty/graphty-element/catalog";
 import type { Channel, ChannelValue } from "@graphty/graphty-element/schema";
 import type { TransactionScope } from "@graphty/graphty-element/session";
 import { Tooltip } from "@mantine/core";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useLayoutEffect, useState } from "react";
 
 import { modelName, pictureName, useModelStates } from "../canvas/models";
 import { GLYPHS } from "../glyphs";
@@ -137,7 +137,16 @@ export function useAssetLine(args: AssetLineArgs): AssetLine | undefined {
     );
     // Fill's Picture line, added with "+": its pop-over opens at once.
     // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
-    const [pictureOpen, setPictureOpen] = useState(() => channel === "node.texture" && pending);
+    const [pictureOpen, setPictureOpen] = useState(false);
+    // Opened once the line is on the page, before it is painted: the pop-over is drawn inside the
+    // line it lines up with, so opened in the line's first render it measured before the line was
+    // there, opened level with the panel's top and jumped to the line a frame later (#11933).
+    const opensAtOnce = channel === "node.texture" && pending;
+    useLayoutEffect(() => {
+        if (opensAtOnce) {
+            setPictureOpen(true);
+        }
+    }, [opensAtOnce]);
     // Focus back on the field, once the pop-over that took its place has gone.
     const focusField = useCallback(() => {
         requestAnimationFrame(() => {

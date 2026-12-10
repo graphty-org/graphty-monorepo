@@ -359,6 +359,7 @@ export interface ProjectSaveReport {
 export interface SavedProject {
     /** The file's text: a graphty document, to be saved as `<name>.graphty.json`. */
     readonly text: string;
+    /** What the save wrote and what it could not write. */
     readonly report: ProjectSaveReport;
 }
 
@@ -383,7 +384,12 @@ export interface ProjectOpenOptions {
      * roles from the values too. Default: as `prepare` with no options.
      * @since 3.34.0
      */
-    readonly draft?: { readonly onto?: "graph"; readonly guess?: "names" | "values" };
+    readonly draft?: {
+        /** `"graph"` reads the file as a table to join onto the graph. */
+        readonly onto?: "graph";
+        /** How the draft guesses each table's roles: from the header alone (`"names"`) or also from the values. */
+        readonly guess?: "names" | "values";
+    };
     /**
      * For a data file whose format sets every column's role (a graph format such as GraphML, GEXF
      * or GML; never a table such as CSV): load it at once with these choices, as `draft.load()`
@@ -401,6 +407,7 @@ export interface ProjectOpenOptions {
      * fetches, so every network load it records waits for `session.data.runPendingSourceLoad`.
      */
     readonly ownWork?: boolean;
+    /** Caps on what the open reads; a file over a cap is refused. */
     readonly limits?: {
         /** The largest file to read, in bytes. Default 256 MiB. */
         readonly fileBytes?: number;
@@ -541,7 +548,9 @@ export interface ProjectOpenReport {
  * element as `graphty-project-status`. Nothing is published at startup.
  */
 export interface ProjectStatus {
+    /** The project's name, or null when it has none. */
     readonly name: string | null;
+    /** Whether anything the file saves has changed since the last save or open. */
     readonly dirty: boolean;
 }
 

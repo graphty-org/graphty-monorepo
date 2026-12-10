@@ -8525,7 +8525,6 @@ export interface ProjectOpenOptions {
     readonly fileName?: string;
     readonly files?: Readonly<Record<string, Blob>>;
     readonly history?: "step" | "start";
-    // (undocumented)
     readonly limits?: {
         readonly fileBytes?: number;
     };
@@ -8614,9 +8613,7 @@ export type ProjectSourceKind = "file" | "url" | "network" | "sample" | "derived
 
 // @public
 export interface ProjectStatus {
-    // (undocumented)
     readonly dirty: boolean;
-    // (undocumented)
     readonly name: string | null;
 }
 
@@ -9096,7 +9093,6 @@ export interface RunPainting {
 
 // @public
 export interface SavedProject {
-    // (undocumented)
     readonly report: ProjectSaveReport;
     readonly text: string;
 }
@@ -9332,9 +9328,7 @@ export interface SnapshotLayoutRegistration {
 
 // @public
 export interface SnapshotLayoutWarning {
-    // (undocumented)
     readonly code: GraphtyWarningCode;
-    // (undocumented)
     readonly params: Readonly<Record<string, unknown>>;
 }
 

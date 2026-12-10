@@ -280,8 +280,10 @@ section). The packages without a CLAUDE.md:
 
 At least 80% lines, functions and statements and 75% branches in every package; graph-format, graph-io,
 graph-samples, babylonjs-map, babylonjs-models, cytoscape-extensions, compact-mantine, algorithms, layout,
-remote-logger, webgpu-graph-algorithms and visual-review require 90% in all four. Every package is moving to 90 (issue #3043); a
-package's thresholds rise to 90 in the pull request that brings it there.
+remote-logger, webgpu-graph-algorithms, visual-review and graphty-element require 90% in all four. Every package is moving to 90
+(issue #3043); a package's thresholds rise to 90 in the pull request that brings it there. graphty-element's tests run in
+shards and one shard covers only part of it, so its vitest thresholds apply only to an unsharded run; the full run's
+coverage job judges the union of every shard's report (`tools/coverage-thresholds.mjs`, in coverage.yml).
 
 ## Testing
 

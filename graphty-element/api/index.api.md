@@ -3467,6 +3467,7 @@ export class Graph implements GraphContext {
         readonly provider?: ProviderType;
         readonly prefix?: string;
     }): Promise<void>;
+    get frameMultisampled(): boolean;
     get framing(): boolean;
     getAcceleration(): AccelerationController;
     getAiCapabilities(): AiCapabilities | null;
@@ -4080,6 +4081,7 @@ export class Graphty extends LitElement {
     get fitInsets(): FitInsets;
     set fitInsets(value: Partial<FitInsets>);
     forgetAiKeys(options?: Parameters<Graph["forgetAiKeys"]>[0]): Promise<void>;
+    get frameMultisampled(): boolean;
     get framing(): boolean;
     getAiCapabilities(): AiCapabilities | null;
     getAiConversation(): AiConversationSnapshot | null;
@@ -8525,7 +8527,6 @@ export interface ProjectOpenOptions {
     readonly fileName?: string;
     readonly files?: Readonly<Record<string, Blob>>;
     readonly history?: "step" | "start";
-    // (undocumented)
     readonly limits?: {
         readonly fileBytes?: number;
     };
@@ -8614,9 +8615,7 @@ export type ProjectSourceKind = "file" | "url" | "network" | "sample" | "derived
 
 // @public
 export interface ProjectStatus {
-    // (undocumented)
     readonly dirty: boolean;
-    // (undocumented)
     readonly name: string | null;
 }
 
@@ -8722,6 +8721,8 @@ export class RenderManager implements Manager {
     // @internal
     drawNow(): void;
     engine: Engine | WebGPUEngine;
+    // @internal
+    get fastFrameShown(): boolean;
     // @internal
     fencedFrames(): number;
     // @internal
@@ -9096,7 +9097,6 @@ export interface RunPainting {
 
 // @public
 export interface SavedProject {
-    // (undocumented)
     readonly report: ProjectSaveReport;
     readonly text: string;
 }
@@ -9332,9 +9332,7 @@ export interface SnapshotLayoutRegistration {
 
 // @public
 export interface SnapshotLayoutWarning {
-    // (undocumented)
     readonly code: GraphtyWarningCode;
-    // (undocumented)
     readonly params: Readonly<Record<string, unknown>>;
 }
 

@@ -1228,19 +1228,45 @@ export class RowTable {
 
     /**
      * {@link RowTable.measure} for rows that all measure as one does (rows drawn with no `Node` from one paint and
-     * source): measured once, written to each. Measured a row at a time, a 2D/3D switch measured 100,000 rows of a
-     * few looks (issue #11867).
+     * source): measured once, written to each row that does not hold it already. Measured a row at a time, a 2D/3D
+     * switch measured 100,000 rows of a few looks; written to each, it rewrote every row the switch left at its size
+     * (issue #11867).
      * @param like - What every row measures as.
      * @param rows - The rows.
      */
     measureAll(like: RowMeasure, rows: readonly number[]): void {
-        let extent: number[] | null = null;
+        let extent: Float32Array | null = null;
         for (const row of rows) {
             if (row < this.rows && ((this.flags[row] ?? SHRUNK) & SHRUNK) === 0) {
-                extent ??= this.measureOf(like);
-                this.writeExtent(row, extent);
+                extent ??= Float32Array.from(this.measureOf(like));
+                if (!this.holdsExtent(row, extent)) {
+                    this.writeExtent(row, extent);
+                }
             }
         }
+    }
+
+    /**
+     * Whether a measured row holds a measure already, but for {@link ROW_EXTENT_HIDDEN_PLACED}, which a measure keeps.
+     * @param row - The row, in the table and not shrunk.
+     * @param measured - Its `rowExtent` floats.
+     * @returns True when writing them would change nothing.
+     */
+    private holdsExtent(row: number, measured: Float32Array): boolean {
+        if (((this.flags[row] ?? 0) & KNOWN) === 0) {
+            return false;
+        }
+
+        const base = row * EXTENT_FLOATS;
+        const { floats } = this.extents;
+        for (let i = 0; i < EXTENT_FLOATS; i++) {
+            const held = floats[base + i] ?? 0;
+            if ((i === 3 ? held & ~ROW_EXTENT_HIDDEN_PLACED : held) !== measured[i]) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -1280,7 +1306,7 @@ export class RowTable {
      * @param row - The row, in the table and not shrunk.
      * @param measured - Its `rowExtent` floats.
      */
-    private writeExtent(row: number, measured: readonly number[]): void {
+    private writeExtent(row: number, measured: ArrayLike<number>): void {
         const base = row * EXTENT_FLOATS;
         const { floats } = this.extents;
         // not a measure: hide and place keep it

@@ -5164,7 +5164,6 @@ export interface ProjectOpenOptions {
     readonly fileName?: string;
     readonly files?: Readonly<Record<string, Blob>>;
     readonly history?: "step" | "start";
-    // (undocumented)
     readonly limits?: {
         readonly fileBytes?: number;
     };
@@ -5267,9 +5266,7 @@ export type ProjectSourceKind = "file" | "url" | "network" | "sample" | "derived
 
 // @public
 export interface ProjectStatus {
-    // (undocumented)
     readonly dirty: boolean;
-    // (undocumented)
     readonly name: string | null;
 }
 
@@ -6347,7 +6344,6 @@ export interface SavedPalette {
 
 // @public
 export interface SavedProject {
-    // (undocumented)
     readonly report: ProjectSaveReport;
     readonly text: string;
 }
@@ -9383,7 +9379,6 @@ export interface StyleExplanation {
 
 // @public
 export interface StyleFileDocument extends StyleDocument {
-    // (undocumented)
     readonly kind: "graphty-style";
 }
 

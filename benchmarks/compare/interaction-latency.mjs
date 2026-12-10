@@ -118,6 +118,12 @@ const PROBE = () => {
         g2.drawImage(c, sx, sy, sw, sh, 0, 0, dw, dh);
         return g2.getImageData(0, 0, dw, dh).data;
     };
+    // Whether the frame on the canvas was drawn multisampled (graphty-element's frameMultisampled; undefined on an
+    // element without it). Under antialias "at-rest" the element multisamples only the frame a still scene rests on,
+    // so the switch between that frame and a moving one changes the edges of every line (about 5,400 of a
+    // thumbnail's 51,200 pixels at 200,000 edges), whatever the input did: pixels are compared only between two
+    // frames drawn the same way (issue #11946).
+    const multisampled = () => el()?.frameMultisampled;
     // Changed: at least one pixel in 2000 (and at least two) moved by more than 24 levels in a channel. A canvas
     // cleared by a resize (every pixel transparent) is not a drawn result.
     const blank = (a) => {
@@ -226,7 +232,17 @@ const PROBE = () => {
         // How many pixels of the whole canvas's 256 x 200 thumbnail differ from before the input: a change drawn
         // somewhere else, or the whole picture redrawn (smoothed or not), shows here when the box alone says little.
         const moved = thumbMoved(grab("all"), log.all0);
-        log.frames.push({ t: rel(s.frameT), passes, progress: log.progress, px, moved, ...(after ? { after } : {}) });
+        // `ms`: whether the frame was drawn multisampled (only under "at-rest" does it change from frame to frame).
+        const ms = multisampled();
+        log.frames.push({
+            t: rel(s.frameT),
+            passes,
+            progress: log.progress,
+            px,
+            moved,
+            ms,
+            ...(after ? { after } : {}),
+        });
         log.progress = undefined;
     };
     // What one timed input measured, from its probe state `s` (see arm).
@@ -348,6 +364,10 @@ const PROBE = () => {
             const camCase = camTrack || settle === "camera" || /cam0|lastCam|camPrev/.test(cond ?? "");
             const s = { tInput: null, tState: null, tPix: null, tEvent: null, frames: 0, cam0: camCase ? cam() : null };
             const base = pix ? grab(pix) : null;
+            // How the "before" frame was drawn; `moving`, the first frame after the input drawn the other way, as
+            // the "before" of the frames drawn like it (see pixChanged).
+            const baseMs = multisampled();
+            let moving = null;
             // LAT_FRAME_LOG: each frame from the input to the result, with the style passes announced in it and the
             // node and edge rows each painted (counted work, not times), so a slow repetition shows where it went.
             const log = frameLog
@@ -394,12 +414,40 @@ const PROBE = () => {
                 } catch {
                     s.preTrue = false;
                 }
-            const pixSeen = () => (base && differs(grab(pix), base)) || (look && lookSeen(look));
+            // Whether the box differs from before the input, between frames drawn the same way, and when that frame
+            // was read (null: now). Under "at-rest", with the page at rest before the input, the frames after it are
+            // drawn without multisampling until it rests again: the first of them is their "before" (it already
+            // shows the switch, and may show the result), and a later one that differs from it shows the result. The
+            // multisampled frame the page rests on again is compared with the one before the input: if it differs
+            // when no moving frame did, the result was already on the first moving frame, so it is timed from that
+            // frame. A result that changes no pixel is never seen, and its state time stands in (noVisible).
+            const pixChanged = () => {
+                const now = grab(pix);
+                const ms = multisampled();
+                if (ms === baseMs) return differs(now, base) && (moving?.t ?? null);
+                // A frame drawn the other way from "before" (only under "at-rest").
+                if (!baseMs) return false;
+                if (moving === null) {
+                    moving = { px: now, t: performance.now() };
+                    return false;
+                }
+                return differs(now, moving.px) && null;
+            };
+            const pixSeen = () => {
+                if (base) {
+                    const at = pixChanged();
+                    if (at !== false) return { at };
+                }
+                return look && lookSeen(look) ? { at: null } : null;
+            };
             // One frame after the input: true when the result is drawn, or never will be.
             const over = () => {
                 // eslint-disable-next-line sonarjs/code-eval -- the runner's own expressions, in its own page
                 if (s.tState === null && test(el(), s, params ?? {})) s.tState = performance.now();
-                if (s.tPix === null && pixSeen()) s.tPix = performance.now();
+                if (s.tPix === null) {
+                    const seen = pixSeen();
+                    if (seen) s.tPix = seen.at ?? performance.now();
+                }
                 // Drawn, but the state never says so (a 2D pinch moves no camera field): ten frames' grace, then done.
                 if (s.tState === null && s.tPix !== null && ++wait.noState >= 10) return true;
                 if (s.tState === null) return false;

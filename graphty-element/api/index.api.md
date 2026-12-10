@@ -3467,6 +3467,7 @@ export class Graph implements GraphContext {
         readonly provider?: ProviderType;
         readonly prefix?: string;
     }): Promise<void>;
+    get frameMultisampled(): boolean;
     get framing(): boolean;
     getAcceleration(): AccelerationController;
     getAiCapabilities(): AiCapabilities | null;
@@ -4080,6 +4081,7 @@ export class Graphty extends LitElement {
     get fitInsets(): FitInsets;
     set fitInsets(value: Partial<FitInsets>);
     forgetAiKeys(options?: Parameters<Graph["forgetAiKeys"]>[0]): Promise<void>;
+    get frameMultisampled(): boolean;
     get framing(): boolean;
     getAiCapabilities(): AiCapabilities | null;
     getAiConversation(): AiConversationSnapshot | null;
@@ -8719,6 +8721,8 @@ export class RenderManager implements Manager {
     // @internal
     drawNow(): void;
     engine: Engine | WebGPUEngine;
+    // @internal
+    get fastFrameShown(): boolean;
     // @internal
     fencedFrames(): number;
     // @internal

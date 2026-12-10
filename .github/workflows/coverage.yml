@@ -111,3 +111,9 @@ jobs:
                   # the tested commit, not the calling run's: the two differ when the caller tested another one
                   git-commit: ${{ inputs.ref }}
                   git-branch: master
+
+            # Last, so a dip still publishes the badges and Coveralls: the thresholds of the packages whose tests run
+            # in shards (tools/coverage-thresholds.mjs), judged on the union of every shard's report, since vitest's
+            # own thresholds stay off in a shard run, where one shard covers only part of its package.
+            - name: Check the sharded packages' coverage thresholds
+              run: node tools/coverage-thresholds.mjs coverage-reports

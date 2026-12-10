@@ -433,7 +433,13 @@ export interface TemplateOptions extends RunOptions {
 }
 
 /** Where `applyTemplate` puts a document's layers. */
-export type TemplatePosition = "top" | "aboveBase" | { readonly before: LayerId };
+export type TemplatePosition =
+    | "top"
+    | "aboveBase"
+    | {
+          /** The layer the document's layers go directly beneath. */
+          readonly before: LayerId;
+      };
 
 /**
  * How `styles.update` runs: a signal and a progress handler, and whether the layer may be left
@@ -505,7 +511,12 @@ export interface UpdateManyResult {
     /** The layers changed, as they now stand, in the order of the patches. */
     readonly updated: readonly Layer[];
     /** The layers left as they were: `E_LOCKED`, the reader's lock on their row. */
-    readonly skipped: readonly { readonly id: LayerId; readonly code: "E_LOCKED" }[];
+    readonly skipped: readonly {
+        /** The layer left as it was. */
+        readonly id: LayerId;
+        /** Why it was left: `E_LOCKED`, the reader locked its row. */
+        readonly code: "E_LOCKED";
+    }[];
 }
 
 /**
@@ -683,7 +694,12 @@ export interface StylesApi {
      * @throws `E_BAD_COMMAND` for a rule that is not a valid union leaf.
      * @beta
      */
-    showBranches(view: BranchesView): { end(): void; readonly notDrawn: readonly HiddenNotDrawn[] };
+    showBranches(view: BranchesView): {
+        /** Ends the view and puts the stack's picture back in the same repaint. */
+        end(): void;
+        /** What the view asked to draw that is not drawn while `workingGraph` is on. */
+        readonly notDrawn: readonly HiddenNotDrawn[];
+    };
     /**
      * Draw a displayed source draft's join preview (`draft.display(true)`, under the `source-steps`
      * experiment): every layer of the stack is suspended (kept, listed, and not an undo step), as a
@@ -1651,13 +1667,17 @@ export interface StylesApi {
 
 /** A style file: the layers alone, as {@link StylesApi.toFile} writes it. */
 export interface StyleFileDocument extends StyleDocument {
+    /** Always `"graphty-style"`: marks the document as a style file. */
     readonly kind: "graphty-style";
 }
 
 /** The palette a color binding naming none uses, per palette kind. */
 export interface DefaultPalettes {
+    /** The id of the categorical palette a binding on groups uses; absent keeps the current one. */
     readonly categorical?: string;
+    /** The id of the sequential palette a binding on amounts uses; absent keeps the current one. */
     readonly sequential?: string;
+    /** The id of the diverging palette a binding with a `midpoint` uses; absent keeps the current one. */
     readonly diverging?: string;
 }
 

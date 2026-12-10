@@ -973,7 +973,12 @@ export interface ChannelDescriptor {
      * added in a minor release.
      * @since 3.38.0
      */
-    readonly unsupported?: { readonly code: "channel.not-drawn"; readonly params: Readonly<Record<string, never>> };
+    readonly unsupported?: {
+        /** The reason, as a code. */
+        readonly code: "channel.not-drawn";
+        /** The code's parameters; `channel.not-drawn` has none. */
+        readonly params: Readonly<Record<string, never>>;
+    };
     /**
      * The value that draws nothing, on an effect that is off until a layer switches it on: the
      * outline's and the glow's `"none"`, the animation's 0, and a text background's `"none"` where
@@ -5794,8 +5799,20 @@ export function labelStyleFieldChannels(channel: Channel, value: unknown): reado
  * @since 3.40.0
  */
 export const PRIMARY_CHANNELS = Object.freeze({
-    node: Object.freeze({ color: "node.color", size: "node.size" }),
-    edge: Object.freeze({ color: "edge.color", size: "edge.width" }),
+    /** A node's own color and size channels. */
+    node: Object.freeze({
+        /** The channel that paints a node's color. */
+        color: "node.color",
+        /** The channel that sets a node's size. */
+        size: "node.size",
+    }),
+    /** An edge's own color and size channels. */
+    edge: Object.freeze({
+        /** The channel that paints an edge's color. */
+        color: "edge.color",
+        /** The channel that sets an edge's width, which is its size. */
+        size: "edge.width",
+    }),
 } as const) satisfies Readonly<Record<"node" | "edge", { readonly color: Channel; readonly size: Channel }>>;
 
 /** Every channel that carries a color, which is the set {@link ColorChannel} names. */

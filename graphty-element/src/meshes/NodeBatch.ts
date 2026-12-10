@@ -246,7 +246,11 @@ export class NodeBatch {
             colors[at + 2] === Math.fround(b) &&
             colors[at + 3] === 1;
         if (!same) {
-            colors.set([r, g, b, 1], at);
+            // four writes, not an array built per row (a refill of 100,000 rows built 100,000: issue #11867)
+            colors[at] = r;
+            colors[at + 1] = g;
+            colors[at + 2] = b;
+            colors[at + 3] = 1;
             this.colorsDirty = true;
         }
 
@@ -2553,12 +2557,24 @@ export class NodeBatches {
         group.batched = batched;
         // Each member trades its mesh for an anchor, or back: together, or it costs the scene's size each (#3247).
         const source = batched ? group.source : null;
-        handOverTogether(group.source.getScene(), this.host.root(), group.members, (node) => {
-            this.draw(node, node instanceof ColumnRow || !this.held.has(node) ? source : null, group.restVisibility);
-            if (node instanceof ColumnRow) {
-                this.syncHalo(node, batched && !this.objectRows.has(node));
+        if (group.members.size === group.columns) {
+            // Rows with no `Node` have no scene node to hand over, only a halo or border to draw or take down: handed
+            // over one at a time, 100,000 of them cost a 2D/3D switch about 8 ms (issue #11867).
+            for (const row of group.members) {
+                this.syncHalo(row as ColumnRow, batched && !this.objectRows.has(row));
             }
-        });
+        } else {
+            handOverTogether(group.source.getScene(), this.host.root(), group.members, (node) => {
+                this.draw(
+                    node,
+                    node instanceof ColumnRow || !this.held.has(node) ? source : null,
+                    group.restVisibility,
+                );
+                if (node instanceof ColumnRow) {
+                    this.syncHalo(node, batched && !this.objectRows.has(node));
+                }
+            });
+        }
 
         group.source.visibility = batched ? 0 : group.restVisibility;
         return true;
@@ -2646,40 +2662,50 @@ export class NodeBatches {
 
     /**
      * Rebuild a family's batch from every batched row of its groups, a source's rows after the
-     * rows of every source the objects path draws before it, each source's in row order.
+     * rows of every source the objects path draws before it, each source's in row order: the rows are put a source at
+     * a time in draw order, and the batch sorts its slots by source and row only when they came out of order
+     * ({@link NodeBatch.put}'s rank). Gathered into one list of every row and sorted, a refill of 100,000 rows built
+     * an object per row and sorted them all (issue #11867).
      * @param family - The family.
      * @returns Whether the batch started or stopped drawing.
      */
     private refill(family: RowFamily): boolean {
         family.batch?.clear();
-        const rows: { node: BatchRow; group: RowGroup }[] = [];
+        const groups = [...family.groups].sort(drawsBefore);
+        let rows = 0;
         let restVisibility = 1;
-        [...family.groups].sort(drawsBefore).forEach((group, rank) => {
+        groups.forEach((group, rank) => {
             group.rank = rank;
             if (group.batched) {
                 // A look's opacity is its source's visibility, which a batched source gives up for 0.
                 ({ restVisibility } = group);
-                for (const node of group.members) {
-                    rows.push({ node, group });
-                }
+                rows += group.members.size;
             }
         });
 
-        if (rows.length > 0) {
-            family.batch ??= this.host.cache.batchFor(family.canonical, this.host.places, this.host.root());
-            family.batch.mesh.visibility = restVisibility;
-            family.batch.reserve(rows.length);
+        if (rows > 0) {
+            const batch = (family.batch ??= this.host.cache.batchFor(
+                family.canonical,
+                this.host.places,
+                this.host.root(),
+            ));
+            batch.mesh.visibility = restVisibility;
+            batch.reserve(rows);
+            for (const group of groups) {
+                if (!group.batched) {
+                    continue;
+                }
 
-            rows.sort((a, b) => a.group.rank - b.group.rank || a.node.index - b.node.index);
-            for (const { node, group } of rows) {
-                family.batch.put(
-                    node.index,
-                    node.drawnInstanceColor,
-                    group.scale * node.wholeScale,
-                    group.rank,
-                    undefined,
-                    group.scale * node.wholeDepthScale,
-                );
+                for (const node of group.members) {
+                    batch.put(
+                        node.index,
+                        node.drawnInstanceColor,
+                        group.scale * node.wholeScale,
+                        group.rank,
+                        undefined,
+                        group.scale * node.wholeDepthScale,
+                    );
+                }
             }
         }
 

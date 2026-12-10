@@ -10,7 +10,7 @@ import type { GraphSession, NodeId } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -48,6 +48,7 @@ describe("a node's inspector header", () => {
         await waitFor(() => {
             assert.isTrue(session.positions.pinned.has(node));
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(inspector).getByRole("button", { name: "Unpin", exact: true }));
         await waitFor(() => {
             assert.isFalse(session.positions.pinned.has(node));

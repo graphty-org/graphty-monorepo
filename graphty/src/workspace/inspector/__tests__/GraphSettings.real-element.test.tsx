@@ -16,7 +16,7 @@ import { commands, page, server, userEvent } from "vitest/browser";
 const FAVICON = `${server.config.root}/public/favicon.svg`;
 
 import { dropOnFileRow } from "../../../test/file-row";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -303,6 +303,7 @@ describe("Graph settings", () => {
         await waitFor(() => {
             assert.strictEqual(element.session.config.background.color?.toLowerCase(), "#112233");
         });
+        await panelsCaughtUp(element.session);
         await userEvent.click(page.getByRole("button", { name: "Reset Background color to default", exact: true }));
         await waitFor(() => {
             assert.strictEqual(element.session.config.background.color, DEFAULT_BACKGROUND_COLOR);
@@ -370,6 +371,7 @@ describe("Graph settings", () => {
         await waitFor(() => {
             assert.lengthOf(element.session.shaders.list(), 1);
         });
+        await panelsCaughtUp(element.session);
         await userEvent.click(page.getByRole("button", { name: "Show in Style", exact: true }));
         await waitFor(() => {
             assert.strictEqual(document.activeElement?.getAttribute("aria-label"), "Add to background");

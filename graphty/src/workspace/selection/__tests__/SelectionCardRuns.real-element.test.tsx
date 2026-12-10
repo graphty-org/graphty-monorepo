@@ -17,7 +17,7 @@ import { type Locator, page, userEvent } from "vitest/browser";
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { cardLocator } from "../../../test/cards";
 import { withFeatures } from "../../../test/features";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -142,6 +142,7 @@ describe("runs started from a selection card", () => {
         await waitFor(() => {
             assert.strictEqual(pagerankRuns(session), 0);
         });
+        await panelsCaughtUp(session);
 
         // Back on the Graph place the layer waits: never re-run unasked.
         await userEvent.click(page.getByRole("button", { name: /^Graph/ }));

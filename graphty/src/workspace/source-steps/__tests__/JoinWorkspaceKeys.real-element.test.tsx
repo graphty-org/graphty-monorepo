@@ -13,7 +13,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 import { WORKSPACE_WORDS } from "../words";
 import {
     addMatch,
@@ -301,6 +301,7 @@ describe("the join workspace's keys (source-steps)", () => {
                 ],
             );
         });
+        await panelsCaughtUp(session);
         assert.strictEqual(within(modal).getByLabelText("Match count 2").textContent, "2 of 3 rows matched");
     });
 
@@ -411,6 +412,7 @@ describe("a join card's matches and table (source-steps)", () => {
         await waitFor(() => {
             assert.deepInclude(draftOf(session).steps().at(-1)?.buckets, { merged: 1, fanOut: 1, keptNew: 0 });
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(several).getByText("Each", { exact: true }));
         await done(modal);
         assert.deepStrictEqual(
@@ -562,6 +564,7 @@ describe("a join card's matches and table (source-steps)", () => {
         await waitFor(() => {
             assert.lengthOf(joinsOf(session), 0, "the join that names its nodes goes too");
         });
+        await panelsCaughtUp(session);
         assert.notInclude(modal.textContent ?? "", "source:", "no line names a source by its id");
         await userEvent.keyboard("{Control>}z{/Control}");
         await waitFor(() => {

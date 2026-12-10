@@ -12,7 +12,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import GALAXY from "../../../../../graph-io/test/corpus/styles/graphml/fidelity/galaxy-lcms-workflow.graphml?raw";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -134,6 +134,7 @@ describe("the Style panel on a file's layers", () => {
                 JSON.stringify(where),
             );
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"), "the selection editor closed");

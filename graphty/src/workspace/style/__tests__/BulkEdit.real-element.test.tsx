@@ -14,7 +14,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { receiptSays } from "./tooltip";
@@ -153,6 +153,7 @@ describe("bulk editing a folder", () => {
         await waitFor(() => {
             assert.equal(colorOf(session, sized), "#0072B2");
         });
+        await panelsCaughtUp(session);
 
         // Three writes, three undo steps: Undo, then Control+Z twice.
         await userEvent.click(
@@ -161,6 +162,7 @@ describe("bulk editing a folder", () => {
         await waitFor(() => {
             assert.isUndefined(colorOf(session, sized));
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(fill).getByRole("textbox", { name: /^Node color/ }));
         await userEvent.keyboard("{Escape}{Control>}z{/Control}{Control>}z{/Control}");
         await waitFor(() => {

@@ -346,6 +346,7 @@ describe("the binding popover on the real element", () => {
         await waitFor(() => {
             assert.equal(colorOfNode(session, "n4"), lowest, "score 5 now paints as the ramp's start");
         });
+        await panelsCaughtUp(session);
         await waitFor(() => {
             const from = within(popover).getByTestId("ramp-editor-from");
             assert.notEqual((from as HTMLInputElement).value, "1", "the ramp's start field follows");

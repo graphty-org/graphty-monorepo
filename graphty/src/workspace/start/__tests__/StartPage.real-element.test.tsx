@@ -13,7 +13,7 @@ import { afterEach, assert, beforeAll, beforeEach, describe, it, vi } from "vite
 import { commands, page, userEvent } from "vitest/browser";
 
 import { openBy } from "../../../test/open";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { assumeUsageDeclinedForTests, forgetUsageAnswer } from "../../privacy/usageData";
 import { clearRecent, rememberRecent } from "../../project/recent";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -273,6 +273,7 @@ describe("the start page's graph", () => {
         await waitFor(() => {
             assert.isTrue(named(session, "Valjean"), "Key players names the biggest node");
         });
+        await panelsCaughtUp(session);
 
         await userEvent.click(page.getByRole("button", { name: "Shortest path", exact: true }));
         await waitFor(() => {
@@ -310,6 +311,7 @@ describe("the start page's graph", () => {
         await waitFor(() => {
             assert.isTrue(named(session, "Valjean"));
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.getByRole("button", { name: "Shortest path", exact: true }));
         await waitFor(() => {
             assert.isUndefined(runOf("shortest-path"));
@@ -387,6 +389,7 @@ describe("the start page's graph", () => {
         await waitFor(() => {
             assert.isDefined(session.runs.get("louvain")?.result);
         });
+        await panelsCaughtUp(session);
 
         await userEvent.click(page.getByRole("button", { name: "Communities", exact: true }));
         await waitFor(() => {

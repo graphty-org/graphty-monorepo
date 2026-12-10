@@ -19,7 +19,7 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -192,6 +192,7 @@ describe("number card", () => {
         await waitFor(() => {
             assert.strictEqual(rangeOf(session, id)?.max, 30);
         });
+        await panelsCaughtUp(session);
 
         // A digit after a starting 0 replaces the 0.
         await userEvent.click(
@@ -205,6 +206,7 @@ describe("number card", () => {
         await waitFor(() => {
             assert.strictEqual(rangeOf(session, id)?.min, 5);
         });
+        await panelsCaughtUp(session);
 
         // Grouping separators are read.
         await userEvent.click(

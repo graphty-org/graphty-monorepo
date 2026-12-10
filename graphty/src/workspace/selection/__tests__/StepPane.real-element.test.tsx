@@ -16,7 +16,7 @@ import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withFeatures } from "../../../test/features";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore } from "../../state/store";
 import { tooltipOf } from "../../style/__tests__/tooltip";
@@ -212,6 +212,7 @@ describe("a selection step's controls", () => {
         await waitFor(() => {
             assert.strictEqual((stepOf(session, layer)?.rule as { missing?: string }).missing, "include");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.getByRole("checkbox", { name: "Include not measured", exact: true }));
         await waitFor(() => {
             assert.isUndefined((stepOf(session, layer)?.rule as { missing?: string }).missing);
@@ -284,6 +285,7 @@ describe("a selection step's text, edge-end, run and reference controls", () => 
         await waitFor(() => {
             assert.strictEqual(stepOf(session, layer)?.ends, "either");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(ends).getByText("Both", { exact: true }));
         await waitFor(() => {
             assert.strictEqual(stepOf(session, layer)?.ends, "both");
@@ -475,6 +477,7 @@ describe("a selection step's date and category cards", () => {
             const picked = (stepOf(session, layer)?.rule as { values?: readonly unknown[] }).values ?? [];
             assert.lengthOf(picked, matched, "every match is checked");
         });
+        await panelsCaughtUp(session);
         const uncheck = page
             .elementLocator(pane(modal))
             .getByRole("button", { name: `Uncheck ${String(matched)}`, exact: true });
@@ -695,6 +698,7 @@ describe("a selection step's less traveled controls", () => {
         await waitFor(() => {
             assert.strictEqual(stepOf(session, layer)?.computedOn, "so-far");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(on).getByText("Filtered graph", { exact: true }));
         await waitFor(() => {
             assert.notStrictEqual(stepOf(session, layer)?.computedOn, "so-far");

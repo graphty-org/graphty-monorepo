@@ -209,8 +209,10 @@ export function useFocusLine<T extends HTMLElement>(session: GraphSession, panel
         const control = target?.matches(CONTROL) === true ? target : lineTarget(target);
         if (control !== null) {
             pending = null;
-            // The reader took focus elsewhere since the ask (the Find box): it is withdrawn.
-            if (!free && active !== asked.from) {
+            // The reader took focus elsewhere since the ask (the Find box): it is withdrawn. Not
+            // when the control the ask was made in has gone with its pop-out: closing put focus
+            // back where it was before the pop-out opened (a tree row), which the reader never chose.
+            if (!free && active !== asked.from && asked.from?.isConnected !== false) {
                 return;
             }
             handed.current = asked;

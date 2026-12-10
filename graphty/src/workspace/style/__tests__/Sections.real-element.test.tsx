@@ -17,7 +17,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import { findValuePicker, panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { PARTS } from "../parts/parts";
@@ -618,6 +618,7 @@ describe("the Style tab's sections", () => {
         await waitFor(() => {
             assert.lengthOf(drawn(session), all, "the graph is drawn");
         });
+        await panelsCaughtUp(session);
 
         const tree = screen.getByRole("tree", { name: "Style layers" });
         const everything = within(tree).getByRole("treeitem", { name: /^Everything, / });
@@ -629,6 +630,7 @@ describe("the Style tab's sections", () => {
         await waitFor(() => {
             assert.deepEqual(drawn(session), ["Javert", "Valjean"], "only Key people's two nodes stay drawn");
         });
+        await panelsCaughtUp(session);
 
         await userEvent.click(
             page.elementLocator(everything).getByRole("button", { name: "Show Everything", exact: true }),

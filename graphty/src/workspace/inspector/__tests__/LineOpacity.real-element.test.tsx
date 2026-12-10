@@ -12,7 +12,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { showKind } from "../../style/__tests__/kindTab";
 import { Workspace } from "../../Workspace";
@@ -82,6 +82,7 @@ describe("the Line section and the Edge line sheet", () => {
             const lines = session.styles.list().find((layer: Layer) => layer.name === "Lines");
             assert.strictEqual(lines?.set?.["edge.opacity"], 0.4);
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(sheet).getByRole("button", { name: "Close Edge line", exact: true }));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Edge line" }));

@@ -19,7 +19,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 import {
     advanced,
     choose,
@@ -137,6 +137,7 @@ describe("the founding example through the app (source-steps)", () => {
             const key = session.data.staged()[0]?.key ?? "";
             assert.strictEqual(session.data.currentDraft()?.sourceTable(key).summary().mapping.type, "person");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Add as is", exact: true }));
         await waitFor(() => {
             assert.deepStrictEqual(joinLines(modal), ["people, added"]);
@@ -236,6 +237,7 @@ describe("the founding example through the app (source-steps)", () => {
             const key = session.data.staged()[0]?.key ?? "";
             assert.strictEqual(session.data.currentDraft()?.sourceTable(key).summary().mapping.type, "person");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Add as is", exact: true }));
         await within(modal).findByText("Same person?");
         assert.include(modal.textContent, "1 of 2");

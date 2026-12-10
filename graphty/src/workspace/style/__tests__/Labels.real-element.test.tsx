@@ -214,6 +214,7 @@ describe("label entries on the real element", () => {
             assert.equal(labelStyle(session).font, "serif");
             assert.equal(shown("Node label look"), "Dark, edited");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(
             page.elementLocator(settings).getByRole("button", { name: "Reset Font to default", exact: true }),
         );
@@ -308,6 +309,7 @@ describe("label entries on the real element", () => {
         await waitFor(() => {
             assert.isDefined(writer(session, "node.label"));
         });
+        await panelsCaughtUp(session);
         await userEvent.click(
             page.elementLocator(textList()).getByRole("button", { name: "Add to node label", exact: true }),
         );
@@ -735,6 +737,7 @@ describe("a label entry's size, keys, lists and widths", () => {
         await waitFor(() => {
             assert.equal(writer(session, "node.label")?.set?.["node.label"], "Hello");
         });
+        await panelsCaughtUp(session);
         assert.isNotNull(within(textList()).getByRole("button", { name: "Label source: Fixed text" }));
     });
 
@@ -755,6 +758,7 @@ describe("a label entry's size, keys, lists and widths", () => {
         await waitFor(() => {
             assert.equal(writer(session, "node.label")?.set?.["node.label"], "Hello");
         });
+        await panelsCaughtUp(session);
 
         await userEvent.click(
             page.elementLocator(textList()).getByRole("button", { name: "Label source: Fixed text", exact: true }),

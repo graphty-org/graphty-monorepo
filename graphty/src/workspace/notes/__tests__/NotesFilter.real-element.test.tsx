@@ -13,7 +13,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { measureSurface } from "../../../test/input-rules";
 import { openSampleFromStart } from "../../../test/open";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 import { clearRecent } from "../../project/recent";
 import { AUTHOR_KEY } from "../../settings/preferences";
 import { createWorkspaceStore } from "../../state/store";
@@ -118,6 +118,7 @@ describe("Notes filter, tags and author, on the real element", () => {
         await waitFor(() => {
             assert.isDefined(session.notes.list({ done: true }).find((note) => note.text === "third"));
         });
+        await panelsCaughtUp(session);
         assert.equal(
             within(list).getByRole("button", { name: "Mark open: third" }).getAttribute("aria-pressed"),
             "true",
@@ -155,6 +156,7 @@ describe("Notes filter, tags and author, on the real element", () => {
             const saved = session.notes.list().find((note) => note.text === "later");
             assert.deepEqual(saved?.tags, ["lead"]);
         });
+        await panelsCaughtUp(session);
         const note = within(screen.getByRole("list", { name: "Notes" })).getByRole("listitem", { name: "later" });
         assert.isNotNull(within(note).getByText("#lead"));
     });

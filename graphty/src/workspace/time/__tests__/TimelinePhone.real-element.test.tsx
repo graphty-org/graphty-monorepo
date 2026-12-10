@@ -12,7 +12,7 @@ import { assert, beforeEach, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { onTouchScreen, pinchOver, swipeAcross, tap } from "../../../test/real-pointer";
-import { act, render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -245,6 +245,7 @@ describe("the timeline dock on a phone", () => {
         await waitFor(() => {
             assert.isBelow(windowStart(session), stepped);
         });
+        await panelsCaughtUp(session);
 
         await tap(within(dock).getByRole("button", { name: "Play" }));
         await waitFor(() => {

@@ -17,7 +17,7 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { fieldName } from "../words";
@@ -640,6 +640,7 @@ describe("vary by layer", () => {
             const binding = session.styles.get(plain.id)?.encode?.["node.color"];
             assert.isTrue(binding !== undefined && "by" in binding, "the layer varies by Louvain");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(
             page.elementLocator(await line("node.color")).getByRole("button", { name: /^Node color: / }),
         );
@@ -1123,6 +1124,7 @@ describe("color sets from 2 to dozens", () => {
             assert.strictEqual(block?.kind, "categorical", "still one color per group, not a ramp");
             atRest(row);
         });
+        await panelsCaughtUp(session);
         within(row).getByRole("button", { name: new RegExp(`${shown}: `) });
     });
 

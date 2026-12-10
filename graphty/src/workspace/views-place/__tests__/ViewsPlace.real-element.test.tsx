@@ -225,6 +225,7 @@ async function buildWalk(session: GraphSession): Promise<void> {
     await waitFor(() => {
         assert.isTrue(session.tours.has("Walk"));
     });
+    await panelsCaughtUp(session);
     const add = async (camera: string): Promise<void> => {
         await userEvent.click(
             page.elementLocator(place()).getByRole("button", { name: "Add camera to Walk", exact: true }),

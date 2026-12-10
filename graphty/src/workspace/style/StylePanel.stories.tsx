@@ -283,6 +283,8 @@ function storyOn<S extends BareScene>(
         play: async ({ canvasElement }) => {
             const scene = await load(canvasElement);
             await play(scene);
+            // The panels redraw after the frame that shows the play's last write: capture them drawn.
+            await scene.element.session.afterFrame();
             // The key's node shapes arrive as pictures graphty-element draws after the frame.
             await waitFor(() => {
                 expect(canvasElement.ownerDocument.querySelector("[data-node-picture-pending]")).toBeNull();

@@ -18,7 +18,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { PROTOTYPE_SAMPLES, sampleName, sampleUrl } from "../../start/samples";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -241,6 +241,7 @@ describe("the table dock's configuration", () => {
         await waitFor(() => {
             assert.isUndefined(session.data.issues().find((issue) => issue.code === "not-a-number"));
         });
+        await panelsCaughtUp(session);
         // The fixed issue is listed under Resolved, with the fix that settled it.
         await userEvent.click(page.elementLocator(config).getByRole("button", { name: "Resolved 1", exact: true }));
         const resolved = within(config).getByRole("list", { name: "Resolved" });
@@ -256,6 +257,7 @@ describe("the table dock's configuration", () => {
                 session.data.issues({ includeIgnored: true }).some((issue) => issue.code === "repeated-edge"),
             );
         });
+        await panelsCaughtUp(session);
         assert.isNull(within(list).queryByText("5 repeated edges"));
         await userEvent.click(page.elementLocator(config).getByRole("button", { name: "Ignored 1", exact: true }));
         await within(list).findByRole("button", { name: "Restore 5 repeated edges" });
@@ -359,6 +361,7 @@ describe("the table dock's configuration", () => {
         await waitFor(() => {
             assert.notStrictEqual(session.data.attributes().find((a) => a.name === "flagged")?.type, "boolean");
         });
+        await panelsCaughtUp(session);
         within(dock).getByRole("tab", { name: "Nodes" });
     });
 });

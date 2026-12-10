@@ -24,7 +24,7 @@ import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { cardLocator, clickCardBlank } from "../../../test/cards";
 import { withFeatures } from "../../../test/features";
 import { dragTo } from "../../../test/real-pointer";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -213,6 +213,7 @@ describe("the selection modal with colored group cards", () => {
         await waitFor(() => {
             assert.lengthOf(unionOf(session, layer.id)?.branches[0]?.steps ?? [], 1, "the edit is live");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Cancel/ }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"));
@@ -266,6 +267,7 @@ async function twoCards(): Promise<{ session: GraphSession; layer: Layer; modal:
             10,
         );
     });
+    await panelsCaughtUp(session);
     await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Card$/ }));
     await pickValue("Degree");
     await waitFor(() => {
@@ -367,6 +369,7 @@ describe("the owner's review of the cards (2026-11-04)", () => {
         await waitFor(() => {
             assert.lengthOf(unionOf(session, layer.id)?.branches ?? [], 3);
         });
+        await panelsCaughtUp(session);
         await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Delete A", exact: true }));
         await waitFor(() => {
             assert.lengthOf(cards(), 2);
@@ -390,6 +393,7 @@ describe("the owner's review of the cards (2026-11-04)", () => {
         await waitFor(() => {
             assert.strictEqual(unionOf(session, layer.id)?.branches[1]?.name, "NY");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Delete A", exact: true }));
         await waitFor(() => {
             assert.deepEqual(
@@ -684,6 +688,7 @@ describe("Escape on the workspace, wherever focus was left", () => {
         await waitFor(() => {
             assert.lengthOf(unionOf(session, layer.id)?.branches[0]?.steps ?? [], 1, "a step is drawn");
         });
+        await panelsCaughtUp(session);
         const bar = screen.getAllByRole("contentinfo").find((each) => !modal.contains(each));
         if (bar === undefined) {
             throw new Error("no status bar outside the workspace");

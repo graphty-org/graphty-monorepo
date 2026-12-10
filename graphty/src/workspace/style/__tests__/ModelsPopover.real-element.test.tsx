@@ -13,7 +13,7 @@ import "@graphty/graphty-element";
 import { afterEach, assert, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 import {
     addModel,
     choose,
@@ -132,6 +132,7 @@ describe("models in the Shape field, on the real element", () => {
         await waitFor(() => {
             assert.match(String(written(session, "node.model")), /^asset:/);
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }));
         const panel = await screen.findByRole("dialog", { name: "Model settings" });
         // The dialog kept the first clip as the model's own: an unset row shows it as its default.
@@ -205,6 +206,7 @@ describe("models in the Shape field, on the real element", () => {
         await waitFor(() => {
             assert.match(String(written(session, "node.model")), /^asset:/);
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }));
         const panel = await screen.findByRole("dialog", { name: "Model settings" });
         assert.isUndefined(written(session, "node.modelAnimationOffset"), "the layer sets none");
@@ -217,6 +219,7 @@ describe("models in the Shape field, on the real element", () => {
             assert.equal(written(session, "node.modelAnimationSpeed"), 1, "plays over the model's speed 0");
             assert.equal(written(session, "node.modelAnimationOffset"), 0, "from the start, not the pose");
         });
+        await panelsCaughtUp(session);
         await waitFor(() => {
             assert.equal(within(panel).getByLabelText<HTMLInputElement>(/^Start$/).value, "0", "Start reads 0");
         });
@@ -249,6 +252,7 @@ describe("models in the Shape field, on the real element", () => {
         await waitFor(() => {
             assert.equal(written(session, "node.model"), "asset:sample/box");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node shape", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, "node.model"));

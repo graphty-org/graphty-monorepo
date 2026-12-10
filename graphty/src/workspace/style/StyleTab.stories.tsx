@@ -129,6 +129,9 @@ function styleStory(
             store.set({ inspected: { kind: "everything-row" } });
             await openStyleTab(canvasElement);
             await play?.(canvasElement, element, store);
+            // The panels redraw after the frame that shows the play's last write: capture them drawn.
+            await element.session.afterFrame();
+            await element.waitForStableFrame();
         },
     };
 }

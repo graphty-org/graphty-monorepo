@@ -14,7 +14,7 @@ import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { siteFeatures } from "../../../test/siteFeatures";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
@@ -139,6 +139,7 @@ describe("the starting layers", () => {
             assert.isFalse(hasRow("Everything"));
             assert.deepEqual(drawn(session), [], "no shown layer paints a node");
         });
+        await panelsCaughtUp(session);
 
         const header = document.querySelector<HTMLElement>(".ws-header");
         assert.isNotNull(header, "the header");

@@ -14,7 +14,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { wheelOver } from "../../../test/real-pointer";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 import {
     choose,
     done,
@@ -371,6 +371,7 @@ describe("the join workspace's preview (source-steps)", () => {
         await waitFor(() => {
             assert.isNotNull(session.styles.shownDraft, "Card colors marks the join");
         });
+        await panelsCaughtUp(session);
         // Card colors' key draws a new node as the canvas does: filled, not a hollow ring.
         const newMark = modal.querySelector<HTMLElement>('.jw-key-mark[data-mark="new"]');
         assert.isNotNull(newMark, "the key marks the new nodes");

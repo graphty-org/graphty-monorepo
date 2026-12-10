@@ -12,7 +12,7 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import type { DataBinding } from "../row";
@@ -184,6 +184,7 @@ describe("a number binding's popover on the real element", () => {
             assert.deepEqual(bindingOf(session, layer, "node.color").clamp, [10, 90]);
             assert.equal(percentile("Lowest percentile").getAttribute("aria-valuemax"), "90", "the bottom ends at 90");
         });
+        await panelsCaughtUp(session);
 
         // Twenty distinct scores can take a color each.
         await userEvent.click(
@@ -194,6 +195,7 @@ describe("a number binding's popover on the real element", () => {
             assert.equal(binding.scale, "ordinal");
             assert.isUndefined(binding.clamp, "the ramp's settings go with it");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Use a ramp", exact: true }));
         await waitFor(() => {
             assert.isUndefined(bindingOf(session, layer, "node.color").scale, "back on the ramp");
@@ -220,6 +222,7 @@ describe("a number binding's popover on the real element", () => {
             assert.deepEqual(bindingOf(session, layer, "node.size").range, [2, 8]);
             assert.deepEqual(ends(), [9, 0], "it grows from size 2 to size 8");
         });
+        await panelsCaughtUp(session);
         await typeInto(within(popover).getByLabelText("Size from"), "8");
         await typeInto(within(popover).getByLabelText("Size to"), "2");
         await waitFor(() => {

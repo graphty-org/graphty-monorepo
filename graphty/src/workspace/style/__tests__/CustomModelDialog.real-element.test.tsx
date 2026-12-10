@@ -22,7 +22,7 @@ import animatedCubeUrl from "../../../../../babylonjs-models/test/fixtures/varia
 import { dropOnFileRow } from "../../../test/file-row";
 import { assertNoPills as assertNoDrawnPills } from "../../../test/pills";
 import { dragAcross, dragTo, wheelOver } from "../../../test/real-pointer";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 import policeUrl from "../__fixtures__/car-kit/police.glb?url";
 import colormapUrl from "../__fixtures__/car-kit/Textures/colormap.png?url";
 import damagedPlyUrl from "../__fixtures__/variants/damaged.ply?url";
@@ -791,6 +791,7 @@ describe("the Load custom model dialog, on the real element", () => {
         await waitFor(() => {
             assert.deepEqual(models(session), [], "what nothing uses is let go");
         });
+        await panelsCaughtUp(session);
         assert.equal(within(dialog).getByRole("button", { name: "Add model" }).getAttribute("aria-disabled"), "true");
 
         // Loading again starts fresh: the file's own name, Model settings closed.

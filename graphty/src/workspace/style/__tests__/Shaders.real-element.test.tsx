@@ -12,7 +12,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
 import {
     addByName,
@@ -77,6 +77,7 @@ describe("style options and the Shaders gallery", () => {
             assert.equal(written(mounted.session, layer, "node.glow"), "#FF00FF");
             assert.equal(glowOf(mounted.session), "#ff00ff");
         });
+        await panelsCaughtUp(mounted.session);
 
         await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Remove node glow", exact: true }));
         await waitFor(() => {

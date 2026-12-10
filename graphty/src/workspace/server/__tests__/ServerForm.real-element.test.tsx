@@ -21,7 +21,7 @@ import { assert, beforeAll, describe, it, vi } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withoutFeatures } from "../../../test/features";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { PROTOTYPE_SAMPLES, sampleName, sampleUrl } from "../../start/samples";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -564,6 +564,7 @@ describe("server sources on the real element", () => {
         await waitFor(() => {
             assert.isDefined(session.data.node("p1-friend2"));
         });
+        await panelsCaughtUp(session);
 
         await userEvent.hover(page.getByRole("listitem", { name: /^People server/ }));
         await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Refresh", exact: true }));

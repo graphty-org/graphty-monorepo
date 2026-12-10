@@ -14,7 +14,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { render, screen, waitFor } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -159,6 +159,7 @@ describe("a Node id step", () => {
             const rule = firstStep(session, layer.id)?.rule as { ids?: readonly string[] } | undefined;
             assert.include(JSON.stringify(rule), "n4", "the step holds the nodes");
         });
+        await panelsCaughtUp(session);
         await waitFor(() => {
             assert.include(document.querySelector(".sel-ws-cards")?.textContent ?? "", "2 of 6", "the card holds them");
         });
@@ -222,12 +223,14 @@ describe("a number step By position", () => {
             assert.strictEqual(firstStep(session, layer.id)?.mode, "top");
             assert.include(JSON.stringify(firstStep(session, layer.id)?.rule), '"top":2');
         });
+        await panelsCaughtUp(session);
 
         await userEvent.click(page.getByRole("combobox", { name: "Degree: which end", exact: true }));
         await userEvent.click(page.getByRole("option", { name: "Bottom", exact: true }));
         await waitFor(() => {
             assert.strictEqual(firstStep(session, layer.id)?.mode, "top low", "it counts from the bottom");
         });
+        await panelsCaughtUp(session);
 
         await userEvent.click(page.getByRole("combobox", { name: "Degree: count or percent", exact: true }));
         await userEvent.click(page.getByRole("option", { name: "% of nodes", exact: true }));
@@ -235,6 +238,7 @@ describe("a number step By position", () => {
         await waitFor(() => {
             assert.strictEqual(firstStep(session, layer.id)?.mode, "top low percent");
         });
+        await panelsCaughtUp(session);
 
         await userEvent.click(page.getByRole("textbox", { name: "Degree: what percent", exact: true }));
         await userEvent.keyboard("{Control>}a{/Control}150{Enter}");

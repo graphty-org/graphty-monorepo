@@ -15,7 +15,7 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 import type { WorkspaceStore } from "../../state/store";
 import { choose, drop, emptyProject, joinAs, joinLines, pickFields, pickSources, stageFile } from "./sourceSteps";
 
@@ -205,6 +205,7 @@ describe("a waiting source (source-steps)", () => {
                 "person",
             );
         });
+        await panelsCaughtUp(session);
         // Distinct and Repeats read the key's profile.
         assert.strictEqual(within(settings).getByLabelText("Distinct").textContent, "2 keys");
 
@@ -268,6 +269,7 @@ describe("a waiting source (source-steps)", () => {
                     .some((step) => step.extract !== null),
             );
         });
+        await panelsCaughtUp(session);
         assert.include(joinLines(modal), "visitors, added", "its own line");
         assert.isNull(within(modal).queryByText("Same person?"), "another card is selected");
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Done", exact: true }));

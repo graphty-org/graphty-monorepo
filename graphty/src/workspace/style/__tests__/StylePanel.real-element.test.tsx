@@ -117,6 +117,7 @@ describe("the Style tab's fields on the real element", () => {
         await waitFor(() => {
             assert.equal(written(session, selected, "node.size"), 2, "one Undo restores 2");
         });
+        await panelsCaughtUp(session);
 
         // Emptying the field and pressing Enter removes it too.
         const again = (): Locator => page.elementLocator(tab).getByRole("spinbutton", { name: /^Node size/ });
@@ -148,6 +149,7 @@ describe("the Style tab's fields on the real element", () => {
         await waitFor(() => {
             assert.isUndefined(written(session, selected, "node.shape"));
         });
+        await panelsCaughtUp(session);
 
         const visibility = within(tab).getByRole("group", { name: "Visibility" });
         await userEvent.click(
@@ -511,6 +513,7 @@ describe("the Style tab's rows on the real element", () => {
             assert.equal((mine[0].encode?.["node.size"] as { by?: string } | undefined)?.by, path);
             assert.isAbove(element.getNode("1")?.size ?? 0, element.getNode("2")?.size ?? 0);
         });
+        await panelsCaughtUp(session);
         await userEvent.click(
             page.elementLocator(styleTab()).getByRole("button", { name: /Stop varying node size by data/ }),
         );

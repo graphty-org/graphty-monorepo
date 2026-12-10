@@ -12,7 +12,7 @@ import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { openSampleFromStart } from "../../../test/open";
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 
 /**
  * The halo color the element draws a node with, read through its public API.
@@ -55,6 +55,7 @@ describe("the Hovered row", () => {
             assert.isDefined(drawn, "the node is drawn");
             return drawn;
         });
+        await panelsCaughtUp(session);
 
         await userEvent.hover(page.getByCss("graphty-element").first(), { position: { x: at?.x ?? 0, y: at?.y ?? 0 } });
         await waitFor(() => {

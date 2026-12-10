@@ -14,7 +14,7 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -172,6 +172,7 @@ describe("vary by data on several layers", () => {
         await waitFor(() => {
             assert.strictEqual(session.data.valueLabels(path() ?? "").get(key), "Barricade");
         });
+        await panelsCaughtUp(session);
 
         // The eye hides the group in the binding held; closing writes it into each layer.
         await userEvent.click(page.elementLocator(firstRow()).getByRole("button", { name: /^Hide / }));

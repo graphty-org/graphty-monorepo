@@ -11,7 +11,7 @@ import { parseShaderText, shaderTemplate, splitShaderText } from "@graphty/graph
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
 import { commands, type Locator, page, userEvent } from "vitest/browser";
 
-import { screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, screen, waitFor, within } from "../../../test/test-utils";
 import {
     addNodeLayer,
     idOf,
@@ -342,6 +342,7 @@ describe("the code dialog on the real element", () => {
         await waitFor(() => {
             assert.deepEqual(usesOn(session, id), []);
         });
+        await panelsCaughtUp(session);
         within(section("node", "shaders")).getByRole("button", { name: "Add to node shaders" }).focus();
         await userEvent.keyboard("{Control>}v{/Control}");
         const box = await codeBox();

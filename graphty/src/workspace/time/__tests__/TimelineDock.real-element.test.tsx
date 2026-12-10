@@ -15,7 +15,7 @@ import { page, userEvent } from "vitest/browser";
 import { openBy } from "../../../test/open";
 import { dragAcross, hoverOver, inBrowserZone, pinchFrom, pinchOver, tap, wheelOver } from "../../../test/real-pointer";
 import { pickSample } from "../../../test/samples-dialog";
-import { act, render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
 import { formatCount } from "../../settings/numberFormat";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -621,6 +621,7 @@ describe("the timeline dock on the real element", () => {
             await waitFor(() => {
                 assert.equal(session.time.settings.timeZone, NEW_YORK);
             });
+            await panelsCaughtUp(session);
             await userEvent.click(page.getByRole("button", { name: "Close Timeline settings", exact: true }));
             // A day bar starts at midnight in New York, and the brush starts on a bar.
             await session.time.window(null);

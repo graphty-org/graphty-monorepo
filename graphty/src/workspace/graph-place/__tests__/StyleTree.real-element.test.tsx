@@ -12,7 +12,7 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { ownTooltip } from "../../style/__tests__/tooltip";
 import { Workspace } from "../../Workspace";
@@ -231,6 +231,7 @@ describe("the style tree on the real element", () => {
         await waitFor(() => {
             assert.isTrue(findTreeRow(session.styles.tree(), key)?.row.locked);
         });
+        await panelsCaughtUp(session);
 
         const lock = within(await row("Key people")).getByRole("button", { name: "Lock Key people" });
         assert.notStrictEqual(document.activeElement, document.body, "focus never falls to the page");

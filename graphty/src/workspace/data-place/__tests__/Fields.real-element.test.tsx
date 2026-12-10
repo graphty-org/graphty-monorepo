@@ -14,7 +14,7 @@ import { afterEach, assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { openBy } from "../../../test/open";
-import { render, screen, waitFor, type Within, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { HeroTurns } from "../../start/heroTurns";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -495,6 +495,7 @@ describe("Data > Fields as a + list on the real element", () => {
             assert.deepInclude(session.layout.locationColumns(), { kinds: { country: "country" }, using: "country" });
             assert.deepEqual(entries(section, "nodes"), ["country"]);
         });
+        await panelsCaughtUp(session);
         // The last minus tells the element no location, so it stops finding one.
         await userEvent.click(section.getByRole("button", { name: "Remove node country" }));
         await waitFor(() => {

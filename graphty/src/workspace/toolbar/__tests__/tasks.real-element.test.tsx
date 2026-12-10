@@ -17,7 +17,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { measureSurface } from "../../../test/input-rules";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { readableName } from "../../style/words";
 import { Workspace } from "../../Workspace";
 
@@ -358,6 +358,7 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
             assert.equal(session.layout.dimension, "2d");
             assert.equal(face(), "2d");
         });
+        await panelsCaughtUp(session);
         assert.equal(view.textContent, "2D");
         assert.equal(view.getAttribute("aria-label"), "Mode, 2D");
         await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: "Mode, 2D", exact: true }));
@@ -604,6 +605,7 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
             );
             assert.equal(session.visibility.summary.visibleNodes, grown + 1);
         });
+        await panelsCaughtUp(session);
         // A command, not a toggle: pressed again it leaves the one card, on.
         await userEvent.click(page.getByRole("button", { name: "Filter to neighbors", exact: true }), { force: true });
         await waitFor(() => {
@@ -691,6 +693,7 @@ describe("tier 1 tasks from the toolbar, on the real element", () => {
                 [false],
             );
         });
+        await panelsCaughtUp(session);
         assert.lengthOf(within(filters).getAllByRole("listitem"), 1, "the card stays listed");
         // With the card off, the command is enabled again.
         await waitFor(() => {

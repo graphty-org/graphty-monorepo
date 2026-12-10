@@ -14,7 +14,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { openBy } from "../../../test/open";
 import { pickSample } from "../../../test/samples-dialog";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { TIMELINE_STYLE } from "../preferences";
@@ -203,6 +203,7 @@ describe("Default timeline style", () => {
         await waitFor(() => {
             assert.isAbove(Number(session.time.current?.from), first);
         });
+        await panelsCaughtUp(session);
 
         const after = screen.getByRole("button", { name: /^Filter: / });
         assert.strictEqual(after.getAttribute("aria-label") ?? after.textContent, before);

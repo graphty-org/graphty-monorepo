@@ -14,7 +14,7 @@ import { assert, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { choose } from "./modelHarness";
@@ -275,6 +275,7 @@ describe("several layers edited together", () => {
         await waitFor(() => {
             assert.isTrue(allBound(session, layers, "node.shape"), "each layer's shape reads Node id");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(byId).getByRole("button", { name: "Change source", exact: true }));
         await userEvent.click(page.getByRole("option", { name: /^Each layer's own value/ }));
         await close(await screen.findByRole("dialog", { name: / from each layer$/ }));

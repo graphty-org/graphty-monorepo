@@ -14,7 +14,7 @@ import { page, userEvent } from "vitest/browser";
 import { emptyPoint } from "../../../test/empty-point";
 import { openBy, openSampleFromStart } from "../../../test/open";
 import { pickSample } from "../../../test/samples-dialog";
-import { render, screen, waitFor } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor } from "../../../test/test-utils";
 import { answerUsageData, forgetUsageAnswer } from "../../privacy/usageData";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -126,6 +126,7 @@ describe("Undo from the reader's keys", () => {
         await waitFor(() => {
             assert.isTrue(session.canUndo);
         });
+        await panelsCaughtUp(session);
         const host = document.querySelector("graphty-element");
         const canvas = host?.shadowRoot?.querySelector("canvas") ?? null;
         assert.isNotNull(canvas);

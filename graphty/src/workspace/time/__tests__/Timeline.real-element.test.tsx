@@ -14,7 +14,7 @@ import { assert, beforeAll, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { dragAcross } from "../../../test/real-pointer";
-import { act, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
+import { act, panelsCaughtUp, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { tooltipOf } from "../../../test/tooltip";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -267,6 +267,7 @@ describe("the timeline on the real element", () => {
             assert.isTrue(session.time.playing);
             assert.isAbove(Number(session.time.current?.from), Date.UTC(2024, 11, 30));
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Pause", exact: true }));
         assert.isFalse(session.time.playing);
         await waitFor(() => {
@@ -325,6 +326,7 @@ describe("the timeline on the real element", () => {
             assert.equal(Number(session.time.current?.from), start, "the first window, not the second");
             assert.equal(readout(dock), "Jan 1, 2025");
         });
+        await panelsCaughtUp(session);
         assert.isTrue(within(dock).getByRole<HTMLButtonElement>("button", { name: "Step back" }).disabled);
         await userEvent.keyboard(".");
         await waitFor(() => {
@@ -363,6 +365,7 @@ describe("the timeline on the real element", () => {
         await waitFor(() => {
             assert.isNotNull(session.time.current);
         });
+        await panelsCaughtUp(session);
 
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Show all time", exact: true }));
         await waitFor(() => {
@@ -416,6 +419,7 @@ describe("the timeline on the real element", () => {
         await waitFor(() => {
             assert.isNotNull(session.time.current);
         });
+        await panelsCaughtUp(session);
         const chip = page.getByRole("button", { name: /^Time: / });
         await userEvent.click(chip);
         assert.equal(document.activeElement?.getAttribute("aria-label"), "Window start");
@@ -591,6 +595,7 @@ describe("the Overview and the import of time", () => {
             assert.equal(session.time.field?.nodes?.unit, "year");
             assert.equal(readout(dock), "1995 - 2024");
         });
+        await panelsCaughtUp(session);
 
         // The window moves along the real years, not stuck in January 1970.
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Step forward", exact: true }));
@@ -614,6 +619,7 @@ describe("the Overview and the import of time", () => {
             assert.equal(session.time.field?.nodes?.unit, "ordinal");
             assert.equal(readout(dock), "1995 - 2024");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Step forward", exact: true }));
         await waitFor(() => {
             assert.isTrue(Number.isInteger(Number(session.time.current?.from)));
@@ -822,6 +828,7 @@ describe("the Overview and the import of time", () => {
                 "Timeline Hidden",
             );
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Step forward", exact: true }));
         await waitFor(() => {
             assert.isNotNull(session.time.current);
@@ -870,6 +877,7 @@ describe("the Overview and the import of time", () => {
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "released" } });
         });
+        await panelsCaughtUp(session);
         const element = document.querySelector("graphty-element");
         assert.isNotNull(element);
         await element?.waitForSettled();
@@ -890,6 +898,7 @@ describe("the Overview and the import of time", () => {
         await waitFor(() => {
             assert.isAbove(Number(session.time.current?.from), second);
         });
+        await panelsCaughtUp(session);
         if (session.time.playing) {
             await userEvent.click(page.elementLocator(dock).getByRole("button", { name: "Pause", exact: true }));
         }
@@ -1115,6 +1124,7 @@ describe("the canvas toolbar in a 1200 x 900 window with the side panels open", 
         await waitFor(() => {
             assert.deepEqual(session.time.field, { edges: { start: "released" } });
         });
+        await panelsCaughtUp(session);
         assert.isAbove(screen.getByRole("complementary", { name: "Left panel" }).clientWidth, 0);
         const canvas = screen.getByTestId("canvas").getBoundingClientRect();
         const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });

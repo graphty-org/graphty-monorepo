@@ -19,7 +19,7 @@ import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withFeatures } from "../../../test/features";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -297,6 +297,7 @@ describe("a filter lays out what it shows", () => {
         await waitFor(() => {
             assert.deepEqual(shownAndHidden(session).shown, shown);
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(second).getByRole("button", { name: /^Cancel/ }));
     });
 

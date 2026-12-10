@@ -14,7 +14,7 @@ import { createGraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { cdp, type Locator, page, userEvent } from "vitest/browser";
 
-import { act, render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { historyTip } from "../../frame/historyWords";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { renderQualityWords } from "../../style/words";
@@ -176,6 +176,7 @@ describe("the graph's shader settings", () => {
             const { background } = element.session.config;
             assert.strictEqual(background.shader?.id, "nebula");
         });
+        await panelsCaughtUp(element.session);
 
         // The pick opens its settings, as a style row's pick does: each parameter by its own name.
         const drift = page.getByRole("spinbutton", { name: "Drift", exact: true });

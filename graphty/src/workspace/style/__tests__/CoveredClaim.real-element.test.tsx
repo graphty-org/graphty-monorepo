@@ -13,7 +13,7 @@ import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withFeatures } from "../../../test/features";
-import { render, screen, waitFor } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -84,6 +84,7 @@ describe("a layer's Fill after an Or group is added to its Which nodes", () => {
             const where = session.styles.get(layer.id)?.selector;
             assert.lengthOf(where?.match === "rule" && where.where.kind === "union" ? where.where.branches : [], 2);
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "Done", exact: true }));
         await waitFor(() => {
             assert.isNull(document.querySelector(".sel-ws"), "the workspace closed");

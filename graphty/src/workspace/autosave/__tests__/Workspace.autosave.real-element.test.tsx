@@ -20,7 +20,7 @@ import { type Locator, page, userEvent } from "vitest/browser";
 import { onUsageEvent } from "../../../lib/analytics";
 import { openBy } from "../../../test/open";
 import { pickSample, sampleTile } from "../../../test/samples-dialog";
-import { render, screen, waitFor, type Within, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { writeAssistantChoice } from "../../assistant-door/provider";
 import { INSPECTOR_TITLE_ID } from "../../frame/focus";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -243,6 +243,7 @@ async function renameThenLeave(): Promise<string> {
     await waitFor(() => {
         assert.equal(session.project.name, RENAMED);
     });
+    await panelsCaughtUp(session);
     await waitFor(() => {
         assert.strictEqual(screen.getByTestId("autosave-chip").textContent, "Autosave: saved");
     });

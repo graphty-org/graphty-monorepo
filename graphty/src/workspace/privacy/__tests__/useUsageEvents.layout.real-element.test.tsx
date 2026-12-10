@@ -21,7 +21,7 @@ import {
 import { columnVerb } from "../../../test/column-header";
 import { withFeatures } from "../../../test/features";
 import { dragTo } from "../../../test/real-pointer";
-import { render, screen, waitFor } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor } from "../../../test/test-utils";
 import { firstOnPage, type Recorded, recordInto, TEST_ANALYTICS } from "../../../test/usage-recorders";
 import { GRAPH_FILE_GML } from "../../data-place/fixtures";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -158,6 +158,7 @@ describe("usage counts for layout, filters and the timeline on the real element"
         await waitFor(() => {
             assert.notStrictEqual(session.layout.id, "grid", "the undo took the layout back");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.getByRole("button", { name: /^Redo/ }));
         await waitFor(() => {
             assert.strictEqual(session.layout.id, "grid", "the redo put it back");

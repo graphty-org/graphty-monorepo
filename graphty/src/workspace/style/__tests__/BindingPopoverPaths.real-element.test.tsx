@@ -121,6 +121,7 @@ describe("the binding popover's other paths on the real element", () => {
             assert.equal(bindingOf(session, layer, "node.color").overflow, "extend");
             assert.equal(shown(), before, "the same palette, extended");
         });
+        await panelsCaughtUp(session);
 
         // A palette picked by name, then reset to the default.
         await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: /^Palette/ }));
@@ -132,6 +133,7 @@ describe("the binding popover's other paths on the real element", () => {
         await waitFor(() => {
             assert.isString(bindingOf(session, layer, "node.color").palette, "the palette is named");
         });
+        await panelsCaughtUp(session);
         await userEvent.click(
             page.elementLocator(popover).getByRole("button", { name: /^Reset the .*palette to default/ }),
         );
@@ -144,6 +146,7 @@ describe("the binding popover's other paths on the real element", () => {
             const { missing } = bindingOf(session, layer, "node.color");
             assert.match(missing === "skip" || missing === undefined ? "" : String(missing.value), /^#/, "a color");
         });
+        await panelsCaughtUp(session);
         const box = (): Locator => page.elementLocator(popover).getByRole("textbox", { name: /^Value color/ });
         await userEvent.click(box());
         await userEvent.keyboard("{Control>}a{/Control}#123456{Enter}");
@@ -174,6 +177,7 @@ describe("the binding popover's other paths on the real element", () => {
         await waitFor(() => {
             assert.equal(bindingOf(session, layer, "node.color").palette, "purple-green");
         });
+        await panelsCaughtUp(session);
         const midpoint = (): Locator =>
             page.elementLocator(popover).getByRole("textbox", { name: "Midpoint", exact: true });
         await userEvent.click(midpoint());
@@ -190,6 +194,7 @@ describe("the binding popover's other paths on the real element", () => {
         await waitFor(() => {
             assert.isTrue(bindingOf(session, layer, "node.color").reverse);
         });
+        await panelsCaughtUp(session);
 
         // Twenty-two nodes have no score: the chit gives them one color.
         await userEvent.click(page.elementLocator(popover).getByRole("button", { name: /^No value: 22/ }));

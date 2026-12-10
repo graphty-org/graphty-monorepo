@@ -11,7 +11,7 @@ import type { GraphSession, LayerSpec } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { FIND_BOX_ID } from "../../graph-place/FindBox";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -202,9 +202,9 @@ describe("the edge tab by part of the drawing", () => {
             const layer = session.styles.list().find((each) => each.name === "From the file");
             assert.deepEqual(Object.keys(layer?.set ?? {}).sort(), ["edge.sourcePort", "edge.targetPort"]);
         });
-        await userEvent.click(
-            page.elementLocator(route).getByRole("button", { name: "Remove edge source port", exact: true }),
-        );
+        await panelsCaughtUp(session);
+        // By its own name: a locator made from the section names it by its text now, which loses Bends.
+        await userEvent.click(page.getByRole("button", { name: "Remove edge source port", exact: true }));
         await waitFor(() => {
             assert.notInclude(lines(route), "edge.sourcePort");
         });
@@ -350,6 +350,7 @@ describe("Find a setting", () => {
                 2,
             );
         });
+        await panelsCaughtUp(session);
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Clear search", exact: true }));
         const border = await section(tab, "node-border");
         await waitFor(() => {

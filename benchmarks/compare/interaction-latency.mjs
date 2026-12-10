@@ -87,36 +87,73 @@ const PROBE = () => {
     };
     const scratch = document.createElement("canvas");
     const g2 = scratch.getContext("2d", { willReadFrequently: true });
+    // The source rectangle of `pix` in canvas pixels, and the size it is read at.
+    const boxOf = (c, pix) => {
+        const r = c.getBoundingClientRect();
+        const kx = c.width / r.width,
+            ky = c.height / r.height;
+        if (pix === "all") return { sx: 0, sy: 0, sw: c.width, sh: c.height, dw: 256, dh: 200 };
+        const w = pix.w ?? 12,
+            h = pix.h ?? 12;
+        const sx = Math.max(0, Math.round((pix.x - w / 2 - r.left) * kx));
+        const sy = Math.max(0, Math.round((pix.y - h / 2 - r.top) * ky));
+        const sw = Math.max(1, Math.min(c.width - sx, Math.round(w * kx)));
+        const sh = Math.max(1, Math.min(c.height - sy, Math.round(h * ky)));
+        return { sx, sy, sw, sh, dw: Math.min(sw, 256), dh: Math.min(sh, 256) };
+    };
     // A region of the drawn canvas as RGBA bytes: `pix` is { x, y, w, h } in page pixels around a point, or "all" for
     // a 256 x 200 thumbnail of the whole canvas (one node's halo still covers tens of its pixels). The canvas keeps
     // its last drawn frame (graphty-element's preserveDrawingBuffer, on by default), so this reads what is on screen.
     const grab = (pix) => {
         const c = canvasOf();
         if (!c) return null;
-        const r = c.getBoundingClientRect();
-        const kx = c.width / r.width,
-            ky = c.height / r.height;
-        let sx = 0,
-            sy = 0,
-            sw = c.width,
-            sh = c.height,
-            dw = 256,
-            dh = 200;
-        if (pix !== "all") {
-            const w = pix.w ?? 12,
-                h = pix.h ?? 12;
-            sx = Math.max(0, Math.round((pix.x - w / 2 - r.left) * kx));
-            sy = Math.max(0, Math.round((pix.y - h / 2 - r.top) * ky));
-            sw = Math.max(1, Math.min(c.width - sx, Math.round(w * kx)));
-            sh = Math.max(1, Math.min(c.height - sy, Math.round(h * ky)));
-            dw = Math.min(sw, 256);
-            dh = Math.min(sh, 256);
-        }
+        const { sx, sy, sw, sh, dw, dh } = boxOf(c, pix);
         if (scratch.width !== dw) scratch.width = dw;
         if (scratch.height !== dh) scratch.height = dh;
         g2.clearRect(0, 0, dw, dh);
         g2.drawImage(c, sx, sy, sw, sh, 0, 0, dw, dh);
         return g2.getImageData(0, 0, dw, dh).data;
+    };
+    // The same region read without stalling the frame (issue #11957): grab's getImageData waits until the GPU has
+    // drawn everything queued on the canvas (about 6.5 ms a frame on the 100,000-node page), and the timed input paid
+    // that every frame. Here the canvas's own WebGL2 context copies the box into a pixel buffer on the GPU, and the
+    // bytes are fetched once a fence says the copy is done, a frame or so later; they show the frame the copy was
+    // queued in. Bindings are put back as they were, so graphty-element's cached GL state stays true. The rows are
+    // bottom-up, unlike grab's: compare only with bytes from shot. Without a WebGL2 canvas (a WebGPU engine), or for
+    // the thumbnail ("all") or a box wider than 256 canvas pixels, it falls back to grab.
+    // A promise of the RGBA bytes, or of null with no canvas.
+    const shot = (pix) => {
+        const c = canvasOf();
+        if (!c) return Promise.resolve(null);
+        const gl = c.getContext("webgl2");
+        const { sx, sy, sw, sh } = boxOf(c, pix);
+        if (!gl || pix === "all" || sw > 256 || sh > 256) return Promise.resolve(grab(pix));
+        const P = gl.PIXEL_PACK_BUFFER;
+        const pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
+        const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(P, buf);
+        gl.bufferData(P, sw * sh * 4, gl.STREAM_READ);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.readPixels(sx, c.height - sy - sh, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+        gl.bindBuffer(P, pack);
+        const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        return new Promise((resolve) => {
+            const poll = () => {
+                if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return setTimeout(poll, 1);
+                const a = new Uint8ClampedArray(sw * sh * 4);
+                const now = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
+                gl.bindBuffer(P, buf);
+                gl.getBufferSubData(P, 0, a);
+                gl.bindBuffer(P, now);
+                gl.deleteBuffer(buf);
+                gl.deleteSync(fence);
+                resolve(a);
+            };
+            poll();
+        });
     };
     // Whether the frame on the canvas was drawn multisampled (graphty-element's frameMultisampled; undefined on an
     // element without it). Under antialias "at-rest" the element multisamples only the frame a still scene rests on,
@@ -141,7 +178,8 @@ const PROBE = () => {
     // `look`: { id | x, y, w, h, rgb, absent } -- the box at node id's position this frame (or at x, y) shows the
     // color rgb (or, with absent, no longer shows it). For a graph a layout moves every frame, where "the box
     // changed" proves nothing (INPUT-CATALOG.md, section 4.4).
-    const lookSeen = (look) => {
+    // The box `look` is read in this frame, or null when its node is not drawn.
+    const lookBox = (look) => {
         let at = look;
         if (look.id !== undefined) {
             const e = el();
@@ -149,16 +187,34 @@ const PROBE = () => {
             // under the pointer is not known until it is there).
             const sel = e.session.selection;
             const id = { "@hovered": sel.hovered, "@selected": sel.nodes[0] }[look.id] ?? look.id;
-            if (id === null || id === undefined) return false;
+            if (id === null || id === undefined) return null;
             const p = e.nodeScreenPosition(id);
-            if (!p?.visible) return false;
+            if (!p?.visible) return null;
             const r = e.getBoundingClientRect();
             at = { x: r.left + p.x, y: r.top + p.y };
         }
-        const a = grab({ x: at.x, y: at.y, w: look.w ?? 30, h: look.h ?? 30 });
+        return { x: at.x, y: at.y, w: look.w ?? 30, h: look.h ?? 30 };
+    };
+    // Whether a box's bytes show `look`.
+    const lookIn = (a, look) => {
         if (!a || blank(a)) return false;
         const n = near(a, look.rgb);
         return look.absent ? n < 3 : n >= 6;
+    };
+    // This frame's box `pix` and `look`'s box, copied without stalling the frame (see shot): `px` and `lk` hold
+    // their bytes once `ready`; `t` is the frame's time and `ms` how it was drawn (see multisampled).
+    const copyNow = (pix, look) => {
+        const sh = { t: performance.now(), ms: multisampled(), px: null, lk: null, ready: false };
+        const box = look ? lookBox(look) : null;
+        Promise.all([pix ? shot(pix) : null, box ? shot(box) : null])
+            .then(([px, lk]) => Object.assign(sh, { px, lk }))
+            .catch(() => {})
+            .finally(() => (sh.ready = true));
+        return sh;
+    };
+    const lookSeen = (look) => {
+        const box = lookBox(look);
+        return !!box && lookIn(grab(box), look);
     };
     const canvasSize = () => {
         const c = canvasOf();
@@ -219,6 +275,14 @@ const PROBE = () => {
             logFrame(log, s, true);
         }
         log.off?.();
+    };
+    // A new frame log for an input timed at `pix`. Its reads stall each frame as grab does, so a run with
+    // LAT_FRAME_LOG shows where time went but is not a timing run.
+    const frameLogOf = (pix) => {
+        const box = pix && pix !== "all" ? pix : null;
+        const log = { frames: [], passes: [], pix: box, base: box && grab(box), all0: grab("all") };
+        log.off = watchPasses(log);
+        return log;
     };
     // How many frames the frame log keeps after the result.
     const FRAMES_AFTER = 45;
@@ -358,22 +422,33 @@ const PROBE = () => {
         // hand-off no real finger or trackpad pays; it is kept as handoffMs. `camTrack` keeps the camera of every frame
         // before the input (s.lastCam, s.camPrev), for conditions that compare with the frame before it. With
         // `mustDraw`, a result the canvas never shows is a visibility failure (notDrawn), never a state time.
-        arm({ type, cond, params, event, capMs, pix, look, settle, startNow, clock, camTrack, mustDraw, frameLog }) {
+        async arm({
+            type,
+            cond,
+            params,
+            event,
+            capMs,
+            pix,
+            look,
+            settle,
+            startNow,
+            clock,
+            camTrack,
+            mustDraw,
+            frameLog,
+        }) {
             // Reading the camera marks the view as changed, which makes graphty-element rebuild its frozen mesh list
             // on the next frame: only the cases that compare cameras read it.
             const camCase = camTrack || settle === "camera" || /cam0|lastCam|camPrev/.test(cond ?? "");
             const s = { tInput: null, tState: null, tPix: null, tEvent: null, frames: 0, cam0: camCase ? cam() : null };
-            const base = pix ? grab(pix) : null;
+            const base = pix ? await shot(pix) : null;
             // How the "before" frame was drawn; `moving`, the first frame after the input drawn the other way, as
             // the "before" of the frames drawn like it (see pixChanged).
             const baseMs = multisampled();
             let moving = null;
             // LAT_FRAME_LOG: each frame from the input to the result, with the style passes announced in it and the
             // node and edge rows each painted (counted work, not times), so a slow repetition shows where it went.
-            const log = frameLog
-                ? { frames: [], passes: [], pix: pix && pix !== "all" ? pix : null, base, all0: grab("all") }
-                : null;
-            if (log) log.off = watchPasses(log);
+            const log = frameLog ? frameLogOf(pix) : null;
             // A look already drawn before the input means the case's setup failed, as for cond below.
             if (look && lookSeen(look)) s.preTrue = true;
             if (startNow) {
@@ -421,33 +496,37 @@ const PROBE = () => {
             // multisampled frame the page rests on again is compared with the one before the input: if it differs
             // when no moving frame did, the result was already on the first moving frame, so it is timed from that
             // frame. A result that changes no pixel is never seen, and its state time stands in (noVisible).
-            const pixChanged = () => {
-                const now = grab(pix);
-                const ms = multisampled();
-                if (ms === baseMs) return differs(now, base) && (moving?.t ?? null);
+            const pixChanged = (sh) => {
+                if (sh.ms === baseMs) return differs(sh.px, base) && (moving?.t ?? sh.t);
                 // A frame drawn the other way from "before" (only under "at-rest").
                 if (!baseMs) return false;
                 if (moving === null) {
-                    moving = { px: now, t: performance.now() };
+                    moving = { px: sh.px, t: sh.t };
                     return false;
                 }
-                return differs(now, moving.px) && null;
+                return differs(sh.px, moving.px) && sh.t;
+            };
+            // Each frame's copies (see copyNow), in frame order; a copy is judged once its bytes arrive and stands
+            // for the frame it was copied in.
+            const shots = [];
+            // The time of the first frame whose copy shows the result, or null.
+            const shown = (sh) => {
+                const at = base ? pixChanged(sh) : false;
+                if (at !== false) return at;
+                return look && lookIn(sh.lk, look) ? sh.t : null;
             };
             const pixSeen = () => {
-                if (base) {
-                    const at = pixChanged();
-                    if (at !== false) return { at };
-                }
-                return look && lookSeen(look) ? { at: null } : null;
+                if (!base && !look) return null;
+                shots.push(copyNow(pix, look));
+                let at = null;
+                while (at === null && shots[0]?.ready) at = shown(shots.shift());
+                return at;
             };
             // One frame after the input: true when the result is drawn, or never will be.
             const over = () => {
                 // eslint-disable-next-line sonarjs/code-eval -- the runner's own expressions, in its own page
                 if (s.tState === null && test(el(), s, params ?? {})) s.tState = performance.now();
-                if (s.tPix === null) {
-                    const seen = pixSeen();
-                    if (seen) s.tPix = seen.at ?? performance.now();
-                }
+                if (s.tPix === null) s.tPix = pixSeen();
                 // Drawn, but the state never says so (a 2D pinch moves no camera field): ten frames' grace, then done.
                 if (s.tState === null && s.tPix !== null && ++wait.noState >= 10) return true;
                 if (s.tState === null) return false;

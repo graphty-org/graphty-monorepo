@@ -9,6 +9,7 @@ import { assert, describe, it } from "vitest";
 
 import type { GraphSession } from "../../../src/session";
 import { assistantSession, ScriptedAssistant } from "../../helpers/assistant";
+import { withoutDefaultLook } from "../../helpers/withoutDefaultLook";
 
 /**
  * The layers not written by the element, bottom first.
@@ -16,17 +17,14 @@ import { assistantSession, ScriptedAssistant } from "../../helpers/assistant";
  * @returns Their names and selectors.
  */
 function ownLayers(session: GraphSession): { name: string; selector: unknown }[] {
-    return session.styles
-        .list()
-        .filter((layer) => layer.source.by !== "element")
-        .map((layer) => ({ name: layer.name, selector: layer.selector }));
+    return session.styles.list().map((layer) => ({ name: layer.name, selector: layer.selector }));
 }
 
 const RED = { "node.color": "#ff0000" };
 
 describe("an empty text search", () => {
     it("answers with the fields and values the data has", async () => {
-        const session = await assistantSession();
+        const session = await withoutDefaultLook(await assistantSession());
         const assistant = new ScriptedAssistant(session);
         await assistant.say("make east coast schools red", [
             { tool: "query", args: { action: "find", text: "school" } },
@@ -44,7 +42,7 @@ describe("an empty text search", () => {
     });
 
     it("answers a search that finds something without them", async () => {
-        const session = await assistantSession();
+        const session = await withoutDefaultLook(await assistantSession());
         const assistant = new ScriptedAssistant(session);
         await assistant.say("find alpha", [{ tool: "query", args: { action: "find", text: "Alpha" } }]);
 
@@ -55,7 +53,7 @@ describe("an empty text search", () => {
 
 describe("the layers the assistant adds", () => {
     it("are named by what they match, so two in separate messages tell apart", async () => {
-        const session = await assistantSession();
+        const session = await withoutDefaultLook(await assistantSession());
         const assistant = new ScriptedAssistant(session);
         await assistant.say("color servers", [
             { tool: "style", args: { action: "add", where: "data.type == 'server'", values: RED } },
@@ -73,7 +71,7 @@ describe("the layers the assistant adds", () => {
     });
 
     it("keeps a name the model gave", async () => {
-        const session = await assistantSession();
+        const session = await withoutDefaultLook(await assistantSession());
         const assistant = new ScriptedAssistant(session);
         await assistant.say("color servers", [
             { tool: "style", args: { action: "add", where: "all", values: RED, name: "Reds" } },
@@ -86,7 +84,7 @@ describe("the layers the assistant adds", () => {
     });
 
     it("a retry at one request with the same values changes the earlier layer", async () => {
-        const session = await assistantSession();
+        const session = await withoutDefaultLook(await assistantSession());
         const assistant = new ScriptedAssistant(session);
         await assistant.say(
             "make east coast schools red",
@@ -104,7 +102,7 @@ describe("the layers the assistant adds", () => {
     });
 
     it("a second request with the same values adds a layer of its own", async () => {
-        const session = await assistantSession();
+        const session = await withoutDefaultLook(await assistantSession());
         const assistant = new ScriptedAssistant(session);
         await assistant.say("color a red", [{ tool: "style", args: { action: "add", ids: ["a"], values: RED } }]);
         await assistant.say("color b red", [{ tool: "style", args: { action: "add", ids: ["b"], values: RED } }]);
@@ -113,7 +111,7 @@ describe("the layers the assistant adds", () => {
     });
 
     it("one request with two values adds two layers", async () => {
-        const session = await assistantSession();
+        const session = await withoutDefaultLook(await assistantSession());
         const assistant = new ScriptedAssistant(session);
         await assistant.say("servers red, clients blue", [
             { tool: "style", args: { action: "add", where: "data.type == 'server'", values: RED } },
@@ -127,7 +125,7 @@ describe("the layers the assistant adds", () => {
     });
 
     it("two adds with the same values in one turn are two targets, both kept", async () => {
-        const session = await assistantSession();
+        const session = await withoutDefaultLook(await assistantSession());
         const assistant = new ScriptedAssistant(session);
         await assistant.say("servers and clients red", [
             { tool: "style", args: { action: "add", where: "data.type == 'server'", values: RED } },
@@ -144,7 +142,7 @@ describe("the layers the assistant adds", () => {
     });
 
     it("a retry and another add in one later turn keep both targets", async () => {
-        const session = await assistantSession();
+        const session = await withoutDefaultLook(await assistantSession());
         const assistant = new ScriptedAssistant(session);
         await assistant.say(
             "servers and clients red",

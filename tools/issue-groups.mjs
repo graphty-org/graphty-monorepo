@@ -80,13 +80,13 @@ const REPO = "graphty-org/graphty-monorepo";
 const defaultLedger = () => join(roundDir(), "groups.json");
 
 // The cap of a source group; docs and tests groups carry more (CAPS). Set from the 2026-11-16 measurement of
-// first-run failures per class, lowered 2026-11-29 (#10646) and 2026-11-30 (#10795) on guardrail breaches
-// (design/ci/issue-grouping.md section 1, "Size cap").
+// first-run failures per class, lowered 2026-11-29 (#10646), 2026-11-30 (#10795) and 2026-12-10
+// (#11940) on guardrail breaches (design/ci/issue-grouping.md section 1, "Size cap").
 export const MAX_ISSUES = 2;
-export const MAX_POINTS = 3;
+export const MAX_POINTS = 2;
 // When each class's cap last changed: its guardrails count only pull requests opened since, so a cap is judged on
 // its own data and a 7-day window of the old cap cannot breach again after the fix (#10795).
-export const CAP_SINCE = { source: "2026-11-30T08:36:00Z" };
+export const CAP_SINCE = { source: "2026-12-10T08:13:00Z" };
 /** Risk classes, least risky first. A group's class is its riskiest member's. */
 export const CLASSES = ["docs", "tests", "source"];
 export const CAPS = {
@@ -1274,7 +1274,9 @@ const redJobs = (ledger, prs, q, now, live, options) => {
             out.push(rerunJob(p, now));
             continue;
         }
-        const attempts = p.markers.filter((m) => m.kind === "fix attempt");
+        // only the attempts naming this pull request's own branch: an issue's markers also carry an earlier branch's
+        // attempts (#11791: #11773 read "3 fix attempts: close it" from #11284's, a merged branch for the same issue)
+        const attempts = p.markers.filter((m) => m.kind === "fix attempt" && m.text?.split(/\s+/)[3] === p.branch);
         if (attempts.some((m) => now - m.at < RED_PR_IDLE_MS)) continue;
         // only the owner's code-owner review clears PR Integrity; an owner-review marker says the rest waits on him
         const ownerOnly =

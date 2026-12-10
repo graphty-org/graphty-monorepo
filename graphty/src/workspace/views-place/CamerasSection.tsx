@@ -188,6 +188,7 @@ export function CamerasSection({ session, element, store }: CamerasProps): React
     const asked = useWorkspaceState((state) => state.viewsRename);
     const { names, setOpen, setRenaming, wrapper, deleteItems, listProps, cards } = useNamedList(
         session.views,
+        "views:cameras:open",
         store,
         // The camera last gone to keeps its mark under its new name.
         (from, to) => {

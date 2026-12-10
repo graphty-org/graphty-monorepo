@@ -68,12 +68,14 @@ import { LoadFromSourceOptions } from '@graphty/graph-io';
 import type { LocationFormat } from 'babylonjs-map/location';
 import { LOSS } from '@graphty/graph-io';
 import type { MapSourceId } from 'babylonjs-map';
+import type { Material } from '@babylonjs/core/Materials/material.js';
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { ModelFormat } from 'babylonjs-models/detect';
 import type { ModelLimits as ModelLimits_2 } from 'babylonjs-models/files';
 import type { ModelSummary } from 'babylonjs-models/files';
 import { NEO4J_LOSS } from '@graphty/graph-io';
+import type { Node as Node_3 } from '@babylonjs/core/node.js';
 import { NodeId as NodeId_2 } from '@graphty/graph-format';
 import { NodeMask } from '@graphty/graph-format';
 import { Observable } from '@babylonjs/core/Misc/observable.js';
@@ -1517,6 +1519,8 @@ export const EdgeStyle: z.ZodObject<{
             backgroundShape: z.ZodOptional<z.ZodEnum<{
                 rectangle: "rectangle";
                 circle: "circle";
+                pill: "pill";
+                hexagon: "hexagon";
             }>>;
             image: z.ZodOptional<z.ZodString>;
             imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -1827,6 +1831,8 @@ export const EdgeStyle: z.ZodObject<{
             backgroundShape: z.ZodOptional<z.ZodEnum<{
                 rectangle: "rectangle";
                 circle: "circle";
+                pill: "pill";
+                hexagon: "hexagon";
             }>>;
             image: z.ZodOptional<z.ZodString>;
             imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -2202,6 +2208,11 @@ export const EdgeStyle: z.ZodObject<{
         taperSource: z.ZodOptional<z.ZodNumber>;
         lift: z.ZodOptional<z.ZodNumber>;
         fanSpacing: z.ZodOptional<z.ZodNumber>;
+        fanSlot: z.ZodOptional<z.ZodNumber>;
+        fanFrom: z.ZodOptional<z.ZodEnum<{
+            centers: "centers";
+            outlines: "outlines";
+        }>>;
         fanned: z.ZodOptional<z.ZodBoolean>;
         bendCurve: z.ZodOptional<z.ZodEnum<{
             bezier: "bezier";
@@ -2303,6 +2314,8 @@ export const EdgeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -2558,6 +2571,8 @@ export const EdgeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -2813,6 +2828,8 @@ export const EdgeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -3166,7 +3183,7 @@ export type ExportScope = RuleTree | "all" | "shown" | "selection" | {
 export type ExportStyleLossCode = (typeof EXPORT_STYLE_LOSS_CODES)[number];
 
 // @public
-export type FeatureId = "data-management" | "location-map" | "file-styles" | "source-steps" | "source-references";
+export type FeatureId = "data-management" | "location-map" | "source-steps" | "source-references";
 
 // @public
 export interface FigureOptions {
@@ -3450,6 +3467,7 @@ export class Graph implements GraphContext {
         readonly provider?: ProviderType;
         readonly prefix?: string;
     }): Promise<void>;
+    get frameMultisampled(): boolean;
     get framing(): boolean;
     getAcceleration(): AccelerationController;
     getAiCapabilities(): AiCapabilities | null;
@@ -4063,6 +4081,7 @@ export class Graphty extends LitElement {
     get fitInsets(): FitInsets;
     set fitInsets(value: Partial<FitInsets>);
     forgetAiKeys(options?: Parameters<Graph["forgetAiKeys"]>[0]): Promise<void>;
+    get frameMultisampled(): boolean;
     get framing(): boolean;
     getAiCapabilities(): AiCapabilities | null;
     getAiConversation(): AiConversationSnapshot | null;
@@ -4660,11 +4679,10 @@ export type GraphtyErrorCode =
 */
 | "E_DUPLICATE_PLUGIN"
 /**
-* The target is owned by the element and may not be removed or edited: the base and
-* selection style layers carry `locked: true` and exist by construction. `details` name the
-* target. The caller adds its own layer above instead of editing the protected one. Also what
-* saving a view under a camera view's id refuses with, and a saved view that a camera view's
-* id shadows; `details` are then `{ name }`, and the caller picks another name.
+* The name is held by a camera view: what saving a view under a camera view's id refuses
+* with, and a saved view that a camera view's id shadows. `details` are `{ name }`, and the
+* caller picks another name. No style layer is ever refused with it: every layer may be
+* changed or removed.
 */
 | "E_PROTECTED"
 /**
@@ -6149,6 +6167,8 @@ export class LayoutManager implements Manager {
     reducedMotion: boolean;
     // @internal
     releaseDetachedScope(): void;
+    // @internal
+    replacedFor(choice: LayoutChoice): boolean;
     replacing: () => boolean;
     restoring: () => boolean;
     get running(): boolean;
@@ -6710,6 +6730,7 @@ export interface NodeScreenPosition {
 export const NodeShapes: z.ZodEnum<{
     none: "none";
     rectangle: "rectangle";
+    hexagon: "hexagon";
     box: "box";
     diamond: "diamond";
     vee: "vee";
@@ -6745,7 +6766,6 @@ export const NodeShapes: z.ZodEnum<{
     ellipse: "ellipse";
     triangle: "triangle";
     pentagon: "pentagon";
-    hexagon: "hexagon";
     octagon: "octagon";
     parallelogram: "parallelogram";
     trapezoid: "trapezoid";
@@ -6803,6 +6823,7 @@ export const NodeStyle: z.ZodObject<{
         type: z.ZodOptional<z.ZodEnum<{
             none: "none";
             rectangle: "rectangle";
+            hexagon: "hexagon";
             box: "box";
             diamond: "diamond";
             vee: "vee";
@@ -6838,7 +6859,6 @@ export const NodeStyle: z.ZodObject<{
             ellipse: "ellipse";
             triangle: "triangle";
             pentagon: "pentagon";
-            hexagon: "hexagon";
             octagon: "octagon";
             parallelogram: "parallelogram";
             trapezoid: "trapezoid";
@@ -7021,6 +7041,7 @@ export const NodeStyle: z.ZodObject<{
         shape: z.ZodOptional<z.ZodEnum<{
             none: "none";
             rectangle: "rectangle";
+            hexagon: "hexagon";
             box: "box";
             diamond: "diamond";
             vee: "vee";
@@ -7056,7 +7077,6 @@ export const NodeStyle: z.ZodObject<{
             ellipse: "ellipse";
             triangle: "triangle";
             pentagon: "pentagon";
-            hexagon: "hexagon";
             octagon: "octagon";
             parallelogram: "parallelogram";
             trapezoid: "trapezoid";
@@ -7082,6 +7102,7 @@ export const NodeStyle: z.ZodObject<{
         shape: z.ZodOptional<z.ZodEnum<{
             none: "none";
             rectangle: "rectangle";
+            hexagon: "hexagon";
             box: "box";
             diamond: "diamond";
             vee: "vee";
@@ -7117,7 +7138,6 @@ export const NodeStyle: z.ZodObject<{
             ellipse: "ellipse";
             triangle: "triangle";
             pentagon: "pentagon";
-            hexagon: "hexagon";
             octagon: "octagon";
             parallelogram: "parallelogram";
             trapezoid: "trapezoid";
@@ -7311,6 +7331,8 @@ export const NodeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -7566,6 +7588,8 @@ export const NodeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -7821,6 +7845,8 @@ export const NodeStyle: z.ZodObject<{
         backgroundShape: z.ZodOptional<z.ZodEnum<{
             rectangle: "rectangle";
             circle: "circle";
+            pill: "pill";
+            hexagon: "hexagon";
         }>>;
         image: z.ZodOptional<z.ZodString>;
         imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -8501,7 +8527,6 @@ export interface ProjectOpenOptions {
     readonly fileName?: string;
     readonly files?: Readonly<Record<string, Blob>>;
     readonly history?: "step" | "start";
-    // (undocumented)
     readonly limits?: {
         readonly fileBytes?: number;
     };
@@ -8590,9 +8615,7 @@ export type ProjectSourceKind = "file" | "url" | "network" | "sample" | "derived
 
 // @public
 export interface ProjectStatus {
-    // (undocumented)
     readonly dirty: boolean;
-    // (undocumented)
     readonly name: string | null;
 }
 
@@ -8699,9 +8722,11 @@ export class RenderManager implements Manager {
     drawNow(): void;
     engine: Engine | WebGPUEngine;
     // @internal
+    get fastFrameShown(): boolean;
+    // @internal
     fencedFrames(): number;
     // @internal
-    frameDrawn(throughHold?: boolean): Promise<void>;
+    frameDrawn(throughHold?: boolean, orRest?: boolean): Promise<void>;
     getRenderStats(): {
         fps: number;
         activeMeshes: number;
@@ -8856,6 +8881,8 @@ export const RichTextStyle: z.ZodObject<{
     backgroundShape: z.ZodOptional<z.ZodEnum<{
         rectangle: "rectangle";
         circle: "circle";
+        pill: "pill";
+        hexagon: "hexagon";
     }>>;
     image: z.ZodOptional<z.ZodString>;
     imageWidth: z.ZodOptional<z.ZodNumber>;
@@ -9070,7 +9097,6 @@ export interface RunPainting {
 
 // @public
 export interface SavedProject {
-    // (undocumented)
     readonly report: ProjectSaveReport;
     readonly text: string;
 }
@@ -9306,9 +9332,7 @@ export interface SnapshotLayoutRegistration {
 
 // @public
 export interface SnapshotLayoutWarning {
-    // (undocumented)
     readonly code: GraphtyWarningCode;
-    // (undocumented)
     readonly params: Readonly<Record<string, unknown>>;
 }
 
@@ -9875,7 +9899,7 @@ export class UpdateManager implements Manager {
     stopAutoZoomToFit(): void;
     syncStyles(budgetMs?: number): void;
     syncViewMasks(): void;
-    thawActiveMeshes(): void;
+    thawActiveMeshes(cameraOnly?: boolean): void;
     update(frameMs?: number): void;
     updateConfig(config: Partial<UpdateManagerConfig>): void;
     viewMoved(): void;

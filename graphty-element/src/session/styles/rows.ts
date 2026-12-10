@@ -322,7 +322,7 @@ const STARTING_PEEK_LOOK = {
  * @param look.selection.scale - The halo's size, as a multiple of the node's drawn radius.
  * @param look.selection.edgeColor - The band's color.
  * @param look.selection.edgeScale - The band's width, as a multiple of twice the line's width.
- * @param look.everything - The values Everything holds (the base look while `editableBase` is on).
+ * @param look.everything - The values Everything holds (the base look).
  * @param look.pinned - The halo Pinned draws; no Pinned row when absent.
  * @param look.pinned.color - The halo's color.
  * @param look.pinned.scale - The halo's size.

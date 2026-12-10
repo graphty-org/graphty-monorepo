@@ -5,7 +5,7 @@
  * wherever two rows of different sizes tie (#6287).
  */
 import { MeshBuilder, NullEngine, RawTexture, Scene, StandardMaterial } from "@babylonjs/core";
-import { afterEach, assert, beforeEach, describe, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 
 import { NodeBatch } from "../../src/meshes/NodeBatch";
 
@@ -27,6 +27,7 @@ describe("node batch draw order", () => {
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         scene.dispose();
     });
 
@@ -67,5 +68,27 @@ describe("node batch draw order", () => {
 
         assert.equal(batch.holes, 0, "two holes in five slots compact");
         assert.deepEqual(slots(), [1, 0, 2]);
+    });
+
+    it("sort rows put out of order, each keeping its color, with no list of rows sorted (issue #11867)", () => {
+        const rows = 1000;
+        for (let row = rows - 1; row >= 0; row--) {
+            batch.put(row, { r: row % 256, g: 0, b: 0, a: 1 }, 1, 0);
+        }
+
+        const sorted = vi.spyOn(Array.prototype, "sort");
+        batch.flush();
+
+        assert.strictEqual(sorted.mock.calls.length, 0, "the slots were ordered without sorting a list of rows");
+        const order = slots();
+        assert.deepEqual(
+            order,
+            Array.from({ length: rows }, (_, row) => row),
+        );
+        // the floats the batch hands Babylon as its color buffer
+        const { colors } = batch as unknown as { colors: Float32Array };
+        for (const [slot, row] of order.entries()) {
+            assert.strictEqual(colors[slot * 4], Math.fround((row % 256) / 255), `row ${String(row)} keeps its color`);
+        }
     });
 });

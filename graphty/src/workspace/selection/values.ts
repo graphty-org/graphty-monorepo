@@ -6,6 +6,7 @@
  * app only arranges and names them.
  */
 
+import { ELEMENT_STATE_DESCRIPTORS } from "@graphty/graphty-element/catalog";
 import {
     type ElementState,
     type FilterCondition,
@@ -462,9 +463,15 @@ export function pickSections(
 }
 
 /**
- * On the canvas's entries: the states a side's elements can be in. No edge is pinned. Hovered is
- * not offered: a reader cannot hover a node and work a menu at once (the Hovered starting row's
- * selector still reads and shows).
+ * States On the canvas leaves out. Hovered: a reader cannot hover a node and work a menu at once
+ * (the Hovered starting row's selector still reads and shows). Ghosted: the condition editor's
+ * transient state while a filter condition is held.
+ */
+const UNOFFERED_STATES: ReadonlySet<ElementState> = new Set(["hovered", "ghosted"]);
+
+/**
+ * On the canvas's entries: every state graphty-element lists for a side's elements, less the
+ * unoffered ones.
  * @param side - nodes or edges.
  * @param item - makes an entry.
  * @returns the entries.
@@ -473,11 +480,9 @@ function stateItems(
     side: Side,
     item: (key: string, name: string, glyph: ExtraItem["glyph"], leaf: RuleTree) => ExtraItem,
 ): ExtraItem[] {
-    const states: readonly ElementState[] =
-        side === "node"
-            ? ["selected", "pinned", "filteredOut", "outsideWindow"]
-            : ["selected", "filteredOut", "outsideWindow"];
-    return states.map((state) => item(state, STATE_WORDS[state], GLYPHS.selection, { kind: "state", state }));
+    return ELEMENT_STATE_DESCRIPTORS.filter(
+        (each) => each.sides.includes(side) && !UNOFFERED_STATES.has(each.state),
+    ).map(({ state }) => item(state, STATE_WORDS[state], GLYPHS.selection, { kind: "state", state }));
 }
 
 /** A rule that tests against a reference: Relative to's forms. */

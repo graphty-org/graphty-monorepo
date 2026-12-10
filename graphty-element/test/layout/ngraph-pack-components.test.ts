@@ -3,7 +3,7 @@
  * first, where the forces alone let small pieces drift far from the rest (issue #11110: Cytoscape desktop packs them,
  * and a CX file it drew was laid out by graphty-element half again as wide). Off by default.
  */
-import { assert, describe, it } from "vitest";
+import { assert, describe, it, vi } from "vitest";
 
 import { layoutEngineInternals } from "../../src/layout/LayoutEngine";
 import { NGraphEngine } from "../../src/layout/NGraphLayoutEngine";
@@ -60,5 +60,26 @@ describe("the force layout's packComponents option", () => {
         const ringTop = Math.max(...Array.from({ length: 12 }, (_, i) => packed.at(i)[1]));
         const allTop = Math.max(...Array.from({ length: 60 }, (_, i) => packed.at(i)[1]));
         assert.strictEqual(ringTop, allTop, "the largest component starts the top row");
+    });
+
+    it("packs a 150,000-node component in linear work, without spreading it into a call (#11874)", () => {
+        const size = 150_000;
+        const nodes = Array.from({ length: size + 2 }, (_, index) => fakeNode(`n${String(index)}`, { index }));
+        // a chain: the longest path through the components' parent links
+        const edges = Array.from({ length: size - 1 }, (_, i) => fakeEdge(nodes[i], nodes[i + 1]));
+        edges.push(fakeEdge(nodes[size], nodes[size + 1]));
+        const engine = new NGraphEngine({ seed: 1, dim: 2, packComponents: true });
+        layoutEngineInternals.addNodes(engine, nodes);
+        layoutEngineInternals.addEdges(engine, edges);
+
+        // pack() runs when the layout settles; settling 150,000 nodes is not what is measured here
+        const lookups = vi.spyOn(Map.prototype, "get");
+        (engine as unknown as { pack: () => void }).pack();
+        const counted = lookups.mock.calls.length;
+        lookups.mockRestore();
+
+        assert.isBelow(counted, 20 * nodes.length, "map lookups grow with the nodes, not their square");
+        const placed = nodes.filter((n) => Number.isFinite(layoutEngineInternals.positionOf(engine, n)?.x));
+        assert.strictEqual(placed.length, nodes.length, "every node keeps a place");
     });
 });

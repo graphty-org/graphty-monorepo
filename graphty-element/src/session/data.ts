@@ -87,6 +87,7 @@ import {
     type LocationListing,
     readPlaceSource,
     resolveLocation,
+    unplacedRows,
 } from "../layout/locationMap/source";
 import { eachAdjacentArc } from "./adjacency";
 import { describeAttributes, describeShownFigures } from "./attributes";
@@ -160,6 +161,7 @@ import {
     ISSUES_VALUE,
     type IssueState,
     NO_ISSUE_STATE,
+    type PlaceRows,
 } from "./issues";
 import {
     frozen,
@@ -319,7 +321,6 @@ import type {
     SourceSettings,
 } from "./sources/types";
 import { computeDistances, computeFingerprint, computeStatistics, defaultDistanceSources } from "./statistics";
-import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
 import { expressionPaths, quotePath } from "./styles/predicate";
 import { STRUCTURE_VALUES, structureValuesOf } from "./styles/sources";
@@ -633,11 +634,6 @@ interface PageSources {
      * @returns the candidates
      */
     timeCandidates?(): readonly { readonly kind: "node" | "edge"; readonly column: string }[];
-    /**
-     * Whether the file styles experiment is on; absent reads on.
-     * @returns true when it is
-     */
-    fileStyles?(): boolean;
     /**
      * Whether the source-steps experiment is on; absent reads off.
      * @returns true when it is
@@ -1148,9 +1144,9 @@ interface VisibleMasks {
 const STRUCTURAL_EDGE_ROLES: ReadonlySet<ColumnRole> = new Set(["source", "target", "edgeId"]);
 
 /**
- * The node location column of place names and the rows the gazetteer could not place, once the
- * location map has loaded the layers it needs; null before then, or when the location is not
- * place names.
+ * The node location columns and their rows with no place on the map: coordinates that are blank,
+ * unreadable or out of range, and, once the location map has loaded the layers it needs, place
+ * names the gazetteer could not place. Null when no node carries a location.
  * @param columns - The attributes.
  * @param nodes - The node records.
  * @param known - `data.knownFields`.
@@ -1160,12 +1156,8 @@ function placeRows(
     columns: readonly AttributeDescriptor[],
     nodes: readonly NodeRecord[],
     known: Parameters<typeof chosenLocation>[1],
-): { column: string; unmatched: readonly number[]; ambiguous: readonly number[] } | null {
+): PlaceRows | null {
     const places = cachedGazetteer();
-    if (Object.keys(places).length === 0) {
-        return null;
-    }
-
     const values = columns.flatMap((c) =>
         c.kind === "node" ? [{ name: c.name, values: nodes.map((row) => row[c.name]) }] : [],
     );
@@ -1175,14 +1167,20 @@ function placeRows(
         (name) => values.find((c) => c.name === name)?.values ?? null,
         places,
     );
-    if (isLocationRefusal(answer) || answer.source.kind !== "place") {
+    if (isLocationRefusal(answer)) {
         return null;
     }
 
-    const reading = readPlaceSource(answer.source, places);
+    const { source } = answer;
+    if (source.kind !== "place") {
+        const named = source.kind === "location" ? [source.column] : [source.latitude, source.longitude];
+        return { columns: named, unmatched: [], ambiguous: [], unplaced: unplacedRows(source) };
+    }
+
+    const reading = readPlaceSource(source, places);
     return reading === null
         ? null
-        : { column: answer.source.column, unmatched: reading.unmatched, ambiguous: reading.ambiguous };
+        : { columns: [source.column], unmatched: reading.unmatched, ambiguous: reading.ambiguous, unplaced: [] };
 }
 
 /** The `data.knownFields` key each role of each kind is written to. */
@@ -1323,6 +1321,12 @@ export class SessionData implements SessionDataApi {
     private derived: Derived | null = null;
     /** The statistics of each working graph view read, kept while the view is. */
     private readonly viewStatistics = new WeakMap<WorkingView, GraphStatistics>();
+    /**
+     * The last `readableValues()` list, and everything it was built from (issue #11770): the
+     * graphty app reads it several times a render.
+     */
+    private readableHeld: { readonly from: readonly unknown[]; readonly values: readonly ReadableValue[] } | null =
+        null;
     /** `distances()` answers, by the graph searched and then by how many sources it searched from. */
     private readonly heldDistances = new WeakMap<GraphSnapshot, Map<number, GraphDistances>>();
     /** The columns' figures over what one view shows, and the whole graph's columns they were laid on. */
@@ -1679,8 +1683,8 @@ export class SessionData implements SessionDataApi {
         }
 
         const kept = snapshot.ids.idOf(keptRow);
-        const { merged, moved, endpoints } = this.mergeMoves(new Map([...rows].map((row) => [row, kept])));
-        return mergeNodesCommand(kept, options.values, merged, moved, endpoints);
+        const moves = this.mergeMoves(new Map([...rows].map((row) => [row, kept])));
+        return mergeNodesCommand(kept, options.values, moves.merged, moves.moved, moves.endpoints, moves.ids);
     }
 
     /**
@@ -1712,8 +1716,8 @@ export class SessionData implements SessionDataApi {
             return [];
         }
 
-        const { merged, moved, endpoints } = this.mergeMoves(rows);
-        const { steps } = mergeNodesCommand(merged[0], undefined, merged, moved, endpoints);
+        const { merged, moved, endpoints, ids } = this.mergeMoves(rows);
+        const { steps } = mergeNodesCommand(merged[0], undefined, merged, moved, endpoints, ids);
         if (made.size === 0) {
             return steps;
         }
@@ -1727,20 +1731,27 @@ export class SessionData implements SessionDataApi {
     /**
      * What merging nodes moves: each merged node's edges, re-ended on the node it merges into.
      * @param into - each merged row, to the id of the node it merges into
-     * @returns the merged ids, the moved edges' records and the keys they name their ends by
+     * @returns the merged ids, the moved edges' records, the keys they name their ends by, and
+     * each moved edge's id, which it keeps: what is keyed by an edge id (the loads that supplied
+     * it, which a filter condition's `source` reads, and a run's edge values) still finds it
+     * (issue #11680)
      */
     private mergeMoves(into: ReadonlyMap<number, NodeId>): {
         merged: NodeId[];
         moved: Record<string, unknown>[];
         endpoints: { source: string; target: string };
+        ids: EdgeId[];
     } {
         const snapshot = this.current();
+        const space = edgeSpaceOf(snapshot);
         const endOf = (row: number): NodeId => into.get(row) ?? snapshot.ids.idOf(row);
+        const ids: EdgeId[] = [];
         const touching: { attributes: Readonly<Record<string, unknown>>; source: NodeId; target: NodeId }[] = [];
         for (let edge = 0; edge < snapshot.edgeCount; edge++) {
             const from = snapshot.edgeSource(edge);
             const to = snapshot.edgeTarget(edge);
             if (into.has(from) || into.has(to)) {
+                ids.push(space.idOf(edge));
                 touching.push({
                     attributes: this.records?.edgeAttributes(edge) ?? {},
                     source: endOf(from),
@@ -1763,7 +1774,7 @@ export class SessionData implements SessionDataApi {
             [endpoints.source]: each.source,
             [endpoints.target]: each.target,
         }));
-        return { merged: [...into.keys()].map((row) => snapshot.ids.idOf(row)), moved, endpoints };
+        return { merged: [...into.keys()].map((row) => snapshot.ids.idOf(row)), moved, endpoints, ids };
     }
 
     /**
@@ -1853,11 +1864,6 @@ export class SessionData implements SessionDataApi {
      */
     async import(source: DataSourceInput, options: LoadChoices & SourceLoadOptions = {}): Promise<void> {
         this.requireLive("import");
-
-        // Refused before anything is read, a network source's fetch included.
-        if (asksFileStyles({ ...options, source }) && this.pages.fileStyles?.() === false) {
-            throw featureOff("file-styles", "styles");
-        }
 
         // An abort stops the load wherever it is -- waiting for its turn, reading the file or the
         // URL, or between two chunks -- and the import rejects with the caller's own reason; the
@@ -2978,8 +2984,7 @@ export class SessionData implements SessionDataApi {
         options: { readonly signal?: AbortSignal; readonly onto?: "graph"; readonly guess?: "names" | "values" } = {},
     ): Promise<Draft> {
         this.heldDraft?.dispose();
-        // With the file styles experiment off a draft does not say what styles the file carries.
-        const styles = this.pages.fileStyles?.() === false ? null : await draftStyles(read, options.signal);
+        const styles = await draftStyles(read, options.signal);
         const draft = new Draft(
             read,
             {
@@ -8305,23 +8310,44 @@ export class SessionData implements SessionDataApi {
                 runs.push(run);
             }
         }
-
-        return readableValues({
+        const directed = ["directed", "mixed"].includes(this.statistics({ scope: "all" }).directedness);
+        const attributes = this.columns();
+        const element = this.describedColumns().readable;
+        const { styles } = this.writes.readers();
+        // Kept while every input is the same object: the columns and the readable paths are each
+        // kept per revision, and a run's result, the declarations and the style stack are replaced,
+        // never edited, when they change.
+        const from = [
             snapshot,
-            directed: ["directed", "mixed"].includes(this.statistics({ scope: "all" }).directedness),
-            attributes: this.columns(),
-            element: this.describedColumns().readable,
+            directed,
+            attributes,
+            element,
+            declarations,
+            styles,
+            ...runs.flatMap((run) => [run.id, run.result]),
+        ];
+        const held = this.readableHeld;
+        if (held?.from.length === from.length && held.from.every((each, at) => each === from[at])) {
+            return held.values;
+        }
+
+        const values = readableValues({
+            snapshot,
+            directed,
+            attributes,
+            element,
             declarationOf: (column) => declarations.get(declarationKey(column)),
             runs,
             layersReading: (path, on) =>
-                this.writes
-                    .readers()
-                    .styles.filter(
+                styles
+                    .filter(
                         ({ layer, reads }) =>
                             layer.target === on && reads.some((read) => read === path || read.startsWith(`${path}.`)),
                     )
                     .map(({ layer }) => ({ kind: "layer" as const, id: layer.id })),
         });
+        this.readableHeld = { from, values };
+        return values;
     }
 
     /**
@@ -10355,7 +10381,7 @@ function renamedRows(
 function pushLayerRenames(steps: SessionCommand[], styles: readonly CompiledLayer[], rename: ColumnRename): void {
     const { kind, from, name } = rename;
     for (const { layer } of styles) {
-        if (layer.locked || layer.target !== kind) {
+        if (layer.target !== kind) {
             continue;
         }
 
@@ -10447,7 +10473,7 @@ function movesRows(
  * @returns The choices.
  */
 function withReadRoles(entry: LoadedSource): LoadChoices {
-    const choices = entry.choices ?? {};
+    const choices: LoadChoices = entry.choices ?? {};
     const tables = Object.values(entry.mapping?.tables ?? {});
     const [read] = tables;
     if (choices.mapping !== undefined || read === undefined || tables.length !== 1) {
@@ -10622,7 +10648,7 @@ function hasRows(tables: CopyTables | undefined): tables is CopyTables {
  * @param options - The load's choices.
  * @returns The ones the compile reads.
  */
-function stepsChoices(options: ImportOptions): LoadedChoices {
+function stepsChoices(options: ImportOptions): Partial<LoadedChoices> {
     return Object.freeze(
         Object.fromEntries(
             (["key", "type", "space", "edges", "overlap"] as const)

@@ -264,6 +264,7 @@ function subscribe(listener: () => void): () => void {
  * @returns the answer, or null while it is unanswered.
  */
 export function useUsageAnswer(): UsageAnswer | null {
+    // on reload: fresh: read: the answer is read again from the browser's storage
     return useSyncExternalStore(subscribe, readUsageAnswer);
 }
 
@@ -273,6 +274,7 @@ export function useUsageAnswer(): UsageAnswer | null {
  * @returns true when PostHog may run on this page.
  */
 export function useAnalyticsSends(): boolean {
+    // on reload: fresh: read: read again from the site configuration
     return useSyncExternalStore(onSiteConfig, () => analyticsSends());
 }
 

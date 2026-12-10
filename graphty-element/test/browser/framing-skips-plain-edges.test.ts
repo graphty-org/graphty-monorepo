@@ -4,7 +4,9 @@
  * Such an edge runs between two nodes the framing box already holds, so it cannot widen it. While a
  * layout moves the nodes and the camera frames every step, a graph of plain lines walked every edge
  * for labels and curve points; now the walk grows the box only by the curved and labeled edges, and
- * the box is the same as the walk of every edge gives, on both render paths.
+ * the box is the same as the walk of every edge gives, on both render paths. With nothing to grow it by, the walk
+ * finds no hull of the nodes to test labels and curves against either: at 100,000 rows that hull was about 58 ms of a
+ * 2D/3D switch's first frame (issue #11867).
  */
 
 import "../../src/graphty-element";
@@ -89,26 +91,32 @@ async function mounted(path: "objects" | "batched", edges: Record<string, unknow
 async function measureWhileMoving(
     element: Graphty,
     framings: number,
-): Promise<{ walked: number[]; everyEdge: number[]; skipped: number[][]; unskipped: number[][] }> {
+): Promise<{ walked: number[]; everyEdge: number[]; skipped: number[][]; unskipped: number[][]; hulls: number[] }> {
     const { graph } = element;
     const layout = graph.getLayoutManager();
     const walked: number[] = [];
     const everyEdge: number[] = [];
     const skipped: number[][] = [];
     const unskipped: number[][] = [];
+    const hulls: number[] = [];
     /**
      * One measure of the box, as its corners.
      * @param skipPlain - Whether the walk leaves out plain edges.
      * @returns The corners and the edges walked.
      */
-    const measure = (skipPlain: boolean): { corners: number[]; edges: number } => {
+    const measure = (skipPlain: boolean): { corners: number[]; edges: number; hulls: number } => {
         framingWalk.skipPlain = skipPlain;
         const before = framingWalk.edges;
+        const hullsBefore = framingWalk.hulls;
         // Under "batched" the rows drawn with no Node are framed from the row table, as the element's own measure does.
         const box = framingBox(layout.nodes, layout.edges, undefined, graph.getUpdateManager().columnFraming());
         framingWalk.skipPlain = true;
         assert.isDefined(box);
-        return { corners: [...box.min.asArray(), ...box.max.asArray()], edges: framingWalk.edges - before };
+        return {
+            corners: [...box.min.asArray(), ...box.max.asArray()],
+            edges: framingWalk.edges - before,
+            hulls: framingWalk.hulls - hullsBefore,
+        };
     };
     let first = true;
     await new Promise<void>((resolve) => {
@@ -122,6 +130,7 @@ async function measureWhileMoving(
             const skip = measure(true);
             const all = measure(false);
             walked.push(skip.edges);
+            hulls.push(skip.hulls);
             everyEdge.push(all.edges);
             skipped.push(skip.corners);
             unskipped.push(all.corners);
@@ -132,7 +141,7 @@ async function measureWhileMoving(
         });
         void graph.setLayout("ngraph", { dim: 3 });
     });
-    return { walked, everyEdge, skipped, unskipped };
+    return { walked, everyEdge, skipped, unskipped, hulls };
 }
 
 for (const path of ["objects", "batched"] as const) {
@@ -143,9 +152,10 @@ for (const path of ["objects", "batched"] as const) {
             // Under "batched" an arrowed straight edge is a row line with no `Edge` until something reads it: read
             // them all, so the walk has an `Edge` for every line to leave out, as on "objects".
             assert.lengthOf([...element.graph.getDataManager().edges.values()], edges.length);
-            const { walked, everyEdge, skipped, unskipped } = await measureWhileMoving(element, 3);
+            const { walked, everyEdge, skipped, unskipped, hulls } = await measureWhileMoving(element, 3);
 
             assert.deepEqual(walked, [0, 0, 0], "no plain edge grows the box");
+            assert.deepEqual(hulls, [0, 0, 0], "no hull found, with no label or curve to test against it");
             assert.deepEqual(everyEdge, [edges.length, edges.length, edges.length], "the old walk took every edge");
             assert.deepEqual(skipped, unskipped, "the same box");
         });
@@ -153,9 +163,10 @@ for (const path of ["objects", "batched"] as const) {
         it("walks only the curved and labeled edges, and frames the same box", async () => {
             const { edges, widening } = chain(true);
             const element = await mounted(path, edges);
-            const { walked, skipped, unskipped } = await measureWhileMoving(element, 3);
+            const { walked, skipped, unskipped, hulls } = await measureWhileMoving(element, 3);
 
             assert.deepEqual(walked, [widening, widening, widening], "only the curved and labeled edges");
+            assert.deepEqual(hulls, [1, 1, 1], "one hull a framing, for its curves and labels");
             assert.deepEqual(skipped, unskipped, "the same box with and without the skip");
         });
     });

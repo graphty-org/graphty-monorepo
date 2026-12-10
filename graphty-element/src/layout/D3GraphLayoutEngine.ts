@@ -96,7 +96,7 @@ export type { D3RowSource, RowExtent } from "./LayoutEngine";
  * @param flat - Whether depth does not count.
  * @returns The radius.
  */
-export function spacingOf(size: RowExtent, flat: boolean): number {
+function spacingOf(size: RowExtent, flat: boolean): number {
     return size.half === null ? size.radius : Math.hypot(size.half.x, size.half.y, flat ? 0 : size.half.z);
 }
 

@@ -3,6 +3,7 @@ import type { NodeId } from "@graphty/graphty-element/session";
 import { Button } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { EXPAND_DEFAULTS, EXPAND_DIALOG, type ServerFormState, splitList } from "./commands";
 import { ExpandFields } from "./ServerForm";
@@ -25,8 +26,14 @@ interface Opened {
 export function NodeMenu(): React.JSX.Element | null {
     const { element, session, store } = useWorkspace();
     const dialog = useWorkspaceState((state) => state.dialog);
+    // on reload: fresh: request: the Expand rows close with the reload, and the node's Expand... opens them again
     const [opened, setOpened] = useState<Opened | null>(null);
-    const [expandWith, setExpandWith] = useState<ServerFormState["expandWith"]>(EXPAND_DEFAULTS);
+    // What an expansion fetches, as the reader last set it, kept in the workspace store.
+    const [work, setWork] = useKeptEntry("serverWork", "expand");
+    const expandWith = work?.expandWith ?? EXPAND_DEFAULTS;
+    const setExpandWith = (next: ServerFormState["expandWith"]): void => {
+        setWork((was) => ({ ...was, expandWith: next }));
+    };
     const point = useRef<HTMLSpanElement>(null);
 
     // Quick actions' Expand...: the selected node's rows, beside the node.

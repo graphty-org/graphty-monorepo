@@ -113,12 +113,13 @@ describe("create and the caps", () => {
         const l = fresh();
         const extra = Array.from({ length: MAX_ISSUES }, (_, k) => ({ n: k + 2, test: k < 2 ? "T3" : "T5" }));
         assert.throws(() => make(l, 1, extra), /issues already|effort points/);
-        // Issues of effort high (3 points each), and one of low or medium for the rest, to reach MAX_POINTS + 1.
-        const highs = Math.floor((MAX_POINTS + 1) / 3);
-        const rest = (MAX_POINTS + 1) % 3;
+        // Issues of effort high (3 points each), one of low or medium for the rest of MAX_POINTS, and one low issue
+        // (factsOf's default) past it, so a group of two or more issues reaches MAX_POINTS + 1.
+        const highs = Math.floor(MAX_POINTS / 3);
+        const rest = MAX_POINTS % 3;
         const spec = Object.fromEntries(Array.from({ length: highs }, (_, k) => [k + 1, ["effort:high"]]));
         if (rest) spec[highs + 1] = [rest === 1 ? "effort:low" : "effort:medium"];
-        const members = Array.from({ length: highs + (rest ? 1 : 0) - 1 }, (_, k) => ({ n: k + 2, test: "T3" }));
+        const members = Array.from({ length: highs + (rest ? 1 : 0) }, (_, k) => ({ n: k + 2, test: "T3" }));
         assert.throws(() => make(fresh(), 1, members, factsOf(spec)), new RegExp(`${MAX_POINTS + 1}|effort points`));
     });
 
@@ -150,7 +151,7 @@ describe("create and the caps", () => {
     });
 
     it("lets a critical issue group only through T1 or T2 (rubric X2)", () => {
-        const f = factsOf({ 1: ["priority:critical"] });
+        const f = factsOf({ 1: ["priority:critical", "effort:low"] });
         assert.throws(() => make(fresh(), 1, [{ n: 2, test: "T3" }], f), /critical/);
         assert.equal(make(fresh(), 1, [{ n: 2, test: "T2" }], f).members.length, 2);
     });
@@ -361,10 +362,10 @@ describe("route", () => {
 
     it("adds to a proposed group, joins a ready one, and starts its own when the target is full", () => {
         const l = fresh();
-        // #1 (medium), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
-        const fillers = Array.from({ length: MAX_POINTS - 3 }, (_, k) => k + 10);
+        // #1 (low), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
+        const fillers = Array.from({ length: MAX_POINTS - 2 }, (_, k) => k + 10);
         const f = factsOf({
-            1: ["effort:medium"],
+            1: ["effort:low"],
             2: ["effort:low"],
             3: ["effort:low"],
             ...Object.fromEntries(fillers.map((n) => [n, ["effort:low"]])),
@@ -2059,6 +2060,12 @@ describe("idle", () => {
 });
 
 describe("pipeline jobs", () => {
+    // a trusted `fix attempt` marker on a branch, as markersOf stores it
+    const attempt = (branch, at) => ({
+        kind: "fix attempt",
+        at,
+        text: `pipeline-round: fix attempt ${branch} abc1234 -- x`,
+    });
     const pr = (number, extra = {}) => ({
         number,
         branch: `fix/${number}-x`,
@@ -2087,7 +2094,7 @@ describe("pipeline jobs", () => {
             pr(9100 + k, k % 3 ? { mergeable: "CONFLICTING", checks: "SUCCESS" } : {}),
         );
         prs.push(pr(9200, { author: "apowers313" }), pr(9201, { branch: "revert/9201" }));
-        prs.push(pr(9202, { markers: [{ kind: "fix attempt", at: NOW - HOUR }] }));
+        prs.push(pr(9202, { markers: [attempt("fix/9202-x", NOW - HOUR)] }));
         prs.push(pr(9203, { markers: [{ kind: "inherited", at: NOW - 9 * HOUR }] }));
         prs.push(pr(9204, { priority: "high" }));
         const r = ledgerJobs(withPrs(prs), q([1, "medium"]), NOW, { claims: [] });
@@ -2222,7 +2229,7 @@ describe("pipeline jobs", () => {
     });
 
     it("offers nothing for a live fix attempt, a live claim, an inherited break, the owner's, a fresh head or a green one", () => {
-        const recent = { kind: "fix attempt", at: NOW - HOUR };
+        const recent = attempt("fix/9002-x", NOW - HOUR);
         const prs = [
             pr(9002, { markers: [recent] }),
             pr(9003),
@@ -2241,16 +2248,35 @@ describe("pipeline jobs", () => {
         const old = ledgerJobs(
             withPrs([
                 pr(9009, {
-                    markers: [
-                        { kind: "fix attempt", at: NOW - 8 * HOUR },
-                        { kind: "fix attempt", at: NOW - 7 * HOUR },
-                    ],
+                    markers: [attempt("fix/9009-x", NOW - 8 * HOUR), attempt("fix/9009-x", NOW - 7 * HOUR)],
                 }),
             ]),
             [],
             NOW,
         );
         assert.match(jobLines(old)[0], /2 fix attempts: close it, branch kept$/);
+    });
+
+    it("counts only the fix attempts naming the pull request's own branch (#11791)", () => {
+        // 2026-12-07: #11773 (fix/10913-drop-protected-layers) was offered as "3 fix attempts: close it"; every attempt
+        // on its issue #10913 named fix/10913-default-look-names-no-built-ins, whose pull request #11284 had merged
+        const earlier = [
+            attempt("fix/10913-default-look-names-no-built-ins", NOW - 3 * HOUR),
+            attempt("fix/10913-default-look-names-no-built-ins", NOW - 2 * HOUR),
+            attempt("fix/10913-default-look-names-no-built-ins", NOW - HOUR),
+        ];
+        const r = ledgerJobs(
+            withPrs([pr(11773, { branch: "fix/10913-drop-protected-layers", markers: earlier })]),
+            [],
+            NOW,
+        );
+        const red = r.jobs.filter((j) => j.kind === "fix-red");
+        assert.deepEqual(
+            red.map((j) => [j.pr, j.attempts]),
+            [[11773, 0]],
+            "offered, the other branch's recent attempts neither hold it nor count",
+        );
+        assert.doesNotMatch(jobLines(r)[0], /close it/);
     });
 
     it("holds a pull request red on an inherited break while its cause is open, then offers it (#11538)", () => {

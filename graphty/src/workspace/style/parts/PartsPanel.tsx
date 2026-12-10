@@ -1,5 +1,5 @@
 /**
- * One kind's Style sections by part of the drawing (the file-styles experiment): Shape, Fill,
+ * One kind's Style sections by part of the drawing: Shape, Fill,
  * Border, Text, Effects, Order and groups, Visibility and Shaders on nodes; Line, Ends, Text,
  * Route, Effects, Visibility and Shaders on edges. Find a setting sits above them, and "/" with
  * focus in the panel (not in a text field) moves to it. Each part is one
@@ -11,10 +11,11 @@
 
 import type { Channel } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import React, { useRef, useState } from "react";
+import React, { useRef } from "react";
 
 import { findTreeRow } from "../../graph-place/rows";
 import { isTypingTarget } from "../../keys/keys";
+import { useKeptEntry } from "../../state/useKeptEntry";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { LabelSection } from "../LabelSection";
 import type { RowContext } from "../PropertyRow";
@@ -98,7 +99,12 @@ function sectionOf(part: PartSpec, writes: (channel: Channel) => boolean, parts:
  */
 export function PartsPanel({ ctx: row }: Readonly<{ ctx: RowContext }>): React.JSX.Element {
     const { store } = useWorkspace();
-    const [query, setQuery] = useState("");
+    // Find a setting's words, kept in the workspace store so a reload finds the same settings.
+    const [found, keepFound] = useKeptEntry("textDrafts", `${row.side}:${row.row.join(",")}:find`);
+    const query = found?.words ?? "";
+    const setQuery = (words: string): void => {
+        keepFound(words === "" ? undefined : { words });
+    };
     const box = useRef<HTMLInputElement>(null);
     const ctx: RowContext = { ...row, pickers: "listbox" };
     const parts = PARTS[ctx.side];

@@ -51,6 +51,32 @@ async function openRecentFromMenu(name: string): Promise<void> {
 }
 
 /**
+ * Where a Save as that has not answered is waiting, for its failure message (issue #11918: a first
+ * Save as once waited out the hang guard with no notice). Read from what the page shows: the
+ * dialogs open, whether Save as has graphty-element's first answer (its Sections field shows once
+ * `project.describe()` settles: not shown means that import or answer never came), and whether Save
+ * is busy (a save under way, or one waiting for that answer). Busy with the Sections shown, the
+ * write never settled. A blocked browser storage needs no line here: graphty-element rejects it
+ * with a code, which the notice then shows.
+ * @param store - the workspace store.
+ * @returns one line naming the step.
+ */
+function pendingSaveStep(store: WorkspaceStore): string {
+    const open = screen.queryAllByRole("dialog");
+    const dialogs = open.map(
+        (each) => document.getElementById(each.getAttribute("aria-labelledby") ?? "")?.textContent ?? "unnamed",
+    );
+    // queryAll throughout: a probe for a failure message must never throw.
+    const saves = screen.queryAllByRole("button", { name: /^Save( copy)?$/ });
+    return [
+        `dialogs open: ${JSON.stringify(dialogs)}`,
+        `store dialog: ${JSON.stringify(store.get().dialog)}`,
+        `Sections shown (describe() answered): ${String(open.some((each) => each.textContent?.includes("Sections")))}`,
+        `Save busy: ${JSON.stringify(saves.map((each) => each.hasAttribute("data-loading")))}`,
+    ].join("; ");
+}
+
+/**
  * Save as through Control+S, keeping the project's name, until the project is kept in this browser.
  * It waits for the save's notice, whatever it says, and then checks its words, so a save that
  * reports a problem fails with what the notice says instead of waiting for words that never come,
@@ -64,7 +90,7 @@ async function saveInBrowser(store: WorkspaceStore): Promise<void> {
     await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
     await waitFor(() => {
         const { notice } = store.get();
-        assert.isTrue(notice !== null && notice !== before);
+        assert.isTrue(notice !== null && notice !== before, `no notice yet; ${pendingSaveStep(store)}`);
     });
     assert.deepEqual(store.get().notice, { message: "Saved Florentine families in this browser." });
     // The notice comes before Save as has finished; a key pressed while it is still open goes to it.

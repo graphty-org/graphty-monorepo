@@ -8,10 +8,10 @@
 
 import "../../src/graphty-element";
 
-import type { AbstractMesh } from "@babylonjs/core";
 import { afterAll, assert, beforeAll, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
+import type { LabelPlane } from "../../src/meshes/LabelPlane";
 import { click, nodePoint } from "../helpers/real-input";
 
 const SIZE = 400;
@@ -21,7 +21,7 @@ const SIZE = 400;
  * @param mesh - The mesh.
  * @returns Its height.
  */
-function worldHeight(mesh: AbstractMesh): number {
+function worldHeight(mesh: LabelPlane): number {
     mesh.computeWorldMatrix(true);
     const box = mesh.getBoundingInfo().boundingBox;
     return box.maximumWorld.y - box.minimumWorld.y;
@@ -65,7 +65,7 @@ describe("a label on a node sized on screen", () => {
         const mesh = node.label?.labelMesh;
         assert.isDefined(mesh ?? undefined, "node a has a label");
         assert.isNotNull(mesh ?? null);
-        return { height: worldHeight(mesh as AbstractMesh), scale: node.drawnScale };
+        return { height: worldHeight(mesh as LabelPlane), scale: node.drawnScale };
     }
 
     it("draws the label the size its style gives, before and after a select and a deselect", async () => {

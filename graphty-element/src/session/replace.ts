@@ -255,9 +255,12 @@ export function planReplace(input: ReplaceInput): ReplacePlan {
     const nodePath = held.idPath ?? paths.nodeId;
     const sourcePath = held.source ?? paths.source;
     const targetPath = held.target ?? paths.target;
+    // The load's own nodes are not the graph's for leave-out: the replace removes those the copy's
+    // node rows drop, so only a node another load also supplied keeps an edge to it.
+    const own = new Set(input.nodes.filter((node) => !input.shared.nodes.has(node.id)).map((node) => String(node.id)));
     const copy = readCopy(held, { nodePath, sourcePath, targetPath }, directed, held.repeated ?? repeated ?? "first", {
         leaveOut: input.unmatched === "leave-out",
-        hasNode: input.hasNode,
+        hasNode: (id) => !own.has(String(id)) && input.hasNode(id),
     });
     const { removeEdges, edgeRows, edgesAdded } = planEdges(
         input,

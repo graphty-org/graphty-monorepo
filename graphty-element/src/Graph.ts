@@ -403,7 +403,7 @@ import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter"
 import { columnBoxes, type ColumnFraming, columnRowBox } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
-import { edgeDrawPlace } from "./meshes/EdgeLineBatch";
+import { edgeDrawPlace, edgeMeshMadeAt } from "./meshes/EdgeLineBatch";
 import { EdgeRowLines, pulledLineSortsWith } from "./meshes/EdgeRowLines";
 import { payLabelAnimations } from "./meshes/labelAnimationDebt";
 import { closeRectOnScreen, hasCloseLabels, inRect, isCloseLabel } from "./meshes/labelClose";
@@ -1546,6 +1546,18 @@ export class Graph implements GraphContext {
             : this.#antialias;
     }
 
+    /**
+     * Whether the frame on the canvas now was drawn multisampled. Under `antialias` `"at-rest"`,
+     * true only for the frame a still scene rests on (and frames drawn while a screenshot is
+     * taken), false for the frames drawn while anything moves; under `true`, every frame; under
+     * `false` or `"shader"`, none. A reader that compares two frames' pixels compares two frames
+     * drawn the same way.
+     * @returns Whether the shown frame is multisampled.
+     */
+    get frameMultisampled(): boolean {
+        return this.#multisampled && !this.renderManager.fastFrameShown;
+    }
+
     /** See {@link Graph.atRestAboveEdges}. */
     #atRestAboveEdges: number | undefined;
 
@@ -1913,6 +1925,7 @@ export class Graph implements GraphContext {
             holdDrawn: (ids) => {
                 layoutManagerInternals.holdDrawn(this.layoutManager, ids);
             },
+            replacedFor: (choice) => this.layoutManager.replacedFor(choice),
             pin: (id, pinned) => {
                 const node = this.getNode(id);
                 const engine = this.layoutManager.layoutEngine;
@@ -3240,8 +3253,9 @@ export class Graph implements GraphContext {
             nodes: () => dataManagerInternals.builtNodes(this.dataManager),
             root: () => this.renderManager.graphRoot,
             positions: () => {
+                // a landing the lane owes read ahead, written for no row (issue #11867)
                 const lane = this.dataManager[WRITABLE_LANE];
-                return lane.view(lane.count);
+                return lane.aheadView() ?? lane.view(lane.count);
             },
             nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
             idAt: (row) => this.dataManager.nodeIdAtRow(row),
@@ -4116,7 +4130,7 @@ export class Graph implements GraphContext {
         }
 
         const drawn = mesh.isEnabled() && mesh.isVisible;
-        const closeRect = drawn ? closeRectOnScreen(mesh) : undefined;
+        const closeRect = drawn && mesh.drawn !== null ? closeRectOnScreen(mesh.drawn) : undefined;
         return {
             text: label.textRuns.map((line) => line.map((run) => run.text).join("")).join("\n"),
             drawn,
@@ -5678,12 +5692,19 @@ export class Graph implements GraphContext {
      * @internal
      */
     private async paintDrawn(): Promise<void> {
+        // Every paint queued so far is on the canvas already: waiting for one more frame drew each
+        // change twice, once for the change and once for its after-frame listeners (#11698).
+        if (!this.getStylePainter().hasPending && !this.#paintUndrawn) {
+            return;
+        }
+
         // ponytail: at most this many frames, so a paint rewritten every frame (an animation)
         // cannot starve the listeners; a longer repaint is heard after its first frames.
         for (let frame = 0; frame < PAINT_DRAWN_FRAMES; frame++) {
             const before = this.renderManager.scene.getRenderId();
-            // Through the draw a paint still to apply holds: the next tick applies it, then draws.
-            await this.renderManager.frameDrawn(true);
+            // Through the draw a paint still to apply holds: the next tick applies it, then draws. A
+            // loop at rest stays at rest: its picture is final, so nothing is left to draw (#10812).
+            await this.renderManager.frameDrawn(true, true);
             if (!this.getStylePainter().hasPending || this.renderManager.scene.getRenderId() === before) {
                 return;
             }
@@ -6378,10 +6399,20 @@ export class Graph implements GraphContext {
     openRowTable(): RowTable {
         if (this.#rowTable === null) {
             this.#rowTable = new RowTable(this.scene, () => this.dataManager[WRITABLE_LANE]);
-            this.#rowTable.replaced(null, dataManagerInternals.builtNodes(this.dataManager));
+            const table = this.#rowTable;
+            table.replaced(null, dataManagerInternals.builtNodes(this.dataManager));
             openRowScan(
                 this.scene,
-                this.#rowTable,
+                // the scan reads a landing the lane owes ahead, and writes it for no row (issue #11867)
+                {
+                    get rows() {
+                        return table.rows;
+                    },
+                    get rowBounds() {
+                        return table.scanBounds;
+                    },
+                    centerOf: (row) => table.centerOf(row),
+                },
                 (row) => this.dataManager.nodeAtRow(row),
                 this.renderManager.graphRoot,
                 (row) => this.#nodeBatches?.columnRowOf(row) ?? this.dataManager.nodeAtRow(row),
@@ -7462,7 +7493,10 @@ export class Graph implements GraphContext {
                 return Number(pa !== ma) - Number(pb !== mb);
             }
 
-            return pa.material && pb.material ? pa.material.uniqueId - pb.material.uniqueId : pa.uniqueId - pb.uniqueId;
+            // as made; an edge mesh a hidden edge made, as made when first shown, as the batched path makes it (#11165)
+            return pa.material && pb.material
+                ? edgeMeshMadeAt(pa, pa.material) - edgeMeshMadeAt(pb, pb.material)
+                : pa.uniqueId - pb.uniqueId;
         };
         const opaque = byRank(painter);
         const transparent = transparentOrder(this.scene);
@@ -8248,13 +8282,13 @@ export class Graph implements GraphContext {
             edge.updateStyle();
         }
 
-        // The cache took every row's source with it: each row drawn with no `Node` is painted
-        // again onto the new dimension's source at the next frame.
+        // The cache took every row's source with it: each row drawn with no `Node` is drawn again
+        // here, onto the new dimension's source, with the paint it is drawn with: the switch changed
+        // its source, not its style (issue #11867). A plain row, and one no batch draws now, is
+        // queued to be painted the long way, which also offers a plain row's label to label sampling.
         const painter = this.getStylePainter();
-        const unbuilt = dataManagerInternals.unbuiltRows(this.dataManager);
-        for (const row of unbuilt) {
-            painter.queue("node", row);
-        }
+        this.#nodeBatches?.redrawOnNewSources();
+        const queuedRows = painter.pendingNodeCount > 0;
 
         for (const row of lineRows) {
             painter.queue("edge", row);
@@ -8263,7 +8297,7 @@ export class Graph implements GraphContext {
         // No frame draws until every row queued here is drawn on its new source: a frame drawn part
         // way, when the repaint is split across frames, showed every edge and a few nodes (#9866).
         // Only the batched path has such rows; every `Node` and `Edge` was drawn again above.
-        if (unbuilt.length > 0 || lineRows.length > 0) {
+        if (queuedRows || lineRows.length > 0) {
             this.dataManager.notePaintQueued();
         }
 
@@ -9033,8 +9067,8 @@ export class Graph implements GraphContext {
             forEachShown: (visit, only) => {
                 lines.forEachShown(visit, only);
             },
-            forEachShownCurve: (visit, only) => {
-                lines.forEachShownCurve(visit, only);
+            forEachShownCurve: (visit, only, near) => {
+                lines.forEachShownCurve(visit, only, near);
             },
             idOf: (row) => dataManagerInternals.unbuiltEdgeId(this.dataManager, row),
         };
@@ -11859,6 +11893,11 @@ export class Graph implements GraphContext {
             throw new Error("No active camera");
         }
 
+        // The canvas's box first: the element's ResizeObserver delivers it only after the page's animation frames, so
+        // a view asked for right after the element joined the page (`zoomToNodes` after `waitForSettled`) was framed
+        // for the canvas's default 300 by 150 pixels, and the 400 by 400 canvas it then took drew the graph at half the
+        // size, whichever came first deciding the picture (issue #11889).
+        this.renderManager.resize();
         const engine = camera.getEngine();
         const width = engine.getRenderWidth() * engine.getHardwareScalingLevel();
         const height = engine.getRenderHeight() * engine.getHardwareScalingLevel();

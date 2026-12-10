@@ -83,7 +83,10 @@ export const CONFIG_KEYS: ReadonlyMap<string, ConfigKey> = new Map<string, Confi
     // Unset by default: set, the starting Hovered row draws this halo.
     ["hoveredStyle", { group: "hoveredStyle", schema: unwrap(GraphStyle.shape.selection) }],
     ["startingRows", { group: "startingRows", schema: z.boolean().default(false) }],
-    // The base look's home goes with the starting rows: one round-trip fixture covers both.
+    // Whether an element no shown layer paints is drawn hidden. Grouped with the starting rows,
+    // whose Everything row is what paints every element: one round-trip fixture covers both.
+    ["hideUnpainted", { group: "startingRows", schema: z.boolean().default(false) }],
+    // Deprecated alias of `hideUnpainted`, still read so a caller that sets it keeps its picture.
     ["editableBase", { group: "startingRows", schema: z.boolean().default(false) }],
     // How the Timeline Hidden starting row starts, read only when the row is added.
     ["timelineHiddenLook", { group: "startingRows", schema: z.enum(["hidden", "ghost"]).default("hidden") }],
@@ -145,3 +148,13 @@ export const CONFIG_KEYS: ReadonlyMap<string, ConfigKey> = new Map<string, Confi
         },
     ],
 ]);
+
+/**
+ * Whether an element no shown layer paints is drawn hidden: `hideUnpainted`, or its deprecated
+ * alias `editableBase`.
+ * @param config - The `config` slice.
+ * @returns True to hide what nothing paints.
+ */
+export function hidesUnpainted(config: ReadonlyMap<string, unknown>): boolean {
+    return config.get("hideUnpainted") === true || config.get("editableBase") === true;
+}

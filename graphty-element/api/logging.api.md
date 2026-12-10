@@ -94,17 +94,11 @@ export interface LoggerConfig {
 
 // @public
 export enum LogLevel {
-    // (undocumented)
     DEBUG = 4,
-    // (undocumented)
     ERROR = 1,
-    // (undocumented)
     INFO = 3,
-    // (undocumented)
     SILENT = 0,
-    // (undocumented)
     TRACE = 5,
-    // (undocumented)
     WARN = 2
 }
 

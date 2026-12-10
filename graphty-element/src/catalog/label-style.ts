@@ -242,9 +242,11 @@ export interface LabelStyle {
     borderStyle?: "solid" | "double";
     /**
      * The shape of the panel and its border: "rectangle" (rounded by `cornerRadius`), or "circle", a disc whose
-     * diameter is the panel's shorter side, centered on it. Unset, "rectangle".
+     * diameter is the panel's shorter side, centered on it; "pill", half circles at its ends; "hexagon", ends that
+     * come to a point. A pill's or a hexagon's ends reach past the words by half the panel's height on each side.
+     * Unset, "rectangle".
      */
-    backgroundShape?: "rectangle" | "circle";
+    backgroundShape?: "rectangle" | "circle" | "pill" | "hexagon";
     /**
      * The URL of a picture drawn in the label beside or behind its words, as yEd draws a label's icon. Its middle is
      * the words' middle moved by `imageOffsetX` and `imageOffsetY`; the label's canvas grows to hold it, the panel
@@ -829,7 +831,7 @@ const FIELD_ROWS = {
     lineBox: choice("Line Box", ["font", "size", "glyphs"]),
     borderAlign: choice("Border Align", ["outside", "center"]),
     borderStyle: choice("Border Style", ["solid", "double"]),
-    backgroundShape: choice("Background Shape", ["rectangle", "circle"]),
+    backgroundShape: choice("Background Shape", ["rectangle", "circle", "pill", "hexagon"]),
     image: text("Image"),
     imageWidth: num("Image Width", { min: 0 }),
     imageHeight: num("Image Height", { min: 0 }),

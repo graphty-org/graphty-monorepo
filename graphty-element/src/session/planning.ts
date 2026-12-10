@@ -197,9 +197,21 @@ export type PlanEffect =
            */
           readonly steps?: {
               /** What is left before any step. */
-              readonly start: { readonly nodes: number; readonly edges: number };
+              readonly start: {
+                  /** The nodes left visible before any step. */
+                  readonly nodes: number;
+                  /** The edges left visible before any step. */
+                  readonly edges: number;
+              };
               /** What is left after each step that is on. */
-              readonly steps: readonly { readonly id: string; readonly nodes: number; readonly edges: number }[];
+              readonly steps: readonly {
+                  /** The step's id. */
+                  readonly id: string;
+                  /** The nodes left visible after this step. */
+                  readonly nodes: number;
+                  /** The edges left visible after this step. */
+                  readonly edges: number;
+              }[];
           };
       }
     | {

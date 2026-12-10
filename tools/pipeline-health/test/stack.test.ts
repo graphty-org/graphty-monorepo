@@ -128,6 +128,37 @@ describe("health stack", () => {
         });
     });
 
+    it("runs the Worker's daily deploy key check at 03:17 UTC through the release scheduler (#3608)", () => {
+        t.hasResourceProperties("AWS::Scheduler::Schedule", {
+            ScheduleExpression: "cron(17 3 * * ? *)",
+            Target: Match.objectLike({
+                Arn: Match.objectLike({ "Fn::GetAtt": [Match.stringLikeRegexp("^ReleaseScheduler"), "Arn"] }),
+                Input: JSON.stringify({ check: "deploy-keys" }),
+                RetryPolicy: Match.objectLike({ MaximumRetryAttempts: 0 }),
+            }),
+        });
+    });
+
+    it("alarms when the release scheduler logged no slot for two 6-hour periods (#3608)", () => {
+        t.hasResourceProperties("AWS::Logs::MetricFilter", {
+            FilterPattern: '{ $.releaseScheduler = "*" }',
+            LogGroupName: Match.objectLike({ Ref: Match.stringLikeRegexp("^ReleaseSchedulerLogs") }),
+            MetricTransformations: [Match.objectLike({ MetricName: "ReleaseSlots", MetricValue: "1" })],
+        });
+        const found = t.findResources("AWS::CloudWatch::Alarm", {
+            Properties: { AlarmName: "graphty-health-release-slot-missed" },
+        });
+        const alarm = Object.values(found)[0].Properties;
+        expect(alarm.MetricName).toBe("ReleaseSlots");
+        expect(alarm.Period).toBe(21600);
+        expect(alarm.EvaluationPeriods).toBe(2);
+        expect(alarm.DatapointsToAlarm).toBe(2);
+        expect(alarm.TreatMissingData).toBe("breaching");
+        expect(alarm.ComparisonOperator).toBe("LessThanThreshold");
+        expect(alarm.AlarmActions).toHaveLength(1);
+        expect(alarm.OKActions).toHaveLength(1);
+    });
+
     it("alarms when no collector run succeeded in 20 minutes, on ALARM and OK", () => {
         const found = t.findResources("AWS::CloudWatch::Alarm", {
             Properties: { AlarmName: "graphty-health-collector-dead-man" },

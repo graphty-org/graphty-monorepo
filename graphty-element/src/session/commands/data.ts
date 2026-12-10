@@ -36,7 +36,6 @@ import type { RepeatGroup } from "../../data/edgeIdentity";
 import { searchRecord } from "../../data/endpoints";
 import type { DataLoadingError } from "../../data/ErrorAggregator";
 import { GraphtyError } from "../../errors/GraphtyError";
-import { featureOff } from "../../features/resolve";
 import { GRAPHVIZ_ENGINES, graphvizLayoutId } from "../../layout/graphviz/engines";
 import { POINTS_PER_UNIT } from "../../layout/graphviz/toDot";
 import { GraphtyLogger } from "../../logging/GraphtyLogger.js";
@@ -48,7 +47,7 @@ import { edgeKey, nodeKey } from "../project/graphOps";
 import { isRowsView } from "../project/recordMap";
 import type { CodedFact } from "../shared";
 import { type Provenance, PROVENANCE_VALUE } from "../sources/provenance";
-import { applyFileStyles, asksFileStyles, type ImportOutcome } from "../styles/fileStyles/apply";
+import { applyFileStyles, type ImportOutcome } from "../styles/fileStyles/apply";
 import type { FileStyleOptions } from "../styles/fileStyles/translate";
 import { deepEquals } from "../styles/predicate";
 import type { Selector } from "../styles/selector";
@@ -336,13 +335,11 @@ export interface DataImportCommand {
     readonly delimiter?: DraftTable["delimiter"];
     /**
      * `"file"` draws the file's own styles as layers, in the same step; `"none"` leaves them out.
-     * Absent, the source's `styles` option decides, and without one the file's styles are left out.
-     * @experimental file-styles
+     * Absent, the source's `styles` option decides, and without one the file's styles are drawn.
      */
     readonly styles?: "file" | "none";
     /**
      * How the file's styles are turned into layers; the source's `styleOptions` when absent.
-     * @experimental file-styles
      */
     readonly styleOptions?: FileStyleOptions;
     /** Where the load came from, for its `data.sources()` entry; read from the source's type when absent. */
@@ -353,8 +350,11 @@ export interface DataImportCommand {
     readonly join?: JoinRecord;
     /** The load's key, in place of the next one: a next page or refresh adds to its entry, an edited join keeps it. */
     readonly key?: SourceKey;
-    /** The choices the rows were read with, kept with the load in `data.sources()`. */
-    readonly choices?: LoadedChoices;
+    /**
+     * The choices the rows were read with, as given: `data.sources()` lists them with the unmatched
+     * choice resolved, so a load (or a saved one) that named none still says how it was read.
+     */
+    readonly choices?: Partial<LoadedChoices>;
     /** The roles each table was read with, the element's own reading included, kept with the load. */
     readonly mapping?: LoadMappingRead;
     /**
@@ -639,6 +639,13 @@ export interface EdgeIdentityService {
      * @returns One entry per member: its edge's id, or undefined when it binds no single edge.
      */
     idsOf(members: readonly EdgeMember[]): (EdgeId | undefined)[];
+    /**
+     * An edge's own `id` value, as its record arrived: the record a session read gives carries the
+     * element's edge id under `id` instead, so a writer saving the record reads the file's here.
+     * @param id - The session edge id.
+     * @returns The value, or undefined when the record holds none or the graph no such edge.
+     */
+    ownId(id: EdgeId): unknown;
 }
 
 /** The graph value naming where the graph was last loaded from. */
@@ -824,6 +831,8 @@ export interface MovedEndpoints {
  * @param merged - The nodes merged away.
  * @param moved - Their edges' records, with each end already on the kept node.
  * @param endpoints - The keys `moved` names its ends by.
+ * @param ids - Each moved edge's own id, by position in `moved`: an edge keeps its id, so the loads
+ * that supplied it and a run's edge values still find it (issue #11680).
  * @returns The command.
  */
 export function mergeNodesCommand(
@@ -832,6 +841,7 @@ export function mergeNodesCommand(
     merged: readonly NodeId[],
     moved: readonly RecordInput[],
     endpoints: MovedEndpoints,
+    ids: readonly EdgeId[],
 ): BatchCommand {
     const steps: DataApplyCommand[] = [];
     if (values !== undefined && Object.keys(values).length > 0) {
@@ -845,7 +855,13 @@ export function mergeNodesCommand(
     if (moved.length > 0) {
         steps.push({
             op: "data.apply",
-            mutation: { kind: "add-edges", records: moved, source: endpoints.source, target: endpoints.target },
+            mutation: {
+                kind: "add-edges",
+                records: moved,
+                source: endpoints.source,
+                target: endpoints.target,
+                ids,
+            },
         });
     }
 
@@ -1127,11 +1143,6 @@ export const dataImport: UndoableDefinition<DataImportCommand> = {
     byReference: ["config", "held", "measure", "fixed"],
     closesBaseline: true,
     execute: async (command, ctx) => {
-        // Refused before anything is read: drawing a file's styles is the file styles experiment.
-        if (asksFileStyles(command) && ctx.services.fileStyles?.() === false) {
-            throw featureOff("file-styles", "styles");
-        }
-
         // The scene units one unit of the file's lengths is drawn as, once its styles are drawn:
         // the stored drawing a recommended fixed layout keeps takes the same unit (issue #2322).
         let sceneScale: number | null = null;
@@ -1261,7 +1272,7 @@ function pickedEdges(ctx: UndoableContext): PickedEdges[] {
     const picked: PickedEdges[] = [];
     for (const { layer } of ctx.state.styles) {
         const { selector } = layer;
-        if (layer.locked || selector.match !== "ids" || selector.edges === undefined || selector.edges.length === 0) {
+        if (selector.match !== "ids" || selector.edges === undefined || selector.edges.length === 0) {
             continue;
         }
 

@@ -8,6 +8,7 @@ import { assert, describe, it } from "vitest";
 import { createGraphSession, type GraphSession } from "../../session";
 import type { LayerSpec } from "../../src/catalog/types";
 import { isGraphtyError } from "../../src/errors";
+import { withoutDefaultLook } from "../helpers/withoutDefaultLook";
 
 /**
  * A layer painting every node one color.
@@ -24,7 +25,7 @@ function paint(name: string, color: string): LayerSpec {
  * @returns The session.
  */
 async function threeNodes(): Promise<GraphSession> {
-    const session = createGraphSession();
+    const session = await withoutDefaultLook(createGraphSession());
     await session.data.addNodes([{ id: "a" }, { id: "b" }, { id: "c" }]);
     return session;
 }
@@ -82,8 +83,8 @@ describe("the style tree", () => {
         assert.strictEqual(session.styles.tree(), session.styles.tree(), "the same array until the stack changes");
         assert.strictEqual(session.styles.list(), listed);
         assert.deepEqual(
-            session.styles.list().map((layer) => [layer.name, layer.locked, layer.enabled, layer.target]),
-            listed.map((layer) => [layer.name, layer.locked, layer.enabled, layer.target]),
+            session.styles.list().map((layer) => [layer.name, layer.enabled, layer.target]),
+            listed.map((layer) => [layer.name, layer.enabled, layer.target]),
         );
         assert.notProperty(session.styles.toDocument(), "tree", "a plain tree saves what it saved before");
         session.dispose();
@@ -105,11 +106,7 @@ describe("the style tree", () => {
         assert.strictEqual(colorOfA(session), red.id, "with the folder moved below Red, Red paints a");
         assert.deepEqual(
             session.styles.list().map((layer) => layer.name),
-            session.styles
-                .list()
-                .filter((layer) => layer.locked)
-                .map((layer) => layer.name)
-                .concat(["Blue", "Red"]),
+            ["Blue", "Red"],
             "list() follows the tree",
         );
         session.dispose();
@@ -167,7 +164,6 @@ describe("the style tree", () => {
             "E_LOCKED",
         );
         assert.strictEqual(session.styles.get(red.id)?.set?.["node.color"], "#ff0000");
-        assert.isFalse(session.styles.get(red.id)?.locked, "the reader's lock is not Layer.locked");
 
         const folder = await session.styles.addFolder("Locked");
         await session.styles.moveRow(blue.id, { parent: folder.id });

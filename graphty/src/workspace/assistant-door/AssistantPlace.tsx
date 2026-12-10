@@ -62,6 +62,7 @@ export function AssistantPlace(): React.JSX.Element {
     // Code already in is drawn at once: a lazy component suspends on its first render even then,
     // and React holds a suspended reveal back about 300 ms, a gap in which the rail marks the place
     // and a click on it closes a panel the reader never saw. Chosen once, so the panel never remounts.
+    // on reload: fresh: derived: which code draws the panel, chosen again at start
     const [Panel] = useState(() => loaded ?? AssistantPanel);
     // A Talk press lasts as long as the place: one left waiting would open the microphone later.
     useEffect(

@@ -3,20 +3,14 @@
 Many graph files say what the graph looks like as well as what it holds: Gephi writes node colors
 and sizes into GEXF, yEd writes shapes and fills into GraphML, Cytoscape keeps a whole visual style
 in its CX, CX2, XGMML and session files, a Cytoscape.js document carries a stylesheet, and DOT
-nodes have colors and shapes. Load with `styles: "file"` and graphty-element draws those styles as
-ordinary style layers, so the graph looks as it does in the program that wrote the file. Export
+nodes have colors and shapes. graphty-element draws those styles as ordinary style layers by
+default (`styles: "file"`), so the graph looks as it does in the program that wrote the file. Export
 with `styles: true` and the layers go back into the file.
-
-Styles from files are the `file-styles` [experiment](./experiments): switch it on with
-`<graphty-element features="file-styles">`, `element.features = ["file-styles"]` before the element
-first renders, or `createGraphSession({ features: ["file-styles"] })`. With it off, a load with
-`styles: "file"` and an export with `styles: true` refuse with `E_FEATURE_OFF`.
 
 ```ts
 import type { Graphty } from "@graphty/graphty-element";
 
 export async function openAndSave(el: Graphty, url: string): Promise<string> {
-    // `el` was given features="file-styles" before it first rendered: styles from files are an experiment.
     // Draw the file's own colors, sizes, shapes and labels as style layers.
     await el.loadFromUrl(url, { styles: "file" });
 
@@ -32,17 +26,17 @@ export async function openAndSave(el: Graphty, url: string): Promise<string> {
 }
 ```
 
-Without `styles: "file"` a load reads the data alone, exactly as it always has: the default is
-`"none"`. Without `styles: true` an export writes the file it always wrote, and says what it left
+A load with `styles: "none"` reads the data alone and leaves the file's look out; without a
+`styles` choice it draws them, as `"file"` does. Without `styles: true` an export writes the file it always wrote, and says what it left
 out (see [Exporting with styles](#exporting-with-styles)). The two are spelled differently on
 purpose: a load names whose styles to draw (`"file"`, the only source today, with room for more),
 while an export only says whether to write the graph's own styles, so it takes `true`.
 
-The same choice is accepted everywhere a load starts:
+The same choice, `"file"` or `"none"`, is accepted everywhere a load starts:
 
-- `element.loadFromUrl(url, { styles: "file" })` and `element.loadFromFile(file, { styles: "file" })`;
-- the element's `dataSourceConfig`: `{ url, styles: "file" }`;
-- `session.data.import(source, { styles: "file" })` and a draft's `load({ styles: "file" })` (see
+- `element.loadFromUrl(url, { styles: "none" })` and `element.loadFromFile(file, { styles: "none" })`;
+- the element's `dataSourceConfig`: `{ url, styles: "none" }`;
+- `session.data.import(source, { styles: "none" })` and a draft's `load({ styles: "none" })` (see
   [Previewing a Load](./load-preview#styles-in-the-file)).
 
 ## Which formats carry styles
@@ -162,8 +156,8 @@ and sized by a `team` attribute gives:
   column (`By team`), a group the file selects, derived drawing values (`Arrows`, `Dashes`, `Corners`, `Draw order`)
   and the exceptions on top. Values that follow no rule the load can name (a GEXF file's own `viz:color` and
   `viz:size` on each node) are copied element by element into one layer. Rename any of them as you would your own.
-- **`kind`** is `"base"` for defaults, `"encoding"` for mappings and groups, and `"custom"` for
-  values copied element by element.
+- **`kind`** is `"encoding"` for mappings and groups, and `"custom"` for defaults and for values
+  copied element by element.
 - **The selector** picks the elements of this load only, so a second file loaded beside the first
   never repaints it. A group's selector is short: when a file names its groups by long lists of
   elements, the load writes each element's group into a value of its own (below) and selects on
@@ -172,7 +166,8 @@ and sized by a `team` attribute gives:
   table does not list is left to the layers beneath; a Cytoscape continuous mapping becomes a
   `stops` binding (see [Styling](./styling#literal-values-and-bound-values)); label colors, sizes
   and fonts bind the label channels `node.labelColor`, `node.labelSize` and the rest.
-- **Where they sit**: directly above the element's base layers, under every layer you add, so
+- **Where they sit**: directly above the floor (the bottom row that selects everything, a new
+  project's default look), under every layer you add, so
   your own layers always paint over the file's.
 - **`source`** is `{ by: "user" }`, as for a layer you add yourself: once loaded, nothing on a
   layer says which file, format or program it came from. The load's report lists the layers it

@@ -279,6 +279,7 @@ function visitColumnBoxes(
     const max = new Vector3();
     const box = new Float64Array(4);
     for (const row of rows) {
+        framingWalk.rows++;
         if (table.isHidden(row)) {
             continue;
         }
@@ -436,7 +437,7 @@ function growForCurve(box: FramingBox, from: number, inside: HullOf = noHull): v
  * the hulls found, one per framing that has a label or curve to test against it (issue #11867). `measures` counts the
  * graph's measures for a fit or a check of one (`UpdateManager.measure`), each a walk of every node (issue #11870).
  */
-export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true, hulls: 0, measures: 0 };
+export const framingWalk = { edges: 0, skipPlain: true, inside: 0, skipInside: true, hulls: 0, measures: 0, rows: 0 };
 
 /** The hull of the nodes a framing leaves out what lies inside of, found when first asked ({@link framingBox}). */
 type HullOf = () => InnerHull | null;

@@ -1320,6 +1320,11 @@ export class NodeBatches {
     /** The rows drawn with no `Node`, by row: an array slot each, not a Map entry (G11). */
     private readonly columnRows = new RowMap<ColumnRow>();
     /**
+     * Counts every change to which rows are drawn with no `Node` and how ({@link NodeBatches.columnRowIndices}): a row
+     * painted, repainted, unpainted or renumbered. Unchanged, a measure of those rows still stands.
+     */
+    columnRowWrites = 0;
+    /**
      * What each row a style hides was drawn as ({@link NodeBatches.hideRow}), read for its size when it is shown
      * again: a hidden `Node` keeps its mesh and size, so showing it is no resize, and a row shown at the same size
      * does not wake a `nodeGap` layout (issue #10730).
@@ -1920,6 +1925,7 @@ export class NodeBatches {
 
         const row = new ColumnRow(index, paint, source, sourcePaint);
         this.columnRows.set(index, row);
+        this.columnRowWrites++;
         this.plainRows += isPlainPaint(paint) ? 1 : 0;
         this.paintedBehindEdges ||= (paint.style.shape?.zIndex ?? 0) < 0;
         // what a fit, an edge's trim and a layout's gap read of the row, which no `Node` measures
@@ -2088,6 +2094,7 @@ export class NodeBatches {
         for (const row of fresh) {
             this.hiddenLooks.delete(row.index);
             this.columnRows.set(row.index, row);
+            this.columnRowWrites++;
         }
 
         this.paintedBehindEdges ||= (paint.style.shape?.zIndex ?? 0) < 0;
@@ -2228,6 +2235,7 @@ export class NodeBatches {
         const row = this.columnRows.get(index);
         if (row !== undefined) {
             this.columnRows.delete(index);
+            this.columnRowWrites++;
             this.plainRows -= isPlainPaint(row.paint) ? 1 : 0;
             this.leave(row);
         }
@@ -2348,6 +2356,7 @@ export class NodeBatches {
         const rows = remap === null ? [] : [...this.columnRows.values()];
         if (remap !== null) {
             this.columnRows.clear();
+            this.columnRowWrites++;
             // ponytail: a moved hidden row is reported resized when shown, as before; remap these if that matters
             this.hiddenLooks.clear();
             // keyed by the old rows: each stale group's settle draws them again at the new ones
@@ -2373,6 +2382,7 @@ export class NodeBatches {
             } else {
                 row.index = moved;
                 this.columnRows.set(moved, row);
+                this.columnRowWrites++;
             }
         }
 
@@ -2841,6 +2851,7 @@ export class NodeBatches {
                 // ponytail: its source is gone, so the row draws nothing until it is painted again.
                 this.syncHalo(node, false);
                 this.columnRows.delete(node.index);
+                this.columnRowWrites++;
                 this.plainRows -= isPlainPaint(node.paint) ? 1 : 0;
             } else {
                 this.nodeGroups.delete(node);

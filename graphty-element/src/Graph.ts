@@ -11851,6 +11851,15 @@ export class Graph implements GraphContext {
         // unless the caller asks otherwise: so no framed node at the rim is cut off.
         const whole = nodeIds === undefined;
         const extent = extentOption ?? (whole ? this.session.config.framing?.extent : undefined) ?? "drawn";
+        // The whole graph drawn by rows alone, measured again only once a row was drawn elsewhere or otherwise: a save
+        // writes each following view's pose, and every style change saves, so a run landing at 100,000 nodes measured
+        // every row again for a drawing that had not moved (issue #11868).
+        const keyed = whole ? this.#rowsMeasuredState(extent) : null;
+        const kept = this.#keptRowBounds;
+        if (keyed !== null && kept !== null && sameState(kept.state, keyed)) {
+            return kept.bounds;
+        }
+
         // The `Node`s, and the rows drawn with no `Node` (renderPath "batched"), measured by row:
         // building a `Node` for a row only to measure it cost 8.7 KB a row (#8204).
         const { nodes: measured, columns } = this.#measuredNodes(nodeIds);
@@ -11876,7 +11885,39 @@ export class Graph implements GraphContext {
             points.push(...mapCorners(frame));
         }
 
-        return measureBounds(points, boxes);
+        const bounds = measureBounds(points, boxes);
+        // Read after the measure: one that drew a row first leaves it drawn.
+        const state = whole ? this.#rowsMeasuredState(extent) : null;
+        this.#keptRowBounds = state === null ? this.#keptRowBounds : { state, bounds };
+        return bounds;
+    }
+
+    /** The whole graph's box when rows alone draw it, with what it was measured over ({@link Graph.boundsToFrame}). */
+    #keptRowBounds: { readonly state: readonly unknown[]; readonly bounds: GraphBounds } | null = null;
+
+    /**
+     * What a measure of the rows drawn with no `Node` reads: the rows and the row table's state, and the transform
+     * they are drawn in.
+     * @param extent - What each row counts as.
+     * @returns The values, or null when no batch draws rows.
+     */
+    #rowsMeasuredState(extent: CameraViewExtent): readonly unknown[] | null {
+        const batches = this.getNodeBatches();
+        const table = this.getRowTable();
+        // Only rows: a `Node` is measured by its mesh, a row a batch is yet to draw is drawn first, and a map's corners
+        // follow its layout.
+        if (
+            batches === null ||
+            table === null ||
+            dataManagerInternals.builtNodes(this.dataManager).next().done !== true ||
+            dataManagerInternals.unbuiltCount(this.dataManager) > batches.columnRowCount ||
+            this.#geoFrame() !== null
+        ) {
+            return null;
+        }
+
+        const world = this.scene.getTransformNodeByName("graph-root")?.computeWorldMatrix(true);
+        return [extent, batches, batches.columnRowWrites, table, ...table.measuredState(), ...(world?.m ?? [])];
     }
 
     /**
@@ -13711,4 +13752,14 @@ function sizeThreshold(value: number | undefined): number | undefined {
     }
 
     return value;
+}
+
+/**
+ * Whether two lists of values are the same values, each the same object or number.
+ * @param a - One list.
+ * @param b - The other.
+ * @returns True when they are.
+ */
+function sameState(a: readonly unknown[], b: readonly unknown[]): boolean {
+    return a.length === b.length && a.every((value, at) => Object.is(value, b[at]));
 }

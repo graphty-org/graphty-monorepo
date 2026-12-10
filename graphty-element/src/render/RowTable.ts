@@ -528,6 +528,17 @@ export class RowTable {
     }
 
     /**
+     * What a measure of the rows reads, as values that move whenever it would read something else: the lane and its
+     * generation (where each row is laid out), {@link drawnWrites} (a row's place, size, shape or w), the rows, how
+     * many are hidden, and the view. Equal to an earlier answer, a box measured then over the rows still stands.
+     * @returns The values.
+     */
+    measuredState(): readonly unknown[] {
+        const lane = this.lane();
+        return [lane, lane.generation, this.drawnWrites, this.rows, this.hiddenCount, this.twoD];
+    }
+
+    /**
      * At least the widest half extent of any row, on any axis: what a box around the rows' centers
      * grows by to hold the rows. It never shrinks until the dataset is cleared, so it may be wider.
      * @returns The half extent.

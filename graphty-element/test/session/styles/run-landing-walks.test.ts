@@ -16,6 +16,7 @@ import type { NodeId } from "../../../src/catalog/types";
 import { createRunResult } from "../../../src/session/results";
 import { rankOrder } from "../../../src/session/results/statistics";
 import { ManagedRun, type RunExecutionContext, type RunOutcome } from "../../../src/session/runs";
+import { agreementCounters, countGrouping, ownFactWalks } from "../../../src/session/styles/explain";
 import type { Layer } from "../../../src/session/styles/Layer";
 import { createSessionGraph } from "../../helpers/session-graph";
 
@@ -255,4 +256,89 @@ it("reads the agreement over a run's row without copying the shown elements or w
     // (about 4,000 steps over 2,000 nodes), and the nodes were then walked again.
     assert.isAtMost(stepped, NODES + 50, `typed list steps over ${String(NODES)} nodes: ${String(stepped)}`);
     session.dispose();
+});
+
+/**
+ * A run that scores every second node, so its `has` layer selects half of them.
+ * @param context - The run being executed.
+ * @returns The outcome.
+ */
+function scoredEven(context: RunExecutionContext): Promise<RunOutcome> {
+    const scored = Array.from({ length: NODES / 2 }, (_unused, i) => ({
+        id: `n${String(2 * i)}`,
+        values: { value: i },
+    }));
+    return Promise.resolve({
+        result: createRunResult({
+            runId: context.runId,
+            shape: "node-metric",
+            fields: [
+                {
+                    name: "value",
+                    plainName: "Score",
+                    technicalName: "value",
+                    kind: "node",
+                    type: "number",
+                    path: `results.${context.runId}.value`,
+                },
+            ],
+            measured: { nodes: NODES / 2, edges: 0 },
+            nodes: scored,
+            caveats: { exact: true, direction: "as-loaded", precision: "f64", method: "test", facts: [], notes: [] },
+            durationMs: 1,
+        }),
+    });
+}
+
+/**
+ * A session with a run over every second node landed, and the legend read before it as the app reads it.
+ * @returns The session and the run's layer.
+ */
+async function landedEvenRun(): Promise<{ session: ReturnType<typeof createGraphSession>; layer: Layer }> {
+    const session = createGraphSession({ runs: { execute: scoredEven } });
+    await session.config.set({ startingRows: true });
+    const nodes = Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}` }));
+    await session.data.import({ type: "json", config: { data: JSON.stringify({ nodes, edges: [] }) } });
+    session.styles.legend();
+    await session.runs.start("pagerank");
+    await session.styles.settled();
+    const layer = session.styles.list().find((each) => each.source.by === "run");
+    assert.isDefined(layer);
+    return { session, layer };
+}
+
+it("counts a run's layer for the legend without testing its selector or reading its own values on each node", async () => {
+    const { session, layer } = await landedEvenRun();
+
+    const { selectorTests: tests } = agreementCounters;
+    const { walks } = ownFactWalks;
+    assert.isNotEmpty(session.styles.legend());
+    const counts = session.styles.counts(layer.id);
+    const selectorTests = agreementCounters.selectorTests - tests;
+    // Before the fix the legend's count tested the run layer's `has` selector on every node
+    // (2,000 tests), and read and painted each matched node's value again for facts it never shows.
+    assert.isBelow(selectorTests, NODES / 2, `selector tests for the legend: ${String(selectorTests)}`);
+    assert.strictEqual(ownFactWalks.walks - walks, 0, "the legend read no element's own facts");
+
+    // Read as a panel reads them: worked out once, on the first read, and equal to a per-element walk.
+    const read = { noValue: counts.noValue, outsideScale: counts.outsideScale, adjusted: counts.adjusted };
+    assert.strictEqual(counts.noValue, read.noValue);
+    assert.strictEqual(ownFactWalks.walks - walks, 1, "own facts walked once, when first read");
+
+    const oracle = await landedEvenRun();
+    countGrouping.enabled = false;
+    let walked;
+    try {
+        walked = oracle.session.styles.counts(oracle.layer.id);
+    } finally {
+        countGrouping.enabled = true;
+    }
+    assert.strictEqual(counts.matched, NODES / 2, "the layer selects the scored nodes");
+    assert.deepEqual(
+        { ...counts, revision: undefined },
+        { ...walked, revision: undefined },
+        "the counts the legend read equal a walk of every node",
+    );
+    session.dispose();
+    oracle.session.dispose();
 });

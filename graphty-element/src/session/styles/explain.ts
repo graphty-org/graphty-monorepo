@@ -562,7 +562,8 @@ export type SelectorMatches = (test: ElementPredicate, index: number) => boolean
  * @returns The answers, filled as they are asked for.
  */
 export function createSelectorMatches(): SelectorMatches {
-    return keptAnswers(testSelector);
+    const kept = keptAnswers<ElementPredicate, undefined>(testSelector);
+    return (test, index) => kept(test, index, undefined);
 }
 
 /**
@@ -603,14 +604,16 @@ function paintsElement(prepared: PreparedBinding, index: number, columns: Elemen
  * @param work - Works one answer out.
  * @returns The answers, filled as they are asked for.
  */
-function keptAnswers<K extends object, R extends unknown[]>(
-    work: (key: K, index: number, ...rest: R) => boolean,
-): (key: K, index: number, ...rest: R) => boolean {
+function keptAnswers<K extends object, E>(
+    work: (key: K, index: number, extra: E) => boolean,
+): (key: K, index: number, extra: E) => boolean {
     const masks = new WeakMap<K, Uint8Array>();
     // The last question's mask: a walk asks one question of every element in a run (`groupByApplies`).
     let lastKey: K | null = null;
     let lastMask: Uint8Array | undefined;
-    return (key, index, ...rest) => {
+    // One fixed argument, not a rest list: a rest list is an array made on every call, and a count
+    // asks 100,000 of them (issue #11868).
+    return (key, index, extra) => {
         let mask = key === lastKey ? lastMask : masks.get(key);
         if (mask === undefined || index >= mask.length) {
             const grown = new Uint8Array(Math.max(index + 1, (mask?.length ?? 0) * 2, 64));
@@ -621,7 +624,7 @@ function keptAnswers<K extends object, R extends unknown[]>(
         lastKey = key;
         lastMask = mask;
         if (mask[index] === 0) {
-            mask[index] = work(key, index, ...rest) ? 2 : 1;
+            mask[index] = work(key, index, extra) ? 2 : 1;
         }
         return mask[index] === 2;
     };
@@ -1993,7 +1996,8 @@ function groupByApplies(
         const listed = selector.test === null ? null : (selector.members?.() ?? null);
         if (listed !== null) {
             places ??= placesOf(indices);
-            for (const member of listed) {
+            for (let m = 0; m < listed.length; m++) {
+                const member = listed[m] ?? -1;
                 const place = member < places.length ? places[member] : -1;
                 if (place >= 0) {
                     keys[place] |= bit;
@@ -2020,6 +2024,23 @@ function groupByApplies(
         countInGroup(groups, keys[i] ?? 0, indices[i] ?? 0);
     }
     return groups;
+}
+
+/**
+ * Rows as a mask.
+ * @param rows - The rows.
+ * @returns By row, 1 for a row listed.
+ */
+export function rowMask(rows: ArrayLike<number>): Uint8Array {
+    let most = -1;
+    for (let at = 0; at < rows.length; at++) {
+        most = Math.max(most, rows[at] ?? -1);
+    }
+    const mask = new Uint8Array(most + 1);
+    for (let at = 0; at < rows.length; at++) {
+        mask[rows[at] ?? 0] = 1;
+    }
+    return mask;
 }
 
 /**
@@ -2067,8 +2088,6 @@ export function styleCounts(
     const columns = readOnce(columnsFor(sources.elements, layer.target));
     const paintsAt = sources.paints ?? createPaintAnswers();
     let matched = 0;
-    let noValue = 0;
-    let outsideScale = 0;
     const others = new Map<LayerId, number>();
     const edgeDirected = edgeDirectedOf(sources);
     const captions = captionTally(edgeDirected);
@@ -2079,7 +2098,6 @@ export function styleCounts(
     const perChannel = new Map<Channel, Map<LayerId, number>>();
     // The elements once, as an array: the walk below and the tops' ranking both read them.
     const indices = [...(layer.target === "node" ? elements.nodes : elements.edges)];
-    const adjusted = new Map<string, { code: StyleAdjustmentCode; channel: Channel; count: number }>();
 
     const tally: WinTally = {
         painted,
@@ -2101,13 +2119,21 @@ export function styleCounts(
         },
     };
     const ownReadsData = own.some(({ path }) => path !== null);
-    // What the layer reads of the element itself: per element when its bindings read data.
+    // What the layer reads of the element itself (`noValue`, `outsideScale`, `adjusted`): per
+    // element when its bindings read data, worked out on the first read of one of those three, not
+    // here. The legend and a layer list read only who wins, and a run's layer landing at 100,000
+    // nodes read and painted every node's value once more for facts nobody showed (issue #11868).
+    const ownAt: number[] = [];
+    const ownWeights: number[] = [];
     const countOwn = (index: number, weight: number): void => {
         matched += weight;
-        const { missing, outside } = readValues(own, columns, index, paintsAt);
-        noValue += missing ? weight : 0;
-        outsideScale += outside ? weight : 0;
-        countAdjustments(own, columns, index, adjusted, weight);
+        ownAt.push(index);
+        ownWeights.push(weight);
+    };
+    let ownFacts: OwnFacts | null = null;
+    const factsOfOwn = (): OwnFacts => {
+        ownFacts ??= readOwnFacts(own, columns, paintsAt, ownAt, ownWeights);
+        return ownFacts;
     };
     const count = (index: number, weight: number): void => {
         countOwn(index, weight);
@@ -2155,8 +2181,8 @@ export function styleCounts(
     );
     // A selector that lists its rows (a state's) is walked over those, not tested on every element.
     const members = selector.members?.() ?? null;
-    const inScope = members === null ? null : new Set(members);
-    const walked = inScope === null ? indices : indices.filter((at) => inScope.has(at));
+    const inScope = members === null ? null : rowMask(members);
+    const walked = inScope === null ? indices : indices.filter((at) => inScope[at] === 1);
     const selected: number[] = [];
     for (const index of walked) {
         // Through the kept answers when there are some: the walk of the stack below tests this
@@ -2197,16 +2223,15 @@ export function styleCounts(
     }
 
     const paintedBy = Object.freeze([...others].sort((a, b) => b[1] - a[1]).map(([id]) => id));
-    const facts = [...adjusted.values()].map(({ code, channel, count }): CodedFact<StyleAdjustmentCode> => ({
-        code,
-        params: { channel, count },
-    }));
-
     return {
         matched,
         painted: Object.freeze(painted),
-        noValue,
-        outsideScale,
+        get noValue(): number {
+            return factsOfOwn().noValue;
+        },
+        get outsideScale(): number {
+            return factsOfOwn().outsideScale;
+        },
         reads,
         paintedBy,
         covers: coversOf(perChannel),
@@ -2222,9 +2247,70 @@ export function styleCounts(
             layer.target === "node" ? shown?.nodes : shown?.edges,
             sources.elements.workingGraph?.() === true,
         ),
-        adjusted: Object.freeze(facts),
+        get adjusted(): readonly CodedFact<StyleAdjustmentCode>[] {
+            return factsOfOwn().adjusted;
+        },
         revision,
     };
+}
+
+/** What a layer's counts read of its matched elements' own values ({@link readOwnFacts}). */
+interface OwnFacts {
+    readonly noValue: number;
+    readonly outsideScale: number;
+    readonly adjusted: readonly CodedFact<StyleAdjustmentCode>[];
+}
+
+/** Walks of matched elements' own values by {@link readOwnFacts}, for a test that counts them. */
+export const ownFactWalks = { walks: 0 };
+
+/**
+ * What the matched elements carry for the fields a layer reads: how many lack a value, how many
+ * carry one its scale has no place for, and what the element draws differently ({@link styleCounts}).
+ * @param own - The layer's prepared bindings.
+ * @param columns - The element columns the count read.
+ * @param paints - The paint answers of the count's moment.
+ * @param at - The elements read: every matched one, or one per group when no binding reads data.
+ * @param weights - How many elements each stands for, by place in `at`.
+ * @returns The facts.
+ */
+function readOwnFacts(
+    own: readonly PreparedBinding[],
+    columns: ElementColumns,
+    paints: PaintAnswers,
+    at: readonly number[],
+    weights: readonly number[],
+): OwnFacts {
+    ownFactWalks.walks++;
+    let noValue = 0;
+    let outsideScale = 0;
+    const adjusted = new Map<string, { code: StyleAdjustmentCode; channel: Channel; count: number }>();
+    at.forEach((index, place) => {
+        const weight = weights[place] ?? 1;
+        const { missing, outside } = readValues(own, columns, index, paints);
+        noValue += missing ? weight : 0;
+        outsideScale += outside ? weight : 0;
+        countAdjustments(own, columns, index, adjusted, weight);
+    });
+    const facts = [...adjusted.values()].map(({ code, channel, count }): CodedFact<StyleAdjustmentCode> => ({
+        code,
+        params: { channel, count },
+    }));
+    return { noValue, outsideScale, adjusted: Object.freeze(facts) };
+}
+
+/**
+ * A layer's counts with some fields put in or replaced, keeping the fields {@link styleCounts}
+ * works out only when read: a spread would read them all.
+ * @param counts - The counts.
+ * @param fields - The fields to put in.
+ * @returns New counts.
+ */
+export function countsWith(counts: StyleCounts, fields: Partial<StyleCounts>): StyleCounts {
+    return Object.defineProperties(
+        {},
+        { ...Object.getOwnPropertyDescriptors(counts), ...Object.getOwnPropertyDescriptors(fields) },
+    ) as StyleCounts;
 }
 
 /**

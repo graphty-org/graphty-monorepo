@@ -52,6 +52,7 @@ import {
     columnsFor,
     type CompiledSelector,
     compileExpressionPredicate,
+    type ElementColumns,
     expressionPaths,
     expressionRule,
     hasPredicate,
@@ -746,6 +747,31 @@ function stateSelector(
 }
 
 /**
+ * A compiled `{match:"has"}` selector, listing its rows when the column is a run's.
+ * @param path - The path it asks for.
+ * @param target - Nodes or edges.
+ * @param columns - Where the element's value is read from.
+ * @param measured - Lists the rows a run's column carries a value on, when the session can.
+ * @returns The compiled selector.
+ */
+function hasSelector(
+    path: Path,
+    target: SelectorTarget,
+    columns: ElementColumns,
+    measured: SelectorSource["measured"],
+): CompiledSelector {
+    return {
+        match: "has",
+        target,
+        test: hasPredicate(columns, path),
+        paths: Object.freeze([path]),
+        // A run's column lists the rows that carry a value, exactly those the test passes: a count
+        // over a run's layer at 100,000 nodes need not test each (issue #11868).
+        ...(measured === undefined ? {} : { members: () => measured(path, target) ?? null }),
+    };
+}
+
+/**
  * Turn a selector into the predicate a repaint runs.
  *
  * Call it once, when a layer is added or updated, and hold what comes back on the layer. Calling
@@ -769,12 +795,7 @@ export function compileSelector(selector: Selector, target: SelectorTarget, sour
         case "everything":
             return { match: "everything", target, test: null, paths: EMPTY_PATHS };
         case "has":
-            return {
-                match: "has",
-                target,
-                test: hasPredicate(columns, selector.path),
-                paths: Object.freeze([selector.path]),
-            };
+            return hasSelector(selector.path, target, columns, source.measured);
         case "ids": {
             const named = target === "node" ? selector.nodes : selector.edges;
             const ids = new Set<EdgeId | NodeId>(named ?? []);

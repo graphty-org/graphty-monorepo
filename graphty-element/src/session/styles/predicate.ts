@@ -355,9 +355,10 @@ export interface CompiledSelector {
     readonly problem?: () => GraphtyError | undefined;
     /**
      * The rows the test passes now, ascending, when they can be listed without testing every row
-     * (a `{match:"state"}` selector the session can enumerate); null or absent, test each row.
+     * (a `{match:"state"}` selector the session can enumerate, a `{match:"has"}` selector on a
+     * run's column); null or absent, test each row.
      */
-    readonly members?: () => readonly number[] | null;
+    readonly members?: () => ArrayLike<number> | null;
 }
 
 // ---------------------------------------------------------------------------------------------

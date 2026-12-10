@@ -197,6 +197,7 @@ import {
     agreementCounters,
     type AgreementElements,
     countedChannels,
+    countsWith,
     createPaintAnswers,
     createSelectorMatches,
     type ExplainSources,
@@ -205,6 +206,7 @@ import {
     type PaintAnswers,
     read as readAt,
     resolveToStatic as resolveRule,
+    rowMask,
     type SelectorMatches,
     type StyleAgreement,
     styleAgreement,
@@ -2783,7 +2785,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         if (last?.revision === revision) {
             return last;
         }
-        const next = { ...counts, revision };
+        const next = countsWith(counts, { revision });
         restamped.set(counts, next);
         return next;
     };
@@ -3217,11 +3219,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const test = compiled?.selector.test ?? null;
         // Through the kept answers: the layer's counts test the same selector on the same elements.
         const matches = selectorMatches();
+        // A selector that lists its rows (a run's `has`) is read off the list, not tested on each.
+        const listed = test === null ? null : (compiled?.selector.members?.() ?? null);
+        const mask = listed === null ? null : rowMask(listed);
         let matched = 0;
         let of = 0;
         for (const index of edges ? drawn.edges : drawn.nodes) {
             of++;
-            if (test === null || matches(test, index)) {
+            if (test === null || (mask === null ? matches(test, index) : mask[index] === 1)) {
                 matched++;
             }
         }
@@ -5561,23 +5566,22 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const shown = elementsOf(DRAWN);
 
         // Counted on the stack's own layers: a branches view suspends them only while it is drawn.
-        const counts = {
-            ...styleCounts(id, scope === "graph" ? elementsOf(WHOLE_GRAPH) : shown, countSources(), revision, shown),
-            visible: amongDrawn(id),
-        };
+        const counts = countsWith(
+            styleCounts(id, scope === "graph" ? elementsOf(WHOLE_GRAPH) : shown, countSources(), revision, shown),
+            { visible: amongDrawn(id) },
+        );
         // Groups past the outline cap draw nothing; said here, never dropped silently.
         const left = groupOutlinesOf(api)
             .filter((each) => each.layer === id)
             .reduce((sum, each) => sum + each.left, 0);
         return left === 0
             ? counts
-            : {
-                  ...counts,
+            : countsWith(counts, {
                   undrawn: Object.freeze([
                       ...counts.undrawn,
                       { code: "shader.group-cap" as const, params: { left, limit: GROUP_OUTLINE_CAP } },
                   ]),
-              };
+              });
     };
 
     /**

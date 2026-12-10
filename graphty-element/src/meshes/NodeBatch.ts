@@ -246,7 +246,11 @@ export class NodeBatch {
             colors[at + 2] === Math.fround(b) &&
             colors[at + 3] === 1;
         if (!same) {
-            colors.set([r, g, b, 1], at);
+            // four writes, not an array built per row (a refill of 100,000 rows built 100,000: issue #11867)
+            colors[at] = r;
+            colors[at + 1] = g;
+            colors[at + 2] = b;
+            colors[at + 3] = 1;
             this.colorsDirty = true;
         }
 
@@ -479,35 +483,43 @@ export class NodeBatch {
      * @param slot - The slot in the current arrays.
      */
     private copyLook(colors: Float32Array, matrices: Float32Array | undefined, from: number, slot: number): void {
-        this.colors.set(colors.subarray(from * COLOR_FLOATS, (from + 1) * COLOR_FLOATS), slot * COLOR_FLOATS);
-        this.matrices?.set(
-            matrices?.subarray(from * MATRIX_FLOATS, (from + 1) * MATRIX_FLOATS) ?? [],
-            slot * MATRIX_FLOATS,
-        );
+        // float by float: a view of each slot was two arrays built per row of a compaction (issue #11867)
+        copyFloats(colors, from * COLOR_FLOATS, this.colors, slot * COLOR_FLOATS, COLOR_FLOATS);
+        if (matrices !== undefined && this.matrices !== undefined) {
+            copyFloats(matrices, from * MATRIX_FLOATS, this.matrices, slot * MATRIX_FLOATS, MATRIX_FLOATS);
+        }
     }
 
-    /** Take the holes out and put the rows in draw order, which keeps depth ties as they were. */
+    /**
+     * Take the holes out and put the rows in draw order, which keeps depth ties as they were. The live keys are sorted
+     * as one typed array, and each finds the slot it came from by its row: an object per row, sorted by a comparator,
+     * cost a refill of 100,000 rows put out of row order about 7 ms of a 2D/3D switch (issue #11867).
+     */
     private compact(): void {
-        const live: { row: number; key: number; from: number }[] = [];
+        const keys = new Float64Array(this.slots);
+        let live = 0;
         for (let slot = 0; slot < this.slots; slot++) {
-            const value = this.rows[slot] ?? HOLE;
-            if (value !== HOLE) {
-                live.push({ row: value, key: this.keys[slot] ?? 0, from: slot });
+            if (this.rows[slot] !== HOLE) {
+                keys[live++] = this.keys[slot] ?? 0;
             }
         }
 
-        live.sort((a, b) => a.key - b.key);
-        const { colors, matrices } = this;
+        const order = keys.subarray(0, live).sort();
+        const { colors, matrices, slotOf } = this;
+        const rows = this.rows.slice(0, this.slots);
         this.colors = new Float32Array(colors.length);
         this.matrices = matrices === undefined ? undefined : identities(this.rows.length);
-        this.slotOf.fill(NO_SLOT);
-        live.forEach(({ row, key, from }, slot) => {
+        this.slotOf = new Int32Array(slotOf.length).fill(NO_SLOT);
+        order.forEach((key, slot) => {
+            // a row has one slot, which its key names: rank * ROWS_PER_RANK + row
+            const from = slotOf[key % ROWS_PER_RANK] ?? NO_SLOT;
+            const row = rows[from] ?? HOLE;
             this.rows[slot] = row;
             this.keys[slot] = key;
             this.copyLook(colors, matrices, from, slot);
             this.setSlot(rowOf(row), slot);
         });
-        this.slots = live.length;
+        this.slots = live;
         this.holes = 0;
         this.unsorted = false;
         this.setBuffers();
@@ -733,6 +745,38 @@ interface RowFamily {
  */
 function drawsBefore(a: RowGroup, b: RowGroup): number {
     return sourceDrawOrder(a.source, b.source);
+}
+
+/**
+ * A group's rows in row order: the group's own set when they joined in that order, else a sorted copy.
+ * @param members - The rows.
+ * @returns The rows, in row order.
+ */
+function inRowOrder(members: Set<BatchRow>): Iterable<BatchRow> {
+    let last = -1;
+    for (const row of members) {
+        if (row.index < last) {
+            return [...members].sort((a, b) => a.index - b.index);
+        }
+
+        last = row.index;
+    }
+
+    return members;
+}
+
+/**
+ * Copy floats from one array to another.
+ * @param from - The array read.
+ * @param at - Where to start reading.
+ * @param to - The array written.
+ * @param start - Where to start writing.
+ * @param count - How many floats.
+ */
+function copyFloats(from: Float32Array, at: number, to: Float32Array, start: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+        to[start + i] = from[at + i] ?? 0;
+    }
 }
 
 /**
@@ -2552,12 +2596,20 @@ export class NodeBatches {
 
         group.batched = batched;
         // Each member trades its mesh for an anchor, or back: together, or it costs the scene's size each (#3247).
-        const source = batched ? group.source : null;
-        handOverTogether(group.source.getScene(), this.host.root(), group.members, (node) => {
-            this.draw(node, node instanceof ColumnRow || !this.held.has(node) ? source : null, group.restVisibility);
-            if (node instanceof ColumnRow) {
-                this.syncHalo(node, batched && !this.objectRows.has(node));
+        // A row with no `Node` has no scene node to hand over, only a halo or border to draw or take down: handed over
+        // one at a time with the `Node`s, 100,000 of them cost a 2D/3D switch about 8 ms (issue #11867).
+        const nodes: Node[] = [];
+        for (const member of group.members) {
+            if (member instanceof ColumnRow) {
+                this.syncHalo(member, batched && !this.objectRows.has(member));
+            } else {
+                nodes.push(member);
             }
+        }
+
+        const source = batched ? group.source : null;
+        handOverTogether(group.source.getScene(), this.host.root(), nodes, (node) => {
+            this.draw(node, this.held.has(node) ? null : source, group.restVisibility);
         });
 
         group.source.visibility = batched ? 0 : group.restVisibility;
@@ -2646,40 +2698,50 @@ export class NodeBatches {
 
     /**
      * Rebuild a family's batch from every batched row of its groups, a source's rows after the
-     * rows of every source the objects path draws before it, each source's in row order.
+     * rows of every source the objects path draws before it, each source's in row order: the rows are put a source at
+     * a time in draw order, and a source's rows are sorted only when they joined out of row order. Gathered into one
+     * list of every row and sorted, a refill of 100,000 rows built an object per row and sorted them all (issue
+     * #11867).
      * @param family - The family.
      * @returns Whether the batch started or stopped drawing.
      */
     private refill(family: RowFamily): boolean {
         family.batch?.clear();
-        const rows: { node: BatchRow; group: RowGroup }[] = [];
+        const groups = [...family.groups].sort(drawsBefore);
+        let rows = 0;
         let restVisibility = 1;
-        [...family.groups].sort(drawsBefore).forEach((group, rank) => {
+        groups.forEach((group, rank) => {
             group.rank = rank;
             if (group.batched) {
                 // A look's opacity is its source's visibility, which a batched source gives up for 0.
                 ({ restVisibility } = group);
-                for (const node of group.members) {
-                    rows.push({ node, group });
-                }
+                rows += group.members.size;
             }
         });
 
-        if (rows.length > 0) {
-            family.batch ??= this.host.cache.batchFor(family.canonical, this.host.places, this.host.root());
-            family.batch.mesh.visibility = restVisibility;
-            family.batch.reserve(rows.length);
+        if (rows > 0) {
+            const batch = (family.batch ??= this.host.cache.batchFor(
+                family.canonical,
+                this.host.places,
+                this.host.root(),
+            ));
+            batch.mesh.visibility = restVisibility;
+            batch.reserve(rows);
+            for (const group of groups) {
+                if (!group.batched) {
+                    continue;
+                }
 
-            rows.sort((a, b) => a.group.rank - b.group.rank || a.node.index - b.node.index);
-            for (const { node, group } of rows) {
-                family.batch.put(
-                    node.index,
-                    node.drawnInstanceColor,
-                    group.scale * node.wholeScale,
-                    group.rank,
-                    undefined,
-                    group.scale * node.wholeDepthScale,
-                );
+                for (const node of inRowOrder(group.members)) {
+                    batch.put(
+                        node.index,
+                        node.drawnInstanceColor,
+                        group.scale * node.wholeScale,
+                        group.rank,
+                        undefined,
+                        group.scale * node.wholeDepthScale,
+                    );
+                }
             }
         }
 

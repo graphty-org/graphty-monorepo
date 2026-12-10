@@ -60,6 +60,7 @@ async function batchedGraph(layout = "fixed"): Promise<Graphty> {
         Array.from({ length: NODES }, (_, i) => ({
             id: `n${String(i)}`,
             position: { x: i % 30, y: Math.floor(i / 30), z: 0 },
+            odd: i % 2 === 1,
         })),
     );
     await element.graph.setLayout(layout);
@@ -198,6 +199,41 @@ describe("a 2D/3D switch on batched", () => {
         await switchDimension(element);
 
         assert.strictEqual(sorted, 0, `no list of ${String(NODES)} rows was sorted`);
+    });
+
+    it("sorts no list of rows to refill a node batch drawing two looks of one source, interleaved by row", async () => {
+        const element = await batchedGraph();
+        // every other row in another color: one source, two looks, whose rows alternate
+        await element.session.styles.add({
+            name: "Odd rows",
+            target: "node",
+            selector: { match: "expression", where: "data.odd == `true`" },
+            set: { "node.color": "#ff0000" },
+        });
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+        let sorted = 0;
+        const real = Array.prototype.sort;
+        vi.spyOn(Array.prototype, "sort").mockImplementation(function <T>(this: T[], compare?: (a: T, b: T) => number) {
+            sorted += this.length >= NODES / 2 ? 1 : 0;
+            return real.call(this, compare) as T[];
+        });
+
+        await switchDimension(element);
+
+        assert.strictEqual(sorted, 0, `no list of ${String(NODES / 2)} or more rows was sorted`);
+    });
+
+    it("refills node batches without asking each row with no node of its own for its scale and color", async () => {
+        const element = await batchedGraph();
+        const scale = vi.spyOn(ColumnRow.prototype, "wholeScale", "get");
+        const depth = vi.spyOn(ColumnRow.prototype, "wholeDepthScale", "get");
+        const color = vi.spyOn(ColumnRow.prototype, "drawnInstanceColor", "get");
+
+        await switchDimension(element);
+
+        assert.strictEqual(scale.mock.calls.length + depth.mock.calls.length, 0, "no row asked for its scale");
+        assert.strictEqual(color.mock.calls.length, 0, "no row asked for its color");
     });
 
     it("hands no scene node over for a row a batch draws with no node of its own", async () => {

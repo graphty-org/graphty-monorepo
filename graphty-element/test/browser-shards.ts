@@ -12,7 +12,11 @@ import { balancedPart } from "../../tools/balanced-shard.mjs";
 
 /**
  * Each file's measured seconds on a CI runner, by project ("browser (chromium) test/browser/x.test.ts"): the
- * graphty-element-browser-N logs of full run 46541554895 (2026-12-01), written by browser-file-seconds.mjs. The
+ * graphty-element-browser-N and graphty-element-forced-batched-N logs of full runs 48368589390 and 48483893504
+ * (2026-12-09 and 10), written by browser-file-seconds.mjs. The table before them lacked 130 files, among them
+ * globe-routes-steady-on-pull-back (90 to 161 s, counted as the median); one new file moved it into
+ * graphty-element-browser-9, which ran 1,124 s of tests and reached its deadline (#11939). Before that, the
+ * graphty-element-browser-N logs of full run 46541554895 (2026-12-01). The
  * table before it (full runs 46231552863 and 46266064746, 2026-11-29) lacked 24 files, among them style-novel-matrix
  * (120 s, counted as the median), and graphty-element-browser-5 ran 1,032 s of tests and reached its deadline
  * (#10823). The "forced-batched" and "minimum-work-batched" rows are the graphty-element-forced-batched-N logs of full

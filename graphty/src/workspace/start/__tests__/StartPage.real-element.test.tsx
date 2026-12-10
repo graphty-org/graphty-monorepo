@@ -12,7 +12,9 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
+import { START_SAMPLES } from "../../../data/sampleManifest";
 import { openBy } from "../../../test/open";
+import { wheelOver } from "../../../test/real-pointer";
 import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { assumeUsageDeclinedForTests, forgetUsageAnswer } from "../../privacy/usageData";
 import { clearRecent, rememberRecent } from "../../project/recent";
@@ -492,6 +494,72 @@ describe("the start page's graph", () => {
                 assert.equal(colorOf("Valjean"), gray);
             });
         }
+    });
+    it("puts a clicked node's card to its left when the right has no room", async () => {
+        assumeUsageDeclinedForTests();
+        const { element } = await startPage();
+        // The rightmost node a pointer can reach: its card does not fit to its right.
+        const ids = [...element.session.data.nodes()].map((node) => String(node.id));
+        const reachable = ids
+            .map((id) => ({ id, at: element.nodeScreenPosition(id) }))
+            .filter(({ at }) => at?.visible === true)
+            .sort((a, b) => (b.at?.x ?? 0) - (a.at?.x ?? 0));
+        let clicked: string | undefined;
+        for (const { id } of reachable) {
+            try {
+                await userEvent.click(element, { position: pointOn(element, id) });
+                clicked = id;
+                break;
+            } catch {
+                // Covered by a neighbor: the next one along.
+            }
+        }
+        assert.isDefined(clicked);
+        const card = await screen.findByRole("dialog", { name: "Node details" });
+        const at = element.nodeScreenPosition(clicked ?? "");
+        const left = element.getBoundingClientRect().left + (at?.x ?? 0);
+        assert.isAtMost(card.getBoundingClientRect().right, left, "the card sits left of its node");
+
+        // Zoomed in on the middle, the node leaves the view and its card hides with it.
+        for (let turn = 0; turn < 40 && card.style.visibility !== "hidden"; turn++) {
+            await wheelOver(element, -400);
+            await element.waitForStableFrame();
+        }
+        assert.isFalse(element.nodeScreenPosition(clicked ?? "")?.visible, "the node left the view");
+        await waitFor(() => {
+            assert.equal(card.style.visibility, "hidden");
+        });
+    });
+});
+
+describe("the start page's graph when its data cannot load", () => {
+    it("offers Retry, and draws the graph once the data comes", async () => {
+        const sample = START_SAMPLES.find((each) => each.id === "les-miserables");
+        const path = new URL(sample?.url ?? "", location.href).pathname;
+        const real = globalThis.fetch;
+        let down = true;
+        vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (down && new URL(url, location.href).pathname === path) {
+                return Promise.resolve(new Response("not here", { status: 404 }));
+            }
+            return real(input, init);
+        });
+        const store = createWorkspaceStore();
+        render(
+            <HeroTurns.Provider value={false}>
+                <Workspace store={store} />
+            </HeroTurns.Provider>,
+        );
+        await screen.findByText("The graph could not load.");
+
+        down = false;
+        await userEvent.click(page.getByRole("button", { name: "Retry", exact: true }));
+        await waitFor(() => {
+            const element = document.querySelector<Element>("graphty-element[data-start-page]");
+            assert.equal(element?.session.data.statistics().nodeCount, 77);
+        });
+        assert.isNull(screen.queryByText("The graph could not load."));
     });
 });
 

@@ -414,6 +414,82 @@ describe("the start page's graph", () => {
         const style = session.styles.explain({ node: "Brujon" }).merged["node.labelStyle"];
         assert.isTrue(style?.onTop, "the name is drawn on top");
     });
+
+    it("shows a card without a community while Communities is off, and keeps it open on a key other than Escape", async () => {
+        assumeUsageDeclinedForTests();
+        const { element, session } = await startPage();
+        await userEvent.click(page.getByRole("button", { name: "Communities", exact: true }));
+        await waitFor(() => {
+            assert.isUndefined(session.runs.get("louvain"));
+        });
+        await session.styles.settled();
+        await element.waitForStableFrame();
+
+        // Napoleon's one neighbor is Myriel.
+        await userEvent.click(element, { position: pointOn(element, "Napoleon") });
+        const card = await screen.findByRole("dialog", { name: "Node details" });
+        assert.match(card.textContent ?? "", /1 connection(?!s)/);
+        assert.notMatch(card.textContent ?? "", /Community/);
+        assert.match(card.textContent ?? "", /Linked to Myriel$/);
+
+        await userEvent.keyboard("{Shift}");
+        assert.isNotNull(screen.queryByRole("dialog", { name: "Node details" }));
+        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "Close", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Node details" }));
+        });
+        assert.equal(session.selection.size, 0);
+    });
+
+    it("says the graph went flat in 2D and back to 3D", async () => {
+        const { session } = await startPage();
+        await userEvent.click(page.getByRole("button", { name: "2D", exact: true }));
+        await waitFor(() => {
+            assert.equal(session.layout.dimension, "2d");
+            assert.isNotNull(screen.queryByText("Flat in 2D. The same graph, the same analyses."));
+        });
+        await userEvent.click(page.getByRole("button", { name: "2D", exact: true }));
+        await waitFor(() => {
+            assert.equal(session.layout.dimension, "3d");
+            assert.isNotNull(screen.queryByText("Back in 3D. Drag to turn it."));
+        });
+        assert.isNull(screen.queryByText("Flat in 2D. The same graph, the same analyses."));
+    });
+
+    it("repaints the neutral gray and Key players' name in the other color scheme", async () => {
+        const { session } = await startPage();
+        const colorOf = (node: string) => session.styles.explain({ node }).merged["node.color"]?.hex?.toLowerCase();
+        const labelOf = (node: string) => JSON.stringify(session.styles.explain({ node }).merged["node.labelStyle"]);
+        await userEvent.click(page.getByRole("button", { name: "Communities", exact: true }));
+        await waitFor(() => {
+            assert.isUndefined(session.runs.get("louvain"));
+        });
+        await userEvent.click(page.getByRole("button", { name: "Key players", exact: true }));
+        await waitFor(() => {
+            assert.isTrue(named(session, "Valjean"));
+        });
+        await session.styles.settled();
+        const gray = colorOf("Valjean");
+        const label = labelOf("Valjean");
+        assert.include(["#6b7286", "#9aa3b8"], gray);
+
+        const toggle = page.getByRole("button", { name: /^Switch to (light|dark) mode$/ });
+        await userEvent.click(toggle);
+        try {
+            await waitFor(() => {
+                assert.include(["#6b7286", "#9aa3b8"], colorOf("Valjean"));
+                assert.notEqual(colorOf("Valjean"), gray, "the other scheme's gray");
+                assert.notEqual(labelOf("Valjean"), label, "the name in the other scheme's look");
+            });
+            assert.isTrue(named(session, "Valjean"));
+        } finally {
+            // The scheme is kept for the next page: put it back.
+            await userEvent.click(toggle);
+            await waitFor(() => {
+                assert.equal(colorOf("Valjean"), gray);
+            });
+        }
+    });
 });
 
 describe("the start page's fact bar", () => {

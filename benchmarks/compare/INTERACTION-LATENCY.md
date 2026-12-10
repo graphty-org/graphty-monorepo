@@ -44,6 +44,29 @@ graphty-element's `waitForPainted()` can resolve before a restyle is drawn, so a
 restyle cases look for the new color at the node, wherever it is drawn that frame (a graph just opened still moves).
 That early resolve is a graphty-element defect; the suite does not rely on it for a drawn time.
 
+### Pages smoothed only at rest
+
+graphty-element's `antialias` `"at-rest"` (which the app turns on above 100,000 edges: page A2) multisamples only
+the frame a still page rests on; every frame drawn while anything moves is drawn without it. The switch between the
+two changes the edges of every line (on A2 about 5,400 of the 51,200 pixels of a 256 x 200 thumbnail, and the timed
+box with them), whatever the input did. So the suite compares a box's pixels only between two frames drawn the same
+way, read from the element's `frameMultisampled` beside the pixels:
+
+- before the input the page is at rest, on a multisampled frame. The first frame drawn without it after the input
+  is the "before" of the frames like it, and a later one that differs from it shows the result;
+- the multisampled frame the page rests on again is compared with the one before the input. If it differs when no
+  moving frame did, the result was already on the first moving frame, and is timed from that frame;
+- a result that changes no pixel (hiding a layer whose nodes another layer covers) is never seen: its state time
+  stands in (`noVisible`), or the case records `notDrawn` when it must draw;
+- an input armed while the page was not yet at rest (the previous input's repaint still running) compares its
+  moving frames with its moving "before" and never the rest frame with it.
+
+Before this (commit for issue #11946), on A2 every pixel-timed input ended on the first frame after it (about 25 to
+50 ms) whether or not its result was drawn then, and one armed while the previous repaint ran ended on the rest frame
+(700 to 870 ms after a layer show). A2's pixel-timed cells in `benchmarks/results/interaction-latency-history.jsonl`
+recorded before that commit are therefore not comparable with later ones: read them as the smoothing switch, not as
+the input. Pages that multisample every frame, or none, are measured as before.
+
 ### Order
 
 The app's cases share one page, and the cases that change it for good (analyses, a time column, layouts) run late,
@@ -298,7 +321,8 @@ writes a CPU profile of the page, from the input to its result, as `<dir>/<input
 `LAT_FRAME_LOG=<file>`, each repetition appends a line to that file: each timed input's frames from the input to 45
 frames past its result, each with the style passes graphty-element announced in it (the node and edge rows each
 repainted), the rows of a repaint drawn over several frames still waiting (`progress:changed`, task `paint`), whether
-the timed box differs from before the input and how many pixels of the whole canvas's thumbnail do. It is for finding
+the timed box differs from before the input, how many pixels of the whole canvas's thumbnail do, and whether the
+frame was drawn multisampled (`ms`, graphty-element's `frameMultisampled`). It is for finding
 why one repetition is slow, so its numbers are not comparable with a run without it. The yEd Live file is
 `graphty/public/samples/programs/yed-live.graphml` (`LAT_YED_LIVE` points elsewhere); staff-50k.graphml is in
 `design/ui/studio/tool/files` (`python3 big-50k.py` there writes it again).

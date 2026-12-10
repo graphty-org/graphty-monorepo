@@ -931,6 +931,8 @@ export class RenderManager implements Manager {
     private readonly antialiasAtRest: () => boolean;
     /** Whether the canvas shows the multisampled frame `"at-rest"` rests on. */
     private smoothShown = false;
+    /** Whether the frame on the canvas was drawn through {@link fastPass}, with no multisampling. */
+    private fastShown = false;
     /** How many {@link holdSmooth} holds are open: while any is, every frame is multisampled. */
     private smoothHolds = 0;
     /**
@@ -1524,6 +1526,7 @@ export class RenderManager implements Manager {
         const atRest = this.antialiasAtRest();
         const smooth = atRest && (still || this.smoothHolds > 0);
         this.drawFast(atRest && !smooth);
+        this.fastShown = this.fastCamera !== null;
         if (this.config.smoothsAfterDrawing === true) {
             this.smoothAfterDrawing();
         }
@@ -1605,6 +1608,16 @@ export class RenderManager implements Manager {
         );
         camera.attachPostProcess(this.smoothPass);
         this.smoothCamera = camera;
+    }
+
+    /**
+     * Whether the frame on the canvas was drawn fast, with no multisampling: under `"at-rest"`, a
+     * frame drawn while the scene moves. Never under any other setting.
+     * @returns True while the canvas shows a fast frame.
+     * @internal
+     */
+    get fastFrameShown(): boolean {
+        return this.fastShown;
     }
 
     /**

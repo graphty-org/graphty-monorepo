@@ -55,6 +55,11 @@ export interface BoundDataManagerOptions {
      * manager, as a drawn graph wires its `layout` hook, instead of leaving a layout that never moves.
      */
     readonly drivesLayout?: boolean;
+    /**
+     * Leave the manager unbound: its own doors then write its store directly, as a manager no element
+     * session drives does. The harness's session is still made, and reads nothing from it.
+     */
+    readonly unbound?: boolean;
 }
 
 const teardown: (() => void)[] = [];
@@ -99,6 +104,17 @@ export function sessionBoundDataManager(options: BoundDataManagerOptions = {}): 
     dataManager.setGraphContext(context);
     const session = createElementSession({ store: laneStoreOf(dataManager) });
     const dispatcher = dispatcherOf(session);
+    if (options.unbound === true) {
+        teardown.push(() => {
+            session.dispose();
+            layoutManager.dispose();
+            dataManager.dispose();
+            scene.dispose();
+            engine.dispose();
+        });
+        return { session, dataManager, layoutManager, eventManager, passes: [], problems: [] };
+    }
+
     dataManager.bindSession(dispatcher, {
         rowsAdded: () => undefined,
         loading: () => undefined,

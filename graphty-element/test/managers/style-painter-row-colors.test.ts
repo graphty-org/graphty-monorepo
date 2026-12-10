@@ -2,7 +2,7 @@
  * @file Reading the paint of rows that share a look but each carry a color of their own (a PageRank result's color
  * scale over 100,000 nodes) builds the look's identity once for a run of such rows, not once a row, and on a large
  * graph marks no copy of each row's style low detail: only the look's own paint is built at low detail (issue
- * #11868).
+ * #11868). Rows that each have a mesh key of their own (a PageRank size) build no identity at all.
  *
  * Counted, never timed: lookups of a look by its identity, and styles marked low detail.
  */
@@ -38,9 +38,10 @@ function quietContext(): RepaintContext {
 /**
  * The rows, colored each by its own value on a linear scale, and a painter reading them.
  * @param large - Whether the graph is past the full-detail budget, read live.
+ * @param sized - Whether each row is also sized by its own value, a mesh key of its own.
  * @returns The painter.
  */
-async function colored(large: () => boolean): Promise<StylePainter> {
+async function colored(large: () => boolean, sized = false): Promise<StylePainter> {
     const elements: SelectorSource = {
         nodeValue: (index, path) => NODES[index]?.[path],
         edgeValue: () => undefined,
@@ -58,7 +59,10 @@ async function colored(large: () => boolean): Promise<StylePainter> {
         name: "Value",
         target: "node",
         selector: { match: "everything" },
-        encode: { "node.color": { by: "data.v", scale: "linear", palette: "viridis" } },
+        encode: {
+            "node.color": { by: "data.v", scale: "linear", palette: "viridis" },
+            ...(sized ? { "node.size": { by: "data.v", scale: "linear", range: [1, 5] } } : {}),
+        },
     });
     await engine.repaintAll(styles.compiled(), quietContext());
     return painter;
@@ -115,5 +119,21 @@ describe("reading the paint of rows of one look, each in its own color", () => {
         assert.isUndefined(full?.style.shape?.detail);
         assert.strictEqual(low?.style.shape?.detail, "low", "the next row is not handed the last row's full look");
         assert.notStrictEqual(low?.meshKey, full?.meshKey);
+    });
+});
+
+describe("reading the paint of rows that each have a mesh key of their own", () => {
+    it("builds no look identity for a row under a key no row had, and paints each row as the identity path does", async () => {
+        const painter = await colored(() => true, true);
+
+        const { lookups, paints } = lookupsReading(painter);
+
+        assert.strictEqual(new Set(paints.map((paint) => paint?.meshKey)).size, ROWS, "a mesh key a row");
+        // Before: one lookup a row, each after building the row's identity, for a look no other row shares.
+        assert.strictEqual(lookups, 0, "no look looked up by its identity");
+        // Read again, every key is known: each row goes the identity path, and is painted the same.
+        const again = lookupsReading(painter);
+        assert.strictEqual(again.lookups, ROWS, "the second read builds each row's identity");
+        assert.deepEqual(again.paints, paints, "every row's paint is unchanged");
     });
 });

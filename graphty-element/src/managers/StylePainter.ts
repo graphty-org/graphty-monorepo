@@ -383,6 +383,9 @@ const EDGE_BASE: EdgeStyleConfig = EdgeStyle.parse(defaultEdgeStyle);
 /** How many edge looks {@link StylePainter.edgePaint} keeps before it starts again. */
 const EDGE_PAINT_CACHE_LIMIT = 4096;
 
+/** How many mesh keys {@link StylePainter} remembers a first row of before it forgets every look. */
+const NODE_LOOK_KEY_LIMIT = 4 * EDGE_PAINT_CACHE_LIMIT;
+
 /**
  * The same, with the head a directed graph draws when no layer chose one. NO COLOR in the head:
  * unset, a cap follows the line it caps.
@@ -1845,6 +1848,17 @@ export class StylePainter {
     private readonly nodeLooks = new Map<string, NodeLook>();
 
     /**
+     * The first row read under each mesh key since {@link nodeLooks} was last cleared, and the look made for it, until a
+     * second row under the key files that look by its identity (null once filed). A row under a key no row had finds
+     * no look kept, so its identity is not built: a PageRank size gives each of 100,000 rows a mesh key of its own, and
+     * building and keeping each one's identity was a third of reading its paint (issue #11868).
+     */
+    private readonly nodeLookKeys = new Map<
+        number,
+        { index: number; resolved: ResolvedStyle; low: boolean; tag: string; look: NodeLook } | null
+    >();
+
+    /**
      * The look the last node row {@link StylePainter.rowLook} found among {@link nodeLooks}, and what it was found
      * from: the next row painted the same but for its color reuses it with no identity built, as the rows of a
      * recolor mostly are (issue #11868: building each of 100,000 rows' identity was most of reading their paint).
@@ -1922,6 +1936,7 @@ export class StylePainter {
         this.edgePaints.clear();
         this.lastEdgePaint = null;
         this.nodeLooks.clear();
+        this.nodeLookKeys.clear();
         this.lastNodeLook = null;
         this.pendingNodes.clear();
         this.pendingEdges.clear();
@@ -2219,6 +2234,7 @@ export class StylePainter {
             this.edgePaints.clear();
             this.lastEdgePaint = null;
             this.nodeLooks.clear();
+            this.nodeLookKeys.clear();
             this.lastNodeLook = null;
         }
 
@@ -2371,32 +2387,31 @@ export class StylePainter {
             return lookPaint(reused, resolved);
         }
 
-        const words = wordsOf(resolved);
-        const bare = nodeIdentity(
-            resolved,
-            meshKey,
-            (channel) => paint.plainText("node", index, channel),
-            words.length > 0,
-        );
-        const shared = bare === null ? null : bare + tag;
-        if (shared === null) {
-            return make();
-        }
-
-        // A low-detail look is not the full one: the mesh key the identity is built from is the same.
-        const identity = low ? `${shared}|low` : shared;
         // The interned mesh style is held beside it because a released mesh key is minted again
         // for another style.
         const mesh = paint.meshStyleOf("node", meshKey);
-        const known = this.nodeLooks.get(identity);
-        if (known !== undefined && known.mesh === mesh) {
-            this.rememberLook(known, { resolved, alpha, meshKey, low, tag });
-            const look = lookPaint(known, resolved);
-            return words.length === 0 || !ownWords ? look : withWords(look, words);
+        // A row under a mesh key no row had since the looks were cleared finds no look kept: its identity is not built.
+        const first = this.nodeLookKeys.get(meshKey);
+        let identity: string | null = null;
+        if (first !== undefined) {
+            this.fileFirstLook(paint, meshKey);
+            const { identity: own, words } = this.lookIdentity(paint, index, meshKey, { resolved, low, tag });
+            if (own === null) {
+                return make();
+            }
+
+            identity = own;
+            const known = this.nodeLooks.get(identity);
+            if (known !== undefined && known.mesh === mesh) {
+                this.rememberLook(known, { resolved, alpha, meshKey, low, tag });
+                const look = lookPaint(known, resolved);
+                return words.length === 0 || !ownWords ? look : withWords(look, words);
+            }
         }
 
-        if (this.nodeLooks.size >= EDGE_PAINT_CACHE_LIMIT) {
+        if (this.nodeLooks.size >= EDGE_PAINT_CACHE_LIMIT || this.nodeLookKeys.size >= NODE_LOOK_KEY_LIMIT) {
             this.nodeLooks.clear();
+            this.nodeLookKeys.clear();
             this.lastNodeLook = null;
         }
 
@@ -2408,9 +2423,65 @@ export class StylePainter {
         }
 
         const look = { mesh, paint: made, byHex };
-        this.nodeLooks.set(identity, look);
+        if (identity === null) {
+            this.nodeLookKeys.set(meshKey, { index, resolved, low, tag, look });
+        } else {
+            this.nodeLookKeys.set(meshKey, null);
+            this.nodeLooks.set(identity, look);
+        }
         this.rememberLook(look, { resolved, alpha, meshKey, low, tag });
         return made;
+    }
+
+    /**
+     * Keep the look made for the first row under a mesh key by its identity, now that a second row under the key asks
+     * for a look kept by identity ({@link nodeLookKeys}).
+     * @param paint - The bound paint source.
+     * @param meshKey - The mesh key.
+     */
+    private fileFirstLook(paint: ElementPaint, meshKey: number): void {
+        const first = this.nodeLookKeys.get(meshKey);
+        if (first === null || first === undefined) {
+            return;
+        }
+
+        this.nodeLookKeys.set(meshKey, null);
+        const { identity } = this.lookIdentity(paint, first.index, meshKey, first);
+        if (identity !== null) {
+            this.nodeLooks.set(identity, first.look);
+        }
+    }
+
+    /**
+     * A node row's look identity, which rows that share a look share: null when the row's look is its own.
+     * @param paint - The bound paint source.
+     * @param index - The row.
+     * @param meshKey - Its mesh key.
+     * @param row - What it is painted from.
+     * @param row.resolved - Its resolved style.
+     * @param row.low - Whether it is drawn at low detail.
+     * @param row.tag - Its model-defaults tag.
+     * @returns The identity, and the row's words.
+     */
+    private lookIdentity(
+        paint: ElementPaint,
+        index: number,
+        meshKey: number,
+        { resolved, low, tag }: { resolved: ResolvedStyle; low: boolean; tag: string },
+    ): { identity: string | null; words: [readonly string[], unknown][] } {
+        const words = wordsOf(resolved);
+        const bare = nodeIdentity(
+            resolved,
+            meshKey,
+            (channel) => paint.plainText("node", index, channel),
+            words.length > 0,
+        );
+        if (bare === null) {
+            return { identity: null, words };
+        }
+
+        // A low-detail look is not the full one: the mesh key the identity is built from is the same.
+        return { identity: low ? `${bare}${tag}|low` : bare + tag, words };
     }
 
     /**

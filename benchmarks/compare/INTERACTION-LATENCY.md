@@ -294,7 +294,12 @@ with `--only <regex>` (input ids), `--sizes 100,1k,10k,50k,100k`, `--paths`, `--
 `--modes plain,default,styled,heavy`, `--dpr2-sizes`, `--graphs`, `--features`, `--app-dims` and `--reps`;
 `node interaction-latency.mjs tier quick|full <results.jsonl> [--page ...]` runs a tier's pages without recording;
 `node interaction-latency.mjs report <results.jsonl>` prints the tables. With `LAT_CPU_PROFILE=<dir>`, each timed input also
-writes a CPU profile of the page, from the input to its result, as `<dir>/<input id>-<rep>-<time>.cpuprofile`. The yEd Live file is
+writes a CPU profile of the page, from the input to its result, as `<dir>/<input id>-<rep>-<time>.cpuprofile`. With
+`LAT_FRAME_LOG=<file>`, each repetition appends a line to that file: each timed input's frames from the input to 45
+frames past its result, each with the style passes graphty-element announced in it (the node and edge rows each
+repainted), the rows of a repaint drawn over several frames still waiting (`progress:changed`, task `paint`), whether
+the timed box differs from before the input and how many pixels of the whole canvas's thumbnail do. It is for finding
+why one repetition is slow, so its numbers are not comparable with a run without it. The yEd Live file is
 `graphty/public/samples/programs/yed-live.graphml` (`LAT_YED_LIVE` points elsewhere); staff-50k.graphml is in
 `design/ui/studio/tool/files` (`python3 big-50k.py` there writes it again).
 

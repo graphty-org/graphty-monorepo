@@ -190,6 +190,10 @@ describe("a style layer's workspace", () => {
         });
         within(ws).getByText(`${String(most)} cards at most`);
         assert.strictEqual(add.getAttribute("aria-description"), `At most ${String(most)} cards`);
+        // A click on it opens no value picker (force: Playwright will not click an aria-disabled button).
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: /^Card$/ }), { force: true });
+        assert.strictEqual(add.getAttribute("aria-expanded"), "false", "+ Card stays shut");
+        assert.isNull(screen.queryByRole("combobox", { name: "Find attributes, results" }), "no picker opened");
 
         await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "More for A", exact: true }));
         const duplicate = await screen.findByRole("menuitem", { name: /^Duplicate/ });

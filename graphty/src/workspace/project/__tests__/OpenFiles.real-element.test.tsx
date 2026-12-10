@@ -7,9 +7,11 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
+import { createGraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
+import { withFeatures } from "../../../test/features";
 import { openSampleFromStart } from "../../../test/open";
 import { render, screen, waitFor } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -75,6 +77,18 @@ describe("Locate... from Recent projects", () => {
         assert.isNotNull(await lostRow());
     });
 
+    it("names a file called only by its extension by its whole name when it cannot be read", async () => {
+        const store = await startWithLostFile();
+        vi.stubGlobal("showOpenFilePicker", undefined);
+        await commands.chooseNextFile(".json", "application/json", NOT_A_GRAPH);
+        await userEvent.click(await lostRow());
+
+        await waitFor(() => {
+            assert.match(store.get().notice?.message ?? "", /^\.json could not be opened/);
+        });
+        assert.isNull(store.get().project);
+    });
+
     it("stays on the start screen when the reader cancels the picker", async () => {
         const store = await startWithLostFile();
         const picker = vi.fn(() => Promise.reject(new DOMException("The user aborted a request.", "AbortError")));
@@ -119,6 +133,56 @@ describe("Locate... from Recent projects", () => {
             assert.match(store.get().notice?.message ?? "", /^Opened /);
         });
         assert.isNotNull(store.get().project);
+    });
+});
+
+/**
+ * A picked project file holding a part (a member kind) this graphty-element does not read.
+ * @returns the file's handle, as the browser's picker hands one out.
+ */
+async function futureProject(): Promise<{ kind: string; name: string; getFile: () => Promise<File> }> {
+    const other = createGraphSession();
+    await other.data.addNodes([{ id: "a" }, { id: "b" }]);
+    const saved = JSON.parse((await other.project.save()).text) as { members: unknown[] };
+    saved.members.push({ kind: "graphty-from-the-future", version: 1 });
+    const file = new File([JSON.stringify(saved)], "future.graphty.json", { type: "application/json" });
+    return { kind: "file", name: file.name, getFile: () => Promise.resolve(file) };
+}
+
+/** What the notice says after the file of {@link futureProject} opens. */
+const ONE_PART_LOST = /^Opened .+\. 1 part did not come back\.$/;
+
+/**
+ * Locates the file of {@link futureProject} from a Recent projects entry that keeps a picture.
+ * @returns the workspace store.
+ */
+async function locateFutureProject(): Promise<WorkspaceStore> {
+    const store = createWorkspaceStore();
+    render(<Workspace store={store} />);
+    const thumbnail = new Blob(["a picture"], { type: "image/png" });
+    await rememberRecent({ id: "lost", name: "Friends study", nodes: 2, at: Date.now(), thumbnail });
+    const handle = await futureProject();
+    vi.stubGlobal("showOpenFilePicker", () => Promise.resolve([handle]));
+    await userEvent.click(await lostRow());
+    await waitFor(() => {
+        assert.match(store.get().notice?.message ?? "", ONE_PART_LOST);
+    });
+    return store;
+}
+
+describe("a picked project file with a part this graphty does not read", () => {
+    it("opens the rest from Recent projects and says one part did not come back", async () => {
+        const store = await locateFutureProject();
+        assert.isNotNull(store.get().project);
+    });
+
+    describe("with source references on", () => {
+        withFeatures(["source-references"]);
+
+        it("counts the part among those that did not come back, with no words of a reference", async () => {
+            const store = await locateFutureProject();
+            assert.notMatch(store.get().notice?.message ?? "", /could not be read again|changed since/);
+        });
     });
 });
 

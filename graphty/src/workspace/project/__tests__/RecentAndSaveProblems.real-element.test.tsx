@@ -188,6 +188,32 @@ describe("saves the browser refuses", () => {
         assert.isTrue(session.project.dirty);
     });
 
+    it("says why a first Save as did not keep the project, and the project keeps its name", async () => {
+        const { session, store } = await openSampleFromStart("Florentine families");
+        const before = session.project.name;
+        await userEvent.keyboard("{Control>}s{/Control}");
+        const dialog = await screen.findByRole("dialog", { name: "Save Florentine families as" });
+        await waitFor(() => {
+            assert.isFalse(
+                page
+                    .elementLocator(dialog)
+                    .getByRole("button", { name: "Save", exact: true })
+                    .element()
+                    .hasAttribute("disabled"),
+            );
+        });
+        vi.stubGlobal("indexedDB", undefined);
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
+        await waitFor(() => {
+            assert.deepEqual(store.get().notice, {
+                message:
+                    "Florentine families could not be saved: this browser does not let graphty keep projects. Save a local copy instead.",
+                error: true,
+            });
+        });
+        assert.strictEqual(session.project.name, before);
+    });
+
     it("says a local copy could not be saved when the browser cannot download it", async () => {
         const { store } = await openSampleFromStart("Florentine families");
         vi.spyOn(URL, "createObjectURL").mockImplementation(() => {

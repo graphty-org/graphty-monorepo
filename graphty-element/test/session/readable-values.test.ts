@@ -173,6 +173,29 @@ describe("session.data.readableValues()", () => {
         }
     });
 
+    // Issue #11868: describing a run's columns found the field's column again for every element, about 20 ms of a
+    // PageRank click at 100,000 nodes. Each column is found once and read by position.
+    it("describes a run's columns without looking a field up per element", async () => {
+        const session = await lesMisAfterRuns();
+        let lookups = 0;
+        for (const run of session.runs.list()) {
+            const { result } = run;
+            assert.isDefined(result);
+            const prototype = Object.getPrototypeOf(result) as { fieldAtPosition: (...args: unknown[]) => unknown };
+            const real = prototype.fieldAtPosition.bind(result);
+            Object.defineProperty(result, "fieldAtPosition", {
+                value: (...args: unknown[]) => {
+                    lookups++;
+                    return real(...args);
+                },
+            });
+        }
+        const values = session.data.readableValues();
+        assert.isDefined(entry(values, ".value").range, "the runs are still described");
+        // Before the fix one lookup per element per field: 77 nodes times every field of both runs.
+        assert.strictEqual(lookups, 0, "per-element field lookups");
+    });
+
     // Issue #11770: the list was laid out again on every read, about 30 ms at 50,000 nodes.
     it("hands back the same list while nothing it describes moves, and a new one when it does", async () => {
         const session = await lesMisAfterRuns();

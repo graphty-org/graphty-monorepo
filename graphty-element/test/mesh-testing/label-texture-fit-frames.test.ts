@@ -239,7 +239,7 @@ describe("fitting label textures to the screen", () => {
         for (let at = 0; at < 6; at++) {
             frame();
         }
-        const named = reasons.find((reason) => reason.includes("alternating")) ?? reasons.join(" | ");
+        const named = reasons.find((reason) => reason.includes("each of the last")) ?? reasons.join(" | ");
         assert.include(named, "label textures are being redrawn for their size on screen");
         assert.include(named, "label n7 whole, then label n7 at 76.1 texels per em, then label n7 whole");
 
@@ -250,7 +250,80 @@ describe("fitting label textures to the screen", () => {
         work.viewChanged();
         frame();
         assert.isAbove(reasons.length, read, "the reason was read in the next walk");
-        assert.notInclude(reasons.at(-1) ?? "", "alternating");
+        assert.notInclude(reasons.at(-1) ?? "", "each of the last");
+        scene.dispose();
+    });
+
+    /**
+     * A label redrawn at the same size on every walk keeps the sweep owed as surely as one that flips, and is named the
+     * same way, so a hang says which label it was (issue #11935).
+     */
+    it("names a label redrawn in each of the last walks at the same size", () => {
+        const scene = new Scene(new NullEngine());
+        scene.activeCamera = new UniversalCamera("camera", new Vector3(0, 0, -10), scene);
+        const work = new PendingWork();
+        attachPendingWork(scene, work);
+        let redrew = false;
+        const reasons: string[] = [];
+        const same: ScreenFittedTexture = {
+            fitTextureToScreen: () => {
+                reasons.push(work.firstPending()?.reason ?? "");
+                redrew = true;
+                return true;
+            },
+            describeFit: () => "label n7 at 76.1 texels per em",
+        };
+        fitTexturesToScreen(scene, new Set([same]));
+        for (let at = 0; at < 5; at++) {
+            if (redrew) {
+                redrew = false;
+                work.viewChanged();
+            }
+            scene.onBeforeRenderObservable.notifyObservers(scene);
+        }
+        assert.include(
+            reasons.at(-1) ?? "",
+            "label n7 at 76.1 texels per em, then label n7 at 76.1 texels per em, then label n7 at 76.1 texels per em",
+        );
+        scene.dispose();
+    });
+
+    /**
+     * Labels taken away in the middle of a walk -- a labels layer removed while the walk was spread over frames -- left
+     * the sweep owed checks of labels no longer there: every frame after started an empty walk, paid nothing, and the
+     * frame was never final (issue #11935). Counted: the frames until the sweep is no longer pending.
+     */
+    it("settles in the next frame when its labels are taken away in the middle of a walk", () => {
+        const scene = new Scene(new NullEngine());
+        scene.activeCamera = new UniversalCamera("camera", new Vector3(0, 0, -10), scene);
+        const work = new PendingWork();
+        attachPendingWork(scene, work);
+        const labels = new Set<ScreenFittedTexture>();
+        let redraws = 0;
+        // Each label redraws once, so a still walk of 1,024 spends its redraw budget and is spread over frames.
+        for (let at = 0; at < 1024; at++) {
+            let fitted = false;
+            labels.add({
+                fitTextureToScreen: () => {
+                    if (fitted) {
+                        return false;
+                    }
+                    fitted = true;
+                    redraws++;
+                    return true;
+                },
+            });
+        }
+        fitTexturesToScreen(scene, labels);
+        scene.onBeforeRenderObservable.notifyObservers(scene);
+        assert.isAbove(redraws, 0, "the first frame redrew some labels");
+        assert.isBelow(redraws, labels.size, "the walk is spread over frames");
+        assert.isTrue(work.isPending("label-texture"), "the walk is under way");
+
+        labels.clear();
+        work.viewChanged();
+        scene.onBeforeRenderObservable.notifyObservers(scene);
+        assert.isFalse(work.isPending("label-texture"), "the sweep settled in the frame after its labels went");
         scene.dispose();
     });
 });

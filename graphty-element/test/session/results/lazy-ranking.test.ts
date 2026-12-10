@@ -138,6 +138,18 @@ describe("building a run result", () => {
         }
         assert.strictEqual(result.node(ids.idOf(6))?.rank, 1);
     });
+
+    it("numbers the rank and percentile columns of a fully measured run with no walk of an element list", async () => {
+        const { result, ids } = degreeOverSnapshot();
+        let rank: unknown;
+        const visits = await visitsDuring(() => {
+            rank = result.node(ids.idOf(6))?.rank;
+        });
+        assert.strictEqual(rank, 1);
+        // Before the fix each column was built a slot per element, filled, then checked element by
+        // element and copied to be sealed: about 4,000 elements walked over 1,000 nodes (issue #11868).
+        assert.isBelow(visits, 50, `elements walked to number the ranks of ${String(COUNT)} nodes`);
+    });
 });
 
 describe("starting a run", () => {

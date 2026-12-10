@@ -20,7 +20,7 @@ export interface ScreenFittedTexture {
     describeFit?(): string;
 }
 
-/** The redraws in consecutive walks after which a label redrawn at alternating sizes is named. */
+/** The redraws in consecutive walks after which a label is named, at whatever sizes it was redrawn. */
 const FLIPS_NAMED = 3;
 
 /** A label's redraws in consecutive walks; see {@link Sweep.noteFit}. */
@@ -84,7 +84,7 @@ class Sweep {
     private walks = 0;
     /** The labels redrawn in the last walks; see {@link noteFit}. */
     private readonly redraws = new WeakMap<ScreenFittedTexture, Redraws>();
-    /** A label redrawn at alternating sizes in the last walks, named in the reason the sweep is pending; or null. */
+    /** A label redrawn in each of the last walks, named in the reason the sweep is pending; or null. */
     private flipping: string | null = null;
     /** Whether the walk under way has redrawn a label; one that redraws none clears {@link flipping}. */
     private walkRedrew = false;
@@ -152,6 +152,10 @@ class Sweep {
         while (spent < budget && checked < checks && this.unchecked > 0) {
             const label = this.next();
             if (label === undefined) {
+                // No labels left: none is owed a check. Labels taken away in the middle of a walk (a labels layer
+                // removed) left it owed checks no walk could pay, and the frame was never final (issue #11935).
+                this.owed = 0;
+                this.unchecked = 0;
                 break;
             }
 
@@ -214,8 +218,9 @@ class Sweep {
     }
 
     /**
-     * Note a label's redraw, and name it when it was redrawn in each of the last walks at alternating sizes: each
-     * redraw starts another walk, so such a label keeps the frame from ever being final (issue #11844).
+     * Note a label's redraw, and name it when it was redrawn in each of the last walks, at any sizes: each redraw starts
+     * another walk, so such a label keeps the frame from ever being final. Named at alternating sizes only, a label
+     * redrawn at the same size on every walk went unnamed (issues #11844, #11935).
      * @param label - The label.
      * @param redrawn - Whether it was redrawn.
      */
@@ -235,14 +240,13 @@ class Sweep {
         }
         last.walk = this.walks;
         last.sizes = [...last.sizes, size].slice(-FLIPS_NAMED);
-        const [first, second, third] = last.sizes;
-        if (last.sizes.length === FLIPS_NAMED && first === third && first !== second) {
-            this.flipping = `a label was redrawn at alternating sizes in each of the last ${String(FLIPS_NAMED)} walks: ${last.sizes.join(", then ")}`;
+        if (last.sizes.length === FLIPS_NAMED) {
+            this.flipping = `a label was redrawn in each of the last ${String(FLIPS_NAMED)} walks: ${last.sizes.join(", then ")}`;
         }
     }
 
     /**
-     * What the sweep is doing while it holds the picture, naming a label redrawn at alternating sizes.
+     * What the sweep is doing while it holds the picture, naming a label redrawn in each of the last walks.
      * @returns The reason.
      */
     private reason(): string {

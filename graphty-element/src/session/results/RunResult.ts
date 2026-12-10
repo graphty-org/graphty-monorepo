@@ -706,29 +706,38 @@ function deferRanks(table: ElementTable, field: string, percentile: boolean): vo
  */
 function fillPendingRanks(table: ElementTable, field: string, percentile: boolean): void {
     table.pendingRanks = null;
-    for (const name of percentile ? ["rank", "percentile"] : ["rank"]) {
+    // Numbered without ordering the elements: only a ranking read later needs their order. The
+    // ranked column is found once, not once per element (issue #11868).
+    const values = table.columns.get(field);
+    const { ranks, measured } = ranksOf(table.length, (position) => numberOf(values?.[position]));
+    const fill = (name: string, of: (rank: number) => number): void => {
         const column = table.columns.get(name);
+        // Sealed full of the run's own numbers: it has no place left to fill.
         if (column instanceof Float64Array) {
-            // Sealed full of the run's own numbers; filling writes only where it has none.
-            table.columns.set(name, Array.from(column));
-        }
-    }
-
-    // Numbered without ordering the elements: only a ranking read later needs their order.
-    const { ranks, measured } = ranksOf(table.length, (position) => numberOf(valueAt(table, field, position)));
-    ranks.forEach((rank, position) => {
-        if (rank === 0) {
             return;
         }
-        fillElement(table, "rank", position, rank);
-        if (percentile) {
-            fillElement(table, "percentile", position, (measured - rank + 1) / measured);
+        // None of its own and every element ranked: written whole, with no slot per element to seal
+        // (issue #11868: a PageRank at 100,000 nodes built, filled and sealed two such columns).
+        if (column === undefined && measured === table.length) {
+            // A plain loop: a typed array's `from` with a mapping function walks an iterator.
+            const whole = new Float64Array(ranks.length);
+            for (let position = 0; position < ranks.length; position++) {
+                whole[position] = of(ranks[position] ?? 0);
+            }
+            table.columns.set(name, whole);
+            return;
         }
-    });
+        ranks.forEach((rank, position) => {
+            if (rank !== 0) {
+                fillElement(table, name, position, of(rank));
+            }
+        });
+        sealColumn(table, name);
+    };
 
-    sealColumn(table, "rank");
+    fill("rank", (rank) => rank);
     if (percentile) {
-        sealColumn(table, "percentile");
+        fill("percentile", (rank) => (measured - rank + 1) / measured);
     }
 }
 
@@ -1533,6 +1542,24 @@ class Result implements RunResult {
     }
 
     /**
+     * One field's whole column in the result's own order, found once: a walk of every element
+     * reads it by position with no lookup of the field per element (issue #11868).
+     * @param half - Nodes or edges.
+     * @param field - The field.
+     * @returns The value at a position, undefined where the element carries none.
+     */
+    fieldReader(half: "node" | "edge", field: string): (position: number) => unknown {
+        const column = columnOf(half === "node" ? this.#nodes : this.#edges, field);
+        if (column === undefined) {
+            return (): undefined => undefined;
+        }
+        return (position) => {
+            const value = column[position];
+            return value === MISSING ? undefined : value;
+        };
+    }
+
+    /**
      * The ids of the elements one half publishes values for, in the result's own order.
      * @param half - Nodes or edges.
      * @returns The ids.
@@ -1782,7 +1809,7 @@ export function resultFieldColumn(
         return { length: 0, at: (): undefined => undefined };
     }
 
-    return { length: result.elementCount(half), at: (position) => result.fieldAtPosition(half, position, field) };
+    return { length: result.elementCount(half), at: result.fieldReader(half, field) };
 }
 
 /**

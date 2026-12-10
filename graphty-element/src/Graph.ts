@@ -1546,6 +1546,18 @@ export class Graph implements GraphContext {
             : this.#antialias;
     }
 
+    /**
+     * Whether the frame on the canvas now was drawn multisampled. Under `antialias` `"at-rest"`,
+     * true only for the frame a still scene rests on (and frames drawn while a screenshot is
+     * taken), false for the frames drawn while anything moves; under `true`, every frame; under
+     * `false` or `"shader"`, none. A reader that compares two frames' pixels compares two frames
+     * drawn the same way.
+     * @returns Whether the shown frame is multisampled.
+     */
+    get frameMultisampled(): boolean {
+        return this.#multisampled && !this.renderManager.fastFrameShown;
+    }
+
     /** See {@link Graph.atRestAboveEdges}. */
     #atRestAboveEdges: number | undefined;
 

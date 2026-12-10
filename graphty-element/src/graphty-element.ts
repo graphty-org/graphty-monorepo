@@ -7708,6 +7708,19 @@ export class Graphty extends LitElement {
     }
 
     /**
+     * Whether the frame on the canvas now was drawn multisampled. Under `antialias` `"at-rest"` it
+     * is true only for the frame a still scene rests on (and frames drawn while a screenshot is
+     * taken), and false for the frames drawn while anything moves; under `true`, every frame is;
+     * under `false` or `"shader"`, none is. Read it beside the canvas's pixels to compare two
+     * frames drawn the same way: under `"at-rest"` the switch from the multisampled frame to a
+     * moving one changes the edges of every line, whatever else changed.
+     * @returns Whether the shown frame is multisampled; false before the engine is built.
+     */
+    get frameMultisampled(): boolean {
+        return this.#builtGraph?.frameMultisampled ?? false;
+    }
+
+    /**
      * Whether the WebGL canvas keeps each drawn frame (WebGL's `preserveDrawingBuffer`), so the
      * page can read the canvas between frames with `canvas.toDataURL()`, `toBlob()` or
      * `drawImage(canvas)`. `false` saves a full-frame copy on every frame drawn; a read of the

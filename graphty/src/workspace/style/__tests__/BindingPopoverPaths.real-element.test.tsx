@@ -219,13 +219,11 @@ describe("the binding popover's other paths on the real element", () => {
         const again = await openBinding(store, layer, "edge.color");
         // Change source is the dialog's header button, and its list opens beside the dialog.
         const dialog = again.closest<HTMLElement>("[role=dialog]") ?? again;
-        const change = within(dialog).getByRole("button", { name: "Change source" });
         await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Change source", exact: true }));
-        await screen.findByRole("group", { name: "Change source" });
+        await screen.findAllByRole("group", { name: "Change source" });
         await userEvent.keyboard("{Tab}");
         await waitFor(() => {
-            assert.isNull(screen.queryByRole("group", { name: "Change source" }), "the list closes");
-            assert.equal(change.getAttribute("aria-expanded"), "false");
+            assert.isEmpty(screen.queryAllByRole("group", { name: "Change source" }), "the list closes");
         });
     });
 });

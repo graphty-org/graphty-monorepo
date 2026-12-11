@@ -23,6 +23,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { nodeLeaves, selectorOf } from "../cards";
 import { tooltipOf } from "./tooltip";
 
 /**
@@ -284,17 +285,22 @@ describe("the Which picker's side paths", () => {
             match: "rule",
             where: { kind: "text", reads: "data.name", mode: "substring", text: "Thenardier" },
         });
+        // An edge part holding an Ends card, as a saved project holds one (a kind started from its Select line
+        // starts on every edge, owner 2026-11-23).
+        await session.styles.writeRow(layer.row ?? layer.id, { target: "both" });
+        const edgePart = await waitFor(() => {
+            const id = session.styles.parts(layer.row ?? layer.id)?.edge;
+            assert.isDefined(id, "an edge part");
+            return id ?? "";
+        });
+        await session.styles.update(edgePart, {
+            selector: selectorOf([{ type: "ends", key: "ends", reading: "clipped" }], nodeLeaves(layer.selector) ?? []),
+        });
+        await session.styles.settled();
         await selectWithTwin(session, "Thenardiers");
         await userEvent.click(
             page.getByRole("tablist", { name: "Style for", exact: true }).getByRole("tab", { name: /^Edge/ }),
         );
-        // A kind the layers do not style yet is its Select edges... line: a click starts it on every edge.
-        await userEvent.click(page.getByRole("button", { name: "Select edges... none", exact: true }));
-        const edgePart = await waitFor(() => {
-            const id = session.styles.parts(layer.id)?.edge;
-            assert.isDefined(id, "an edge part");
-            return id ?? "";
-        });
         const matched = async (): Promise<number> => {
             await session.styles.settled();
             return session.styles.counts(edgePart).matched ?? -1;

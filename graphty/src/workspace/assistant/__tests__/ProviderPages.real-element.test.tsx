@@ -14,7 +14,12 @@ import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { cleanup, render, screen, waitFor, within } from "../../../test/test-utils";
-import { readAssistantChoice, writeAssistantChoice } from "../../assistant-door/provider";
+import {
+    effortLevels,
+    providerDescriptor,
+    readAssistantChoice,
+    writeAssistantChoice,
+} from "../../assistant-door/provider";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { PROVIDER_PAGES } from "../providerPages";
@@ -224,5 +229,30 @@ describe("the provider pages the Assistant links to", () => {
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Settings" }));
         });
+    });
+
+    it("keeps the level picked in the composer and Talk's send setting through a Save with a new key", async () => {
+        // A choice saved earlier, with no key kept: the composer's effort level for a model that
+        // takes several, and Talk set to wait in the composer rather than send.
+        const model = providerDescriptor("google").models.find(
+            (each) => effortLevels({ provider: "google", model: each.id }).length > 1,
+        );
+        assert.isDefined(model);
+        const levels = effortLevels({ provider: "google", model: model?.id ?? "" });
+        const effort = levels.at(-1);
+        writeAssistantChoice({
+            provider: "google",
+            model: model?.id ?? "",
+            remember: false,
+            effort,
+            sendSpoken: false,
+        });
+
+        const dialog = await openKeyPage();
+        await userEvent.click(page.elementLocator(dialog).getByLabelText("API key", { exact: true }));
+        await userEvent.keyboard(KEY);
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
+        await screen.findByRole("textbox", { name: "Message the assistant" });
+        assert.deepInclude(readAssistantChoice(), { provider: "google", model: model?.id, effort, sendSpoken: false });
     });
 });

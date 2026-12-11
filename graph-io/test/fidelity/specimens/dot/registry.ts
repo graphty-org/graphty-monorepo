@@ -10,7 +10,7 @@
  * with the tail arrow's s,x,y point; arrows-p2 tails, dir, size and color; arrows-p3
  * an undirected graph; arrows-p4 a strict digraph; groups-p2..p8 the root graph's background and label; groups-p9..p11
  * the whole drawing turned (rotate, landscape, orientation); groups-p12 ratio; groups-p13..p14 the root graph's
- * label fontcolor and fontname.
+ * label fontcolor and fontname; groups-p15 thick cluster outlines (penwidth 12 and 20).
  */
 import { type SpecimenFormat } from "../sheets.js";
 
@@ -64,6 +64,7 @@ export const FORMAT: SpecimenFormat = {
         { id: "specimen-groups-p12", file: "specimen-groups-p12.gv" },
         { id: "specimen-groups-p13", file: "specimen-groups-p13.gv" },
         { id: "specimen-groups-p14", file: "specimen-groups-p14.gv" },
+        { id: "specimen-groups-p15", file: "specimen-groups-p15.gv" },
         { id: "specimen-images-charts", file: "specimen-images-charts.gv" },
         { id: "specimen-mappings-bypass", file: "specimen-mappings-bypass.gv" },
     ],

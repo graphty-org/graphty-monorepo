@@ -68,6 +68,9 @@ const DEFAULT_IDS = [
     // group boxes with 8 px borders (SIGNOR's complexes, nodes drawn over smaller ones): a box judged against the
     // program's out to its border's outer edge, which thin borders cannot show
     "cx2-signor-aml",
+    // clusters outlined 12 and 20 px wide on 84 px tall boxes: the only sample whose outlines' half is wider than a
+    // box side may be off, so a box grown by half its outline is told (SIGNOR's 8 px borders read as 4.94 px, #11979)
+    "dot-specimen-groups-p15",
     "cytoscapejs-specimen-labels-p2",
     "vis-network-specimen-arrows",
     "gml-specimen-groups",

@@ -40412,7 +40412,7 @@
             "label.background": [],
             "label.backgroundBorder": [],
             "stray.present": [],
-            "label.weight": ["v2-markup-wrapping"]
+            "label.weight": []
         },
         "yed-live-graphml-specimen-labels-p5@matched": {
             "node.present": [],
@@ -40440,7 +40440,7 @@
             "label.background": [],
             "label.backgroundBorder": [],
             "stray.present": [],
-            "label.weight": ["v2-markup-wrapping"]
+            "label.weight": []
         },
         "yed-live-graphml-specimen-labels@matched": {
             "node.present": [],

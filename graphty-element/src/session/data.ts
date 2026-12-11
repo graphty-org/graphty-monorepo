@@ -180,7 +180,7 @@ import { overRepresentedValues } from "./overRepresented";
 import type { SessionCommand } from "./planning";
 import type { Dispatcher } from "./project/Dispatcher";
 import { frozenRecord } from "./project/draft";
-import { columnsEligible, failedEnd, HELD_KINDS, Ingest, progressSource } from "./project/ingest";
+import { columnsEligible, copyColumns, failedEnd, HELD_KINDS, Ingest, progressSource } from "./project/ingest";
 import { RecordMap, recordsSource, rowsView } from "./project/recordMap";
 import type { GraphRecord, GraphSlice, RunEntry, VisibilityState } from "./project/state";
 import type { SearchAnswer, SearchRequest } from "./query";
@@ -205,7 +205,7 @@ import { searchOf } from "./selection/targets";
 import type { CodedFact, ColumnRef, ProgressChange } from "./shared";
 import { draftOpenError, SourceDraftHandle } from "./sourceDraft";
 import { type SavedSourceDraft, setSourceDraftHooks } from "./sourceDraftHooks";
-import { ExpansionState, type HostEdge, type LoadStamp, type SourceHost } from "./sources/host";
+import { ExpansionState, type HostEdge, type LoadRows, type LoadStamp, type SourceHost } from "./sources/host";
 import {
     isSourceFactKey,
     SOURCE_ATTR,
@@ -2801,6 +2801,7 @@ export class SessionData implements SessionDataApi {
                           this.refreshStepsSource(load, command),
                   }
                 : {}),
+            droppedColumns: this.droppedColumns,
             labelPath: () => this.readConfig().knownFields.nodeLabelPath,
             repeatedEdges: () => this.readConfig().knownFields.repeatedEdges,
             credentialSlotOf: (load) => {
@@ -6581,8 +6582,8 @@ export class SessionData implements SessionDataApi {
      */
     private unboundBy(
         key: SourceKey,
-        nodes: readonly { readonly id: NodeId; readonly data: Readonly<Record<string, unknown>> }[],
-        edges: readonly { readonly id: EdgeId; readonly data: Readonly<Record<string, unknown>> }[],
+        nodes: LoadRows<NodeId>,
+        edges: LoadRows<EdgeId>,
         held: HeldRows,
         plan: Pick<ReplacePlan, "removeNodes" | "removeEdges">,
         own: { readonly nodes: Iterable<string>; readonly edges: Iterable<string> } | undefined,
@@ -6620,6 +6621,45 @@ export class SessionData implements SessionDataApi {
 
         return { unbound: Object.freeze(facts), strip };
     }
+
+    /**
+     * The steps a refresh of a network load takes the columns it read and its newer copy lacks off
+     * the rows it keeps with, as a replace does (issue #11978), and the step that records the newer
+     * copy's columns as the load's, so a later refresh or replace no longer counts the dropped ones.
+     * A load that kept no record of its columns gets none, as its earlier read is not kept.
+     * @param load - the load's key, from `loads()`
+     * @param nodes - the load's nodes now
+     * @param edges - the load's edges now
+     * @param held - the newer copy's rows
+     * @param plan - the refresh's plan, for the rows it removes
+     * @returns the steps, to run before the refresh's own updates
+     */
+    private readonly droppedColumns: SourceHost["droppedColumns"] = (load, nodes, edges, held, plan) => {
+        const key = this.listed().find((each) => each.loadKey === load)?.key;
+        const stored = this.storedSources();
+        const entry = stored.find((each) => each.key === key);
+        if (key === undefined || entry?.readColumns === undefined) {
+            return [];
+        }
+
+        const { strip } = this.unboundBy(key, nodes, edges, held, plan, entry.readColumns);
+        const readColumns = copyColumns(held);
+        const same = (["nodes", "edges"] as const).every(
+            (kind) => readColumns[kind].join("\n") === entry.readColumns?.[kind].join("\n"),
+        );
+        if (same) {
+            return strip;
+        }
+
+        return [
+            ...strip,
+            {
+                op: "data.setSource",
+                source: this.source() ?? describeLoaded(entry),
+                sources: stored.map((each) => (each === entry ? Object.freeze({ ...each, readColumns }) : each)),
+            },
+        ];
+    };
 
     /**
      * The columns a load's own copy read: those it recorded when it read them, or, for a load

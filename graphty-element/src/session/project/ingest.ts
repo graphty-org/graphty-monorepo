@@ -824,6 +824,25 @@ function readColumnsOf(
 }
 
 /**
+ * The columns a copy's node rows and edge rows carry, as {@link LoadedSource.readColumns} keeps
+ * them: what a refresh records as the load's once its newer copy has replaced the old (issue #11978).
+ * @param held - The copy's rows.
+ * @param held.nodes - Its node rows.
+ * @param held.edges - Its edge rows, whose ends are read at `source` and `target`.
+ * @returns The record.
+ */
+export function copyColumns(held: Pick<HeldRows, "nodes" | "edges">): NonNullable<LoadedSource["readColumns"]> {
+    const columns = { nodes: new Set<string>(), edges: new Set<string>() };
+    held.nodes.forEach((row) => {
+        noteColumns(columns.nodes, row);
+    });
+    held.edges.forEach((row) => {
+        noteColumns(columns.edges, row, { source: "source", target: "target" });
+    });
+    return readColumnsOf(columns);
+}
+
+/**
  * The columns a load that continues an earlier entry (a next page, a refresh) has read, joined to
  * the entry's; an entry listed before the record was kept goes on without one, as part of what it
  * read is unknown.

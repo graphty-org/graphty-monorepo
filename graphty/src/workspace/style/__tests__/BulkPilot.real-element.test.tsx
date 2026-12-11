@@ -408,42 +408,37 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
             /3 layers set size.*not set: Top 10 labels/,
         );
 
-        // The folder: Fill shows each group's color; "One value for all", then a color typed by
-        // name writes to every group that sets one.
+        // The folder: Fill shows each group's color; a color typed by name writes to every group that sets one.
         await userEvent.click(await row("Louvain"));
         const fill = await line("node.color");
         assert.equal(within(fill).getByRole("button", { name: "Remove node fill" }).tagName, "BUTTON");
         // The breakdown is in the row's minus button's tooltip, never a line under it (#8739).
         assert.equal(fill.querySelector("[data-notes]")?.getAttribute("data-notes"), "Not set: Top 10 labels");
         assert.isNull(fill.querySelector("[data-varied-line]"));
-        // "One value for all" is the color line's detach, in the Fill row's "..." settings.
+        // One value for all: a color typed by name on the color line of the Fill row's "..." settings writes to
+        // every group that sets one.
         await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Node fill settings/ }));
         const colorLine = await waitFor(() => {
             const found = document.querySelector<HTMLElement>('[data-thing-popover] .ws-row[data-line="node.color"]');
             assert.isNotNull(found, "the Fill settings' color line");
             return found;
         });
-        await userEvent.hover(colorLine);
-        await userEvent.click(
-            page.elementLocator(colorLine).getByRole("button", { name: /^Give all \d+ layers one node color$/ }),
-        );
-        await userEvent.keyboard("{Escape}");
-        await waitFor(() => {
-            assert.isNull(document.querySelector("[data-thing-popover]"), "the settings closed");
-        });
-        assert.isNotNull(
-            await within(await line("node.color")).findByRole("button", { name: /^Pick node color/ }),
-            "a swatch to pick from",
-        );
-        await userEvent.click(
-            page.elementLocator(await line("node.color")).getByRole("textbox", { name: /^Node color/ }),
-        );
-        await userEvent.keyboard("blue{Enter}");
+        await userEvent.click(page.elementLocator(colorLine).getByRole("textbox", { name: /^Node color/ }));
+        await userEvent.keyboard("{Control>}a{/Control}blue{Enter}");
         await waitFor(() => {
             for (const each of groups) {
                 assert.equal(session.styles.get(each.id)?.set?.["node.color"], "#0000FF", each.name);
             }
         });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(document.querySelector("[data-thing-popover]"), "the settings closed");
+        });
+        // The row now holds the one color, with a swatch to pick from.
+        assert.isNotNull(
+            await within(await line("node.color")).findByRole("button", { name: /^Pick node color/ }),
+            "a swatch to pick from",
+        );
         const receipt = await waitFor(() => {
             const found = document.querySelector<HTMLElement>('[data-testid="style-tab"] [data-receipt]');
             assert.isNotNull(found, "the receipt is drawn");

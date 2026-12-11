@@ -575,6 +575,35 @@ export function RampEditor({
     );
 
     /**
+     * The typed number box both range fields draw, named for the reader.
+     * @param name - its name, spoken
+     * @param testId - test id
+     * @param value - its value
+     * @param onCommit - called with a typed value
+     * @returns the field
+     */
+    const unitField = (
+        name: string,
+        testId: string,
+        value: number,
+        onCommit: (value: number) => void,
+    ): React.JSX.Element => (
+        <UnitField
+            className="cm-field"
+            ariaLabel={name}
+            testId={testId}
+            // A percentage width gives the input no minimum of its own (a text input's is
+            // about 20 characters), so the two fields share any width and never widen a
+            // 240 px pop-out.
+            style={{ width: "100%" }}
+            value={value}
+            format={format}
+            normalize={(typed) => typed}
+            onCommit={onCommit}
+        />
+    );
+
+    /**
      * A typed field with its name drawn above it, the precise path to a handle's value.
      * @param name - its name, drawn and spoken
      * @param testId - test id
@@ -590,19 +619,7 @@ export function RampEditor({
     ): React.JSX.Element => (
         <label style={{ display: "flex", flexDirection: "column", flex: "1 1 0", minWidth: 0 }}>
             <span className="cm-field-label">{name}</span>
-            <UnitField
-                className="cm-field"
-                ariaLabel={name}
-                testId={testId}
-                // A percentage width gives the input no minimum of its own (a text input's is
-                // about 20 characters), so the two fields share any width and never widen a
-                // 240 px pop-out.
-                style={{ width: "100%" }}
-                value={value}
-                format={format}
-                normalize={(typed) => typed}
-                onCommit={onCommit}
-            />
+            {unitField(name, testId, value, onCommit)}
         </label>
     );
 
@@ -621,18 +638,7 @@ export function RampEditor({
         onCommit: (value: number) => void,
     ): React.JSX.Element => (
         <Tooltip label={name}>
-            <Box style={{ flex: "0 1 72px", minWidth: 0 }}>
-                <UnitField
-                    className="cm-field"
-                    ariaLabel={name}
-                    testId={testId}
-                    style={{ width: "100%" }}
-                    value={value}
-                    format={format}
-                    normalize={(typed) => typed}
-                    onCommit={onCommit}
-                />
-            </Box>
+            <Box style={{ flex: "0 1 72px", minWidth: 0 }}>{unitField(name, testId, value, onCommit)}</Box>
         </Tooltip>
     );
 

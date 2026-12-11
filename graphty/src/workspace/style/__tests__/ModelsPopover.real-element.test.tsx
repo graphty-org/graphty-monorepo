@@ -44,7 +44,10 @@ async function focusOn(name: string): Promise<void> {
  * @param name - the shape's option name.
  */
 async function pickBasic(tab: HTMLElement, name: string | RegExp): Promise<void> {
-    await userEvent.click(shapeField(tab));
+    // The list stays open beside the Models gallery it opened (design "Input rules", "Nesting").
+    if (screen.queryByRole("combobox", { name: "Node shape section" }) === null) {
+        await userEvent.click(shapeField(tab));
+    }
     await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
     await userEvent.click(page.getByRole("option", { name: "Basic", exact: true }));
     const values = await screen.findByRole("group", { name: "Node shape values" });

@@ -1,6 +1,6 @@
 /**
  * A reload of this tab puts back the Style tab as the reader left it: the Shaders gallery open on its search
- * and origin, and a shader parameter's name typed in the shader editor and not yet written. Safari ends a background tab and loads it again, often with its session storage
+ * (Style panel v2's one list has no origin filter), and a shader parameter's name typed in the shader editor and not yet written. Safari ends a background tab and loads it again, often with its session storage
  * emptied, so each case runs with that storage kept and with it emptied. Real element, real
  * autosave, real input.
  */
@@ -79,10 +79,9 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
         beforeEach(forget);
         afterEach(forget);
 
-        it("reopens the Shaders gallery on the search typed and the origin picked", async () => {
+        it("reopens the Shaders gallery on the search typed", async () => {
             const before = await openAutosaved("Paper citations");
             const gallery = await openGallery(await openBusy());
-            await userEvent.click(page.elementLocator(gallery).getByText("Built in", { exact: true }));
             await userEvent.click(
                 page.elementLocator(gallery).getByRole("textbox", { name: "Find node shader", exact: true }),
             );
@@ -92,8 +91,6 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             const again = await screen.findByTestId("shader-gallery");
             const search = within(again).getByRole<HTMLInputElement>("textbox", { name: "Find node shader" });
             assert.strictEqual(search.value, "glo");
-            const origin = within(again).getByRole<HTMLInputElement>("radio", { name: "Built in" });
-            assert.isTrue(origin.checked);
             after.view.unmount();
         });
 

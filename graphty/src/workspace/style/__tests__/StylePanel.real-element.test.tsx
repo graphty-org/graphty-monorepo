@@ -538,9 +538,9 @@ describe("the Style tab's rows on the real element", () => {
         await screen.findByTestId("style-tab", {});
         await varyBy("Node color", "code");
         await userEvent.click(page.elementLocator(styleTab()).getByRole("button", { name: /^Node color: code,/ }));
-        // The way back to one color is the link dialog's unlink icon, and its tooltip says so. A tooltip
-        // opens a second after the pointer arrives (compact-mantine's open delay), as long as
-        // waitFor's own default wait, so the wait is the hang guard, not that default.
+        // The way back to one color is the link dialog's unlink icon, and its tooltip says so (design layout rule 10:
+        // every icon button has a hover tooltip). A tooltip opens a second after the pointer arrives
+        // (compact-mantine's open delay), as long as waitFor's own default wait, so the wait is the hang guard.
         await userEvent.hover(page.getByRole("button", { name: "Stop varying node color by data", exact: true }));
         await waitFor(() => {
             assert.include(

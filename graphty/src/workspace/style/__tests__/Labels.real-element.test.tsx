@@ -16,7 +16,7 @@ import { findValuePicker, render, screen, waitFor, within } from "../../../test/
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
-import { addLinkedLabel, clickLineLink } from "./v2Harness";
+import { addLinkedLabel } from "./v2Harness";
 
 const NODES = [
     { id: "1", name: "Alpha", score: 1.234567 },
@@ -99,7 +99,10 @@ describe("labels on the real element", () => {
         await waitFor(() => {
             assert.isDefined(writer(session, "node.label"));
         });
-        await clickLineLink("node.labelSize", "Node label size by attribute", "Node label");
+        // The label's Size line is drawn on the panel with its link.
+        await userEvent.click(
+            page.elementLocator(tab).getByRole("button", { name: "Node label size by attribute", exact: true }),
+        );
         const list = await findValuePicker();
         await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^Degree(,|$)/ }));
         const path = session.results.path(runId);

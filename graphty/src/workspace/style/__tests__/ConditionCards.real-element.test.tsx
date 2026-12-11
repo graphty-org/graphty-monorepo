@@ -421,6 +421,8 @@ describe("the combined Style panel", () => {
                 assert.include(JSON.stringify(selector), '"reads":"data.name"', `${id} holds the card`);
             }
         });
+        // The names that hold the text are listed under the box; Escape closes the list first.
+        await userEvent.keyboard("{Escape}");
         await done();
         assert.strictEqual(session.history.position, steps + 1, "every layer in one step");
 

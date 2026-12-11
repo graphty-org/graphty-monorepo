@@ -20,6 +20,7 @@ import {
     openCustom,
     openModels,
     openShapes,
+    pickBasic,
     previewOf,
     reaches,
     shapeField,
@@ -36,22 +37,6 @@ async function focusOn(name: string): Promise<void> {
     await waitFor(() => {
         assert.equal(document.activeElement?.getAttribute("aria-label"), name);
     });
-}
-
-/**
- * Picks a built-in shape from the Shape list's Basic section, as a reader does: the list opens on the shapes in use.
- * @param tab - the Style tab.
- * @param name - the shape's option name.
- */
-async function pickBasic(tab: HTMLElement, name: string | RegExp): Promise<void> {
-    // The list stays open beside the Models gallery it opened (design "Input rules", "Nesting").
-    if (screen.queryByRole("combobox", { name: "Node shape section" }) === null) {
-        await userEvent.click(shapeField(tab));
-    }
-    await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
-    await userEvent.click(page.getByRole("option", { name: "Basic", exact: true }));
-    const values = await screen.findByRole("group", { name: "Node shape values" });
-    await userEvent.click(page.elementLocator(values).getByRole("option", { name, exact: typeof name === "string" }));
 }
 
 /**
@@ -254,10 +239,9 @@ describe("models in the Shape field, on the real element", () => {
 
     it("a layer naming only a model: a built-in shape picked replaces it on that layer, and the minus removes it", async () => {
         const { session, tab, store } = await openShapes([], { "node.model": "asset:sample/box" });
-        await within(tab).findByRole("combobox", { name: "Node shape, Box" });
+        await within(tab).findByRole("button", { name: "Node shape, Box" });
 
-        await userEvent.click(shapeField(tab));
-        await userEvent.click(page.getByRole("option", { name: /^Sphere/ }));
+        await pickBasic(tab, /^Sphere/);
         await waitFor(() => {
             assert.equal(store.get().announcement, "Node shape now Sphere");
         });
@@ -265,7 +249,7 @@ describe("models in the Shape field, on the real element", () => {
         assert.equal(written(session, "node.shape"), "sphere", "the shape goes to the layer that named the model");
 
         await session.undo();
-        await within(tab).findByRole("combobox", { name: "Node shape, Box" });
+        await within(tab).findByRole("button", { name: "Node shape, Box" });
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node shape", exact: true }));
         await waitFor(() => {
             assert.equal(store.get().announcement, "Node shape removed");

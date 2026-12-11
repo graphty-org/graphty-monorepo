@@ -136,7 +136,6 @@ const OPEN: Readonly<Record<string, string>> = {
         ["replaceSource"],
         "#10896: replaceSource with a file of another shape leaves an empty graph under source-steps",
     ),
-    "merge onto held nodes, keep / reload": "#11507: reloadSource of a keep merge overwrites another load's values",
     ...pairs(
         ["repeated edges, sum", "repeated edges, max"],
         ["reload"],

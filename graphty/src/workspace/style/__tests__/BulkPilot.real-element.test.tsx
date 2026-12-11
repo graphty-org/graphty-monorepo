@@ -415,8 +415,8 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
         // The breakdown is in the row's minus button's tooltip, never a line under it (#8739).
         assert.equal(fill.querySelector("[data-notes]")?.getAttribute("data-notes"), "Not set: Top 10 labels");
         assert.isNull(fill.querySelector("[data-varied-line]"));
-        // One value for all: a color typed by name on the color line of the Fill row's "..." settings writes to
-        // every group that sets one.
+        // One value for all: a color typed on the color line of the Fill row's "..." settings writes to every group
+        // that sets one.
         await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Node fill settings/ }));
         const colorLine = await waitFor(() => {
             const found = document.querySelector<HTMLElement>('[data-thing-popover] .ws-row[data-line="node.color"]');
@@ -424,10 +424,10 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
             return found;
         });
         await userEvent.click(page.elementLocator(colorLine).getByRole("textbox", { name: /^Node color/ }));
-        await userEvent.keyboard("{Control>}a{/Control}blue{Enter}");
+        await userEvent.keyboard("{Control>}a{/Control}red{Enter}");
         await waitFor(() => {
             for (const each of groups) {
-                assert.equal(session.styles.get(each.id)?.set?.["node.color"], "#0000FF", each.name);
+                assert.equal(session.styles.get(each.id)?.set?.["node.color"], "#FF0000", each.name);
             }
         });
         // A second click on the row's "..." closes its settings.
@@ -442,6 +442,16 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
             await within(await line("node.color")).findByRole("button", { name: /^Pick node color/ }),
             "a swatch to pick from",
         );
+        // The row's own field then takes a color by name for every group, with a receipt.
+        await userEvent.click(
+            page.elementLocator(await line("node.color")).getByRole("textbox", { name: /^Node color/ }),
+        );
+        await userEvent.keyboard("{Control>}a{/Control}blue{Enter}");
+        await waitFor(() => {
+            for (const each of groups) {
+                assert.equal(session.styles.get(each.id)?.set?.["node.color"], "#0000FF", each.name);
+            }
+        });
         const receipt = await waitFor(() => {
             const found = document.querySelector<HTMLElement>('[data-testid="style-tab"] [data-receipt]');
             assert.isNotNull(found, "the receipt is drawn");

@@ -205,9 +205,12 @@ export function PopoutHeader({
             {actions.length > 0 || more !== undefined ? (
                 <div className="cm-popout-actions">
                     {actions.map((action) => (
-                        <ActionIcon key={action.id} variant="subtle" onClick={action.onClick} aria-label={action.label}>
-                            {action.icon}
-                        </ActionIcon>
+                        // Every icon-only button has a tooltip (design/figma-spec.md, section 8.3), as "..." does.
+                        <Tooltip key={action.id} label={action.label}>
+                            <ActionIcon variant="subtle" onClick={action.onClick} aria-label={action.label}>
+                                {action.icon}
+                            </ActionIcon>
+                        </Tooltip>
                     ))}
                     {more === undefined ? null : <MoreButton more={more} />}
                 </div>

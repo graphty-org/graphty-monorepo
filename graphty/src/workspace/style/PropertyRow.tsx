@@ -11,7 +11,7 @@ import { type ChannelDescriptor, channelsFor } from "@graphty/graphty-element/ca
 import type { Channel, ChannelValue, LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession, HistoryStepId, Layer, LayerGroup, LegendBlock } from "@graphty/graphty-element/session";
 import { ActionIcon, Button, Tooltip, VisuallyHidden } from "@mantine/core";
-import React, { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { factSentence, paintWords, swatchName } from "../canvas/legendWords";
 import { focusIsLost } from "../frame/focus";
@@ -22,7 +22,7 @@ import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
 import { useChangeSource } from "./changeSource";
-import { DraftScope, RowScope } from "./draftScope";
+import { DraftScope, linkBulkKey, RowScope } from "./draftScope";
 import { FieldHint } from "./fieldHint";
 import { useAssetLine } from "./ModelField";
 import type { ValueSection } from "./parts/ValueListbox";
@@ -1467,17 +1467,10 @@ export function Field({
         `${useContext(DraftScope)}|${ctx.side}:${ctx.row.join(",")}:${channel}`,
     );
     const fail = failureOf(store, channel);
-    const { escapedBulk, bulkWrite } = useBulkWrites(session, box, fail, () => {
-        keepBulk(undefined);
-    });
     useFocusOnRemoval(box);
     useFocusKept(box);
     // The Shape (a model in place of a shape) and Picture lines.
     const asset = useAssetLine({ ctx, descriptor, pending, box, onCancel, fail });
-    // Several layers: the field last picked for them, which their own values' popover reads in one click.
-    const rememberedField = useWorkspaceState((state) =>
-        ctx.many === undefined ? undefined : (state.bulkFields[bulkFieldKey(ctx)] as DataChoice | undefined),
-    );
     const lines = fieldLines(ctx, channel, pending);
     const { own, partly, spread } = lines;
     if (own === undefined && partly === undefined && !pending && asset?.model === undefined) {
@@ -1603,81 +1596,156 @@ export function Field({
         set,
     } = unsetSlots(unsetLine, varySlot, <FieldMinus name={removeName} notes={notes} onRemove={remove} />);
     return (
-        <div
-            ref={box}
-            className="ws-row"
-            data-line={channel}
-            data-set={set}
-            data-setting={setting ? "" : undefined}
-            data-accepts={descriptor.accepts}
-            data-bound={own?.binding === undefined ? undefined : ""}
-            onKeyDownCapture={(event) => {
-                fieldKeyDown(event, keys);
-            }}
-        >
-            {/* One line: the name, the field, then two reserved 24 px columns, vary and minus,
+        <InField.Provider value>
+            <div
+                ref={box}
+                className="ws-row"
+                data-line={channel}
+                data-set={set}
+                data-setting={setting ? "" : undefined}
+                data-accepts={descriptor.accepts}
+                data-bound={own?.binding === undefined ? undefined : ""}
+                onKeyDownCapture={(event) => {
+                    fieldKeyDown(event, keys);
+                }}
+            >
+                {/* One line: the name, the field, then two reserved 24 px columns, vary and minus,
                 so the field keeps its width (Figma's property row). */}
-            <FieldLine name={lineName} settings={settings} above>
-                <div
-                    className="ws-field-control"
-                    title={thing?.hint}
-                    data-notes={notes.length === 0 ? undefined : notes.join(" ")}
-                >
-                    {/* Layout rules 9 and 12: a thing row's slot holds its "...", so once its value is calculated
+                <FieldLine name={lineName} settings={settings} above>
+                    <div
+                        className="ws-field-control"
+                        title={thing?.hint}
+                        data-notes={notes.length === 0 ? undefined : notes.join(" ")}
+                    >
+                        {/* Layout rules 9 and 12: a thing row's slot holds its "...", so once its value is calculated
                         the brand-ink link sits right after its control, shown at rest. */}
-                    {thing?.slot !== undefined &&
-                    own?.binding !== undefined &&
-                    shownVary !== null &&
-                    shownVary !== undefined ? (
-                        <LinkedControl
-                            control={<FieldHint.Provider value={thing.hint}>{control}</FieldHint.Provider>}
-                            link={shownVary}
-                        />
-                    ) : (
-                        <FieldHint.Provider value={thing?.hint}>{control}</FieldHint.Provider>
-                    )}
-                </div>
-                {/* `[link or ...] [-]`: right after the control, the minus right-most (design "Input rules"). */}
-                {/* "=" opens the value picker on a thing row too (design 2.4): while it is open, its link stands in
+                        {thing?.slot !== undefined &&
+                        own?.binding !== undefined &&
+                        shownVary !== null &&
+                        shownVary !== undefined ? (
+                            <LinkedControl
+                                control={<FieldHint.Provider value={thing.hint}>{control}</FieldHint.Provider>}
+                                link={shownVary}
+                            />
+                        ) : (
+                            <FieldHint.Provider value={thing?.hint}>{control}</FieldHint.Provider>
+                        )}
+                    </div>
+                    {/* `[link or ...] [-]`: right after the control, the minus right-most (design "Input rules"). */}
+                    {/* "=" opens the value picker on a thing row too (design 2.4): while it is open, its link stands in
                     the slot the row's "..." holds at rest, the picker opening beside it. */}
-                <span className="ws-slot ws-vary">
-                    {varyOpen && own?.binding === undefined && shownVary !== null && shownVary !== undefined
-                        ? shownVary
-                        : (thing?.slot ?? shownVary)}
-                </span>
-                <span className="ws-slot">{minus}</span>
-            </FieldLine>
-            {asset?.extras}
-            {bulk === undefined ? null : (
-                <BulkBinding
-                    session={session}
-                    descriptor={descriptor}
-                    layers={reachedLayers}
-                    kept={bulk}
-                    onKeep={keepBulk}
-                    onPicked={pickedField}
-                    remembered={rememberedField}
-                    anchor={box}
-                    onApplyEach={(sequence, combine, last) => {
-                        bulkWrite((after) => ctx.many?.writeEach?.(channel, sequence, combine, after), last);
-                    }}
-                    onApplyBinding={(binding, last) => {
-                        bulkWrite((after) => ctx.many?.vary?.(channel, binding, after), last);
-                    }}
-                    onEscaped={() => {
-                        escapedBulk.current = true;
-                    }}
-                    onCancel={() => {
-                        keepBulk(undefined);
-                        // Closed unchanged: focus goes back to the field's pill, as on one layer.
-                        requestAnimationFrame(() => {
-                            box.current?.querySelector<HTMLElement>(".ws-varied button")?.focus();
-                        });
-                    }}
-                />
-            )}
-            {receipt === undefined ? null : <Receipt ctx={ctx} channel={channel} name={label} receipt={receipt} />}
-        </div>
+                    <span className="ws-slot ws-vary">
+                        {varyOpen && own?.binding === undefined && shownVary !== null && shownVary !== undefined
+                            ? shownVary
+                            : (thing?.slot ?? shownVary)}
+                    </span>
+                    <span className="ws-slot">{minus}</span>
+                </FieldLine>
+                {asset?.extras}
+                {bulk === undefined ? null : (
+                    <RowBulk ctx={ctx} descriptor={descriptor} kept={bulk} onKeep={keepBulk} box={box} />
+                )}
+                {receipt === undefined ? null : <Receipt ctx={ctx} channel={channel} name={label} receipt={receipt} />}
+            </div>
+        </InField.Provider>
+    );
+}
+
+/** Inside a Field, which draws several layers' binding pop-over for its own links. */
+const InField = createContext(false);
+
+/**
+ * Several layers' binding pop-over, opened from a line's link (by Layer, or by a value of the data), beside the line.
+ * @param props - Component props
+ * @param props.ctx - the row
+ * @param props.descriptor - the property
+ * @param props.kept - the pop-over as the reader left it
+ * @param props.onKeep - keeps a change to it; undefined closes it
+ * @param props.box - the line
+ * @returns The pop-over
+ */
+function RowBulk({
+    ctx,
+    descriptor,
+    kept,
+    onKeep,
+    box,
+}: Readonly<{
+    ctx: RowContext;
+    descriptor: ChannelDescriptor;
+    kept: KeptBulk;
+    onKeep: (next: KeptBulk | undefined) => void;
+    box: React.RefObject<HTMLDivElement | null>;
+}>): React.JSX.Element {
+    const { store } = useWorkspace();
+    const { channel } = descriptor;
+    const { escapedBulk, bulkWrite } = useBulkWrites(ctx.session, box, failureOf(store, channel), () => {
+        onKeep(undefined);
+    });
+    // Several layers: the field last picked for them, which their own values' popover reads in one click.
+    const remembered = useWorkspaceState((state) =>
+        ctx.many === undefined ? undefined : (state.bulkFields[bulkFieldKey(ctx)] as DataChoice | undefined),
+    );
+    return (
+        <BulkBinding
+            session={ctx.session}
+            descriptor={descriptor}
+            layers={ctx.many?.inOrder?.(channel) ?? []}
+            kept={kept}
+            onKeep={onKeep}
+            onPicked={(choice) => {
+                keepBulkField(store, ctx, choice);
+            }}
+            remembered={remembered}
+            anchor={box}
+            onApplyEach={(sequence, combine, last) => {
+                bulkWrite((after) => ctx.many?.writeEach?.(channel, sequence, combine, after), last);
+            }}
+            onApplyBinding={(binding, last) => {
+                bulkWrite((after) => ctx.many?.vary?.(channel, binding, after), last);
+            }}
+            onEscaped={() => {
+                escapedBulk.current = true;
+            }}
+            onCancel={() => {
+                onKeep(undefined);
+                // Closed unchanged: focus goes back to the field's pill, as on one layer.
+                requestAnimationFrame(() => {
+                    box.current?.querySelector<HTMLElement>(".ws-varied button")?.focus();
+                });
+            }}
+        />
+    );
+}
+
+/**
+ * The binding pop-over a link outside a Field opens for several layers, drawn beside the link's line while the link
+ * is mounted.
+ * @param props - Component props
+ * @param props.ctx - the row
+ * @param props.descriptor - the property
+ * @param props.bulkKey - where the pop-over is kept
+ * @param props.slot - the link's slot, inside its line
+ * @returns The pop-over, or nothing while it is closed
+ */
+function LinkBulk({
+    ctx,
+    descriptor,
+    bulkKey,
+    slot,
+}: Readonly<{
+    ctx: RowContext;
+    descriptor: ChannelDescriptor;
+    bulkKey: string;
+    slot: React.RefObject<HTMLSpanElement | null>;
+}>): React.JSX.Element | null {
+    const [kept, keep] = useKeptEntry("bulkBindings", bulkKey);
+    const line = useRef<HTMLDivElement | null>(null);
+    useLayoutEffect(() => {
+        line.current = slot.current?.closest<HTMLDivElement>(".ws-row") ?? null;
+    });
+    return kept === undefined ? null : (
+        <RowBulk ctx={ctx} descriptor={descriptor} kept={kept} onKeep={keep} box={line} />
     );
 }
 
@@ -1729,7 +1797,14 @@ export function VarySlot({
     // Written to the store under the row's own scope, never held by this link: the row's Field draws the binding
     // pop-over and keeps the entry while it is mounted, and the settings pop-over this link sits in may close.
     const scope = useContext(DraftScope);
-    const bulkKey = `${useContext(RowScope) ?? scope}|${ctx.side}:${ctx.row.join(",")}:${to}`;
+    const rowScope = useContext(RowScope);
+    // Outside a Field, no field draws the pop-over: the link draws it beside its own line, kept under a key of its own
+    // so a Field the line turns into meanwhile does not draw it too.
+    const drawsBulk = !useContext(InField);
+    const bulkKey = drawsBulk
+        ? linkBulkKey(scope, ctx, to)
+        : `${rowScope ?? scope}|${ctx.side}:${ctx.row.join(",")}:${to}`;
+    const slot = useRef<HTMLSpanElement>(null);
     const keepBulk = (next: KeptBulk | undefined): void => {
         store.set((state) => {
             const { [bulkKey]: _was, ...rest } = state.bulkBindings;
@@ -1787,7 +1862,10 @@ export function VarySlot({
             });
     };
     return (
-        <span className="ws-slot ws-vary">
+        <span ref={slot} className="ws-slot ws-vary">
+            {drawsBulk && reached.length > 0 && (
+                <LinkBulk ctx={ctx} descriptor={descriptor} bulkKey={bulkKey} slot={slot} />
+            )}
             {(anyKind || takesBinding(descriptor)) && (
                 <VaryButton
                     ctx={ctx}

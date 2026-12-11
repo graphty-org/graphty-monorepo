@@ -39,6 +39,19 @@ async function focusOn(name: string): Promise<void> {
 }
 
 /**
+ * Picks a built-in shape from the Shape list's Basic section, as a reader does: the list opens on the shapes in use.
+ * @param tab - the Style tab.
+ * @param name - the shape's option name.
+ */
+async function pickBasic(tab: HTMLElement, name: string | RegExp): Promise<void> {
+    await userEvent.click(shapeField(tab));
+    await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
+    await userEvent.click(page.getByRole("option", { name: "Basic", exact: true }));
+    const values = await screen.findByRole("group", { name: "Node shape values" });
+    await userEvent.click(page.elementLocator(values).getByRole("option", { name, exact: typeof name === "string" }));
+}
+
+/**
  * Asserts the browser's hit test finds the tile itself at its picture's middle and its name's.
  * @param tile - the tile.
  */
@@ -115,8 +128,7 @@ describe("models in the Shape field, on the real element", () => {
         await closeSettings();
 
         // A built-in shape: the model and its settings go, in one undo step.
-        await userEvent.click(shapeField(tab));
-        await userEvent.click(page.getByRole("option", { name: /^Sphere/ }));
+        await pickBasic(tab, /^Sphere/);
         await waitFor(() => {
             assert.isUndefined(written(session, "node.model"));
             assert.equal(written(session, "node.shape"), "sphere");
@@ -222,8 +234,7 @@ describe("models in the Shape field, on the real element", () => {
         assert.equal(written(session, "node.model"), id);
 
         // Off the layer (a built-in shape in its place), its x removes it from the project.
-        await userEvent.click(shapeField(tab));
-        await userEvent.click(page.getByRole("option", { name: "Sphere", exact: true }));
+        await pickBasic(tab, "Sphere");
         await waitFor(() => {
             assert.isUndefined(written(session, "node.model"));
         });

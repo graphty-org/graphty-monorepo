@@ -3,7 +3,7 @@
  * tab and on the canvas, on the real graphty-element, by real input: Fill's "+" Image adds a line
  * (`node.image`) whose Picture pop-over takes a picture chosen, dropped or typed as an address; a model chosen there
  * is refused as no picture and let go; a picture a layer names as its model moves to node.texture in one
- * undo step; Escape takes back an empty new Image line and Delete removes a set one. Every assertion reads what the element
+ * undo step; Escape takes back an empty new Image line and its minus removes a set one. Every assertion reads what the element
  * reports: its layers and assets.
  */
 
@@ -151,15 +151,14 @@ describe("pictures on nodes, on the real element", () => {
         assert.isUndefined(written(session, "node.image"));
     });
 
-    it("removes the Image line with Delete on its field", async () => {
+    it("removes the Image line with its minus", async () => {
         const { session, tab } = await openShapes([], { "node.shape": "sphere" });
         await chooseColormap(await addPicture(tab), session);
-        const field = await within(tab).findByLabelText("Node image, colormap");
+        await within(tab).findByLabelText("Node image, colormap");
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
         });
-        field.focus();
-        await userEvent.keyboard("{Delete}");
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node image", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, "node.image"));
         });

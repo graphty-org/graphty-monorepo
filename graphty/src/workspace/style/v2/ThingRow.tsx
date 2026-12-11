@@ -740,7 +740,8 @@ export function ThingRow({
         onCancel();
         (entry === undefined ? unsetIn(ctx, all, { name, shape: thing.id === "shape" }) : removeEntry(ctx, entry.id))
             .then(() => {
-                store.set({ announcement: `${name} removed` });
+                // Said as its minus names it ("Node shape removed").
+                store.set({ announcement: `${title} removed` });
             })
             .catch((error: unknown) => {
                 store.set({ notice: { message: failureWords(name, "removed", error), error: true } });
@@ -827,7 +828,7 @@ export function ThingRow({
                             // Escape before a pick takes the row "+" added back, and says so.
                             if (!setOn(ctx, "node.image")) {
                                 onCancel();
-                                store.set({ announcement: `${name} not added` });
+                                store.set({ announcement: `${title} not added` });
                             }
                         }}
                     />

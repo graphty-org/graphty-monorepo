@@ -61,6 +61,12 @@ export interface SourceHost {
      */
     sourceKeyOf(load: string): SourceKey | undefined;
     /**
+     * The loads that would make each node on a fresh read of them, by `data.sources()` key: an
+     * edge table read with unmatched ends left out makes none of the nodes it only named.
+     * @returns the loads by node id, oldest first
+     */
+    nodeMakers(): ReadonlyMap<NodeId, readonly SourceKey[]>;
+    /**
      * The credential slot an opened project's load filled, as its file named it.
      * @param load - the load's key
      * @returns the slot, or undefined when the file named none

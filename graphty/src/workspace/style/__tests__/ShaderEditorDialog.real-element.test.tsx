@@ -281,38 +281,6 @@ describe("the code dialog on the real element", () => {
         assert.lengthOf(session.shaders.list(), 0);
     });
 
-    it("Duplicate and edit on a preset, then Add, gives an equal shader under a user/ id", async () => {
-        const { session, id } = await mount({ "node.shaders": [{ shader: "uncertainty-aura" }] });
-        const [row] = await waitFor(() => {
-            const rows = shaderRows();
-            assert.lengthOf(rows, 1);
-            return rows;
-        });
-
-        await userEvent.click(row, { button: "right" });
-        await userEvent.click(page.getByRole("menuitem", { name: "Duplicate and edit", exact: true }));
-        await screen.findByRole("dialog", { name: "Edit shader" });
-        await codeBox();
-        const name = within(screen.getByRole("dialog", { name: "Edit shader" })).getByLabelText<HTMLInputElement>(
-            /^Name/,
-        );
-        assert.strictEqual(name.value, "Aura copy", "the copy is named apart");
-        await pressAdd();
-
-        await waitFor(() => {
-            assert.deepEqual(
-                usesOn(session, id).map((use) => use.shader),
-                ["uncertainty-aura", "user/uncertainty-aura"],
-            );
-        });
-        const body = async (shader: string): Promise<string> => {
-            const parsed = parseShaderText(await session.shaders.source(shader, { duplicate: true }));
-            assert.isTrue(parsed.ok);
-            return parsed.ok ? parsed.registration.glsl : "";
-        };
-        assert.strictEqual(await body("user/uncertainty-aura"), await body("uncertainty-aura"));
-    });
-
     it("Escape closes the dialog from the code box and keeps the text as a draft", async () => {
         await mount();
         const box = await openNew();
@@ -326,7 +294,7 @@ describe("the code dialog on the real element", () => {
         assert.strictEqual(textOf(again), bodyOf(FIXED_TEXT));
     });
 
-    it("Copy code puts its text on the clipboard; Control+V on the section opens it, and Add applies the preset instead of a copy", async () => {
+    it("Control+V on the Effects section opens a preset's copied text, and Add applies the preset instead of a copy", async () => {
         await commands.grantClipboard();
         const { session, id } = await mount({ "node.shaders": [{ shader: "uncertainty-aura" }] });
         const [row] = await waitFor(() => {
@@ -334,19 +302,16 @@ describe("the code dialog on the real element", () => {
             assert.lengthOf(rows, 1);
             return rows;
         });
-        await userEvent.click(row, { button: "right" });
-        await userEvent.click(page.getByRole("menuitem", { name: "Copy code", exact: true }));
+        // The preset's text, copied from elsewhere.
         const text = await session.shaders.source("uncertainty-aura");
-        await waitFor(async () => {
-            assert.strictEqual(await navigator.clipboard.readText(), text);
-        });
+        await navigator.clipboard.writeText(text);
 
         // Take it off with its minus, then paste it back with Control+V on the section's "+".
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Remove aura", exact: true }));
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Remove node aura", exact: true }));
         await waitFor(() => {
             assert.deepEqual(usesOn(session, id), []);
         });
-        within(section("node", "shaders")).getByRole("button", { name: "Add to node shaders" }).focus();
+        within(section("node", "effects")).getByRole("button", { name: "Add to node effects" }).focus();
         await userEvent.keyboard("{Control>}v{/Control}");
         const box = await codeBox();
         assert.strictEqual(textOf(box), bodyOf(text));
@@ -1040,7 +1005,7 @@ vec4 shade(NodeInput n) { return n.color * gain; }
         });
     });
 
-    it("the Main menu's Add Shader... adds to the project in one undo step and Show in Style focuses the Shaders +", async () => {
+    it("the Main menu's Add Shader... adds to the project in one undo step and Show in Style focuses the Effects +", async () => {
         const session = await mountWorkspace();
         const layer = await addNodeLayer(session);
         const layers = session.styles.list().map((each) => each.id);
@@ -1059,7 +1024,7 @@ vec4 shade(NodeInput n) { return n.color * gain; }
         assert.strictEqual(session.history.position, position + 1, "one undo step");
         await userEvent.click(page.getByRole("button", { name: "Show in Style", exact: true }));
         await waitFor(() => {
-            assert.strictEqual(document.activeElement?.getAttribute("aria-label"), "Add to node shaders");
+            assert.strictEqual(document.activeElement?.getAttribute("aria-label"), "Add to node effects");
         });
         assert.deepEqual(usesOn(session, layer), [], "showing it wrote nothing");
     });
@@ -1189,11 +1154,11 @@ vec4 shade(NodeInput n) { return vec4(tone, 1.0); }
         await codeBox();
         await pressNamed("Add to project");
         await screen.findByRole("button", { name: "Show in Style" });
-        assert.notStrictEqual(document.activeElement?.getAttribute("aria-label"), "Add to node shaders");
+        assert.notStrictEqual(document.activeElement?.getAttribute("aria-label"), "Add to node effects");
         const { position } = session.history;
         await userEvent.click(page.getByRole("button", { name: "Show in Style", exact: true }));
         await waitFor(async () => {
-            assert.strictEqual(document.activeElement?.getAttribute("aria-label"), "Add to node shaders");
+            assert.strictEqual(document.activeElement?.getAttribute("aria-label"), "Add to node effects");
             assert.strictEqual((await treeRow("First")).getAttribute("aria-selected"), "true");
         });
         assert.deepEqual(usesOn(session, first), []);

@@ -22,7 +22,7 @@ import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
 import { useChangeSource } from "./changeSource";
-import { DraftScope } from "./draftScope";
+import { DraftScope, RowScope } from "./draftScope";
 import { FieldHint } from "./fieldHint";
 import { useAssetLine } from "./ModelField";
 import type { ValueSection } from "./parts/ValueListbox";
@@ -1726,9 +1726,10 @@ export function VarySlot({
     const to = chosen?.to ?? (chosen === undefined ? firstTo : descriptor.channel);
     // Several layers: a plain channel's link opens the same binding popover its row's field does (the row's Field
     // draws it from this kept entry), from a value of the data or from each layer's own value.
-    // Written to the store, never held by this link: the pop-over it sits in may close as the binding pop-over opens,
-    // and the row's Field keeps the entry while it is mounted.
-    const bulkKey = `${useContext(DraftScope)}|${ctx.side}:${ctx.row.join(",")}:${to}`;
+    // Written to the store under the row's own scope, never held by this link: the row's Field draws the binding
+    // pop-over and keeps the entry while it is mounted, and the settings pop-over this link sits in may close.
+    const scope = useContext(DraftScope);
+    const bulkKey = `${useContext(RowScope) ?? scope}|${ctx.side}:${ctx.row.join(",")}:${to}`;
     const keepBulk = (next: KeptBulk | undefined): void => {
         store.set((state) => {
             const { [bulkKey]: _was, ...rest } = state.bulkBindings;

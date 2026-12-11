@@ -86,8 +86,18 @@ async function openFormatted(): Promise<HTMLElement> {
     const source = await screen.findByRole("button", { name: /^Node (label|card) source/ });
     const name = source.getAttribute("aria-label") ?? "";
     await userEvent.click(page.getByRole("button", { name, exact: true }));
-    const [list] = await screen.findAllByRole("group", { name: /^Node (label|card)$/ });
-    await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Formatted string", exact: true }));
+    // A label already holding a formatted string opens its editor at once; else its source list offers one.
+    const list = await waitFor(() => {
+        const [found] = screen.queryAllByRole("group", { name: /^Node (label|card)$/ });
+        assert.isTrue(
+            found !== undefined || document.querySelector("[data-formatted-text]") !== null,
+            "the source list or the editor",
+        );
+        return found;
+    });
+    if (list !== undefined && document.querySelector("[data-formatted-text]") === null) {
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Formatted string", exact: true }));
+    }
     return waitFor(() => {
         const found = document.querySelector<HTMLElement>("[data-formatted-text]");
         assert.isNotNull(found, "the Formatted string pop-out is open");

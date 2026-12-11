@@ -105,23 +105,24 @@ export function edgeRowsOnly(tableRows: readonly ("nodes" | "edges")[] | undefin
 }
 
 /**
- * The loads that supplied each node as a row: a node a load's edges only named is no row of it,
- * nor is any node of a load that read only edge tables. Built on each call, for a one-off reader.
+ * The loads that would make each node on a fresh read of them. A load read with unmatched ends
+ * left out makes no node its edges only named, and one of those that read only edge tables makes
+ * none at all; any other load makes every node it lists, its edges' ends included.
  * @param provenance - the value, or undefined when no load recorded one
- * @param edgesOnly - the loads that read only edge tables (see {@link edgeRowsOnly})
+ * @param leftOut - the loads read with unmatched ends left out, each with what its tables held
  * @returns the loads by node id, oldest first
  */
-export function nodeRowLoads(
+export function nodeMakers(
     provenance: Provenance | undefined,
-    edgesOnly: ReadonlySet<SourceKey>,
+    leftOut: ReadonlyMap<SourceKey, readonly ("nodes" | "edges")[] | undefined>,
 ): Map<NodeId, SourceKey[]> {
     const map = new Map<NodeId, SourceKey[]>();
     for (const [key, supplied] of Object.entries(provenance ?? {})) {
-        if (edgesOnly.has(key)) {
+        if (leftOut.has(key) && edgeRowsOnly(leftOut.get(key))) {
             continue;
         }
 
-        const named = new Set(supplied.named ?? []);
+        const named = new Set(leftOut.has(key) ? (supplied.named ?? []) : []);
         for (const id of supplied.nodes) {
             if (!named.has(id)) {
                 map.set(id, [...(map.get(id) ?? []), key]);

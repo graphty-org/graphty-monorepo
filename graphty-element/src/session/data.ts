@@ -229,9 +229,8 @@ import {
 } from "./sources/member";
 import { pendingSourceLoads, targetOf } from "./sources/pending";
 import {
-    edgeRowsOnly,
     heldCounts,
-    nodeRowLoads,
+    nodeMakers,
     type Provenance,
     PROVENANCE_VALUE,
     provenanceIndex,
@@ -6307,12 +6306,12 @@ export class SessionData implements SessionDataApi {
         const index = provenanceIndex(provenance);
         const supplied = provenance?.[key] ?? { nodes: [], edges: [] };
         const others = (keys: readonly SourceKey[] | undefined): boolean => keys?.some((k) => k !== key) === true;
-        const rowLoads = nodeRowLoads(
+        const makers = nodeMakers(
             provenance,
-            new Set(
+            new Map(
                 this.listed()
-                    .filter((each) => edgeRowsOnly(each.tableRows))
-                    .map((each) => each.key),
+                    .filter((each) => each.choices?.unmatched === "leave-out")
+                    .map((each) => [each.key, each.tableRows]),
             ),
         );
         // A join's ends the graph held before it stay, as removing the join keeps them.
@@ -6332,11 +6331,11 @@ export class SessionData implements SessionDataApi {
             nodes,
             edges,
             shared: {
-                // Only another load's own row shares a node: an edge table that just named it by its
-                // ends leaves it to this load (issue #11691).
+                // Only another load that would make a node shares it: an edge table read with its
+                // unmatched ends left out, which only named it, leaves it to this load (issue #11691).
                 nodes: new Set(
                     nodes
-                        .filter((each) => others(rowLoads.get(each.id)) || !added.has(String(each.id)))
+                        .filter((each) => others(makers.get(each.id)) || !added.has(String(each.id)))
                         .map((each) => each.id),
                 ),
                 edges: new Set(edges.filter((each) => others(index.edges.get(each.id))).map((each) => each.id)),

@@ -168,7 +168,8 @@ describe("a label drawn as a card on the real element", () => {
         await waitFor(() => {
             assert.deepEqual(template(session), ["<bold>{data.name}</bold>", "Dept: {data.dept}"]);
         });
-        await userEvent.keyboard("{Escape}");
+        // Its close button closes the editor.
+        await userEvent.click(page.getByRole("button", { name: /^Close Node (label|card) text$/ }));
         await waitFor(() => {
             assert.isNull(document.querySelector("[data-formatted-text]"), "the editor closed");
         });

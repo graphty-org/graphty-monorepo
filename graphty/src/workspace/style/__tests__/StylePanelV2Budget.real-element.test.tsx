@@ -57,11 +57,19 @@ describe("Style panel v2's budget", () => {
 
     it("the default Everything node tab stays within 26 marks and one caret a section", async () => {
         const { session } = await openProject();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
+        // A new project's look names no built-in shape (graphty-element 6a14f69ed0): Everything is given the basic
+        // shape a reader picks first, so its Shape line is drawn.
+        const everything = session.styles
+            .list()
+            .find((layer) => layer.name === "Everything" && layer.target === "node");
+        assert.isDefined(everything);
+        await session.styles.update(everything?.id ?? "", { set: { ...everything?.set, "node.shape": "sphere" } });
         await session.styles.settled();
         const tab = await openStyle("Everything");
         await waitFor(() => {
             assert.isAbove(sectionsIn(tab).length, 0);
+            assert.isNotNull(tab.querySelector('[data-section="node-shape"] .ws-row[data-line="node.shape"]'));
         });
         const marks = marksIn(tab);
         assert.isAtMost(marks, 26, `the Everything node tab draws ${String(marks)} marks`);

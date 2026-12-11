@@ -32,6 +32,12 @@ export interface ReplaceInput {
     readonly edges: readonly HeldEdge[];
     /** The load's nodes and edges another load also supplied: they stay whatever the copy says. */
     readonly shared: { readonly nodes: ReadonlySet<NodeId>; readonly edges: ReadonlySet<EdgeId> };
+    /**
+     * For a node another load also supplied, the columns whose value is that other load's (a keep
+     * merge left it to an earlier load, or a later update merge wrote over it): the copy's value
+     * for them is not written (issue #11507).
+     */
+    readonly othersColumns?: ReadonlyMap<NodeId, ReadonlySet<string>>;
     /** Every edge the graph holds, by endpoint pair: a copy's edge another load holds is not added. */
     readonly graphPairs: ReadonlySet<string>;
     /** Whether the graph holds a node. */
@@ -230,7 +236,12 @@ function planNodes(
     const removeNodes: NodeId[] = [];
     const nodeRows: RowUpdate<NodeId>[] = [];
     for (const node of input.nodes) {
-        const row = copy.newNodes.get(String(node.id));
+        const copied = copy.newNodes.get(String(node.id));
+        const others = input.othersColumns?.get(node.id);
+        const row =
+            copied === undefined || others === undefined
+                ? copied
+                : Object.fromEntries(Object.entries(copied).filter(([name]) => ids.has(name) || !others.has(name)));
         if (!copy.named.has(String(node.id))) {
             if (!input.shared.nodes.has(node.id)) {
                 removeNodes.push(node.id);

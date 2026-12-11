@@ -430,7 +430,10 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
                 assert.equal(session.styles.get(each.id)?.set?.["node.color"], "#0000FF", each.name);
             }
         });
-        await userEvent.keyboard("{Escape}");
+        // A second click on the row's "..." closes its settings.
+        await userEvent.click(
+            page.elementLocator(await line("node.color")).getByRole("button", { name: /^Node fill settings/ }),
+        );
         await waitFor(() => {
             assert.isNull(document.querySelector("[data-thing-popover]"), "the settings closed");
         });

@@ -1,7 +1,8 @@
 /**
  * @file Refreshing a load drops, from every node and edge the newer copy still supplies, the
  * columns the load read that the newer copy no longer has (issue #11978), as replacing it does
- * (issue #11700): one from a web address, one from a network source, and one in a reopened project.
+ * (issue #11700): one from a web address, one from a network source, one in a reopened project,
+ * and the first load after reopening when the source dropped a column after the save (issue #11982).
  */
 
 import { afterEach, assert, describe, it, vi } from "vitest";
@@ -158,5 +159,25 @@ describe("refreshing a load drops the columns its newer copy lacks", () => {
         await graph.data.refresh(loadKey(graph));
 
         assertDropped(graph);
+    });
+
+    it("the first load after reopening, when the source dropped a column after the save", async () => {
+        const saved = session();
+        await saved.data.import({ source: SOURCE, config: { query: "teams" } });
+        const { text } = await saved.project.save();
+        served = SECOND;
+        const graph = session();
+        await graph.project.open(text);
+        await graph.data.runPendingSourceLoad(loadKey(graph));
+
+        assertDropped(graph);
+        const [entry] = graph.data.sources();
+        assert.deepEqual(entry.readColumns, { nodes: ["id", "team"], edges: [] }, "the newer copy's columns");
+        await graph.undo();
+        assert.sameMembers(
+            graph.data.nodes().map((each) => each.level),
+            [1, 2],
+            "undo brings the dropped column back",
+        );
     });
 });

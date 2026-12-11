@@ -110,7 +110,9 @@ async function openFormatted(): Promise<HTMLElement> {
  * @param name - the value's name.
  */
 async function insert(name: string): Promise<void> {
-    await userEvent.click(page.getByCss("[data-formatted-text]").getByRole("button", { name: /insert value$/ }));
+    await userEvent.click(
+        page.getByCss("[data-formatted-text]").getByRole("button", { name: /^Node (label|card) insert value/ }),
+    );
     const [values] = await screen.findAllByRole("group", { name: "Insert value" });
     await userEvent.click(page.elementLocator(values).getByRole("option", { name: new RegExp(`^${name}(,|$)`) }));
 }

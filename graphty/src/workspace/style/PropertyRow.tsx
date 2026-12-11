@@ -30,6 +30,7 @@ import {
     bulkOpened,
     type DataBinding,
     type DataChoice,
+    type KeptBulk,
     layersBinding,
     layerWord,
     type Line,
@@ -1725,10 +1726,15 @@ export function VarySlot({
     const to = chosen?.to ?? (chosen === undefined ? firstTo : descriptor.channel);
     // Several layers: a plain channel's link opens the same binding popover its row's field does (the row's Field
     // draws it from this kept entry), from a value of the data or from each layer's own value.
-    const [, keepBulk] = useKeptEntry(
-        "bulkBindings",
-        `${useContext(DraftScope)}|${ctx.side}:${ctx.row.join(",")}:${to}`,
-    );
+    // Written to the store, never held by this link: the pop-over it sits in may close as the binding pop-over opens,
+    // and the row's Field keeps the entry while it is mounted.
+    const bulkKey = `${useContext(DraftScope)}|${ctx.side}:${ctx.row.join(",")}:${to}`;
+    const keepBulk = (next: KeptBulk | undefined): void => {
+        store.set((state) => {
+            const { [bulkKey]: _was, ...rest } = state.bulkBindings;
+            return { bulkBindings: next === undefined ? rest : { ...rest, [bulkKey]: next } };
+        });
+    };
     const reached = ctx.many !== undefined && to === descriptor.channel ? (ctx.many.inOrder?.(to) ?? []) : [];
     const bulk =
         reached.length === 0

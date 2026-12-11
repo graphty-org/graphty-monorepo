@@ -107,11 +107,10 @@ async function openFormatted(): Promise<HTMLElement> {
 
 /**
  * Puts a value at the caret of the editor's line, from Insert value.
- * @param pop - the editor.
  * @param name - the value's name.
  */
-async function insert(pop: HTMLElement, name: string): Promise<void> {
-    await userEvent.click(page.elementLocator(pop).getByRole("button", { name: /insert value$/ }));
+async function insert(name: string): Promise<void> {
+    await userEvent.click(page.getByCss("[data-formatted-text]").getByRole("button", { name: /insert value$/ }));
     const [values] = await screen.findAllByRole("group", { name: "Insert value" });
     await userEvent.click(page.elementLocator(values).getByRole("option", { name: new RegExp(`^${name}(,|$)`) }));
 }
@@ -156,15 +155,21 @@ describe("a label drawn as a card on the real element", () => {
         await closeSettings();
 
         // Its words as a formatted string: the value in bold, then a line of words and a value.
-        const pop = await openFormatted();
-        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: "Bold line 1", exact: true }));
+        await openFormatted();
+        await userEvent.click(
+            page.getByCss("[data-formatted-text]").getByRole("button", { name: "Bold line 1", exact: true }),
+        );
         await waitFor(() => {
             assert.deepEqual(template(session), ["<bold>{data.name}</bold>"]);
         });
-        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: "New line", exact: true }));
-        await userEvent.click(page.elementLocator(pop).getByRole("textbox", { name: "Line 2", exact: true }));
+        await userEvent.click(
+            page.getByCss("[data-formatted-text]").getByRole("button", { name: "New line", exact: true }),
+        );
+        await userEvent.click(
+            page.getByCss("[data-formatted-text]").getByRole("textbox", { name: "Line 2", exact: true }),
+        );
         await userEvent.keyboard("Dept: ");
-        await insert(pop, "dept");
+        await insert("dept");
         await waitFor(() => {
             assert.deepEqual(template(session), ["<bold>{data.name}</bold>", "Dept: {data.dept}"]);
         });
@@ -239,9 +244,13 @@ describe("a label drawn as a card on the real element", () => {
         assert.match(third.value, /^Community \{[^{}]+\} of \{[^{}]+\}$/, "shown as written");
 
         // An edit elsewhere on the card keeps the hand-written line exactly.
-        await userEvent.click(page.elementLocator(pop).getByRole("button", { name: "New line", exact: true }));
-        await userEvent.click(page.elementLocator(pop).getByRole("textbox", { name: "Line 4", exact: true }));
-        await insert(pop, "name");
+        await userEvent.click(
+            page.getByCss("[data-formatted-text]").getByRole("button", { name: "New line", exact: true }),
+        );
+        await userEvent.click(
+            page.getByCss("[data-formatted-text]").getByRole("textbox", { name: "Line 4", exact: true }),
+        );
+        await insert("name");
         await waitFor(() => {
             const bound = session.styles.get(card.id)?.encode?.["node.label"];
             const lines = bound !== undefined && "template" in bound ? bound.template : [];

@@ -99,7 +99,8 @@ describe("labels on the real element", () => {
         await waitFor(() => {
             assert.isDefined(writer(session, "node.label"));
         });
-        // The label's Size line is drawn on the panel with its link.
+        // The label's Size line is drawn on the panel; its link shows on the hovered line (design layout rule 12).
+        await userEvent.hover(page.elementLocator(tab).getByLabelText("Node label size", { exact: true }).first());
         await userEvent.click(
             page.elementLocator(tab).getByRole("button", { name: "Node label size by attribute", exact: true }),
         );

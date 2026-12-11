@@ -238,13 +238,13 @@ describe("pictures on nodes, on the real element", () => {
             assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
         });
 
-        await userEvent.click(page.elementLocator(tab).getByLabelText("Node picture, colormap"));
+        await userEvent.click(page.elementLocator(tab).getByLabelText("Node image, colormap", { exact: true }));
         await screen.findByRole("dialog", { name: "Picture" });
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
         });
-        assert.equal(written(session, "node.texture"), ref, "the picture stays");
-        assert.isNotNull(within(tab).queryByLabelText("Node picture, colormap"), "and its line");
+        assert.equal(written(session, "node.image"), ref, "the picture stays");
+        assert.isNotNull(within(tab).queryByLabelText("Node image, colormap"), "and its line");
     });
 });

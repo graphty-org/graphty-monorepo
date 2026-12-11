@@ -144,6 +144,22 @@ export function shapeField(tab: HTMLElement): HTMLElement {
 }
 
 /**
+ * Picks a built-in shape from the Shape list's Basic section, as a reader does: the list opens on the shapes in use.
+ * @param tab - the Style tab.
+ * @param name - the shape's option name.
+ */
+export async function pickBasic(tab: HTMLElement, name: string | RegExp): Promise<void> {
+    // The list stays open beside the Models gallery it opened (design "Input rules", "Nesting").
+    if (screen.queryByRole("combobox", { name: "Node shape section" }) === null) {
+        await userEvent.click(shapeField(tab));
+    }
+    await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
+    await userEvent.click(page.getByRole("option", { name: "Basic", exact: true }));
+    const values = await screen.findByRole("group", { name: "Node shape values" });
+    await userEvent.click(page.elementLocator(values).getByRole("option", { name, exact: typeof name === "string" }));
+}
+
+/**
  * Opens the Models pop-over by a click on Model..., in the Shape list's Models section.
  * @param tab - the Style tab.
  * @returns the pop-over.

@@ -615,9 +615,8 @@ export function describeFormDraftsReload({ lostSession }: { lostSession: boolean
             const inspector = await screen.findByRole("complementary", { name: "Inspector" });
             await within(inspector).findByRole("tab", { name: "Style", selected: true });
             await screen.findByRole("button", { name: "Add to background" });
+            // The Background's "+" has one option, Shader, so it adds the shader line at once and opens its gallery.
             await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
-            await screen.findByRole("menuitem", { name: /^Shader/ });
-            await userEvent.click(page.getByRole("menuitem", { name: /^Shader/ }));
             await screen.findByTestId("shader-gallery", {});
             await userEvent.click(
                 page.getByTestId("shader-gallery").getByRole("button", { name: "New shader...", exact: true }),

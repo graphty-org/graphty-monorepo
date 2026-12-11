@@ -17,6 +17,7 @@ import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
+import { clickLineLink } from "../../style/__tests__/v2Harness";
 import { cardFields } from "../../style/cards";
 import { Workspace } from "../../Workspace";
 
@@ -218,10 +219,7 @@ describe("undo and redo: words and keys", () => {
             assert.isNotNull(found);
             return found;
         });
-        await userEvent.hover(line);
-        await userEvent.click(
-            page.elementLocator(line).getByRole("button", { name: "Node color by attribute", exact: true }),
-        );
+        await clickLineLink("node.color", "Node color by attribute", "Node fill");
         await userEvent.click(page.getByRole("option", { name: /community|louvain/i }).nth(0));
         await waitFor(() => {
             const binding = session.styles.get(plain.id)?.encode?.["node.color"];

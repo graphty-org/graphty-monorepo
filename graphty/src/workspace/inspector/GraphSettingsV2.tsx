@@ -102,8 +102,9 @@ function BackgroundRow({ session }: Readonly<{ session: GraphSession }>): React.
     // on reload: fresh: pointer: a pop-over held open by its control
     const [settings, setSettings] = useState(false);
     const leftSky = useRef<string | undefined>(undefined);
-    // on reload: fresh: request: a one-time open of the shader just added
-    const [shaderAdded, setShaderAdded] = useState(false);
+    // A shader editor a reload reopens on the Background needs its line drawn to open in.
+    // on reload: fresh: derived: a one-time open of the shader just added, or of the kept shader editor
+    const [shaderAdded, setShaderAdded] = useState(() => store.get().shaderEditorOn?.list === "background");
     const fail = (error: unknown): void => {
         store.set({ notice: { message: failureWords("Background", "changed", error), error: true } });
     };

@@ -2794,6 +2794,7 @@ export class SessionData implements SessionDataApi {
             ceilings: () => writes.ceilings?.overrides,
             loads: () => this.loads(),
             sourceKeyOf: (load) => this.listed().find((each) => each.loadKey === load)?.key,
+            nodeMakers: () => this.nodeMakers(this.provenance()),
             ...(this.stepsOn()
                 ? {
                       refreshSteps: (load: string, command: DataImportSourceCommand) =>
@@ -6240,6 +6241,23 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * The loads that would make each node on a fresh read of them (see {@link nodeMakers}): what
+     * replacing or refreshing a load counts as another load sharing a node.
+     * @param provenance - the value, or undefined when no load recorded one
+     * @returns the loads by node id, oldest first
+     */
+    private nodeMakers(provenance: Provenance | undefined): Map<NodeId, SourceKey[]> {
+        return nodeMakers(
+            provenance,
+            new Map(
+                this.listed()
+                    .filter((each) => each.choices?.unmatched === "leave-out")
+                    .map((each) => [each.key, each.tableRows]),
+            ),
+        );
+    }
+
+    /**
      * replaceSource, once the loads asked for before it have landed.
      * @param key - as replaceSource takes it
      * @param source - as replaceSource takes it
@@ -6306,14 +6324,7 @@ export class SessionData implements SessionDataApi {
         const index = provenanceIndex(provenance);
         const supplied = provenance?.[key] ?? { nodes: [], edges: [] };
         const others = (keys: readonly SourceKey[] | undefined): boolean => keys?.some((k) => k !== key) === true;
-        const makers = nodeMakers(
-            provenance,
-            new Map(
-                this.listed()
-                    .filter((each) => each.choices?.unmatched === "leave-out")
-                    .map((each) => [each.key, each.tableRows]),
-            ),
-        );
+        const makers = this.nodeMakers(provenance);
         // A join's ends the graph held before it stay, as removing the join keeps them.
         const added = new Set(nodesJoinAdded(entry, provenance).map(String));
         const nodes = supplied.nodes
@@ -6453,6 +6464,7 @@ export class SessionData implements SessionDataApi {
         const provenance = this.provenance();
         const index = provenanceIndex(provenance);
         const supplied = provenance?.[key] ?? { nodes: [], edges: [] };
+        const makers = this.nodeMakers(provenance);
         const isOld = (load: string): boolean => load === old || load.startsWith(`${old ?? ""}/`);
         const others = (keys: readonly SourceKey[] | undefined): boolean => keys?.some((k) => k !== key) === true;
         // A load's own rows: those it supplied and those its expansions brought, which carry no provenance.
@@ -6492,7 +6504,8 @@ export class SessionData implements SessionDataApi {
             nodes,
             edges,
             shared: {
-                nodes: new Set(nodes.filter((each) => others(index.nodes.get(each.id))).map((each) => each.id)),
+                // Only another load that would make a node shares it, as replaceSourceNow decides (issue #11968).
+                nodes: new Set(nodes.filter((each) => others(makers.get(each.id))).map((each) => each.id)),
                 edges: new Set(edges.filter((each) => others(index.edges.get(each.id))).map((each) => each.id)),
             },
             graphPairs: new Set(this.edges().map((each) => pairKey(each.source, each.target, snapshot.directed))),

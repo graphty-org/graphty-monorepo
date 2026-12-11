@@ -7,6 +7,7 @@ import { Popout } from "@graphty/compact-mantine";
 import type { Channel } from "@graphty/graphty-element/schema";
 import React, { useEffect, useState } from "react";
 
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import type { RowContext } from "./PropertyRow";
 import { type PasteInit, ShaderEditorDialog } from "./ShaderEditorDialog";
@@ -84,8 +85,15 @@ export function useShaderList(
     active = true,
 ): ShaderList {
     const { store } = useWorkspace();
-    // on reload: fresh: pointer: the gallery held open by its control
-    const [gallery, setGallery] = useState(false);
+    // The gallery open, kept in the workspace store with its search so a reload opens it again.
+    const [galleryOpen, keepGallery] = useKeptEntry(
+        "textDrafts",
+        `${ctx.side}:${ctx.row.join(",")}:${spec.id}:gallery`,
+    );
+    const gallery = active && galleryOpen?.settings === true;
+    const setGallery = (open: boolean): void => {
+        keepGallery(open ? { settings: true } : undefined);
+    };
     const [code, setCode] = useShaderEditorOn(`${ctx.side}:${ctx.row.join(",")}`);
     // The shaders beneath picked to adjust here, before their first parameter is written.
     // on reload: fresh: request: a pick not yet written

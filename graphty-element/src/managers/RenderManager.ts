@@ -33,6 +33,7 @@ import type { NodeId } from "../catalog/types";
 import { backgroundColorOf, DEFAULT_BACKGROUND_COLOR, type GraphBackgroundConfig } from "../config/GraphStyle";
 import { DEFAULT_LIGHTING, type Lighting } from "../config/Lighting";
 import { isGraphtyError } from "../errors/GraphtyError";
+import type { CanvasResizedEvent } from "../events";
 import { GraphtyLogger } from "../logging";
 import type { BackgroundPass } from "../meshes/BackgroundPass";
 import type { BloomPass } from "../meshes/BloomPass";
@@ -450,6 +451,8 @@ const EVENTS_THAT_DRAW_NOTHING: ReadonlySet<string> = new Set([
     // A fit moves only the camera, which the loop compares itself (`sameAsDrawn`). A running layout
     // fits on every pass, so owing a frame for it drew every tick between two landings (#8801).
     "zoom-to-fit-complete",
+    // A resize draws its own frame (`drawNow`) before announcing it.
+    "canvas-resized",
 ]);
 
 /**
@@ -1678,6 +1681,12 @@ export class RenderManager implements Manager {
             ?.xrHelper?.baseExperience?.state;
         if (resized && (xrState === undefined || xrState === WebXRState.NOT_IN_XR)) {
             this.drawNow();
+        }
+        if (resized) {
+            this.eventManager.emit("canvas-resized", {
+                width: this.engine.getRenderWidth(),
+                height: this.engine.getRenderHeight(),
+            } satisfies Omit<CanvasResizedEvent, "type">);
         }
 
         return resized;

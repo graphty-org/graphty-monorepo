@@ -738,7 +738,10 @@ export function ThingRow({
     );
     const remove = (): void => {
         onCancel();
-        (entry === undefined ? unsetIn(ctx, all, { name, shape: thing.id === "shape" }) : removeEntry(ctx, entry.id))
+        (entry === undefined
+            ? unsetIn(ctx, all, { name: title, shape: thing.id === "shape" })
+            : removeEntry(ctx, entry.id)
+        )
             .then(() => {
                 // Said as its minus names it ("Node shape removed").
                 store.set({ announcement: `${title} removed` });

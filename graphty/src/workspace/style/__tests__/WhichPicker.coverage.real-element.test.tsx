@@ -23,6 +23,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { nodeLeaves, selectorOf } from "../cards";
 import { tooltipOf } from "./tooltip";
 
 /**
@@ -101,6 +102,22 @@ async function addField(region: HTMLElement, field: string): Promise<HTMLElement
     await userEvent.keyboard(field);
     await userEvent.click(page.getByRole("option", { name: new RegExp(`^${field}(,|$)`) }));
     return within(region).findByRole("group", { name: new RegExp(`^${field}(,|$)`) });
+}
+
+/**
+ * The Which picker's cards of a kind just started from its Select line, which opens them; opened from the Which
+ * row when they are not open yet.
+ * @param kind - nodes or edges.
+ * @returns the open cards.
+ */
+async function whichOpen(kind: "nodes" | "edges"): Promise<HTMLElement> {
+    const open = await waitFor(() => {
+        const cards = screen.queryByRole("group", { name: `Which ${kind}` });
+        const row = screen.queryByRole("button", { name: new RegExp(`^Which ${kind}, `) });
+        assert.isTrue(cards !== null || row !== null, `the Which ${kind} cards or row`);
+        return cards;
+    });
+    return open ?? openWhich(kind);
 }
 
 /**
@@ -268,22 +285,28 @@ describe("the Which picker's side paths", () => {
             match: "rule",
             where: { kind: "text", reads: "data.name", mode: "substring", text: "Thenardier" },
         });
+        // An edge part holding an Ends card, as a saved project holds one (a kind started from its Select line
+        // starts on every edge, owner 2026-11-23).
+        await session.styles.writeRow(layer.row ?? layer.id, { target: "both" });
+        const edgePart = await waitFor(() => {
+            const id = session.styles.parts(layer.row ?? layer.id)?.edge;
+            assert.isDefined(id, "an edge part");
+            return id ?? "";
+        });
+        await session.styles.update(edgePart, {
+            selector: selectorOf([{ type: "ends", key: "ends", reading: "clipped" }], nodeLeaves(layer.selector) ?? []),
+        });
+        await session.styles.settled();
         await selectWithTwin(session, "Thenardiers");
         await userEvent.click(
             page.getByRole("tablist", { name: "Style for", exact: true }).getByRole("tab", { name: /^Edge/ }),
         );
-        await userEvent.click(page.getByRole("checkbox", { name: "Style edges", exact: true }));
-        const edgePart = await waitFor(() => {
-            const id = session.styles.parts(layer.id)?.edge;
-            assert.isDefined(id, "an edge part");
-            return id ?? "";
-        });
         const matched = async (): Promise<number> => {
             await session.styles.settled();
             return session.styles.counts(edgePart).matched ?? -1;
         };
         const both = await matched();
-        const region = await openWhich("edges");
+        const region = await whichOpen("edges");
         const ends = (): Locator => page.elementLocator(region).getByRole("combobox", { name: "Ends", exact: true });
         await userEvent.click(ends());
         await userEvent.click(page.getByRole("option", { name: "Either end in this layer's nodes", exact: true }));
@@ -321,11 +344,12 @@ describe("the Which picker's side paths", () => {
         await userEvent.click(
             page.getByRole("tablist", { name: "Style for", exact: true }).getByRole("tab", { name: /^Edge/ }),
         );
-        await userEvent.click(page.getByRole("checkbox", { name: "Style edges", exact: true }));
+        // A kind the layers do not style yet is its Select edges... line: a click starts it on every edge.
+        await userEvent.click(page.getByRole("button", { name: "Select edges... none", exact: true }));
         await waitFor(() => {
             assert.isDefined(session.styles.parts(layer.id)?.edge, "an edge part");
         });
-        const region = await openWhich("edges");
+        const region = await whichOpen("edges");
         await userEvent.click(
             page.elementLocator(region).getByRole("button", { name: "Add a condition", exact: true }),
         );

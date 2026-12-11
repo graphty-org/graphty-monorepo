@@ -22,7 +22,7 @@ import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { BindingPopover } from "./BindingPopover";
 import { BulkBinding, type LayerSequence } from "./BulkBinding";
 import { useChangeSource } from "./changeSource";
-import { DraftScope } from "./draftScope";
+import { DraftScope, RowScope } from "./draftScope";
 import { FieldHint } from "./fieldHint";
 import { useAssetLine } from "./ModelField";
 import type { ValueSection } from "./parts/ValueListbox";
@@ -30,6 +30,7 @@ import {
     bulkOpened,
     type DataBinding,
     type DataChoice,
+    type KeptBulk,
     layersBinding,
     layerWord,
     type Line,
@@ -1637,7 +1638,13 @@ export function Field({
                     )}
                 </div>
                 {/* `[link or ...] [-]`: right after the control, the minus right-most (design "Input rules"). */}
-                <span className="ws-slot ws-vary">{thing?.slot ?? shownVary}</span>
+                {/* "=" opens the value picker on a thing row too (design 2.4): while it is open, its link stands in
+                    the slot the row's "..." holds at rest, the picker opening beside it. */}
+                <span className="ws-slot ws-vary">
+                    {varyOpen && own?.binding === undefined && shownVary !== null && shownVary !== undefined
+                        ? shownVary
+                        : (thing?.slot ?? shownVary)}
+                </span>
                 <span className="ws-slot">{minus}</span>
             </FieldLine>
             {asset?.extras}
@@ -1717,9 +1724,45 @@ export function VarySlot({
     const chosen = which?.[picked];
     const descriptor = chosen?.descriptor ?? first;
     const to = chosen?.to ?? (chosen === undefined ? firstTo : descriptor.channel);
+    // Several layers: a plain channel's link opens the same binding popover its row's field does (the row's Field
+    // draws it from this kept entry), from a value of the data or from each layer's own value.
+    // Written to the store under the row's own scope, never held by this link: the row's Field draws the binding
+    // pop-over and keeps the entry while it is mounted, and the settings pop-over this link sits in may close.
+    const scope = useContext(DraftScope);
+    const bulkKey = `${useContext(RowScope) ?? scope}|${ctx.side}:${ctx.row.join(",")}:${to}`;
+    const keepBulk = (next: KeptBulk | undefined): void => {
+        store.set((state) => {
+            const { [bulkKey]: _was, ...rest } = state.bulkBindings;
+            return { bulkBindings: next === undefined ? rest : { ...rest, [bulkKey]: next } };
+        });
+    };
+    const reached = ctx.many !== undefined && to === descriptor.channel ? (ctx.many.inOrder?.(to) ?? []) : [];
+    const bulk =
+        reached.length === 0
+            ? undefined
+            : (start: DataChoice | "layer"): void => {
+                  setOpen(false);
+                  if (start !== "layer") {
+                      keepBulkField(store, ctx, start);
+                  }
+                  const { spread } = fieldLines(ctx, descriptor.channel, false);
+                  keepBulk(
+                      bulkOpened(
+                          ctx.session,
+                          descriptor,
+                          reached.length,
+                          start,
+                          start === "layer" ? spread : undefined,
+                      ),
+                  );
+              };
     const bind = (choice: DataChoice): void => {
         const proposal = propose(ctx.session, choice, to);
         if (!proposal.ok) {
+            return;
+        }
+        if (bulk !== undefined) {
+            bulk(choice);
             return;
         }
         const name = label?.replace(/ by attribute$/, "") ?? fieldName(descriptor.channel);
@@ -1754,6 +1797,14 @@ export function VarySlot({
                     // in its list ("Node shape by attribute", even after the model was bound from it).
                     label={label ?? (which === undefined ? undefined : bindLabel(first))}
                     onPick={bind}
+                    onLayer={
+                        bulk === undefined || reached.length < 2
+                            ? undefined
+                            : () => {
+                                  bulk("layer");
+                              }
+                    }
+                    remembers={bulk !== undefined}
                     open={open}
                     onOpenChange={setOpen}
                     which={

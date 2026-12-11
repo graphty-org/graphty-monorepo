@@ -1,7 +1,7 @@
 /**
  * A tooltip that names the node under the pointer, made from the Style tab on the REAL
- * graphty-element: "+" adds the Tooltip line and asks at once which attribute it reads, and hovering a
- * node on the canvas shows that node's own value. What the tooltip says is read from the
+ * graphty-element: "+" adds a Label, its link picks the attribute it reads, its Tooltip preset makes it a
+ * tooltip, and hovering a node on the canvas shows that node's own value. What the tooltip says is read from the
  * element's `graphty-node-hover` event, which carries the words the tooltip draws.
  */
 
@@ -11,9 +11,11 @@ import "@graphty/graphty-element";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { showKind } from "./kindTab";
+import { addLinkedLabel, closeSettings, pickKind, sectionOf } from "./v2Harness";
 
 /** What the element's hover event carries. */
 type NodeEventDetail = HTMLElementEventMap["graphty-node-hover"]["detail"];
@@ -52,22 +54,30 @@ describe("a tooltip from an attribute on the real element", () => {
         await element.session.data.addEdges(EDGES);
 
         const tab = await screen.findByTestId("style-tab", {});
-        const nodes = tab.querySelector<HTMLElement>('[data-group="node"]');
-        if (nodes === null) {
-            throw new Error("the Style tab draws no Nodes group");
-        }
-        await userEvent.click(
-            page.elementLocator(nodes).getByRole("button", { name: "Add to node text", exact: true }),
+        await showKind("node");
+        // "+" adds a Label of typed words; its link makes it read an attribute (layout rule 9).
+        const list = await addLinkedLabel(tab, "node", "Node label");
+        assert.isNotNull(
+            await within(list).findByRole("option", { name: /^Node id(,|$)/ }),
+            "the node id can be picked",
         );
-        await userEvent.click(page.getByRole("menuitem", { name: /^Tooltip/ }));
-        // An empty tooltip says nothing, so a new Tooltip asks at once what it reads.
-        const list = await findValuePicker();
-        assert.isNotNull(within(list).queryByRole("option", { name: "Fixed text" }), "fixed text is still a choice");
-        assert.isNotNull(within(list).queryByRole("option", { name: /^Node id(,|$)/ }), "the node id can be picked");
         await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^name(,|$)/ }));
+        await waitFor(() => {
+            assert.isTrue(
+                element.session.styles.list().some((layer) => layer.encode?.["node.label"] !== undefined),
+                "the label reads name",
+            );
+        });
+        await userEvent.keyboard("{Escape}");
+        // Tooltip is one of a label's presets: it moves the label's words to the hover-only tooltip.
+        await pickKind(sectionOf(tab, "node-text"), "node label", "Tooltip");
+        await waitFor(() => {
+            const box = document.querySelector<HTMLInputElement>('[data-look-menu] input[role="combobox"]');
+            assert.strictEqual(box?.value, "Tooltip", "the row's Preset reads Tooltip");
+        });
+        await closeSettings();
         // The entry says which attribute the tooltip reads.
-        // The first write adds the Everything layer and redraws the tab, so look in the page.
-        await screen.findByRole("button", { name: "Tooltip source: name" });
+        await screen.findByRole("button", { name: /^Node tooltip source/ });
 
         const heard: NodeEventDetail[] = [];
         element.addEventListener("graphty-node-hover", (event) => {

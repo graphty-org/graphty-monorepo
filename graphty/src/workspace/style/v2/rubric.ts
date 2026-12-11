@@ -879,6 +879,10 @@ export const EDGE_RUBRIC: Readonly<Record<string, ThingRubric>> = {
                 lines: [
                     { channel: "edge.fanSpacing", name: "Spacing" },
                     { channel: "edge.fanned", name: "Fanned" },
+                    // Which place in the fan this edge takes, and where its bow is measured from (a file's styles
+                    // write both).
+                    { channel: "edge.fanSlot", name: "Slot" },
+                    { channel: "edge.fanFrom", name: "From" },
                 ],
             },
             {

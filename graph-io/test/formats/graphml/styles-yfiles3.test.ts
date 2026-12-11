@@ -594,10 +594,13 @@ describe("yEd Live GraphML: a LinearGradient fill", () => {
         expect(styles.styles.notes.map((n) => n.code)).toContain("W_STYLE_GRADIENT");
     });
 
-    it("keeps a radial gradient in its first stop", async () => {
+    it("leaves a RadialGradient with a radius unfilled, as yEd Live rejects that attribute", async () => {
         const { node } = await sheet("specimen-node-fills-borders.graphml");
         expect(node("fill", "linear-gradient-reflect")).toBe("#ffffff");
-        expect(node("fillGradient", "radial-gradient")).toBeNull();
+        for (const id of ["radial-gradient", "radial-gradient-origin", "radial-gradient-reflect"]) {
+            expect(node("fillGradient", id)).toBeNull();
+            expect(node("fillOpacity", id)).toBe(0);
+        }
     });
 });
 

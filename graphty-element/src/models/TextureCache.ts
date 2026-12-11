@@ -42,7 +42,7 @@ interface TextureSession extends GateSession {
 interface Entry {
     readonly ref: string;
     /** The asset, once held. */
-    id?: string;
+    id?: `asset:${string}`;
     /** Read and waiting for its nodes' repaint: still on its way to the screen. */
     landing: boolean;
     /** Allowed and being fetched or read (not while the reader is asked): on its way too. */
@@ -56,6 +56,18 @@ interface Entry {
     /** Frames since no layer named it and nothing drew it; -1 while it is in use. */
     idle: number;
     ready: Promise<BaseTexture | null>;
+    /** An address of the held bytes, for a `node.image` that names a URL ({@link TextureCache.addressFor}). */
+    address?: string;
+}
+
+/**
+ * The layers naming a picture, as `node.texture` or as `node.image`.
+ * @param styles - The session's styles.
+ * @param ref - What the layer named.
+ * @returns The layers' ids.
+ */
+function layersNamingPicture(styles: GateSession["styles"], ref: string): ReturnType<typeof layersNaming> {
+    return [...new Set([...layersNaming(styles, ref, "node.texture"), ...layersNaming(styles, ref, "node.image")])];
 }
 
 /** Frames a picture no layer names is kept before it is disposed, as a model template is. */
@@ -257,6 +269,34 @@ export class TextureCache {
     }
 
     /**
+     * The address a node's `node.image` loads for a URL it names: the URL is gated and fetched as `node.texture`'s
+     * is (a host the reader has not allowed waits for the reader, a private one is refused), and the picture is
+     * drawn from the bytes held. The first ask starts the load, and the node is repainted when it is ready.
+     * @param user - The node.
+     * @param ref - The URL `node.image` names.
+     * @returns An address of the held bytes, or null while it loads and when it was refused or failed.
+     */
+    addressFor(user: TextureUser, ref: string): string | null {
+        const entry = this.entryOf(ref);
+        entry.users.add(user);
+        if (entry.texture === null || entry.id === undefined) {
+            return null;
+        }
+
+        entry.idle = -1;
+        if (entry.address === undefined) {
+            const [bytes] = this.session.assets.files(entry.id).values();
+            if (bytes === undefined) {
+                return null;
+            }
+
+            entry.address = URL.createObjectURL(new Blob([bytes.slice()]));
+        }
+
+        return entry.address;
+    }
+
+    /**
      * The texture a model's template is built with.
      * @param ref - The asset id or URL.
      * @returns The texture, or null when it could not be drawn.
@@ -317,7 +357,7 @@ export class TextureCache {
     /** After a style change: mark the pictures no layer names any more, which {@link tick} counts down. */
     private recount(): void {
         for (const entry of this.entries.values()) {
-            if (layersNaming(this.session.styles, entry.ref, "node.texture").length > 0) {
+            if (layersNamingPicture(this.session.styles, entry.ref).length > 0) {
                 entry.idle = -1;
             } else if (entry.idle < 0) {
                 entry.idle = 0;
@@ -337,6 +377,10 @@ export class TextureCache {
             if (entry.idle >= IDLE_FRAMES) {
                 entry.texture.dispose();
                 entry.texture = null;
+                if (entry.address !== undefined) {
+                    URL.revokeObjectURL(entry.address);
+                }
+
                 this.entries.delete(entry.ref);
                 this.dirty.delete(entry);
             }
@@ -386,7 +430,9 @@ export class TextureCache {
      */
     private async start(entry: Entry): Promise<BaseTexture | null> {
         const { ref } = entry;
-        const decided = decideFetch(this.session, ref, "node.texture");
+        // A picture is asked for as the channel that names it: the question says who named it.
+        const named = layersNaming(this.session.styles, ref, "node.texture").length > 0;
+        const decided = decideFetch(this.session, ref, named ? "node.texture" : "node.image");
         if (decided !== null && "code" in decided) {
             this.publish(ref, "rejected", [decided]);
             return null;
@@ -503,7 +549,7 @@ export class TextureCache {
             Object.freeze({
                 ref,
                 ...(id === undefined ? {} : { id: id as `asset:${string}` }),
-                layerIds: Object.freeze(layersNaming(this.session.styles, ref, "node.texture")),
+                layerIds: Object.freeze(layersNamingPicture(this.session.styles, ref)),
                 state,
                 problems: Object.freeze([...problems]),
             }),

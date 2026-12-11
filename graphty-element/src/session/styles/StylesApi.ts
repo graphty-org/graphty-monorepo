@@ -3926,7 +3926,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param spec - The specification or patch as the caller handed it.
      */
     const noteCodeModel = (spec: Partial<LayerSpec>): void => {
-        for (const named of [spec.set?.["node.model"], spec.set?.["node.texture"]]) {
+        for (const named of [spec.set?.["node.model"], spec.set?.["node.texture"], spec.set?.["node.image"]]) {
             if (typeof named === "string" && !named.startsWith("asset:") && (spec.source?.by ?? "user") === "user") {
                 codeModelUrls.add(named);
             }

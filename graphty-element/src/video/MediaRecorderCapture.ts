@@ -23,7 +23,7 @@ export class AnimationCanceledError extends GraphtyError {
 }
 
 /** Why a recording failed on its own, as `E_CAPTURE_FAILED`'s `details.reason`. */
-export type RecordingFailure = "hidden" | "resized" | "interrupted" | "replaced" | "mode-changed";
+export type RecordingFailure = "hidden" | "resized" | "interrupted" | "replaced" | "mode-changed" | "removed";
 
 /** How the caller of `captureRealtime` follows and ends a recording it times itself. */
 export interface RecordingControl {

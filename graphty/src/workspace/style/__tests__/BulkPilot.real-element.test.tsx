@@ -423,7 +423,15 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
             assert.isNotNull(found, "the Fill settings' color line");
             return found;
         });
-        await userEvent.click(page.elementLocator(colorLine).getByRole("textbox", { name: /^Node color/ }));
+        // Each group on its own color, the line is their values with its detach, which gives them all one color.
+        await userEvent.click(
+            page.elementLocator(colorLine).getByRole("button", { name: /^Give all \d+ layers one node color$/ }),
+        );
+        await userEvent.click(
+            page.getByCss('[data-thing-popover] .ws-row[data-line="node.color"]').getByRole("textbox", {
+                name: /^Node color/,
+            }),
+        );
         await userEvent.keyboard("{Control>}a{/Control}red{Enter}");
         await waitFor(() => {
             for (const each of groups) {

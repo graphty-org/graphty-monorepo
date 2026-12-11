@@ -390,7 +390,7 @@ describe("the Load custom model dialog, on the real element", () => {
         await waitFor(() => {
             assert.match(String(written(session, "node.model")), /^asset:/);
         });
-        assert.isNotNull(await within(tab).findByRole("combobox", { name: "Node shape, quad" }));
+        assert.isNotNull(await within(tab).findByRole("button", { name: "Node shape, quad" }));
         await session.undo();
         await waitFor(() => {
             assert.isUndefined(written(session, "node.model"));
@@ -902,7 +902,7 @@ describe("the Load custom model dialog, on the real element", () => {
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Load custom model" }));
         });
-        assert.isNotNull(await within(tab).findByRole("combobox", { name: "Node shape, Cruiser" }));
+        assert.isNotNull(await within(tab).findByRole("button", { name: "Node shape, Cruiser" }));
         assert.equal(session.assets.find(String(written(session, "node.model")))?.plainName, "Cruiser");
         const own = within(await openModels(tab)).getByRole("group", { name: "In this project" });
         assert.isNotNull(within(own).getByRole("button", { name: "Cruiser" }));

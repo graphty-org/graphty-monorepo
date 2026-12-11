@@ -14,7 +14,7 @@ import {
     writeChannelList,
 } from "@graphty/graphty-element/catalog";
 import { Divider } from "@mantine/core";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS, THING_GLYPHS } from "../../glyphs";
 import { useWorkspace, useWorkspaceState } from "../../state/WorkspaceContext";
@@ -543,6 +543,29 @@ function ThingSection({
     const mainLabelShown = rows.some(
         (row) => row.thing.id === "label" && row.entry === undefined && row.kind?.preset !== true,
     );
+    // "Add label line" with no attribute open asks for the label here (`textNext`): a label the row draws takes focus,
+    // else the label waits with its words' link list open, as its link opens it, for the reader to pick a source.
+    const textNext = useWorkspaceState((state) => state.textNext);
+    const askedLabel = part.id === "text" && textNext === `${ctx.side}.label`;
+    useEffect(() => {
+        if (!askedLabel) {
+            return;
+        }
+        store.set({ textNext: null });
+        if (mainLabelShown) {
+            sectionBox.current
+                ?.querySelector<HTMLElement>('[data-thing="label"] input, [data-thing="label"] button')
+                ?.focus();
+            return;
+        }
+        setOpensAs(undefined);
+        store.set((state) => {
+            const now = state.styleWaiting[waitKey] ?? NONE_WAITING;
+            return now.includes("label")
+                ? {}
+                : { styleWaiting: { ...state.styleWaiting, [waitKey]: [...now, "label"] } };
+        });
+    }, [askedLabel, mainLabelShown, store, waitKey]);
     const shownIds = [
         ...entryIds(ctx),
         ...waiting.filter((key) => key.startsWith(ENTRY_WAIT)).map((key) => key.slice(ENTRY_WAIT.length)),

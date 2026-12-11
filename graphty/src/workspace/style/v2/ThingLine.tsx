@@ -16,6 +16,7 @@ import { DraftScope } from "../draftScope";
  * @param props - Component props
  * @param props.label - its accessible name and tooltip ("Node fill settings")
  * @param props.title - the panel's heading
+ * @param props.tip - its tooltip, when it says more than its name
  * @param props.changed - whether a setting inside is set
  * @param props.opened - whether the panel is open, when the row drives it
  * @param props.onOpenChange - told when it opens or closes
@@ -25,6 +26,7 @@ import { DraftScope } from "../draftScope";
 export function RowSettings({
     label,
     title,
+    tip,
     changed,
     opened,
     onOpenChange,
@@ -32,6 +34,7 @@ export function RowSettings({
 }: Readonly<{
     label: string;
     title: string;
+    tip?: string;
     changed?: boolean;
     opened?: boolean;
     onOpenChange?: (open: boolean) => void;
@@ -44,6 +47,7 @@ export function RowSettings({
         <SettingsPopout
             label={label}
             title={title}
+            tip={tip}
             changed={changed}
             opened={opened}
             onOpenChange={onOpenChange}

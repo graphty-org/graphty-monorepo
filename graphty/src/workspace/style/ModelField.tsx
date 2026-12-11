@@ -164,7 +164,8 @@ export function useAssetLine(args: AssetLineArgs): AssetLine | undefined {
     // Focus back on the field, once the pop-over that took its place has gone.
     const focusField = useCallback(() => {
         requestAnimationFrame(() => {
-            box.current?.querySelector<HTMLElement>(".ws-field-control input")?.focus();
+            // The field's box, or Style panel v2's value list button.
+            box.current?.querySelector<HTMLElement>(".ws-field-control input, [data-value-listbox]")?.focus();
         });
     }, [box]);
     const listed = channel === "node.shape" && ctx.listSections !== undefined;

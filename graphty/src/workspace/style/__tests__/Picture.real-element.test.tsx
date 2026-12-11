@@ -1,9 +1,9 @@
 /**
- * Pictures on nodes (`node.texture`) (issue #3396), in the Style
- * tab and on the canvas, on the real graphty-element, by real input: Fill's "+" adds a Picture line
- * whose pop-over takes a picture chosen, dropped or typed as an address; a model chosen there is offered as the layer's model, and
- * let go when it is not taken; a picture a layer names as its model moves to node.texture in one
- * undo step; Escape takes back an empty new Picture line and Delete removes a set one. Every assertion reads what the element
+ * Pictures on nodes (issue #3396), in the Style
+ * tab and on the canvas, on the real graphty-element, by real input: Fill's "+" Image adds a line
+ * (`node.image`) whose Picture pop-over takes a picture chosen, dropped or typed as an address; a model chosen there
+ * is refused as no picture and let go; a picture a layer names as its model moves to node.texture in one
+ * undo step; Escape takes back an empty new Image line and Delete removes a set one. Every assertion reads what the element
  * reports: its layers and assets.
  */
 
@@ -17,7 +17,6 @@ import { screen, waitFor, within } from "../../../test/test-utils";
 import policeUrl from "../__fixtures__/car-kit/police.glb?url";
 import colormapUrl from "../__fixtures__/car-kit/Textures/colormap.png?url";
 import { choose, dropOn, openShapes, written } from "./modelHarness";
-import { quadGlb } from "./quadGlb";
 
 /**
  * A fixture as a file, from the test server.
@@ -38,7 +37,7 @@ function colormap(): Promise<File> {
 }
 
 /**
- * Fill's "+" > Picture: the line is added and its pop-over opens at once.
+ * Fill's "+" > Image: the line is added and its pop-over opens at once.
  * @param tab - the Style tab.
  * @returns the Picture pop-over.
  */
@@ -60,9 +59,9 @@ async function chooseColormap(
 ): Promise<unknown> {
     await choose(picture, "Choose picture", [await colormap()]);
     await waitFor(() => {
-        assert.match(String(written(session, "node.texture")), /^asset:/);
+        assert.match(String(written(session, "node.image")), /^asset:/);
     });
-    return written(session, "node.texture");
+    return written(session, "node.image");
 }
 
 afterEach(() => {
@@ -70,13 +69,13 @@ afterEach(() => {
 });
 
 describe("pictures on nodes, on the real element", () => {
-    it("puts a chosen picture on a sphere layer from Fill's Picture line", async () => {
+    it("puts a chosen picture on a sphere layer from Fill's Image line", async () => {
         const { session, tab } = await openShapes([], { "node.shape": "sphere" });
         const picture = await addPicture(tab);
         assert.isNotNull(within(picture).getByRole("button", { name: "Choose picture" }));
         await chooseColormap(picture, session);
         assert.equal(written(session, "node.shape"), "sphere");
-        assert.isNotNull(await within(tab).findByLabelText("Node picture, colormap"));
+        assert.isNotNull(await within(tab).findByLabelText("Node image, colormap"));
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Picture" }), "picking closes the pop-over");
         });
@@ -87,9 +86,9 @@ describe("pictures on nodes, on the real element", () => {
         const picture = await addPicture(tab);
         dropOn(within(picture).getByRole("button", { name: "Choose picture" }), [await colormap()]);
         await waitFor(() => {
-            assert.match(String(written(session, "node.texture")), /^asset:/);
+            assert.match(String(written(session, "node.image")), /^asset:/);
         });
-        assert.isNotNull(await within(tab).findByLabelText("Node picture, colormap"));
+        assert.isNotNull(await within(tab).findByLabelText("Node image, colormap"));
     });
 
     it("puts a picture typed as an address in the Picture pop-over on the layer", async () => {
@@ -110,34 +109,9 @@ describe("pictures on nodes, on the real element", () => {
         );
         // An address is written as the address, so the layer names where the picture lives.
         await waitFor(() => {
-            assert.equal(written(session, "node.texture"), url);
+            assert.equal(written(session, "node.image"), url);
         });
         assert.equal(session.assets.find(url)?.kind, "image", "the element holds the fetched picture");
-    });
-
-    it("offers a model chosen in the Picture pop-over as the layer's model", async () => {
-        const { session, tab } = await openShapes([], { "node.model": "asset:sample/box" });
-        const texture = await chooseColormap(await addPicture(tab), session);
-        assert.equal(written(session, "node.model"), "asset:sample/box", "the model stays");
-
-        // The line opens the pop-over again; the project's picture is there, and a .glb chosen there
-        // is a model: Use as model writes node.model, never node.texture.
-        await userEvent.click(page.elementLocator(tab).getByLabelText("Node picture, colormap", { exact: true }));
-        const picture = await screen.findByRole("dialog", { name: "Picture" });
-        assert.isNotNull(within(picture).getByRole("button", { name: "colormap" }));
-        await choose(picture, "Choose picture", [new File([quadGlb()], "quad.glb")]);
-        await within(picture).findByRole("button", { name: "Use quad as model" });
-        // Said as the field's error, not a chip.
-        assert.isNotNull(within(picture).getByText("Not a picture: this file is a 3D model"));
-        assert.isNull(picture.querySelector(".mantine-Badge-root"), "no pill in the Picture pop-over");
-        await userEvent.click(
-            page.elementLocator(picture).getByRole("button", { name: "Use quad as model", exact: true }),
-        );
-        await waitFor(() => {
-            assert.match(String(written(session, "node.model")), /^asset:/);
-            assert.notEqual(written(session, "node.model"), "asset:sample/box");
-        });
-        assert.equal(written(session, "node.texture"), texture);
     });
 
     it("moves a picture a layer names as its model to node.texture, in one undo step", async () => {
@@ -164,39 +138,41 @@ describe("pictures on nodes, on the real element", () => {
         assert.isUndefined(written(session, "node.texture"));
     });
 
-    it("takes back a Picture line just added and holding nothing on Escape, focus on the '+'", async () => {
+    it("takes back an Image line just added and holding nothing on Escape, focus on the '+'", async () => {
         const { session, tab, store } = await openShapes([], { "node.shape": "sphere" });
         await addPicture(tab);
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
-            assert.isNull(within(tab).queryByLabelText(/^Node picture/));
+            assert.isNull(within(tab).queryByLabelText(/^Node image/));
             assert.equal(document.activeElement?.getAttribute("aria-label"), "Add to node fill");
         });
-        assert.equal(store.get().announcement, "Node picture not added");
-        assert.isUndefined(written(session, "node.texture"));
+        assert.equal(store.get().announcement, "Node image not added");
+        assert.isUndefined(written(session, "node.image"));
     });
 
-    it("removes the Picture line with Delete on its field", async () => {
+    it("removes the Image line with Delete on its field", async () => {
         const { session, tab } = await openShapes([], { "node.shape": "sphere" });
         await chooseColormap(await addPicture(tab), session);
-        const field = await within(tab).findByLabelText("Node picture, colormap");
+        const field = await within(tab).findByLabelText("Node image, colormap");
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
         });
         field.focus();
         await userEvent.keyboard("{Delete}");
         await waitFor(() => {
-            assert.isUndefined(written(session, "node.texture"));
+            assert.isUndefined(written(session, "node.image"));
         });
         assert.equal(written(session, "node.shape"), "sphere");
     });
 
-    it("lets go of a model chosen in the Picture pop-over and not taken as the model", async () => {
+    it("lets go of a model chosen in the Picture pop-over, which takes only a picture", async () => {
         const { session, tab } = await openShapes([], { "node.shape": "sphere" });
         const picture = await addPicture(tab);
         await choose(picture, "Choose picture", [await fixture(policeUrl, "police.glb")]);
-        assert.isNotNull(await within(picture).findByRole("button", { name: "Use police as model" }));
+        // Said as the field's error, not a chip; a model is picked from the Shape list (one path to any control).
+        assert.isNotNull(await within(picture).findByText("Not a picture: this file is a 3D model"));
+        assert.isNull(picture.querySelector(".mantine-Badge-root"), "no pill in the Picture pop-over");
         assert.lengthOf(session.assets.waiting(), 1);
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
@@ -225,12 +201,12 @@ describe("pictures on nodes, on the real element", () => {
         });
         const { session, tab } = await openShapes([], { "node.shape": "sphere" });
         await chooseColormap(await addPicture(tab), session);
-        await within(tab).findByLabelText("Node picture, colormap");
+        await within(tab).findByLabelText("Node image, colormap");
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
         });
 
-        await userEvent.click(page.elementLocator(tab).getByLabelText("Node picture, colormap", { exact: true }));
+        await userEvent.click(page.elementLocator(tab).getByLabelText("Node image, colormap", { exact: true }));
         let picture = await screen.findByRole("dialog", { name: "Picture" });
         await userEvent.type(
             page.elementLocator(picture).getByRole("textbox", { name: "Picture address", exact: true }),
@@ -247,7 +223,7 @@ describe("pictures on nodes, on the real element", () => {
 
         answer(new Response(police, { status: 200 }));
         // Open again: once the add has finished, nothing is loading.
-        await userEvent.click(page.elementLocator(tab).getByLabelText("Node picture, colormap", { exact: true }));
+        await userEvent.click(page.elementLocator(tab).getByLabelText("Node image, colormap", { exact: true }));
         picture = await screen.findByRole("dialog", { name: "Picture" });
         await waitFor(() => {
             assert.isNull(within(picture).queryByRole("progressbar"));

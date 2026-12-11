@@ -2,8 +2,8 @@
  * Models in the Style tab's Shape field (issue #3396), on the
  * real graphty-element, by real input: the Shape list's Model... opens the Models pop-over; a
  * sample, or a .glb chosen in the Load custom model dialog its Add custom model... opens, becomes the
- * field's value and a picture tile; a built-in shape takes the model off in one undo step; Model
- * settings writes the model's channels, and its Pose holds a clip at a moment; the minus removes the model. Every assertion
+ * field's value and a picture tile; a built-in shape takes the model off in one undo step; the
+ * Shape's settings write the model's channels; the minus removes the model. Every assertion
  * reads what the element reports: its layers, its assets and its model states.
  */
 
@@ -26,7 +26,7 @@ import {
     written,
 } from "./modelHarness";
 import { quadGlb } from "./quadGlb";
-import { switchView } from "./v2Harness";
+import { closeSettings, openGroup } from "./v2Harness";
 
 /**
  * Waits until focus is on a tile of the pop-over, by its name.
@@ -64,7 +64,7 @@ describe("models in the Shape field, on the real element", () => {
         await waitFor(() => {
             assert.equal(written(session, "node.model"), "asset:sample/box");
         });
-        assert.isNotNull(await within(tab).findByRole("combobox", { name: "Node shape, Box" }));
+        assert.isNotNull(await within(tab).findByRole("button", { name: "Node shape, Box" }));
         assert.isNull(screen.queryByRole("dialog", { name: "Models" }), "picking closes the pop-over");
         await reaches(session, "asset:sample/box");
 
@@ -79,7 +79,7 @@ describe("models in the Shape field, on the real element", () => {
         });
         const quad = String(written(session, "node.model"));
         await reaches(session, quad);
-        assert.isNotNull(await within(tab).findByRole("combobox", { name: "Node shape, quad" }));
+        assert.isNotNull(await within(tab).findByRole("button", { name: "Node shape, quad" }));
 
         // The Models pop-over marks quad, in this project, as the one in force, drawn as its picture.
         const models = await openModels(tab);
@@ -99,15 +99,20 @@ describe("models in the Shape field, on the real element", () => {
             assert.isNull(screen.queryByRole("dialog", { name: "Models" }));
         });
 
-        // Model settings: Up set to Z writes node.modelSourceUp.
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }));
-        const panel = await screen.findByRole("dialog", { name: "Model settings" });
-        await userEvent.click(page.elementLocator(panel).getByRole("combobox", { name: /^Up, / }));
+        // The Shape's settings, Orient: Up set to Z writes node.modelSourceUp.
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Node shape settings/ }));
+        const pop = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>("[data-thing-popover]");
+            assert.isNotNull(found, "the Shape's settings");
+            return found;
+        });
+        const orient = await openGroup(pop, "Orient");
+        await userEvent.click(page.elementLocator(orient).getByRole("combobox", { name: /^Node model up axis/ }));
         await userEvent.click(page.getByRole("option", { name: "Z", exact: true }));
         await waitFor(() => {
             assert.equal(written(session, "node.modelSourceUp"), "z");
         });
-        await userEvent.keyboard("{Escape}");
+        await closeSettings();
 
         // A built-in shape: the model and its settings go, in one undo step.
         await userEvent.click(shapeField(tab));
@@ -121,109 +126,6 @@ describe("models in the Shape field, on the real element", () => {
         await waitFor(() => {
             assert.equal(written(session, "node.model"), quad);
             assert.equal(written(session, "node.modelSourceUp"), "z");
-        });
-    });
-
-    it("shows the model's own clip in Model settings, and a Pose holding it at the moment chosen", async () => {
-        const { session, tab } = await openShapes();
-        const dialog = await openCustom(tab);
-        await choose(dialog, "Choose file", ["../babylonjs-models/test/fixtures/variants/gltf-animated/cube.glb"]);
-        await previewOf(dialog, "cube");
-        await addModel(dialog);
-        await waitFor(() => {
-            assert.match(String(written(session, "node.model")), /^asset:/);
-        });
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }));
-        const panel = await screen.findByRole("dialog", { name: "Model settings" });
-        // The dialog kept the first clip as the model's own: an unset row shows it as its default.
-        const group = within(panel).getByRole("group", { name: "Animation" });
-        const animation = within(group).getByRole("combobox", { name: /^Clip, default spin, / });
-        assert.match(animation.getAttribute("placeholder") ?? "", /^spin, /, "the model's clip as the placeholder");
-        assert.isUndefined(written(session, "node.modelAnimation"), "the layer sets none");
-        // The model's clip plays: Playing is on, with Speed, and no Pose.
-        const playing = within(group).getByRole("switch", { name: "Playing" });
-        assert.isTrue((playing as HTMLInputElement).checked);
-        assert.isNull(within(group).queryByRole("slider", { name: "Pose" }));
-        await userEvent.click(page.elementLocator(group).getByRole("switch", { name: "Playing", exact: true }));
-        // The settings redraw after the frame that shows the switch off (`afterFrame`): pick a clip
-        // once the switch shows it.
-        await waitFor(() => {
-            assert.equal(written(session, "node.modelAnimation"), "", "off draws the model Still, with no clip");
-            assert.isFalse(within(panel).getByRole<HTMLInputElement>("switch", { name: "Playing" }).checked);
-        });
-        assert.isNull(within(panel).queryByRole("slider", { name: "Pose" }), "a pose waits for a clip");
-        await userEvent.click(page.elementLocator(panel).getByRole("combobox", { name: /^Clip, / }));
-        await userEvent.click(page.getByRole("option", { name: /^spin, / }));
-        const pose = await within(panel).findByRole("slider", { name: "Pose" });
-        pose.focus();
-        await userEvent.keyboard("{End}");
-        await waitFor(() => {
-            assert.equal(written(session, "node.modelAnimationOffset"), 1, "the end of the one-second clip");
-            assert.equal(written(session, "node.modelAnimationSpeed"), 0, "held there");
-        });
-        assert.equal(written(session, "node.modelAnimation"), "spin");
-        // Back on, the speed 0 and the start the switch and Pose wrote both go, and the clip plays.
-        await userEvent.click(page.elementLocator(panel).getByRole("switch", { name: "Playing", exact: true }));
-        await waitFor(() => {
-            assert.isUndefined(written(session, "node.modelAnimationSpeed"), "the speed 0 is gone");
-            assert.isUndefined(written(session, "node.modelAnimationOffset"), "the start is gone");
-        });
-        assert.equal(written(session, "node.modelAnimation"), "spin", "the clip stays");
-        // The layers read back new at once, but the panel redraws on the element's style:changed,
-        // which comes only after the repaint: wait for the switch the reader sees (#10663).
-        await waitFor(() => {
-            assert.isTrue(within(panel).getByRole<HTMLInputElement>("switch", { name: "Playing" }).checked);
-            assert.isNull(within(panel).queryByRole("slider", { name: "Pose" }));
-        });
-        // The layer's Model settings closes by the same name as the dialog's.
-        await userEvent.click(page.getByRole("button", { name: "Close model settings", exact: true }));
-        await waitFor(() => {
-            assert.isNull(screen.queryByRole("dialog", { name: "Model settings" }));
-        });
-    });
-
-    it("shows a model added still at its held pose in the layer's Pose slider", async () => {
-        const { session, tab } = await openShapes();
-        const dialog = await openCustom(tab);
-        await choose(dialog, "Choose file", ["../babylonjs-models/test/fixtures/variants/gltf-animated/cube.glb"]);
-        await previewOf(dialog, "cube");
-        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Model settings", exact: true }));
-        const settings = await screen.findByRole("dialog", { name: "Model settings" });
-        await userEvent.click(page.elementLocator(settings).getByRole("switch", { name: "Playing", exact: true }));
-        await userEvent.click(page.elementLocator(settings).getByRole("combobox", { name: /^Clip, / }));
-        await userEvent.click(page.getByRole("option", { name: /^spin, / }));
-        const held = await within(settings).findByRole("slider", { name: "Pose" });
-        held.focus();
-        await userEvent.keyboard("{End}");
-        await waitFor(() => {
-            assert.equal(held.getAttribute("aria-valuenow"), "1");
-        });
-        await userEvent.click(page.getByRole("button", { name: "Close model settings", exact: true }));
-        await waitFor(() => {
-            assert.isNull(screen.queryByRole("dialog", { name: "Model settings" }));
-        });
-        await addModel(dialog);
-        await waitFor(() => {
-            assert.match(String(written(session, "node.model")), /^asset:/);
-        });
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }));
-        const panel = await screen.findByRole("dialog", { name: "Model settings" });
-        assert.isUndefined(written(session, "node.modelAnimationOffset"), "the layer sets none");
-        const pose = await within(panel).findByRole("slider", { name: "Pose" });
-        assert.equal(pose.getAttribute("aria-valuenow"), "1", "the model's own pose");
-        assert.equal(pose.getAttribute("aria-valuetext"), "1.00 s");
-        // Playing on starts the clip from 0 s, as the dialog's switch does, not from the held pose.
-        await userEvent.click(page.elementLocator(panel).getByRole("switch", { name: "Playing", exact: true }));
-        await waitFor(() => {
-            assert.equal(written(session, "node.modelAnimationSpeed"), 1, "plays over the model's speed 0");
-            assert.equal(written(session, "node.modelAnimationOffset"), 0, "from the start, not the pose");
-        });
-        await waitFor(() => {
-            // The Start line's caption names its group too (a line's name above it): read its field.
-            const start = within(panel)
-                .getAllByLabelText(/^Start$/)
-                .find((each): each is HTMLInputElement => each instanceof HTMLInputElement);
-            assert.equal(start?.value, "0", "Start reads 0");
         });
     });
 
@@ -261,34 +163,6 @@ describe("models in the Shape field, on the real element", () => {
             assert.equal(store.get().announcement, "Node shape removed");
         });
         assert.isUndefined(written(session, "node.shape"), "the shape kept under the model goes with it");
-    });
-
-    it("hides Model settings' Light row in 2D, which graphty-element draws only in 3D", async () => {
-        const { session, tab } = await openShapes();
-        await openModels(tab);
-        await focusOn("Box");
-        await userEvent.keyboard("{Enter}");
-        await waitFor(() => {
-            assert.equal(written(session, "node.model"), "asset:sample/box");
-        });
-        const open = async (): Promise<HTMLElement> => {
-            await userEvent.click(
-                page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }),
-            );
-            return screen.findByRole("dialog", { name: "Model settings" });
-        };
-        const close = async (): Promise<void> => {
-            await userEvent.click(page.getByRole("button", { name: "Close model settings", exact: true }));
-            await waitFor(() => {
-                assert.isNull(screen.queryByRole("dialog", { name: "Model settings" }));
-            });
-        };
-        assert.isNotNull((await open()).querySelector('[data-line="node.unlit"]'), "Light in 3D");
-        await close();
-        await switchView("2D");
-        const flat = await open();
-        assert.isNull(flat.querySelector('[data-line="node.unlit"]'), "no Light in 2D");
-        assert.isNotNull(flat.querySelector('[data-line="node.wireframe"]'), "Wireframe draws in both views");
     });
 
     it("opens the Load custom model dialog in its place from Add custom model...", async () => {

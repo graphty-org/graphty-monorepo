@@ -12,10 +12,12 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
-import { act, findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { registration } from "../commands";
+import { showKind } from "./kindTab";
+import { addLinkedLabel } from "./v2Harness";
 
 const NODES = [
     { id: "1", name: "Alpha", dept: "east", code: 1 },
@@ -100,16 +102,10 @@ describe("labels from an attribute (task T10) on the real element", () => {
         act(() => {
             store.set({ labelsAvoid: false });
         });
-        const tab = await screen.findByTestId("style-tab", {});
-        // The Nodes group's list: the Edges group draws a Text list of its own.
-        const nodes = tab.querySelector<HTMLElement>('[data-group="node"]');
-        if (nodes === null) {
-            throw new Error("the Style tab draws no Nodes group");
-        }
-        const text = within(nodes).getByRole("group", { name: "Text" });
-        await userEvent.click(page.elementLocator(text).getByRole("button", { name: "Add to node text", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
-        const list = await findValuePicker();
+        const tab = await screen.findByTestId("style-tab");
+        await showKind("node");
+        // Text's "+" adds a Label of typed words; its words' link picks the attribute (layout rule 9).
+        const list = await addLinkedLabel(tab, "node", "Node label");
         await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^name(,|$)/ }));
 
         await waitFor(() => {
@@ -139,10 +135,12 @@ describe("labels from an attribute (task T10) on the real element", () => {
                 .list()
                 .filter((l) => l.source.by === "user")
                 .map(({ name, set, encode }) => ({ name, set, encode }));
-        // On Everything with no attribute open, it runs: Text's source list opens there, as "+" does.
+        // On Everything with no attribute open, it runs: a label waits there with its link's source list open, as
+        // Text's "+" Label and its link open it.
         assert.isNull(command.disabled?.(ctx) ?? null);
         await command.run(ctx);
-        const list = await findValuePicker();
+        const [list] = await screen.findAllByRole("group", { name: "Node label" });
+        assert.isDefined(list);
         await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^name(,|$)/ }));
         await waitFor(() => {
             assert.equal(element.labelOf("1")?.text, "Alpha");

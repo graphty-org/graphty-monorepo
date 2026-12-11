@@ -261,8 +261,7 @@ export const LABEL_RUBRIC: LabelRubric = {
                     fullName: "Gradient direction",
                     rule: "R8f",
                 },
-                // Four shapes: a drop-down, as grouped buttons would not fit the line.
-                { field: "backgroundShape", name: "Shape" },
+                { field: "backgroundShape", name: "Shape", rule: "R8f" },
                 { field: "cornerRadius", name: "Corners" },
             ],
         },
@@ -409,6 +408,13 @@ export const LABEL_OPTION_NAMES: Readonly<Partial<Record<LabelField, Readonly<Re
     },
     shiftOf: { box: { name: "Box" }, words: { name: "Words" } },
     gapOf: { box: { name: "Box" }, words: { name: "Words" } },
+    backgroundShape: {
+        rectangle: { name: "Box" },
+        circle: { name: "Circle" },
+        pill: { name: "Pill" },
+        // "Hex": four word segments fit a full line only with a short name.
+        hexagon: { name: "Hex", tip: "Hexagon" },
+    },
     borderStyle: { solid: { name: "Solid" }, double: { name: "Double" } },
     // How a number past the largest shown is shortened: "1500" as "2k", or as the largest and its suffix.
     overflowMode: { abbreviate: { name: "1k", tip: "Abbreviate" }, cap: { name: "999+", tip: "Cap" } },

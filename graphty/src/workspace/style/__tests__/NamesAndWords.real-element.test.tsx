@@ -17,6 +17,7 @@ import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { clickLineLink } from "./v2Harness";
 
 /**
  * The app on Les Miserables, with Degree run so a number field is listed.
@@ -117,8 +118,8 @@ describe("names and words", () => {
         const tab = await screen.findByTestId("style-tab", {});
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
         await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
-        const vary = page.getByRole("button", { name: "Node size by attribute", exact: true });
-        await userEvent.click(vary);
+        // The link is on the Size line, or in its "..." settings when the line has no room for it.
+        await clickLineLink("node.size", "Node size by attribute", "Node size");
         await screen.findByRole("dialog", { name: "Node size by attribute" });
         await screen.findByRole("combobox", { name: "Find an attribute" });
     });

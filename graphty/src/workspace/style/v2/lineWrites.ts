@@ -37,7 +37,7 @@ export function ruleOf(line: LineSpec, descriptor: ChannelDescriptor): Rule {
  * @param ctx - the row.
  * @param channels - the channels.
  * @param thing - the whole thing being removed, when it is: its name for the step, and whether it is the Shape.
- * @param thing.name - its name.
+ * @param thing.name - its name with its kind ("Node size"), for Undo.
  * @param thing.shape - whether it is the Shape thing.
  * @returns when it is done.
  */

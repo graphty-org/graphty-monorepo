@@ -14,6 +14,7 @@ import { page, userEvent } from "vitest/browser";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { showKind } from "./kindTab";
 
 /** Three people on a line, joined a-b and b-c, spread out so each node and edge is easy to click. */
 const NODES = ["a", "b", "c"].map((id, i) => ({
@@ -74,12 +75,15 @@ function readerLayers(session: GraphSession): Layer[] {
 }
 
 /**
- * Opens the new layer's Edge side and checks it styles edges and offers Add to edge line.
+ * Opens the new layer's Edge side and checks it styles edges (its Select edges... line is not "none") and offers
+ * Add to edge line.
  */
 async function assertStylesEdges(): Promise<void> {
     const tab = await screen.findByTestId("style-tab", {});
-    await userEvent.click(page.elementLocator(tab).getByRole("tab", { name: "Edge", exact: true }));
-    assert.isTrue(within(tab).getByRole<HTMLInputElement>("checkbox", { name: "Style edges" }).checked);
+    await showKind("edge");
+    // The Select edges... line reads what the layer holds, never "none" (v2 has no Style edges checkbox).
+    const select = await within(tab).findByRole("button", { name: /^Select edges\.\.\. / });
+    assert.notMatch(select.getAttribute("aria-label") ?? select.textContent, /\.\.\. none$/, "the layer styles edges");
     assert.isDefined(await within(tab).findByRole("button", { name: "Add to edge line" }));
 }
 

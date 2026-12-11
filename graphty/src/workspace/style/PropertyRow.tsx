@@ -1637,7 +1637,13 @@ export function Field({
                     )}
                 </div>
                 {/* `[link or ...] [-]`: right after the control, the minus right-most (design "Input rules"). */}
-                <span className="ws-slot ws-vary">{thing?.slot ?? shownVary}</span>
+                {/* "=" opens the value picker on a thing row too (design 2.4): while it is open, its link stands in
+                    the slot the row's "..." holds at rest, the picker opening beside it. */}
+                <span className="ws-slot ws-vary">
+                    {varyOpen && own?.binding === undefined && shownVary !== null && shownVary !== undefined
+                        ? shownVary
+                        : (thing?.slot ?? shownVary)}
+                </span>
                 <span className="ws-slot">{minus}</span>
             </FieldLine>
             {asset?.extras}

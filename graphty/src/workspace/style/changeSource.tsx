@@ -26,16 +26,20 @@ type HeaderAction = NonNullable<PopoutPanelProps["actions"]>[number];
  * @param props.descriptor - the bound property
  * @param props.inUse - the path the binding reads now, listed first; none for Layer
  * @param props.onSource - reads another attribute or result instead
+ * @param props.byLayer - several layers: the list's "each layer's own value" row, which puts each layer back on its
+ *   own value
  * @returns the header button and the pop-over
  */
 export function useChangeSource({
     descriptor,
     inUse,
     onSource,
+    byLayer,
 }: Readonly<{
     descriptor: ChannelDescriptor;
     inUse: readonly string[];
     onSource: (choice: DataChoice) => void;
+    byLayer?: { readonly count: number; readonly onPick: () => void };
 }>): { action: HeaderAction; picker: React.ReactNode } {
     // on reload: fresh: pointer: a list held open by its button
     const [choosing, setChoosing] = useState(false);
@@ -55,6 +59,17 @@ export function useChangeSource({
                     target={descriptor.target}
                     channel={descriptor.channel}
                     inUse={inUse}
+                    byLayer={
+                        byLayer === undefined
+                            ? undefined
+                            : {
+                                  count: byLayer.count,
+                                  onPick: () => {
+                                      setChoosing(false);
+                                      byLayer.onPick();
+                                  },
+                              }
+                    }
                     onPick={(choice) => {
                         setChoosing(false);
                         onSource(choice);

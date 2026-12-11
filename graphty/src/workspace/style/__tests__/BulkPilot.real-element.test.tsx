@@ -5,7 +5,7 @@
  * a row moves out of a run's folder; each group's own color shows at rest, and "One value for all"
  * then a color by name writes them; a field every setting row agrees on shows its value; Vary
  * copies the rule into a layer that holds several groups too; a receipt warns before setting a
- * layer that covers every node, names its Undo, and goes with the selection; "+" in bulk writes nothing until a value is picked; group rows show
+ * layer that covers every node, names its Undo, and goes with the selection; "+" in bulk writes its start into every layer; group rows show
  * their color and node count; the key lists a run's groups as one section.
  */
 
@@ -218,15 +218,17 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
             );
         });
 
-        // Shape: "+" adds it to the panel and writes nothing until a value is picked.
+        // Shape: "+" adds it to every layer with its starting shape (design 5.1, E305).
         const tab = await screen.findByTestId("style-tab");
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
         await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         const shape = await line("node.shape");
-        assert.isTrue(
-            folderRows(session).every((each) => session.styles.get(each.id)?.set?.["node.shape"] === undefined),
-            "adding Shape to several layers writes no shape yet",
-        );
+        await waitFor(() => {
+            assert.isTrue(
+                folderRows(session).every((each) => session.styles.get(each.id)?.set?.["node.shape"] !== undefined),
+                "adding Shape to several layers writes its start into each",
+            );
+        });
         // Vary binds it to the group just picked for Fill, with no list to pick it from again.
         await userEvent.hover(shape);
         await userEvent.click(
@@ -410,22 +412,32 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
         // name writes to every group that sets one.
         await userEvent.click(await row("Louvain"));
         const fill = await line("node.color");
-        assert.equal(
-            within(fill).getByRole("button", { name: "Remove node color from every layer" }).tagName,
-            "BUTTON",
-        );
+        assert.equal(within(fill).getByRole("button", { name: "Remove node fill" }).tagName, "BUTTON");
         // The breakdown is in the row's minus button's tooltip, never a line under it (#8739).
         assert.equal(fill.querySelector("[data-notes]")?.getAttribute("data-notes"), "Not set: Top 10 labels");
         assert.isNull(fill.querySelector("[data-varied-line]"));
-        await userEvent.hover(fill);
+        // "One value for all" is the color line's detach, in the Fill row's "..." settings.
+        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Node fill settings/ }));
+        const colorLine = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>('[data-thing-popover] .ws-row[data-line="node.color"]');
+            assert.isNotNull(found, "the Fill settings' color line");
+            return found;
+        });
+        await userEvent.hover(colorLine);
         await userEvent.click(
-            page.elementLocator(fill).getByRole("button", { name: /^Give all \d+ layers one node color$/ }),
+            page.elementLocator(colorLine).getByRole("button", { name: /^Give all \d+ layers one node color$/ }),
         );
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(document.querySelector("[data-thing-popover]"), "the settings closed");
+        });
         assert.isNotNull(
-            await within(fill).findByRole("button", { name: /^Pick node color/ }),
+            await within(await line("node.color")).findByRole("button", { name: /^Pick node color/ }),
             "a swatch to pick from",
         );
-        await userEvent.click(page.elementLocator(fill).getByRole("textbox", { name: /^Node color/ }));
+        await userEvent.click(
+            page.elementLocator(await line("node.color")).getByRole("textbox", { name: /^Node color/ }),
+        );
         await userEvent.keyboard("blue{Enter}");
         await waitFor(() => {
             for (const each of groups) {
@@ -433,7 +445,7 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
             }
         });
         const receipt = await waitFor(() => {
-            const found = fill.querySelector<HTMLElement>("[data-receipt]");
+            const found = document.querySelector<HTMLElement>('[data-testid="style-tab"] [data-receipt]');
             assert.isNotNull(found, "the receipt is drawn");
             return found;
         });

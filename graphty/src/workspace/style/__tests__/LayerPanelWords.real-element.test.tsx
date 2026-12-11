@@ -79,8 +79,9 @@ describe("the layer panel's words", () => {
         await clickRow("Boxes");
         const shape = await screen.findByRole("button", { name: /^Node shape(,|$)/ });
         assert.notInclude(shape.getAttribute("aria-label") ?? "", "default", "a set value is not the default");
-        // At rest the layer's selection is one Select nodes... line that opens it (issue #6810).
-        assert.isNotNull(await screen.findByRole("button", { name: "Select nodes..." }));
+        // At rest the layer's selection is one Select nodes... line that opens it (issue #6810), reading how many
+        // the layer holds ("all" when nothing was selected).
+        assert.isNotNull(await screen.findByRole("button", { name: "Select nodes... all 77 nodes" }));
         assert.isNull(screen.queryByRole("tree", { name: /^Which nodes/ }), "no outline at rest");
     });
 

@@ -4,6 +4,7 @@ import type { LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React, { useEffect, useRef, useState } from "react";
 
+import { GLYPHS } from "../glyphs";
 import { BindingPopover } from "./BindingPopover";
 import { useChangeSource } from "./changeSource";
 import {
@@ -162,11 +163,26 @@ export function BulkBinding({
             setHeld(next);
         }
     };
-    // v2: Change source is the dialog's header button, its list beside the dialog.
+    // Back to each layer's own value, when the popover kept them.
+    const byLayer =
+        opened === undefined
+            ? undefined
+            : {
+                  count: ids.length,
+                  onPick: () => {
+                      const next = bulkHeld(session, descriptor, ids.length, "layer", opened);
+                      if (next !== null) {
+                          setHeld(next);
+                      }
+                  },
+              };
+    // v2: Change source is the dialog's header button, its list beside the dialog; back on a value of the data, it
+    // offers each layer's own value again.
     const changeSource = useChangeSource({
         descriptor,
         inUse: held.kind === "data" ? [held.binding.by] : [],
         onSource: change,
+        byLayer: held.kind === "data" ? byLayer : undefined,
     });
     if (ids.length === 0) {
         return null;
@@ -181,19 +197,6 @@ export function BulkBinding({
                   name: sourceName(session, proposal.binding) ?? proposal.binding.by,
                   onPick: () => {
                       change(remembered);
-                  },
-              };
-    // Back to each layer's own value, when the popover kept them.
-    const byLayer =
-        opened === undefined
-            ? undefined
-            : {
-                  count: ids.length,
-                  onPick: () => {
-                      const next = bulkHeld(session, descriptor, ids.length, "layer", opened);
-                      if (next !== null) {
-                          setHeld(next);
-                      }
                   },
               };
     return (
@@ -220,7 +223,20 @@ export function BulkBinding({
                 anchorY={anchor}
                 header={{ variant: "title", title: bindingTitle(channel, source) }}
                 closeLabel={`Close ${bindingTitle(channel, source)}`}
-                actions={[changeSource.action]}
+                actions={[
+                    changeSource.action,
+                    // On each layer's own values, the field last picked for these layers: one click in the header.
+                    ...(held.kind === "layers" && rememberedField !== undefined
+                        ? [
+                              {
+                                  id: "remembered-field",
+                                  label: `By ${rememberedField.name}`,
+                                  icon: <GLYPHS.attribute size={14} aria-hidden />,
+                                  onClick: rememberedField.onPick,
+                              },
+                          ]
+                        : []),
+                ]}
             >
                 <Popout.Content>
                     {changeSource.picker}

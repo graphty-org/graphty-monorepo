@@ -1,7 +1,7 @@
 /**
  * Several layers edited together (a folder selected), on the REAL graphty-element with real clicks
- * and keys: the kind switches turn edges on and nodes off for every layer in one step each, and an
- * edge color typed while only one layer sets it goes to that layer, with a receipt that offers to set the other.
+ * and keys: an edge color typed while only one layer sets it goes to that layer, with a receipt that offers to set
+ * the other.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -90,41 +90,7 @@ async function showTab(name: "Node" | "Edge"): Promise<void> {
     });
 }
 
-/**
- * Whether each row has a part of a kind.
- * @param session - The session.
- * @param rows - The rows.
- * @param side - The kind.
- * @returns One flag per row.
- */
-function styles(session: GraphSession, rows: readonly string[], side: "node" | "edge"): boolean[] {
-    return rows.map((id) => session.styles.parts(id)?.[side] !== undefined);
-}
-
-describe("several layers' kinds and an edge color", () => {
-    it("turns edges on and nodes off for both layers", async () => {
-        const { session, store, rows } = await openScene("node", { "node.size": 2 });
-        await clickRow("Pair");
-
-        await showTab("Edge");
-        await userEvent.click(page.getByRole("checkbox", { name: "Style edges", exact: true }));
-        await waitFor(() => {
-            assert.deepEqual(styles(session, rows, "edge"), [true, true]);
-        });
-        assert.equal(store.get().announcement, "2 layers now style edges");
-
-        await showTab("Node");
-        const nodes = await screen.findByRole("checkbox", { name: "Style nodes" });
-        assert.isTrue((nodes as HTMLInputElement).checked);
-        await userEvent.click(page.getByRole("checkbox", { name: "Style nodes", exact: true }));
-        await waitFor(() => {
-            assert.deepEqual(styles(session, rows, "node"), [false, false]);
-        });
-        assert.equal(store.get().announcement, "2 layers no longer style nodes");
-        assert.deepEqual(styles(session, rows, "edge"), [true, true], "edges stay");
-        // The switch for a kind that is every layer's only one is #9685's (RowKinds.real-element.test.tsx).
-    });
-
+describe("several layers' edge color", () => {
     it("writes a typed edge color to the one layer that sets it, then Also set those reaches the other", async () => {
         const { session, rows } = await openScene("edge", { "edge.width": 2 });
         const [first, second] = rows.map((id) => session.styles.parts(id)?.edge ?? id);

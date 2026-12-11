@@ -144,21 +144,6 @@ export function shapeField(tab: HTMLElement): HTMLElement {
 }
 
 /**
- * The names of the choices the Shape field's list offers, read with the list open and closed again.
- * @param tab - the Style tab.
- * @returns the names.
- */
-export async function shapeChoices(tab: HTMLElement): Promise<string[]> {
-    await userEvent.click(shapeField(tab));
-    const list = await screen.findByRole("listbox");
-    const names = within(list)
-        .getAllByRole("option")
-        .map((option) => (option.textContent ?? "").replace(/\d+ nodes?$/, ""));
-    await userEvent.keyboard("{Escape}");
-    return names;
-}
-
-/**
  * Opens the Models pop-over by a click on Model..., in the Shape list's Models section.
  * @param tab - the Style tab.
  * @returns the pop-over.

@@ -1,19 +1,7 @@
-import { labelTemplateLine, labelTemplateRow } from "@graphty/graphty-element/schema";
+import { labelTemplateRow } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
 
-import { type Line, sourceName } from "./row";
-
-/**
- * A card's lines: the template's, or the one value a plain label reads, as one row.
- * @param line - the label line.
- * @returns the lines.
- */
-export function cardLines(line: Line): readonly string[] {
-    if (line.template !== undefined) {
-        return line.template;
-    }
-    return line.binding === undefined ? [] : [labelTemplateLine({ text: "", path: line.binding.by })];
-}
+import { sourceName } from "./row";
 
 /**
  * What a card shows first, and how many rows follow: "name +2".

@@ -7,7 +7,6 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { Box, Checkbox, Stack, Tabs, Tooltip, VisuallyHidden } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
-import { cosmographOn, fileStylesOn } from "../features";
 import { findTreeRow, isLocked, rowLayers as treeRowLayers } from "../graph-place/rows";
 import { errorWords } from "../project/words";
 import { RenderCount } from "../renderCount";
@@ -16,7 +15,6 @@ import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { type CardField, isBlankRow, writeKind } from "./cards";
 import { ControlLabel } from "./ControlLabel";
 import { GroupDetail } from "./Groups";
-import { LabelSection } from "./LabelSection";
 import { PartsPanel } from "./parts/PartsPanel";
 import { ruleLine } from "./parts/ruleLine";
 import type { RowContext } from "./PropertyRow";
@@ -32,12 +30,10 @@ import {
     type Target,
     wholeGraphRow,
 } from "./row";
-import { Section } from "./Section";
 import { useFocusLine } from "./useFocusLine";
 import { useLabelColumn } from "./useLabelColumn";
 import { useDataVersion, useStyleVersion } from "./useStyleVersion";
 import { WhichPicker } from "./WhichPicker";
-import { sectionsFor } from "./words";
 
 /**
  * The row the Style tab edits when the caller names none, read from `inspected` as the inspector
@@ -179,7 +175,7 @@ function rowKinds(session: GraphSession, store: WorkspaceStore, rowId: string): 
                 rows={[rowId]}
                 side={side}
                 autoOpen={justOn || isBlankRow(session, rowId)}
-                {...(fileStylesOn(session) ? { summary: ruleLine } : {})}
+                summary={ruleLine}
                 {...elsewhere}
             />
         ),
@@ -401,6 +397,7 @@ export function RowStyle({
     const sides = offered.filter((t) => fresh !== undefined || rowLayers(session, row, t).length > 0);
     const tabs: readonly Target[] = kinds === undefined ? sides : ["node", "edge"];
     const styled = (side: Target): boolean => (kinds === undefined ? sides.includes(side) : kinds.state(side).on > 0);
+    // on reload: fresh: derived: starts on the kept styleSide, which every pick writes
     const [tab, setTab] = useState<Target>(() => {
         // A new layer (nothing set, nothing picked) opens on its first kind, whichever tab was last open.
         if (below !== undefined && isBlankRow(session, below) && styled("node")) {
@@ -408,8 +405,10 @@ export function RowStyle({
         }
         return styled(stored) || !tabs.some(styled) ? stored : (tabs.find(styled) ?? "node");
     });
+    // on reload: fresh: pointer: the kind just turned on, whose list opens to pick from
     const [justOn, setJustOn] = useState<Target | null>(null);
     // A field of the other kind the reader asked for from this kind's Add a condition.
+    // on reload: fresh: request: the card that kind's picker opens once, cleared by a tab change
     const [adding, setAdding] = useState<{ readonly side: Target; readonly path: string } | null>(null);
     useEffect(() => {
         if (tab !== stored) {
@@ -459,8 +458,6 @@ export function RowStyle({
                   channelsFor(side).map(({ channel }) => [beneath(channel), hiddenBy?.(channel)]),
                   colors,
                   dataVersion,
-                  fileStylesOn(session),
-                  cosmographOn(session),
               ])
             : null;
     const drawn = new Map(
@@ -570,20 +567,7 @@ const SideSections = React.memo(
     function SideSections({ ctx }: Readonly<{ ctx: RowContext; signature: string | null }>): React.JSX.Element {
         return (
             <RenderCount id={`style-sections-${ctx.side}`}>
-                {/* The file-styles experiment draws both tabs by part of the drawing. */}
-                {fileStylesOn(ctx.session) ? (
-                    <PartsPanel ctx={ctx} />
-                ) : (
-                    <section className="ws-style-group" data-group={ctx.side}>
-                        {sectionsFor(ctx.side, { cosmograph: cosmographOn(ctx.session) }).map((spec) =>
-                            spec.id === "text" ? (
-                                <LabelSection key={spec.id} ctx={ctx} />
-                            ) : (
-                                <Section key={spec.id} ctx={ctx} spec={spec} />
-                            ),
-                        )}
-                    </section>
-                )}
+                <PartsPanel ctx={ctx} />
             </RenderCount>
         );
     },

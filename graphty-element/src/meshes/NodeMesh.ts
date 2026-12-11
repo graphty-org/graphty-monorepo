@@ -51,6 +51,7 @@ import {
     outlineOfTriangles,
     type Point2,
     type RingPiece,
+    sameOutline,
     sharpTwinOf,
     type WaveShape,
 } from "./shapeOutlines";
@@ -262,6 +263,33 @@ function isRound(mesh: AbstractMesh): boolean {
 }
 
 /**
+ * An outline scaled on x and y.
+ * @param outline - The outline.
+ * @param unit - The scale on x, y and z.
+ * @returns The scaled outline.
+ */
+function scaledOutline(outline: Point2[], unit: readonly [number, number, number]): Point2[] {
+    return outline.map(([x, y]): Point2 => [x * unit[0], y * unit[1]]);
+}
+
+/**
+ * Put a plate built in world units at its depth and scale it back into its node's own units.
+ * @param mesh - The plate, built round the origin.
+ * @param at - How far along z its middle goes, in world units.
+ * @param unit - The scale it was built at ({@link NodeMesh.plateUnit}).
+ */
+function placePlate(mesh: Mesh, at: number, unit: readonly [number, number, number]): void {
+    mesh.bakeTransformIntoVertices(
+        Matrix.Compose(
+            new Vector3(1 / unit[0], 1 / unit[1], 1 / unit[2]),
+            Quaternion.Identity(),
+            new Vector3(0, 0, at / unit[2]),
+        ),
+    );
+    mesh.refreshBoundingInfo();
+}
+
+/**
  * What a ring's cache key adds so a solid in a 3D view gets a ring of its own per node: a solid shows the camera a
  * different outline from each direction, and in perspective each node is seen from its own direction, so one ring
  * shared by a style fits only the node it was built for (issue #10373). A round sphere's outline is the same from
@@ -325,6 +353,51 @@ function faceEachNode(
 }
 
 /**
+ * The turn that carries a node's own axes into the camera's view, seen along the line to the node's middle when the
+ * camera has perspective (the way its ring instance was turned to face it, {@link faceEachNode}).
+ * @param world - The node's world matrix.
+ * @param view - The camera's view matrix.
+ * @param facing - The turn the node's ring instance was given in the camera's view, or null for no perspective.
+ * @param scale - Set to the node's scale.
+ * @returns The turn, with no translation.
+ */
+function seenFrom(world: Matrix, view: Matrix, facing: Quaternion | null, scale: Vector3): Matrix {
+    const quaternion = new Quaternion();
+    world.decompose(scale, quaternion);
+    const toView = Matrix.FromQuaternionToRef(quaternion, new Matrix()).multiply(view);
+    toView.setTranslationFromFloats(0, 0, 0);
+    return facing === null
+        ? toView
+        : toView.multiply(Matrix.FromQuaternionToRef(Quaternion.Inverse(facing), new Matrix()));
+}
+
+/**
+ * A ring's vertices, scaled along each axis and moved along z.
+ * @param pieces - The ring's pieces.
+ * @param depth - How deep the ring is along z.
+ * @param scale - What each axis is multiplied by.
+ * @param shift - How far along z it is then moved.
+ * @param walls - Whether it has walls ({@link ringVertexData}).
+ * @returns The vertex data.
+ */
+function placedRing(
+    pieces: readonly RingPiece[],
+    depth: number,
+    scale: readonly [number, number, number],
+    shift: number,
+    walls = true,
+): VertexData {
+    const data = ringVertexData(pieces, depth, walls);
+    const positions = data.positions ?? [];
+    for (let i = 0; i + 2 < positions.length; i += 3) {
+        positions[i] *= scale[0];
+        positions[i + 1] *= scale[1];
+        positions[i + 2] = positions[i + 2] * scale[2] + shift;
+    }
+    return data;
+}
+
+/**
  * An outline with no point twice: a solid's hull can hold one point several times a hair apart (a cone's tip), and a
  * side that short has no direction to be drawn in along.
  * @param outline - The outline.
@@ -339,6 +412,45 @@ function distinctPoints(outline: readonly Point2[]): Point2[] {
     );
     return kept.length > 0 ? kept : outline.slice(0, 1);
 }
+
+/**
+ * Where along the view axis a solid's overlay, underlay or drawn-over border slab is centered: just in front of the
+ * solid's nearest vertex toward the camera (a border drawn over its fill's edge), one slab further (an overlay, drawn
+ * over that border), or just behind its farthest (an underlay).
+ * @param solid - The solid's mesh.
+ * @param view - The rotation from the solid's local space into view space.
+ * @param ahead - 1 when the camera looks along +z in view space, -1 along -z.
+ * @param depth - The slab's depth.
+ * @param halo - Which of the three, or an underlay put `behind` further from the camera (a shadow's layers).
+ * @returns The slab's center depth.
+ */
+function haloDepth(
+    solid: Mesh,
+    view: Matrix,
+    ahead: number,
+    depth: number,
+    halo: FrontOrBack | { behind: number },
+): number {
+    const positions = solid.getVerticesData(VertexBuffer.PositionKind) ?? [];
+    const { m } = view;
+    let [near, far] = [Infinity, -Infinity];
+    for (let i = 0; i < positions.length; i += 3) {
+        const z = positions[i] * m[2] + positions[i + 1] * m[6] + positions[i + 2] * m[10];
+        near = Math.min(near, z);
+        far = Math.max(far, z);
+    }
+    const [front, rear] = ahead > 0 ? [near, far] : [far, near];
+    const out = depth * 0.01 + depth / 2;
+    if (halo === "underlay" || typeof halo === "object") {
+        return rear + ahead * (out + (typeof halo === "object" ? halo.behind : 0));
+    }
+
+    // an overlay clears a border slab (no deeper than it) drawn over the fill
+    return front - ahead * (halo === "overlay" ? out + depth * 1.02 : out);
+}
+
+/** Where a solid's ring is moved off it in a 3D view: in front of it, over its fill's edge, or behind it. */
+type FrontOrBack = "underlay" | "overlay" | "border";
 
 /**
  * Move a node mesh's geometry back so its front face sits `-zIndex` steps behind the plane every
@@ -433,23 +545,6 @@ function settlePlate(instance: InstancedMesh, faceCamera: boolean): InstancedMes
     }
 
     return instance;
-}
-
-/**
- * Moves every vertex of a plate mesh along z, so it sits just before or behind its node.
- * @param mesh - The plate mesh, built centered on z = 0
- * @param at - How far to move it along z
- */
-function shiftAlongZ(mesh: Mesh, at: number): void {
-    const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-    if (positions === null) {
-        return;
-    }
-    for (let z = 2; z < positions.length; z += 3) {
-        positions[z] += at;
-    }
-    mesh.setVerticesData(VertexBuffer.PositionKind, positions);
-    mesh.refreshBoundingInfo();
 }
 
 /** How finely a round shape is tessellated: the shape's own mesh, the low-detail one, or a count. */
@@ -855,6 +950,18 @@ export class NodeMesh {
     }
 
     /**
+     * The scale a plate (an underlay, overlay or shadow) is built at and scaled back from: a model's
+     * ({@link modelScaling}), since a model is drawn scaled from its own unit box and its plate with it, so the plate's
+     * padding, offset and depth are laid out in world units (issue #10685); 1 for any other node.
+     * @param shape - The node's shape block.
+     * @param fill - The node's own mesh.
+     * @returns The scale on x, y and z.
+     */
+    private static plateUnit(shape: NodeStyleConfig["shape"], fill: AbstractMesh): [number, number, number] {
+        return this.modelGroups(fill) === null ? [1, 1, 1] : this.modelScaling(shape);
+    }
+
+    /**
      * A ring's cache key: its kind, the node's style and view, and for a model node its first group, so a node of
      * one style drawn as its shape while its model loads, then as the model, gets a ring round each rather than the
      * shape's round the model.
@@ -975,9 +1082,11 @@ export class NodeMesh {
             }
         }
         if (options.is2D) {
-            // seen only along z, the solid is drawn in to exactly the edge its ring starts from, each side parallel to
-            // itself (#10438, #10500); and along z, unless the node names its depth, so a solid drawn in by most of its
-            // width is not a sliver many times as deep as it is wide
+            // seen only along z, the solid, fitted or at its own proportions, is drawn in to exactly the edge its ring
+            // starts from (#10438): shrinking a fitted one on each axis brought a wide cone's or tetrahedron's slanted
+            // sides in by less, under the ring. It is drawn in along z too, unless the node names its depth: kept at
+            // its full depth, a cylinder drawn in by most of its width was a sliver ten times as deep as wide, its
+            // ridge so steep in depth that the renderer drew it through the overlay just in front of it.
             NodeMesh.insetFill(mesh, inset);
             if (sized.z === undefined) {
                 NodeMesh.shrinkDepth(mesh, inset);
@@ -985,9 +1094,12 @@ export class NodeMesh {
             return mesh;
         }
 
-        // the solid draws its fill in by the inset of a border centered on or inside its outline, so the ring ends
-        // where the plain solid would (#10403); a depth the node names (or a plaque's) is kept
-        NodeMesh.shrinkFill(mesh, inset, sized.z === undefined);
+        // in 3D the solid keeps its plain size under a border centered on or inside its outline, and the ring is drawn
+        // over its fill's edge, as an inside stroke is drawn over a fill: one solid shrunk to sit inside the ring
+        // matches the ring only from some angles, a cone's or a dipyramid's slanted sides from none (#10438, #10500)
+        if (inset > 0) {
+            this.plainOf.set(mesh, "drawn-over");
+        }
         return mesh;
     }
 
@@ -1052,6 +1164,39 @@ export class NodeMesh {
         // the stroke the fill shrinks to a point and the ring is what is left out to that edge (Pajek's x_fact 0
         // vertex, a zero-size ellipse stroked 1 wide, is a dot 1 across)
         return { inset, ring: position === "center" ? width / 2 + inset : ring };
+    }
+
+    /**
+     * {@link NodeMesh.borderFit} as the node's drawn fill sees it: how far its fill mesh is drawn in, and how far the
+     * ring reaches past that mesh. A solid in 3D keeps its plain size under a centered or inside border, its ring drawn
+     * over its edge, so its fill is not drawn in and the ring reaches only the border's outer edge past it.
+     * @param shape - The node's shape block.
+     * @param border - The node's border block.
+     * @param extents - The node's extents at its size.
+     * @param is2D - Whether the graph is drawn in 2D.
+     * @returns The inset and the ring's reach past the fill mesh.
+     * @internal
+     */
+    static drawnFit(
+        shape: NodeStyleConfig["shape"],
+        border: NodeStyleConfig["border"],
+        extents: NodeExtents,
+        is2D: boolean,
+    ): { inset: number; ring: number } {
+        const fit = this.borderFit(shape, border, extents);
+        return this.drawnOver(shape, is2D) ? { inset: 0, ring: fit.ring - fit.inset } : fit;
+    }
+
+    /**
+     * Whether a node's fill keeps its plain size under a centered or inside border, its ring drawn over its edge: a
+     * solid (a built-in or registered shape that is not flat) in 3D.
+     * @param shape - The node's shape block.
+     * @param is2D - Whether the graph is drawn in 2D.
+     * @returns Whether it does.
+     */
+    private static drawnOver(shape: NodeStyleConfig["shape"], is2D: boolean): boolean {
+        const type = shape?.type;
+        return !is2D && type !== undefined && !isFlatShape(type) && this.shapeCreators.get(type) !== undefined;
     }
 
     /**
@@ -1245,6 +1390,41 @@ export class NodeMesh {
         fill: AbstractMesh,
         scene?: Scene,
     ): InstancedMesh | null {
+        const ring = this.borderSourceOf(cache, options, createOptions, fill, scene);
+        if (ring === null) {
+            return null;
+        }
+
+        const instance = ring.source.createInstance(ring.key);
+        instance.isPickable = false;
+
+        // A solid's outline is the one it shows from the front, so in a 3D view the ring turns
+        // with the camera to stay round the node; a flat shape's ring is part of its slab.
+        if (!isFlatShape(createOptions.shape?.type ?? "") && !options.is2D) {
+            instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
+        }
+
+        return instance;
+    }
+
+    /**
+     * The source mesh a node's border is an instance of ({@link NodeMesh.createBorder}), with no instance of it: what a
+     * node batch draws the border of a row with no `Node` from.
+     * @param cache - The mesh cache.
+     * @param options - The node's mesh options.
+     * @param createOptions - The node's shape and border.
+     * @param fill - The node's own mesh, or the source a row is drawn from.
+     * @param scene - The scene.
+     * @returns The source and its cache key, or null when the node draws no border.
+     * @internal
+     */
+    static borderSourceOf(
+        cache: MeshCache,
+        options: NodeMeshOptions,
+        createOptions: NodeMeshCreateOptions,
+        fill: AbstractMesh,
+        scene?: Scene,
+    ): { source: Mesh; key: string } | null {
         const { border, shape } = createOptions;
         const opacity = border?.opacity ?? 1;
 
@@ -1260,7 +1440,13 @@ export class NodeMesh {
         }
 
         const flat = isFlatShape(shape.type);
-        const instance = cache.get(this.ringKey("node-border", options, shape, fill), () => {
+        // in 3D drawn over the fill's edge, in front of the solid from any angle
+        const over = !flat && !options.is2D && this.plainOf.get(this.sourceOf(fill)) === "drawn-over";
+        // A ring drawn over the fill must sit exactly on the outline its own node shows, a round sphere's too: one
+        // ring shared by the style is built round the nearest node's, and a node seen from another direction showed
+        // its fill past it. So each node gets its own.
+        const key = this.ringKey("node-border", options, shape, fill) + (over ? `-node-${String(fill.uniqueId)}` : "");
+        const source = cache.sourceFor(key, () => {
             const extents = this.fillExtents(sized, inset);
             const depth = flat ? (extents.z ?? extents.across) : THIN_DEPTH_RATIO * extents.across;
             const wave = NodeMesh.waveOf(border, this.extentPerSize(shape));
@@ -1290,8 +1476,8 @@ export class NodeMesh {
             if (band !== null) {
                 outline = this.fillOutline(shape, sized, inset);
             }
-            // a drawn-in solid's outline is the plain solid's (solidOutline), and its fill is drawn in from it as the
-            // band is ({@link NodeMesh.insetFill}, {@link NodeMesh.shrinkFill})
+            // a drawn-in solid's outline is the plain solid's (solidOutline): its fill is drawn in from it as the band
+            // is ({@link NodeMesh.insetFill}) in 2D, and in 3D is drawn at it, the band over its edge
             const drawnInSolid = !flat && this.plainOf.has(this.sourceOf(fill));
             const piecesOf = (round: Point2[]): RingPiece[] => {
                 if (band !== null) {
@@ -1308,22 +1494,14 @@ export class NodeMesh {
             };
             const color = border?.color ?? "#000000";
 
-            const ring = { outline, depth, piecesOf, flat, color, opacity };
+            const ring = { outline, depth, piecesOf, flat, color, opacity, over };
 
             return this.borderSlab("node-border", ring, shape, options, fill, scene);
         });
 
-        placeDecoration(instance.sourceMesh, "border", [options.is2D, shape, border]);
-        instance.sourceMesh.isPickable = false;
-        instance.isPickable = false;
-
-        // A solid's outline is the one it shows from the front, so in a 3D view the ring turns
-        // with the camera to stay round the node; a flat shape's ring is part of its slab.
-        if (!flat && !options.is2D) {
-            instance.billboardMode = TransformNode.BILLBOARDMODE_ALL;
-        }
-
-        return instance;
+        placeDecoration(source, "border", [options.is2D, shape, border]);
+        source.isPickable = false;
+        return { source, key };
     }
 
     /**
@@ -1395,7 +1573,7 @@ export class NodeMesh {
      * cached under the node's style key as its outer border is.
      * @param cache - The mesh cache the node's own mesh came from.
      * @param options - The node's mesh options.
-     * @param createOptions - The node's shape, and its border, whose inset a solid's fill is drawn in by.
+     * @param createOptions - The node's shape and its border.
      * @param halo - The underlay or overlay.
      * @param kind - Which of the two.
      * @param fill - The node's own mesh, whose outline and depth it follows.
@@ -1421,13 +1599,15 @@ export class NodeMesh {
         const pad = (halo?.padding ?? 0) * perSize;
         const sized = this.extentsOf(shape, Math.max(shape.size ?? options.size, MIN_NODE_SIZE));
         const flat = isFlatShape(shape.type);
-        // a solid's fill drawn in by a centered or inside border is outlined at its plain size (solidOutline), so the
-        // plate grows the plain solid's outline
+        // a fitted solid's fill is drawn in by a centered or inside border (createMeshWithoutCache): grow its outline
+        // back out to the box first; a flat shape's and a drawn-in solid's outline is already the plain one
+        const reach = pad + this.grownBackInset(shape, border, sized, fill);
         // keyed by the model as a ring is (ringKey): a plate built round a node's shape while its model loads is not
         // the model's plate, whose outline and depth are the model's (issue #10784)
         const perNode = halo?.shape === undefined || !isFlatShape(halo.shape);
         const instance = cache.get(this.ringKey(`node-${kind}`, options, shape, fill, perNode), () => {
             const own = halo?.shape;
+            const unit = this.plateUnit(shape, fill);
             const corner = halo?.cornerRadius === undefined ? undefined : halo.cornerRadius * perSize;
             let outline: Point2[];
             const ownOutline = own !== undefined && isFlatShape(own);
@@ -1444,18 +1624,23 @@ export class NodeMesh {
                 );
             } else {
                 const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
-                outline = growOutline(nodeOutline, pad);
+                outline = growOutline(scaledOutline(nodeOutline, unit), reach);
             }
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
             const depth = THIN_DEPTH_RATIO * Math.max(sized.across, MIN_NODE_SIZE);
-            const mesh = ringSlab(`node-${kind}`, piecesOf(outline), depth, scene, false);
+            // a plate turned to the camera needs no walls (issue #10704), but a flat shape's in 3D stays in the node's
+            // plane: seen near edge-on, the line of sight through the node leaves the overlay through its side, so
+            // without walls the overlay vanishes there (issue #11075). An underlay or shadow keeps none: its wall
+            // behind an opaque fill is #10704's dotted line, and an overlay is in front of the node everywhere.
+            const walls = kind === "overlay" && flat && !options.is2D;
+            const mesh = ringSlab(`node-${kind}`, piecesOf(outline), depth, scene, walls);
             // just behind the node's back, or just before its front (2D looks along +z)
             const gap = depth * 0.01;
-            const at = kind === "underlay" ? box.maximum.z + gap + depth / 2 : box.minimum.z - gap - depth / 2;
-            shiftAlongZ(mesh, at);
+            const [back, front] = [box.maximum.z * unit[2], box.minimum.z * unit[2]];
+            placePlate(mesh, kind === "underlay" ? back + gap + depth / 2 : front - gap - depth / 2, unit);
             if (!ownOutline && !flat && !options.is2D) {
-                this.followView(mesh, fill, depth, (round) => piecesOf(growOutline(round, pad)), undefined, true);
+                this.followView(mesh, fill, depth, (round) => piecesOf(growOutline(round, reach)), unit, kind, true);
             }
             mesh.material = this.createBorderMaterial(halo?.color ?? "#000000", opacity, scene);
             // drawn in the fill's pass: an onTop fill's later pass, with depth cleared, painted over its own overlay
@@ -1502,6 +1687,10 @@ export class NodeMesh {
         const [dx, dy] = [(shadow?.offsetX ?? 0) * perSize, -(shadow?.offsetY ?? 0) * perSize];
         const sized = this.extentsOf(shape, Math.max(shape.size ?? options.size, MIN_NODE_SIZE));
         const flat = isFlatShape(shape.type);
+        // a solid's fill is drawn in by a centered or inside border, fitted or not (createMeshWithoutCache); grow its
+        // outline back out to the box first, as the halo's is (createHalo). A drawn-in solid's outline is already the
+        // plain one (solidOutline): grown again, its shadow reached the inset past the node on every side
+        const inset = this.grownBackInset(shape, border, sized, fill);
         const count = blur > 0 ? SHADOW_LAYERS : 1;
         // a layer drawn alone at `share` and `count` of them over one another make `opacity`
         const share = 1 - (1 - opacity) ** (1 / count);
@@ -1513,9 +1702,13 @@ export class NodeMesh {
             const pad = count === 1 ? 0 : Math.max(blur * (1 - (2 * layer + 1) / count), -deepest);
             const key = this.ringKey(`node-shadow-${String(layer)}`, options, shape, fill);
             const instance = cache.get(key, () => {
-                const nodeOutline = flat ? this.flatOutline(shape, sized) : this.solidOutline(fill);
+                const unit = this.plateUnit(shape, fill);
+                const nodeOutline = scaledOutline(
+                    flat ? this.flatOutline(shape, sized) : this.solidOutline(fill),
+                    unit,
+                );
                 const piecesOf = (round: Point2[]): RingPiece[] => {
-                    const outline = growOutline(round, pad).map(([x, y]): Point2 => [x + dx, y + dy]);
+                    const outline = growOutline(round, pad + inset).map(([x, y]): Point2 => [x + dx, y + dy]);
                     return [{ inner: outline.map((): Point2 => [dx, dy]), outer: outline, closed: true }];
                 };
                 fill.computeWorldMatrix(true);
@@ -1524,10 +1717,15 @@ export class NodeMesh {
                 const mesh = ringSlab("node-shadow", piecesOf(nodeOutline), depth, scene, false);
                 // behind the node's back and its underlay (2D looks along +z), the outermost layer furthest
                 const gap = depth * 0.01;
-                const at = box.maximum.z + (depth + gap) * (1 + count - layer) + depth / 2;
-                shiftAlongZ(mesh, at);
+                const at = box.maximum.z * unit[2] + (depth + gap) * (1 + count - layer) + depth / 2;
+                placePlate(mesh, at, unit);
                 if (!flat && !options.is2D) {
-                    this.followView(mesh, fill, depth, piecesOf, undefined, true);
+                    // behind the solid's farthest point from wherever it is seen, as its underlay is, and as far
+                    // behind that as it was placed: a thin solid seen off axis reaches back past a fixed depth and
+                    // one end of the shadow was drawn over its fill (issue #10700); in the node's own units, as
+                    // followView places it (a model's plate is built in world units, issue #10685)
+                    const underlay = box.maximum.z * unit[2] + gap + depth / 2;
+                    this.followView(mesh, fill, depth, piecesOf, unit, { behind: (at - underlay) / unit[2] }, true);
                 }
                 mesh.material = this.createBorderMaterial(shadow?.color ?? "#000000", share, scene);
                 mesh.renderingGroupId = fill.renderingGroupId;
@@ -1788,6 +1986,7 @@ export class NodeMesh {
      * @param ring.flat - Whether the node's shape is flat.
      * @param ring.color - The ring's color.
      * @param ring.opacity - The ring's opacity, 0..1.
+     * @param ring.over - Whether a solid's ring is drawn over its fill's edge, in front of it, in a 3D view.
      * @param shape - The node's shape block.
      * @param options - The node's mesh options.
      * @param fill - The node's own mesh.
@@ -1803,6 +2002,7 @@ export class NodeMesh {
             flat: boolean;
             color: string;
             opacity: number;
+            over?: boolean;
         },
         shape: NodeStyleConfig["shape"],
         options: NodeMeshOptions,
@@ -1812,15 +2012,14 @@ export class NodeMesh {
         // A model is drawn scaled from its own unit box (createModelInstance), and its ring with it, so the ring is
         // built round the outline at the model's drawn size, in world units like its width, then scaled back.
         const unit = this.modelGroups(fill) === null ? undefined : this.modelScaling(shape);
-        const outline =
-            unit === undefined ? ring.outline : ring.outline.map(([x, y]): Point2 => [x * unit[0], y * unit[1]]);
+        const outline = unit === undefined ? ring.outline : scaledOutline(ring.outline, unit);
         const mesh = ringSlab(name, ring.piecesOf(outline), ring.depth, scene);
         if (unit !== undefined) {
             mesh.bakeTransformIntoVertices(Matrix.Scaling(1 / unit[0], 1 / unit[1], 1 / unit[2]));
         }
         placeByZIndex(mesh, shape, options.is2D);
         if (!ring.flat && !options.is2D) {
-            this.followView(mesh, fill, ring.depth, ring.piecesOf, unit);
+            this.followView(mesh, fill, ring.depth, ring.piecesOf, unit, ring.over === true ? "border" : undefined);
         }
         mesh.material = this.createBorderMaterial(ring.color, ring.opacity, scene);
 
@@ -1846,22 +2045,18 @@ export class NodeMesh {
         at?: Vector3,
         groups = this.modelGroups(fill),
     ): Point2[] {
-        // a fill drawn in inside its border is seen at its plain size: its rings keep to the plain solid's outline
-        const plain = groups === null ? this.plainOf.get(this.sourceOf(fill)) : undefined;
-        if (Array.isArray(plain) && view === undefined) {
-            return [...plain];
+        // a fill drawn in along z (insetFill) is seen there at its plain outline
+        const drawnIn = groups === null ? this.plainOf.get(this.sourceOf(fill)) : undefined;
+        if (Array.isArray(drawnIn) && view === undefined) {
+            return [...drawnIn];
         }
-        const unscaled =
-            plain instanceof Vector3
-                ? Matrix.Scaling(1 / plain.x, 1 / plain.y, 1 / plain.z).multiply(view ?? Matrix.Identity())
-                : view;
         // a model's outline is every part's; a built-in solid's is its source mesh's
         const parts = groups ?? [this.sourceOf(fill)];
         const points: Point2[] = [];
         const triangles: number[] = [];
         for (const part of parts) {
             const base = points.length;
-            points.push(...projectedVertices(part, unscaled, at));
+            points.push(...projectedVertices(part, view, at));
             for (const index of part.getIndices() ?? []) {
                 triangles.push(base + index);
             }
@@ -1872,12 +2067,34 @@ export class NodeMesh {
     }
 
     /**
+     * How far a ring round the fill (a halo, a shadow) grows the fill's outline back out to the box: a fitted
+     * solid's fill is drawn in by a centered or inside border (createMeshWithoutCache), while a flat shape's and a
+     * drawn-in solid's outline (solidOutline) is already the plain one.
+     * @param shape - The node's shape block.
+     * @param border - The node's border block.
+     * @param sized - The node's extents at its size.
+     * @param fill - The node's mesh.
+     * @returns The inset to grow back by, 0 when the outline is already the plain one.
+     */
+    private static grownBackInset(
+        shape: NodeStyleConfig["shape"],
+        border: NodeStyleConfig["border"],
+        sized: NodeExtents,
+        fill: AbstractMesh,
+    ): number {
+        const plain = isFlatShape(shape?.type ?? "") || this.plainOf.has(this.sourceOf(fill));
+        return plain ? 0 : this.borderFit(shape, border, sized).inset;
+    }
+
+    /**
      * Keep a solid's ring (its border, outer border, underlay, overlay or shadow) on the outline the solid shows the
      * camera. The ring turns to face the camera in a 3D view, but a solid's outline changes shape as the camera goes
      * round it (an icosahedron's is a decagon from one side and a hexagon from another), and with perspective the
      * near half of it is drawn larger than the far half, so a ring built once from the outline seen along z was drawn
      * turned against the solid (issue #9272). The ring is rebuilt, at the depth it was placed at, whenever the
-     * outline the camera sees changes.
+     * outline the camera sees changes. An overlay or underlay is instead moved just in front of the solid's nearest
+     * point toward the camera, or just behind its farthest: a box seen off its front reaches further toward the
+     * camera than its half-depth, and an overlay kept there sat inside the box, hidden by its fill (issue #10405).
      *
      * ponytail: one ring per style, drawn round the outline the nearest node drawing it shows; a node of the style
      * much further away or across the view shows a slightly different one. A ring per node if that shows.
@@ -1886,6 +2103,9 @@ export class NodeMesh {
      * @param depth - How deep the ring is along z.
      * @param piecesOf - The ring's pieces round an outline of the solid.
      * @param unit - A model's scale (see borderSlab): the ring is built at it and scaled back.
+     * @param halo - An overlay or a border drawn over the fill (in front of the solid) or an underlay (behind it);
+     *   omitted, the ring keeps its depth. `{ behind }` is an underlay put that much further from the camera (a
+     *   shadow's layers), in the node's own units (divided by `unit`).
      * @param plate - A plate filled from its middle (an underlay, overlay or shadow), whose outer edge shows at its face
      * toward the camera, so that face is put on the outline; a ring's inner edge shows at its face away from it.
      */
@@ -1895,18 +2115,19 @@ export class NodeMesh {
         depth: number,
         piecesOf: (outline: Point2[]) => RingPiece[],
         unit?: readonly [number, number, number],
+        halo?: FrontOrBack | { behind: number },
         plate = false,
     ): void {
         const scene = mesh.getScene();
         const source = fill instanceof Mesh ? fill : (fill as InstancedMesh).sourceMesh;
         // a model's parts, found once: the node they were found under may go while others still draw the ring
         const groups = this.modelGroups(fill);
-        const [toView, turn, unturn, alongLine] = [new Matrix(), new Matrix(), new Matrix(), new Matrix()];
         const [scale, at] = [new Vector3(), new Vector3()];
-        const [quaternion, facing] = [new Quaternion(), new Quaternion()];
+        const facing = new Quaternion();
         let seen = "";
         let drawn: Point2[] = [];
-        let drawnBack = 1;
+        let drawnShift = Number.NaN;
+        let drawnBack = Number.NaN;
         const observer = scene.onBeforeRenderObservable.add(() => {
             const camera = scene.activeCamera;
             if (camera === null || source.isDisposed()) {
@@ -1924,7 +2145,6 @@ export class NodeMesh {
             const box = mesh.getBoundingInfo().boundingBox;
             const perspective = camera.mode === Camera.PERSPECTIVE_CAMERA;
             const backZ = ahead > 0 ? box.maximum.z : box.minimum.z;
-            const frontZ = ahead > 0 ? box.minimum.z : box.maximum.z;
             if (perspective) {
                 const { radius } = source.getBoundingInfo().boundingSphere;
                 faceEachNode(mesh, view, ahead, { radius, back: backZ * ahead }, at, nearest.absoluteScaling.x, facing);
@@ -1935,48 +2155,38 @@ export class NodeMesh {
             }
 
             seen = key;
-            world.decompose(scale, quaternion);
-            Matrix.FromQuaternionToRef(quaternion, turn);
-            turn.multiplyToRef(view, toView);
-            toView.setTranslationFromFloats(0, 0, 0);
-            let outline: Point2[];
+            const seenBy = seenFrom(world, view, perspective ? facing : null, scale);
+            // kept at the depth it was placed at (behind the node, by z-index), or a halo moved off the solid
+            const [ux, uy, uz] = unit ?? [1, 1, 1];
+            const shift =
+                halo === undefined
+                    ? box.minimum.z + depth / uz / 2
+                    : haloDepth(source, seenBy, ahead, depth / uz, halo);
             let back = 1;
             if (perspective) {
-                // seen along the line to the nearest node's middle, the way its instance was turned to face
-                Matrix.FromQuaternionToRef(Quaternion.Inverse(facing), unturn);
-                toView.multiplyToRef(unturn, alongLine);
                 at.set(0, 0, (ahead * at.length()) / scale.x);
                 // looking into the ring, its inner wall is seen down to the face away from the camera, drawn smaller
                 // than the node's middle by as much: that face's inner edge is put on the solid's outline (a plate's
                 // outer edge shows at its face toward the camera, which is put there instead). The whole ring is drawn
                 // smaller with it, its width, padding and offset too, so they read true in the node's middle, where the
                 // outline was seen (issue #10505: a plate's padding read off by the ratio of the depths)
-                back = (at.z + (plate ? frontZ : backZ)) / at.z;
-                outline = this.solidOutline(fill, alongLine, at, groups);
-            } else {
-                outline = this.solidOutline(fill, toView, undefined, groups);
+                back = (at.z + shift + ((plate ? -ahead : ahead) * depth) / uz / 2) / at.z;
             }
-            const same =
+            const outline = this.solidOutline(fill, seenBy, perspective ? at : undefined, groups);
+            // the box shift is read from moves by float noise on each rebuild: an exact match rebuilt it every frame
+            if (
+                Math.abs(shift - drawnShift) < 1e-6 &&
                 Math.abs(back - drawnBack) < 1e-6 &&
-                outline.length === drawn.length &&
-                outline.every(([x, y], i) => Math.abs(x - drawn[i][0]) < 1e-6 && Math.abs(y - drawn[i][1]) < 1e-6);
-            if (same) {
+                sameOutline(outline, drawn, 1e-6)
+            ) {
                 return;
             }
 
             drawn = outline;
+            drawnShift = shift;
             drawnBack = back;
-            // kept at the depth it was placed at (behind the node, by z-index)
-            const [ux, uy, uz] = unit ?? [1, 1, 1];
-            const shift = box.minimum.z + depth / uz / 2;
-            const data = ringVertexData(piecesOf(outline.map(([x, y]): Point2 => [x * ux, y * uy])), depth, !plate);
-            const positions = data.positions ?? [];
-            for (let i = 0; i + 2 < positions.length; i += 3) {
-                positions[i] *= back / ux;
-                positions[i + 1] *= back / uy;
-                positions[i + 2] = positions[i + 2] / uz + shift;
-            }
-            data.applyToMesh(mesh, true);
+            const pieces = piecesOf(outline.map(([x, y]): Point2 => [x * ux, y * uy]));
+            placedRing(pieces, depth, [back / ux, back / uy, 1 / uz], shift, !plate).applyToMesh(mesh, true);
             // A new submesh and box: a frozen list of what is drawn holds the old submesh, whose counts overrun these
             // buffers, and every instance holds the old box.
             refreshSharedBounds(mesh);
@@ -2014,22 +2224,22 @@ export class NodeMesh {
     }
 
     /**
-     * How a solid's fill was drawn in inside its border, keyed by its source mesh, so the outline its rings follow is
-     * the plain solid's ({@link NodeMesh.solidOutline}): the scale on each axis {@link NodeMesh.shrinkFill} gave it,
-     * or the plain outline along z {@link NodeMesh.insetFill} drew it in from.
+     * How a solid's fill sits inside its centered or inside border, keyed by its source mesh, so the outline its rings
+     * follow is the plain solid's ({@link NodeMesh.solidOutline}): the plain outline along z {@link NodeMesh.insetFill}
+     * drew it in from (2D), or "drawn-over" for one kept at its plain size with its ring drawn over its edge (3D).
      */
-    private static readonly plainOf = new WeakMap<Mesh, Vector3 | Point2[]>();
+    private static readonly plainOf = new WeakMap<Mesh, "drawn-over" | Point2[]>();
 
     /**
      * Draws a solid seen along z (in 2D) in by `inset` on every side of its outline, each side parallel to itself:
      * its outline is drawn in as a flat shape's is ({@link insetOutline}), and every vertex is moved within the view
      * from the plain outline to that one, along the line from the middle, the depth left as it was. The ring's inner
-     * edge is the same drawn-in outline, so the two meet. Shrinking the solid on each axis instead drew a cone's, a
-     * tetrahedron's or a wide capsule's slanted or round sides in by less than the inset, under its ring (issues
-     * #10438, #10500).
+     * edge is the same drawn-in outline, so the two meet by construction. Shrinking the solid on each axis instead drew
+     * a cone's, a tetrahedron's or a capsule's slanted or round sides in by less than the inset, under its ring
+     * (issue #10438).
      *
-     * ponytail: the outline seen along z only; a 3D view, which goes round the solid, shrinks it on each axis
-     * ({@link NodeMesh.shrinkFill}), exact on a sphere.
+     * The outline seen along z only: a 3D view, which goes round the solid, keeps it at its plain size and draws the
+     * ring over its edge.
      * @param mesh - The mesh a shape creator returned.
      * @param inset - How far in, on each side, in world units.
      */
@@ -2099,41 +2309,6 @@ export class NodeMesh {
         }
         mesh.bakeTransformIntoVertices(Matrix.Scaling(1, 1, Math.max(depth - 2 * inset, MIN_NODE_SIZE) / depth));
         mesh.refreshBoundingInfo();
-    }
-
-    /**
-     * Shrinks a solid's mesh, at its plain size, so it comes in by `inset` on every side along each axis: the fill
-     * of a solid whose border sits centered on or inside its size. Scaling it by its largest extent alone drew a
-     * cone's, a capsule's or a cylinder's short side in by less than the inset, and the ring built out from that fill
-     * ended past the node's outline (issue #10438). Its rings are built from the plain solid's outline instead.
-     *
-     * ponytail: a slanted side (a cone's, a dipyramid's) seen in 3D still comes in by a little less than the inset,
-     * under the ring; a true parallel inset of a solid would need its outline per view.
-     * @param mesh - The mesh a shape creator returned.
-     * @param inset - How far in, on each side, in world units.
-     * @param depth - Whether to draw it in along z as well.
-     */
-    private static shrinkFill(mesh: Mesh, inset: number, depth: boolean): void {
-        if (inset <= 0) {
-            return;
-        }
-
-        mesh.refreshBoundingInfo();
-        const { minimum: min, maximum: max } = mesh.getBoundingInfo().boundingBox;
-        const shrink = (across: number): number =>
-            across > 0 ? Math.max(across - 2 * inset, MIN_NODE_SIZE) / across : 1;
-        const scale = new Vector3(shrink(max.x - min.x), shrink(max.y - min.y), depth ? shrink(max.z - min.z) : 1);
-        mesh.bakeTransformIntoVertices(Matrix.Scaling(scale.x, scale.y, scale.z));
-        // a scale that is not the same on every axis turns the normals: work them out again from the faces
-        const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-        const indices = mesh.getIndices();
-        if ((scale.x !== scale.y || scale.x !== scale.z) && positions !== null && indices !== null) {
-            const normals: number[] = [];
-            VertexData.ComputeNormals(positions, indices, normals);
-            mesh.setVerticesData(VertexBuffer.NormalKind, normals);
-        }
-        mesh.refreshBoundingInfo();
-        this.plainOf.set(mesh, scale);
     }
 
     /**

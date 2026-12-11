@@ -16,7 +16,7 @@ requests, and answers every route below the same way except `GET /v1/health`; a 
 | `GET /v1/health`                 | anyone                                                                                                        | `{ "ok": true, "schema": 1 }` when the Worker and its database answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `POST /v1/invocations`           | CI, local                                                                                                     | stores one test group's record, its per-file counts and its failures                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `POST /v1/failures`              | CI, local                                                                                                     | stores one failure (`{ invocation, file, name, message }`) or a batch (`{ invocation, failures: [...] }`)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `POST /v1/durations`             | CI, site repositories                                                                                         | stores `{ rows: [{ runId, attempt, workflow, job, step, task, sha, startedAt, ms, conclusion }] }`                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `POST /v1/durations`             | CI, site repositories                                                                                         | stores `{ rows: [{ runId, attempt, workflow, job, step, task, sha, startedAt, ms, conclusion }] }`; a row with no `startedAt`, or with `conclusion: "cancelled"`, is not stored, since no read answers it                                                                                                                                                                                                                                                                                                                                     |
 | `POST /v1/verdicts`              | master's release.yml                                                                                          | stores the full run's verdict on its candidate (`{ sha, state, lane, issue }`; state `green-clean`, `green-images`, `red` or `owner-item`; `approved` or `rejected` from the promotion after the owner's screenshot approval; `deferred` for an attempt-1 red waiting for its same-commit re-run, which the pick does not count as judged)                                                                                                                                                                                                    |
 | `POST /v1/issues`                | master's full, bisect and base runs                                                                           | records the issue a job filed for a failure signature `{ signature, number, kind, family?, file?, name? }` (kind `flaky` or `failing-on-master`) and links it to that test's quarantine entry; `{ state: "closed", number }` marks it closed and ends its quarantine entries                                                                                                                                                                                                                                                                  |
 | `POST /v1/sites`                 | `deploy-pages.yml`                                                                                            | records `{ sha }`: that master build kept its site as artifact `site-<sha>`, in the calling run                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -30,18 +30,27 @@ requests, and answers every route below the same way except `GET /v1/health`; a 
 
 A repeated post of the same record id stores nothing the second time (`"stored": false`).
 
-### Daily caps and `GET /v1/usage`
+### D1 caps and `GET /v1/usage`
 
-Cloudflare bills D1 by rows read and written. The Worker counts both, from every statement's `meta`, per UTC day
-and route, and stops at a daily cap: past `DAILY_ROWS_READ_CAP` (750 million) or `DAILY_ROWS_WRITTEN_CAP`
-(1.5 million) rows, both in `wrangler.toml`, every route but `/v1/health` and `/v1/usage` answers 429 with
-`{ error, rowsRead, rowsWritten, caps }` and a `Retry-After` until 00:00 UTC. The caps are a 31-day month's share
-of the Workers Paid plan's included 25 billion rows read and 50 million written. Clients take a 429 as the store
-being unavailable: they fail open and do not send it again.
+Cloudflare bills D1 by rows read and written, and counts every index entry a write adds as a row written. The
+Worker counts both, from every statement's `meta`, per UTC day and route, and checks them against two caps each,
+all in `wrangler.toml`:
+
+- the month's: `MONTHLY_ROWS_READ_CAP` (25 billion) and `MONTHLY_ROWS_WRITTEN_CAP` (50 million) rows in the UTC
+  month, what the Workers Paid plan includes;
+- the day's, a runaway guard: `DAILY_ROWS_READ_CAP` (2.4 billion) and `DAILY_ROWS_WRITTEN_CAP` (4.8 million), three
+  times a 31-day month's share, so a busy day within the month's budget keeps answering.
+
+Past a read cap, every route but `/v1/health` and `/v1/usage` answers 429. Past only a write cap, every write
+(any method but `GET`) answers 429 and reads keep answering. A 429 carries `{ error, rowsRead, rowsWritten,
+monthRowsRead, monthRowsWritten, caps }` and a `Retry-After` until the spent cap resets (00:00 UTC of the next day,
+or of the next month for a month cap). Clients take a 429 as the store being unavailable: they fail open and do
+not send it again.
 
 `GET /v1/usage?days=N` (no credential; 7 days by default, at most 90) answers
-`{ caps: { rowsRead, rowsWritten }, days: [{ day, requests, rowsRead, rowsWritten, routes: { "<METHOD path>":
-{ requests, rowsRead, rowsWritten } } }] }`, newest day first. Each Worker instance adds its counts to the table
+`{ caps: { rowsRead, rowsWritten, monthRowsRead, monthRowsWritten }, month: { month, rowsRead, rowsWritten },
+days: [{ day, requests, rowsRead, rowsWritten, routes: { "<METHOD path>": { requests, rowsRead, rowsWritten } } }] }`,
+newest day first; `month` is the UTC month so far. Each Worker instance adds its counts to the table
 about once a minute, so the answer is up to a minute or so behind; the route `(usage)` is the counting's own cost.
 `POST /v1/durations` answers `trend` too: per posted key, within the run's kind, the median of its
 last 5 runs (`recent`), of the 10 before (`earlier`), and `alarm` when `recent` is over the budget the

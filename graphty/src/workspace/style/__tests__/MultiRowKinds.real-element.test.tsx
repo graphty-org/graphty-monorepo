@@ -13,14 +13,10 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { receiptSays } from "./tooltip";
-
-// The Style panel the app shows with file styles off.
-withoutFeatures(["file-styles"]);
 
 /** What a scene holds: the session, the store and the folder's two layer rows, top first. */
 interface Scene {
@@ -52,7 +48,7 @@ async function openScene(
     }
     await session.config.set({ layoutBehavior: { preSteps: 1000 } });
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const folder = await session.styles.addFolder("Pair");
     const ids = session.data.nodes().map((node) => String(node.id));
     for (const [at, name] of ["First", "Second"].entries()) {
@@ -127,6 +123,21 @@ describe("several layers' kinds and an edge color", () => {
         assert.equal(store.get().announcement, "2 layers no longer style nodes");
         assert.deepEqual(styles(session, rows, "edge"), [true, true], "edges stay");
         // The switch for a kind that is every layer's only one is #9685's (RowKinds.real-element.test.tsx).
+    });
+
+    it("turns edges on for the one layer without them, counting only that one", async () => {
+        const { session, store, rows } = await openScene("node", { "node.size": 2 });
+        await session.styles.writeRow(rows[0], { target: "both" });
+        await session.styles.settled();
+        await clickRow("Pair");
+
+        await showTab("Edge");
+        // Mixed, its name says how many layers style edges.
+        await userEvent.click(page.getByRole("checkbox", { name: "Style edges, on in 1 of 2 layers", exact: true }));
+        await waitFor(() => {
+            assert.deepEqual(styles(session, rows, "edge"), [true, true]);
+        });
+        assert.equal(store.get().announcement, "1 layer now style edges", "the layer that had edges is not counted");
     });
 
     it("writes a typed edge color to the one layer that sets it, then Also set those reaches the other", async () => {

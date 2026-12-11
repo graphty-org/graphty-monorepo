@@ -13,8 +13,7 @@
  * pinned to the top, and a pinned row moved out of its band goes back into it.
  *
  * A FOLDER'S EYE AND LOCK REACH ITS ROWS. A row paints only when neither it nor any folder holding
- * it is hidden, and a layer refuses an edit when it or any folder holding it is locked. The reader's
- * lock is not {@link Layer.locked}, which says the element owns a layer.
+ * it is hidden, and a layer refuses an edit when it or any folder holding it is locked.
  *
  * WHERE IT LIVES. The rows travel with the `styles` slice of project state, as a property of the
  * frozen stack array, so every undo, redo and rollback that puts a stack back puts its rows back
@@ -119,12 +118,12 @@ export function rowKeyOf(entry: CompiledLayer): LayerId {
 }
 
 /**
- * The tree keys of a stack's consumer layers, once each, bottom first.
+ * The tree keys of a stack's layers, once each, bottom first.
  * @param stack - The stack.
  * @returns The keys.
  */
 function liveKeys(stack: readonly CompiledLayer[]): LayerId[] {
-    return [...new Set(stack.filter((entry) => !entry.layer.locked).map(rowKeyOf))];
+    return [...new Set(stack.map(rowKeyOf))];
 }
 
 /** The rows a stack without any reads as, kept per stack so the same array comes back. */
@@ -202,15 +201,13 @@ export function arrange(
 ): readonly CompiledLayer[] {
     const parts = new Map<LayerId, CompiledLayer[]>();
     for (const entry of stack) {
-        if (!entry.layer.locked) {
-            const key = rowKeyOf(entry);
-            parts.set(key, [...(parts.get(key) ?? []), entry]);
-        }
+        const key = rowKeyOf(entry);
+        parts.set(key, [...(parts.get(key) ?? []), entry]);
     }
 
     const order = layerIdsOf(rows).flatMap((key) => parts.get(key) ?? []);
     let next = 0;
-    const arranged = stack.map((entry) => (entry.layer.locked ? entry : (order[next++] ?? entry)));
+    const arranged = stack.map((entry) => order[next++] ?? entry);
 
     if (!plain(rows)) {
         Object.defineProperty(arranged, STYLE_ROWS, { value: rows, enumerable: false });

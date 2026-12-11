@@ -5,6 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
 
 import { assert, describe, expect, it } from "vitest";
 
@@ -23,8 +24,8 @@ const SHEETS = resolve(import.meta.dirname, "../../fidelity/specimens/yed-live-g
  * @param sheet - the sheet's file name
  * @returns the reader
  */
-async function sheet(sheet: string) {
-    const result = await registry.importGraph(new Uint8Array(readFileSync(join(SHEETS, sheet))), {
+async function sheet(sheet: string, edit: (text: string) => string = (text) => text) {
+    const result = await registry.importGraph(edit(readFileSync(join(SHEETS, sheet), "utf8")), {
         format: "graphml",
         styles: { toolDefaults: true },
         errorLimit: Infinity,
@@ -382,6 +383,28 @@ describe("yEd Live GraphML: edge label model parameters", () => {
         expect(edge("labelRotation", "model-free-edge-angle")).toBeCloseTo(40.107);
     });
 
+    it("turns a label whose angle would draw it upside down half round, unless its style's autoFlip is false", async () => {
+        const text = readFileSync(join(SHEETS, "specimen-edge-labels.graphml"), "utf8");
+        const free = 'Distance="-14" Angle="0.7"/>';
+        assert(text.includes(free));
+        const turned = async (style: string): Promise<unknown> => {
+            const changed = text
+                .replace(free, 'Distance="-14" Angle="2.1944241353528096"/>')
+                .replace(/(edge id="model-free-edge-angle"[\s\S]*?<yjs:LabelStyle )/, (m) => `${m}${style}`);
+            const { styles, snapshot } = await registry.importGraph(new TextEncoder().encode(changed), {
+                format: "graphml",
+                styles: { toolDefaults: true },
+                errorLimit: Infinity,
+            });
+            assert(styles !== null && styles !== undefined);
+            const ids = Array.from({ length: snapshot.edgeCount }, (_, e) => snapshot.edges.byRole("id")?.value(e));
+            return resolveStyles(styles, "edge", "labelRotation", snapshot)[ids.indexOf("model-free-edge-angle")];
+        };
+        // yEd Live draws yfiles-html-ss13-tree's label at Angle 2.19 rad (125.7 degrees) at -54.3
+        expect(await turned("")).toBeCloseTo(360 - 54.269, 2);
+        expect(await turned('autoFlip="false" ')).toBeCloseTo(125.731, 2);
+    });
+
     it("puts a free label's middle its distance off the line", async () => {
         const { edge } = await sheet("specimen-edge-labels.graphml");
         expect(edge("labelOffsetY", "model-free-edge")).toBeCloseTo(-20);
@@ -571,10 +594,13 @@ describe("yEd Live GraphML: a LinearGradient fill", () => {
         expect(styles.styles.notes.map((n) => n.code)).toContain("W_STYLE_GRADIENT");
     });
 
-    it("keeps a radial gradient in its first stop", async () => {
+    it("leaves a RadialGradient with a radius unfilled, as yEd Live rejects that attribute", async () => {
         const { node } = await sheet("specimen-node-fills-borders.graphml");
         expect(node("fill", "linear-gradient-reflect")).toBe("#ffffff");
-        expect(node("fillGradient", "radial-gradient")).toBeNull();
+        for (const id of ["radial-gradient", "radial-gradient-origin", "radial-gradient-reflect"]) {
+            expect(node("fillGradient", id)).toBeNull();
+            expect(node("fillOpacity", id)).toBe(0);
+        }
     });
 });
 
@@ -822,6 +848,20 @@ describe("yEd Live GraphML: a group's panel and tab band", () => {
         expect(p3.node("visible", "tab-height-30")).toBeNull();
     });
 
+    it("hides an edge inside a collapsed group and keeps one with an end outside, which yEd Live draws to the group", async () => {
+        const text = readFileSync(join(SHEETS, "specimen-groups-p3.graphml"), "utf8").replace(
+            /<\/graph>\s*<\/graphml>\s*$/,
+            '<edge id="inside" source="group-collapsed-m0" target="group-collapsed-m0"/>' +
+                '<edge id="outside" source="group-collapsed-m0" target="tab-height-30"/></graph></graphml>',
+        );
+        const { snapshot, styles } = await registry.importGraph(text, { format: "graphml", styles: true });
+        assert(styles);
+        const ids = Array.from({ length: snapshot.edgeCount }, (_, e) => snapshot.edges.byRole("id")?.value(e));
+        const visible = resolveStyles(styles, "edge", "visible", snapshot);
+        expect(visible[ids.indexOf("inside")]).toBe(false);
+        expect(visible[ids.indexOf("outside")]).toBeNull();
+    });
+
     it("draws the group's icon and its background at the tab, as yEd Live does", async () => {
         const svg = (n: (p: StyleProperty, id: string) => unknown, id: string): string =>
             decodeURIComponent(String(n("image", id)).split(",")[1]);
@@ -846,6 +886,16 @@ describe("yEd Live GraphML: a group's panel and tab band", () => {
         // a collapsed group shows its folderIcon, a plus unset
         const p4 = await sheet("specimen-groups-p4.graphml");
         expect(svg(p4.node, "v2-group-folder-state")).toContain('fill="#aaaaaa" d="M0.7,-3.5h-1.4v2.8h-2.8');
+    });
+
+    it("draws the icon on a tab at the top's trailing end, tabInset and iconOffset in from the corner", async () => {
+        // graphml-yfiles-html-ss13-tree.svg: tabPosition TOP_TRAILING, tabInset 3, iconOffset 2: the icon's box
+        // centered at translate(w - 12, 12)
+        const { node } = await sheet("specimen-groups-p2.graphml", (text) =>
+            text.replace('groupIcon="PLUS"', 'groupIcon="PLUS" tabPosition="TOP_TRAILING" tabInset="3" iconOffset="2"'),
+        );
+        const image = node("image", "group-icon-plus");
+        expect(decodeURIComponent(String(image).split(",")[1])).toContain('transform="translate(138 12) scale(1)"');
     });
 
     it("draws a collapsed group at its FolderNodeState layout, as yEd Live does", async () => {
@@ -894,6 +944,39 @@ describe("yEd Live GraphML: a node label with no layout parameter", () => {
         expect((await sheet("specimen-labels-p3.graphml")).node("labelPadding", "v2-insets-8")).toBe(8);
         // a label with no box keeps the default padding
         expect(labels("labelPadding", "cap-background-fill")).toBeNull();
+    });
+});
+
+describe("yEd Live GraphML: the theme a graph was saved under", () => {
+    /**
+     * Imports a file and returns the background its styles give the graph.
+     * @param bytes - the file
+     * @returns the background
+     */
+    async function background(bytes: Uint8Array): Promise<unknown> {
+        const { styles } = await registry.importGraph(bytes, { format: "graphml", styles: { toolDefaults: true } });
+        return styles?.styles.graph.background;
+    }
+
+    it("draws a graph saved under yEd Live's dark theme on yEd Live's dark canvas", async () => {
+        const file = resolve(
+            import.meta.dirname,
+            "../../corpus/styles/graphml/yfiles-html-large/spacestation13__SS13-Codebases__tree.graphml.gz",
+        );
+        expect(await background(new Uint8Array(gunzipSync(readFileSync(file))))).toBe("#0f0d13");
+    });
+
+    it("leaves the canvas white for a light theme or none", async () => {
+        const sheet = readFileSync(join(SHEETS, "specimen-labels.graphml"), "utf8");
+        const light = sheet
+            .replace(/(<graph [^>]*>)/, '$1<data key="tags"><y:Json>{"theme":{"name":"light"}}</y:Json></data>')
+            .replace(
+                "<graph ",
+                '<key id="tags" for="all" attr.name="UserTags" y:attr.uri="http://www.yworks.com/xml/yfiles-common/2.0/UserTags"/><graph ',
+            );
+        expect(await background(new TextEncoder().encode(light))).toBe("#ffffff");
+        expect(await background(new TextEncoder().encode(sheet))).toBe("#ffffff");
+        expect(await background(new TextEncoder().encode(light.replace('"light"', '"dark"')))).toBe("#0f0d13");
     });
 });
 
@@ -977,13 +1060,23 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         expect(node("labelTextAlign", "h-align-right")).toBe("right");
         expect(node("labelCornerRadius", "label-shape-round-rectangle")).toBe(5);
         expect(node("labelCornerRadius", "label-shape-rectangle")).toBe(null);
+        // and a PILL and a SQUIRCLE box 41 wide round "Label" (28 wide, 12 tall) with round ends, a HEXAGON one pointed
+        expect(node("labelBackgroundShape", "label-shape-pill")).toBe("pill");
+        expect(node("labelBackgroundShape", "label-shape-squircle")).toBe("pill");
+        expect(node("labelBackgroundShape", "label-shape-hexagon")).toBe("hexagon");
+        expect(node("labelBackgroundShape", "label-shape-rectangle")).toBe(null);
         const p3 = (await sheet("specimen-labels-p3.graphml")).node;
+        expect(p3("labelBackgroundShape", "v2-label-shape-hexagon")).toBe("hexagon");
         expect(p3("labelItalic", "v2-font-style-italic")).toBe(true);
         expect(p3("labelTextAlign", "v2-horizontal-right")).toBe("right");
-        // -p3 draws a 2.6 CHARACTER label broken between letters at its maximumSize's width ("Wrap th" / "is text")
-        expect(p3("labelWrapWidth", "v2-wrapping-character")).toBe(50);
+        // -p3 draws a 2.6 CHARACTER label broken between letters a pixel inside its maximumSize's width ("Wrap th" /
+        // "is text"), and WORD breaks "this text" (49.4 of 50 at 12px) to "this"
+        expect(p3("labelWrapWidth", "v2-wrapping-character")).toBe(49);
         expect(p3("labelWrapAnywhere", "v2-wrapping-character")).toBe(true);
-        expect(p3("labelWrapWidth", "v2-wrapping-word")).toBe(50);
+        expect(p3("labelWrapWidth", "v2-wrapping-word")).toBe(49);
+        // an ELLIPSE wrapping shape with textWrappingPadding 2 wraps inside the box less the padding ("Wrap" / "this")
+        expect(p3("labelWrapWidth", "v2-text-wrapping-shape")).toBe(51);
+        expect(p3("labelMaxLines", "v2-text-wrapping-shape")).toBe(2);
         expect(p3("labelWrapAnywhere", "v2-wrapping-word")).toBe(null);
         // its box holds two 12px lines: WORD drops the third ("Wrap" / "this"), WORD_ELLIPSIS runs on ("this t...")
         expect(p3("labelMaxLines", "v2-wrapping-word")).toBe(2);
@@ -991,7 +1084,7 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         expect(p3("labelMaxLinesEllipsis", "v2-wrapping-word-ellipsis")).toBe(true);
         // -p2's 3.0 box holds one 10px line: "A long lab" for WRAP_CHARACTER, "A long la..." for the *_ELLIPSIS ones
         const p2 = (await sheet("specimen-labels-p2.graphml")).node;
-        expect(p2("labelWrapWidth", "wrapping-trim-character-ellipsis")).toBe(56);
+        expect(p2("labelWrapWidth", "wrapping-trim-character-ellipsis")).toBe(55);
         expect(p2("labelMaxLines", "wrapping-wrap-character")).toBe(1);
         expect(p2("labelWrapAnywhere", "wrapping-wrap-character")).toBe(true);
         expect(p2("labelMaxLinesEllipsis", "wrapping-wrap-character")).toBe(false);

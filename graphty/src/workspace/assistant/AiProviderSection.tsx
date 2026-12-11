@@ -162,10 +162,12 @@ export default function AiProviderSection({
     const { store, element } = useWorkspace();
     const links = useWorkspaceState((state) => state.assistantLinks);
     const saved = useAssistantChoice();
+    // on reload: fresh: derived: starts at the saved choice; a provider picked and not saved is one menu pick
     const [provider, setProvider] = useState<AiProviderId>(
         PROVIDERS.find((entry) => entry.id === saved?.provider)?.id ?? FIRST_PROVIDER,
     );
     const descriptor = providerDescriptor(provider);
+    // on reload: fresh: derived: starts at the saved choice; a model picked and not saved is one menu pick
     const [model, setModel] = useState(
         saved?.provider === provider ? saved.model : startingModel(providerDescriptor(FIRST_PROVIDER)),
     );
@@ -173,8 +175,11 @@ export default function AiProviderSection({
     // model, and a new provider or model starts at the model's default.
     const kept = saved?.provider === provider && saved.model === model ? saved.effort : undefined;
     const shownEffort = effortOf({ provider, model, effort: kept });
+    // on reload: fresh: secret: an API key typed and not saved is never written to storage
     const [key, setKey] = useState("");
+    // on reload: fresh: derived: starts at the saved choice
     const [remember, setRemember] = useState(saved?.remember ?? false);
+    // on reload: fresh: notice: why the last Save failed
     const [problem, setProblem] = useState<string | null>(null);
     // on reload: fresh: pointer: an open confirm closes
     const [confirming, setConfirming] = useState(false);
@@ -185,6 +190,7 @@ export default function AiProviderSection({
     useEffect(() => {
         onPopoutOpen?.(menuOpen || confirming);
     }, [menuOpen, confirming, onPopoutOpen]);
+    // on reload: fresh: read: whether graphty-element holds a key for the provider, read again
     const [keySaved, setKeySaved] = useState(false);
     const keyField = useRef<HTMLInputElement>(null);
     const keyFieldId = useId();

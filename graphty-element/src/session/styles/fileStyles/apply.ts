@@ -34,6 +34,7 @@ import type { UndoableContext } from "../../project/Dispatcher";
 import type { TimeField } from "../../time/TimeApi";
 import type { GraphFraming } from "../../types";
 import { channelDescriptor } from "../channels";
+import { floorLayerIds } from "../defaultLook";
 import type { CompiledLayer, LayerProblem } from "../Layer";
 import { quotePath } from "../predicate";
 import { FILE_STYLE_TRANSLATION_ISSUE } from "./codes";
@@ -123,7 +124,6 @@ export interface ImportOutcome {
 
 /**
  * What a load says about the styles it applied.
- * @experimental file-styles
  */
 export interface LoadStyleReport {
     /** The layers the file's styles made, bottom first. */
@@ -158,22 +158,24 @@ function choiceOf(command: DataImportCommand): {
 }
 
 /**
- * Whether an import asks to draw the file's styles, by its own `styles` or its source's.
+ * Whether an import draws the file's styles, by its own `styles` or its source's: it does unless
+ * one of them is `"none"`.
  * @param command - The import, or its parts.
  * @param command.styles - Its own choice.
  * @param command.source - Its source, whose options may carry the choice.
  * @param command.source.config - The source's options.
- * @returns True when it draws them.
+ * @returns True when it draws them, as it does by default.
  */
 export function asksFileStyles(command: {
     readonly styles?: "file" | "none";
     readonly source: { readonly config?: Readonly<Record<string, unknown>> };
 }): boolean {
-    return (command.styles ?? (command.source.config?.styles === "file" ? "file" : "none")) === "file";
+    return (command.styles ?? (command.source.config?.styles === "none" ? "none" : "file")) === "file";
 }
 
 /**
- * What the element paints every node and edge with before any loaded layer: its own default layers, per kind.
+ * What every node and edge is painted with before any loaded layer: the floor (the bottom row that
+ * selects everything), per kind.
  * @param stack - The layer stack.
  * @returns The default values.
  */
@@ -181,8 +183,9 @@ function elementDefaultsOf(
     stack: readonly CompiledLayer[],
 ): Record<"node" | "edge", Partial<Record<Channel, unknown>>> {
     const out: Record<"node" | "edge", Partial<Record<Channel, unknown>>> = { node: {}, edge: {} };
+    const floor = floorLayerIds(stack.map((entry) => entry.layer));
     for (const { layer } of stack) {
-        if (layer.source.by === "element" && layer.source.reason === "default" && layer.target !== undefined) {
+        if (floor.has(layer.id) && layer.enabled && layer.target !== undefined) {
             Object.assign(out[layer.target], layer.set ?? {});
         }
     }
@@ -263,21 +266,36 @@ export async function applyFileStyles(
 }
 
 /**
- * The layout that keeps the clear gap the file's program leaves between its nodes (graph-io's `lengths.gap`: OGDF's
- * energy layout keeps 20 between the circles round two nodes), for a file that places no node: the element's force
- * layout, flat as the program's drawing is, with that gap, in scene units, as its `nodeGap`, so no two nodes are drawn
- * over each other in a 2D or a 3D view.
+ * The layout that spaces a file that places no node as its program does: the element's force layout, flat as the
+ * program's drawing is, keeping the clear gap the program leaves between its nodes (graph-io's `lengths.gap`: OGDF's
+ * energy layout keeps 20 between the circles round two nodes), in scene units, as its `nodeGap`, so no two nodes are
+ * drawn over each other in a 2D or a 3D view, and setting the connected components in rows (`packComponents`) when
+ * the program does (graph-io's `lengths.packComponents`: Cytoscape desktop).
  * @param read - The file's styles, or null.
  * @param sceneScale - The scene units one unit of the file's lengths was drawn as, or null.
- * @returns The layout, or null when the file states no gap, places its nodes or its lengths were not scaled.
+ * @returns The layout, or null when the file states neither, places its nodes or its lengths were not scaled.
  */
 function spacedLayout(read: FileStylesRead | null, sceneScale: number | null): RequestedLayout | null {
-    const gap = read?.extracted.styles.lengths?.gap;
-    if (read === null || read.positionsStored === true || gap === undefined || sceneScale === null) {
+    const lengths = read?.extracted.styles.lengths;
+    const gap = lengths?.gap;
+    const packComponents = lengths?.packComponents === true;
+    if (
+        read === null ||
+        read.positionsStored === true ||
+        sceneScale === null ||
+        (gap === undefined && !packComponents)
+    ) {
         return null;
     }
 
-    return Object.freeze({ layout: "force", options: Object.freeze({ dim: 2, nodeGap: gap * sceneScale }) });
+    return Object.freeze({
+        layout: "force",
+        options: Object.freeze({
+            dim: 2,
+            ...(gap === undefined ? {} : { nodeGap: gap * sceneScale }),
+            ...(packComponents ? { packComponents } : {}),
+        }),
+    });
 }
 
 /**
@@ -289,8 +307,14 @@ function spacedLayout(read: FileStylesRead | null, sceneScale: number | null): R
 function fileFraming(read: FileStylesRead | null, k: number): GraphFraming | undefined {
     const padding = read?.framingPadding;
     const box = read?.framingBox;
+    // The program's largest fit zoom, per one of the file's lengths, is per scene unit 1 / k as much (yEd: 100 percent)
+    const stated = read?.extracted.styles.lengths?.maxZoom;
+    const zoom = stated === undefined ? {} : { maxZoom: stated / k };
     if (box === undefined) {
-        return padding === undefined ? undefined : { extent: "centers", padding };
+        if (padding === undefined) {
+            return stated === undefined ? undefined : { extent: "drawn", ...zoom };
+        }
+        return { extent: "centers", padding, ...zoom };
     }
 
     // ponytail: the fixed layout's scale only; a positionScale the reader set is not applied to the box
@@ -298,6 +322,7 @@ function fileFraming(read: FileStylesRead | null, k: number): GraphFraming | und
         extent: "centers",
         padding: padding ?? 0,
         box: { min: [box.min[0] * k, box.min[1] * k], max: [box.max[0] * k, box.max[1] * k] },
+        ...zoom,
     };
 }
 

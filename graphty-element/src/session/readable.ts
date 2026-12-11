@@ -22,8 +22,8 @@ import type {
     RuleTestKind,
     ValueKind,
 } from "../catalog/types";
-import { describeRows } from "./attributes";
-import { elementIdsOf } from "./results/RunResult";
+import { describeColumn } from "./attributes";
+import { resultFieldColumn } from "./results/RunResult";
 import { fieldMeasurement } from "./results/types";
 import type { Run } from "./runs/types";
 import { CHANNEL_DESCRIPTORS } from "./styles/channels";
@@ -187,12 +187,27 @@ function testsOf(kind: ReadableValueKind, path: Path, countable: boolean): reado
  * @param input - The snapshot and the graph's direction.
  * @returns The descriptors.
  */
-function describeRun(run: Run, input: ReadableInput): (AttributeDescriptor & { readonly field: FieldDescriptor })[] {
+function describeRun(
+    run: Run,
+    input: ReadableInput,
+): readonly (AttributeDescriptor & { readonly field: FieldDescriptor })[] {
     const { result } = run;
     if (result === undefined) {
         return [];
     }
 
+    // A finished run's result does not change, so its columns are described once for a graph of this size: each
+    // description reads every element's record, about 50-90 ms at 50,000 nodes, and the graphty app's Style panel
+    // asks for the readable values several times a render (issue #10557).
+    const nodes = input.snapshot.nodeCount;
+    const edges = input.snapshot.edgeCount;
+    const known = describedRuns.get(result);
+    if (known?.directed === input.directed && known.nodes === nodes && known.edges === edges) {
+        describeRunCounters.reused++;
+        return known.described;
+    }
+
+    describeRunCounters.described++;
     const described: (AttributeDescriptor & { readonly field: FieldDescriptor })[] = [];
     for (const half of ["node", "edge"] as const) {
         const fields = result.fields.filter(
@@ -202,19 +217,16 @@ function describeRun(run: Run, input: ReadableInput): (AttributeDescriptor & { r
             continue;
         }
 
-        // ponytail: one record per element per call; cache on the run's execution if a picker
-        // opened on a 50,000-node graph shows up in a profile.
-        const total = half === "node" ? input.snapshot.nodeCount : input.snapshot.edgeCount;
-        const rows: Readonly<Record<string, unknown>>[] = elementIdsOf(result, half).map(
-            (id) => (half === "node" ? result.node(id) : result.edge(String(id))) ?? {},
-        );
-        while (rows.length < total) {
-            rows.push({});
-        }
-
-        const columns = describeRows(rows, half, []);
+        // Each field read straight from its column: a record per element was most of the cost
+        // (issue #11798).
         for (const field of fields) {
-            const column = columns.find((each) => each.name === field.name);
+            const values = resultFieldColumn(result, half, field.name);
+            const column = describeColumn(
+                field.name,
+                half,
+                Math.max(values.length, half === "node" ? nodes : edges),
+                (at) => (at < values.length ? values.at(at) : undefined),
+            );
             if (column === undefined) {
                 continue;
             }
@@ -232,8 +244,27 @@ function describeRun(run: Run, input: ReadableInput): (AttributeDescriptor & { r
         }
     }
 
+    describedRuns.set(result, { directed: input.directed, nodes, edges, described });
     return described;
 }
+
+/** Each finished run's described columns, by its result, and the graph they were described for ({@link describeRun}). */
+const describedRuns = new WeakMap<
+    object,
+    {
+        readonly directed: boolean;
+        readonly nodes: number;
+        readonly edges: number;
+        readonly described: readonly (AttributeDescriptor & { readonly field: FieldDescriptor })[];
+    }
+>();
+
+/**
+ * How often {@link describeRun} described a run's columns, reading every element's record, and how often it reused
+ * them, for tests that count the work.
+ * @internal
+ */
+export const describeRunCounters = { described: 0, reused: 0 };
 
 /**
  * Every value a rule or a binding can read.

@@ -1,15 +1,12 @@
 // Storybook does not run src/main.tsx, so the story defines the real <graphty-element> itself.
 import "@graphty/graphty-element";
 
-import { setDefaultFeatures } from "@graphty/graphty-element/extend";
 import type { Layer } from "@graphty/graphty-element/session";
 import type { Meta, StoryObj } from "@storybook/react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
-import { loadSiteConfig, resetSiteConfig } from "../../siteConfig";
 import { freshStore, storeOf } from "../../stories/freshStore";
 import { paintSettled } from "../../stories/paintSettled";
-import { siteFeatures } from "../../test/siteFeatures";
 import type { WorkspaceStore } from "../state/store";
 import { Workspace } from "../Workspace";
 import { CYTOSCAPE_CX2, GRAPHVIZ_DOT, YED_GRAPHML } from "./__fixtures__/file-styles";
@@ -21,16 +18,6 @@ const meta: Meta<typeof Workspace> = {
     title: "Workspace/Style panel by part",
     component: Workspace,
     parameters: { layout: "fullscreen" },
-    // The file-styles experiment on, as a site whose site.json names it; put back afterwards.
-    beforeEach: async () => {
-        setDefaultFeatures(["file-styles"]);
-        await siteFeatures(["file-styles"]);
-        return async () => {
-            setDefaultFeatures([]);
-            resetSiteConfig();
-            await loadSiteConfig();
-        };
-    },
 };
 
 export default meta;
@@ -170,7 +157,7 @@ export const PlainGraph: Story = {
         const element = await elementOf(canvasElement);
         await element.session.data.addNodes(ring.nodes);
         await element.session.data.addEdges(ring.edges);
-        await element.session.config.set({ startingRows: true, editableBase: true });
+        await element.session.config.set({ startingRows: true, hideUnpainted: true });
         await showStyle(canvasElement, storeOf(context), { kind: "everything-row" }, "node");
         await element.waitForStableFrame();
         await waitFor(() => {

@@ -3,7 +3,8 @@
  * over the SPARQL 1.1 protocol (a form POST, N-Triples back) and reads the triples as a graph: an
  * IRI or blank-node object is an edge from the subject (`type` is the predicate's local name,
  * `predicate` the full IRI), a literal is an attribute of the subject named by the predicate's
- * local name. Node ids are the IRIs.
+ * local name. An `rdf:type` with an IRI object is also the subject's `type` attribute (the class's
+ * local name, the first class winning), beside its edge. Node ids are the IRIs.
  *
  * - Paging: the source adds `ORDER BY` (the template's variables) and `LIMIT` / `OFFSET` to the
  *   caller's query, unless it sets its own; a load stops between pages at a cap and hands back
@@ -11,6 +12,10 @@
  *   first empty page ends the load.
  * - Expand: the triples of the seeds, `VALUES ?s { ... }` out and `VALUES ?o { ... }` in;
  *   relationship types filter in the query, so its `LIMIT` counts only those edges.
+ * - Degree: after each page and expansion, one aggregate query per 500 resources asks how many
+ *   distinct resources each links to (`_source.degree`), unless `degree` is false. Each is sent once,
+ *   never retried, and given 10 s; the first refusal, failure or overrun stops the asking for the
+ *   rest of the call, never the load.
  * - Validate: SHA-256 of the first page's triples.
  *
  * Experimental.
@@ -24,7 +29,7 @@ import { type ImportReport } from "../../types.js";
 import { endpointOrigin } from "../credentials.js";
 import { defineSource } from "../define.js";
 import { failOn } from "../fail.js";
-import { SPARQL_SOURCE_ID } from "../ids.js";
+import { SOURCE_DEGREE_ATTR, SPARQL_SOURCE_ID } from "../ids.js";
 import { sha256Hex } from "../sha256.js";
 import {
     type ExpandRequest,
@@ -33,11 +38,21 @@ import {
     type SourceCursor,
     type SourceFreshness,
     type SourceProbe,
+    type SourceRequestInit,
 } from "../types.js";
 import { SPARQL_DESCRIPTOR } from "./descriptor.js";
 import { canonicalTriple, type Graphed, graphTriples, parseNTriples, type Triple } from "./ntriples.js";
 import { type SparqlParams } from "./params.js";
-import { allQuery, aroundQuery, iriTerm, pagedQuery, readQuery, validLanguage } from "./query.js";
+import {
+    allQuery,
+    aroundQuery,
+    DEGREE_PREDICATE,
+    degreeQuery,
+    iriTerm,
+    pagedQuery,
+    readQuery,
+    validLanguage,
+} from "./query.js";
 
 export { SPARQL_DESCRIPTOR } from "./descriptor.js";
 export { type SparqlParams } from "./params.js";
@@ -50,6 +65,12 @@ const DEFAULT_EXPAND_LIMIT = 500;
 
 /** The deepest expansion, as for every built-in source. */
 const MAX_DEPTH = 10;
+
+/** Resources per degree query, so its VALUES block stays a modest request body. */
+const DEGREE_CHUNK = 500;
+
+/** How long one degree query may run: a hub's count can take minutes on a large endpoint. */
+const DEGREE_DEADLINE_MS = 10_000;
 
 /** What CONSTRUCT and DESCRIBE are asked to answer. */
 const ACCEPT_TRIPLES = "application/n-triples, text/plain;q=0.9";
@@ -66,9 +87,10 @@ interface Plan {
  * Send a query and read the answer as N-Triples.
  * @param ctx - the context
  * @param query - the query
+ * @param init - more of the request's init (a deadline, no retries)
  * @returns the triples
  */
-async function send(ctx: SourceContext, query: string): Promise<Triple[]> {
+async function send(ctx: SourceContext, query: string, init: SourceRequestInit = {}): Promise<Triple[]> {
     throwIfAborted(ctx.signal);
     const response = await ctx.fetch(ctx.endpoint ?? "", {
         method: "POST",
@@ -76,6 +98,7 @@ async function send(ctx: SourceContext, query: string): Promise<Triple[]> {
         headers: { Accept: ACCEPT_TRIPLES, "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ query }).toString(),
         allowStatus: [400],
+        ...init,
     });
     if (response.status === 400) {
         const text = (await response.text()).trim().slice(0, 500);
@@ -204,6 +227,62 @@ function planOf(params: SparqlParams, ctx: SourceContext): Plan {
 }
 
 /**
+ * Send a degree query once, aborted after DEGREE_DEADLINE_MS (a timer, cleared when it answers).
+ * @param ctx - the context
+ * @param query - the query
+ * @returns the triples
+ */
+async function sendWithDeadline(ctx: SourceContext, query: string): Promise<Triple[]> {
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+        deadline.abort(new DOMException("the degree query ran out of time", "TimeoutError"));
+    }, DEGREE_DEADLINE_MS);
+    try {
+        return await send(ctx, query, { retry: false, signal: deadline.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
+ * Ask the endpoint for the degree of every IRI resource (subject or object) and write it as
+ * `_source.degree`; an object-only resource gets a node record of its own, in edge order.
+ * @param graphed - the nodes and edges, given degrees in place
+ * @param predicates - the predicate prefixes the source follows
+ * @param ctx - the context
+ * @returns false when the endpoint refused or failed the query, so the caller stops asking
+ */
+async function addDegrees(graphed: Graphed, predicates: readonly string[], ctx: SourceContext): Promise<boolean> {
+    const ids = [...new Set([...graphed.nodes.keys(), ...graphed.edges.flatMap((e) => [e.source, e.target])])];
+    const iris = ids.flatMap((id) => iriTerm(id) ?? []);
+    const degrees = new Map<string, number>();
+    try {
+        for (let i = 0; i < iris.length; i += DEGREE_CHUNK) {
+            const query = degreeQuery(iris.slice(i, i + DEGREE_CHUNK), predicates);
+            for (const { s, p, o } of await sendWithDeadline(ctx, query)) {
+                const degree = Number(o.value);
+                if (p === DEGREE_PREDICATE && o.kind === "literal" && Number.isInteger(degree)) {
+                    degrees.set(s.value, degree);
+                }
+            }
+        }
+    } catch {
+        // a degree is a hint: an endpoint without subqueries, or a hub's timeout, never fails the load
+        throwIfAborted(ctx.signal);
+        return false;
+    }
+    for (const id of ids) {
+        const degree = degrees.get(id);
+        if (degree !== undefined) {
+            const attrs = graphed.nodes.get(id) ?? {};
+            attrs[SOURCE_DEGREE_ATTR] = degree;
+            graphed.nodes.set(id, attrs);
+        }
+    }
+    return true;
+}
+
+/**
  * Write nodes and edges into the sink, counting them on the report.
  * @param graphed - the nodes and edges
  * @param sink - where to write
@@ -270,6 +349,8 @@ async function load(params: SparqlParams, sink: GraphSink, ctx: SourceContext): 
     const size = params.pageSize ?? DEFAULT_PAGE_SIZE;
     const start = Number(ctx.cursor?.offset ?? 0);
     const language = languageOf(params, ctx);
+    const predicates = predicatesOf(params, ctx);
+    let degree = params.degree ?? true;
     let offset = start;
     let next: SourceCursor | null = null;
     let contentHash: string | undefined;
@@ -278,7 +359,9 @@ async function load(params: SparqlParams, sink: GraphSink, ctx: SourceContext): 
         if (offset === 0) {
             contentHash = await hashOf(triples);
         }
-        write(graphTriples(triples, language), sink, ctx);
+        const graphed = graphTriples(triples, language);
+        degree &&= await addDegrees(graphed, predicates, ctx);
+        write(graphed, sink, ctx);
         const { counts } = ctx.report;
         ctx.progress(counts.nodes + counts.edges, undefined, "items");
         if (!plan.paged || triples.length === 0) {
@@ -343,6 +426,9 @@ async function expand(
                 const term = iriTerm(id);
                 return term === null ? [] : [term];
             });
+    }
+    if (request.params.degree ?? true) {
+        await addDegrees(graphed, filter.predicates, ctx);
     }
     write(graphed, sink, ctx);
     return ctx.finish({ next });

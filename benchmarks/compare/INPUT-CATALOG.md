@@ -406,19 +406,19 @@ app-escape-deselect, app-select-all, app-restyle-color, app-table-open and app-l
 | E16  | heavy look in 2D                      | 10k         | objects                 | heavy   | 2D  | 1   | settled | quick  |
 | E17  | default path at 50k                   | 50k         | objects                 | default | 3D  | 1   | settled | quick  |
 | E18  | default path, 2D at scale             | 100k        | objects                 | default | 2D  | 1   | settled | quick  |
-| A1   | app anchor, every phase, then running | gen-10k     | objects                 | default | 3D  | 1   | both    | all    |
-| A2   | app at scale, batched                 | gen-100k    | batched (`cosmograph`)  | default | 3D  | 1   | settled | all    |
-| A3   | real file with file styles            | lesmis      | objects (`file-styles`) | file    | 3D  | 1   | settled | all    |
-| A4   | app 2D                                | gen-10k     | objects                 | default | 2D  | 1   | settled | all    |
-| A5   | app batched at the anchor             | gen-10k     | batched (`cosmograph`)  | default | 3D  | 1   | settled | quick  |
-| A6   | app at pixel ratio 2                  | gen-10k     | objects                 | default | 3D  | 2   | settled | quick  |
-| A7   | file styles at scale                  | gen-50k-yed | objects (`file-styles`) | file    | 3D  | 1   | settled | quick  |
-| A8   | the studio's 50k staff file           | staff-50k   | objects                 | default | 3D  | 1   | settled | quick  |
-| A9   | yEd Live diagram with its file styles | yed-live    | objects (`file-styles`) | file    | 3D  | 1   | settled | quick  |
-| A10  | app size sweep                        | gen-1k      | objects                 | default | 3D  | 1   | settled | quick  |
+| A1   | app anchor, every phase, then running | gen-10k     | batched                 | default | 3D  | 1   | both    | all    |
+| A2   | app at scale, batched                 | gen-100k    | batched                 | default | 3D  | 1   | settled | all    |
+| A3   | real file with file styles            | lesmis      | batched (`file-styles`) | file    | 3D  | 1   | settled | all    |
+| A4   | app 2D                                | gen-10k     | batched                 | default | 2D  | 1   | settled | all    |
+| A5   | app batched at the anchor             | gen-10k     | batched                 | default | 3D  | 1   | settled | quick  |
+| A6   | app at pixel ratio 2                  | gen-10k     | batched                 | default | 3D  | 2   | settled | quick  |
+| A7   | file styles at scale                  | gen-50k-yed | batched (`file-styles`) | file    | 3D  | 1   | settled | quick  |
+| A8   | the studio's 50k staff file           | staff-50k   | batched                 | default | 3D  | 1   | settled | quick  |
+| A9   | yEd Live diagram with its file styles | yed-live    | batched (`file-styles`) | file    | 3D  | 1   | settled | quick  |
+| A10  | app size sweep                        | gen-1k      | batched                 | default | 3D  | 1   | settled | quick  |
 
-The app turns on the batched path only with `?features=cosmograph` (graphty/src/workspace/ElementHost.tsx), so A2
-and A5 run with it. Each page records its own wall time; `tools/interaction-latency.mjs record` prints them, so a
+The app draws every graph on the batched path (graphty/src/workspace/frame/ElementHost.tsx). A2 and A5 still name
+the graduated `cosmograph` id, which changes nothing, so their history carries on. Each page records its own wall time; `tools/interaction-latency.mjs record` prints them, so a
 run that grows shows which page grew. Each page holds the GPU lock from load to teardown.
 
 ### 3.5 Tracking

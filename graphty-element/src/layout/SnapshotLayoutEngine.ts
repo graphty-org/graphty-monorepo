@@ -65,7 +65,12 @@ export interface SnapshotLayoutInput {
      * the scope, and after an add every node that was already laid out. The element keeps them
      * where they are whatever the answer says.
      */
-    readonly fixed: { readonly rows: NodeMask; readonly positions: F32 };
+    readonly fixed: {
+        /** The rows the layout cannot move. */
+        readonly rows: NodeMask;
+        /** `dimensions` numbers per row: the fixed rows' coordinates, NaN for every other row. */
+        readonly positions: F32;
+    };
     /** Every row's current coordinates; NaN for a node nothing has placed yet. */
     readonly initial: F32;
     /**
@@ -126,7 +131,9 @@ export interface SnapshotLayoutInput {
 
 /** What a layout reports through `warn`: a warning code and its parameters, never a sentence. */
 export interface SnapshotLayoutWarning {
+    /** The warning code. */
     readonly code: GraphtyWarningCode;
+    /** The code's parameters. */
     readonly params: Readonly<Record<string, unknown>>;
 }
 
@@ -145,9 +152,11 @@ export interface SnapshotLayoutRegistration {
      * `honorsWeights`, still read (and preferred) when set, and removed in the next major.
      */
     readonly descriptor: AuthoredLayoutDescriptor & {
+        /** Whether the layout reads edge weights, so the catalog offers a weight control. Default false. */
         readonly honorsWeights?: boolean;
         /** @deprecated Use `honorsWeights`. Removed in the next major. */
         readonly honoursWeights?: boolean;
+        /** Whether the layout accepts a scope: a run over a set of nodes, the rest held in `fixed`. Default false. */
         readonly scoped?: boolean;
     };
     /** Arrange the graph. */

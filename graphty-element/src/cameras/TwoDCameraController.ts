@@ -2,7 +2,7 @@ import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera.js";
 import { Engine } from "@babylonjs/core/Engines/engine.js";
 import { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
 import { freeArea, paddedArea } from "../camera/insets";
@@ -18,8 +18,6 @@ export interface TwoDCameraControlsConfigType {
     panDamping: number;
     zoomFactorPerFrame: number;
     zoomDamping: number;
-    zoomMin: number;
-    zoomMax: number;
     rotateSpeedPerFrame: number;
     rotateDamping: number;
     rotateMin: number | null;
@@ -27,8 +25,6 @@ export interface TwoDCameraControlsConfigType {
     mousePanScale: number;
     mouseWheelZoomSpeed: number;
     touchPanScale: number;
-    touchPinchMin: number;
-    touchPinchMax: number;
     initialOrthoSize: number;
     rotationEnabled: boolean;
     inertiaEnabled: boolean;
@@ -76,6 +72,8 @@ export class TwoDCameraController {
     public fitInsets: FitInsets = { top: 0, right: 0, bottom: 0, left: 0 };
     /** CSS pixels a fit keeps clear at each end of the free area's shorter side, in place of its margin. */
     public fitPadding: number | undefined = undefined;
+    /** The largest zoom a fit may use, in CSS pixels per world unit; undefined for no limit. */
+    public fitMaxZoom: number | undefined = undefined;
 
     /**
      * Creates a new TwoDCameraController instance.
@@ -143,6 +141,44 @@ export class TwoDCameraController {
         this.config.initialOrthoSize = from.config.initialOrthoSize;
         this.updateOrtho(from.camera.orthoRight ?? from.config.initialOrthoSize);
         this.camera.position.copyFrom(from.camera.position);
+    }
+
+    /**
+     * The way the view faces: down the plane's normal, rolled by the view's turn.
+     * @returns A new quaternion.
+     */
+    public viewTurn(): Quaternion {
+        return Quaternion.FromEulerAngles(0, 0, this.camera.rotation.z);
+    }
+
+    /** Where the camera stands facing its own way, and where {@link holdTurn} last put it. */
+    #held: { readonly base: Vector3; readonly written: Vector3 } | null = null;
+
+    /**
+     * Face the view a given way about the point of the plane z = 0 at its center, or its own way
+     * again. A framing or a pan made since the last call moves that center.
+     * @param turn - The way, or null for the view's own way.
+     * @returns True: a pan or a framing moves the center, and the turn goes on about it.
+     */
+    public holdTurn(turn: Quaternion | null): boolean {
+        const held = this.#held;
+        const base =
+            held !== null && this.camera.position.equals(held.written) ? held.base : this.camera.position.clone();
+        if (turn === null) {
+            this.camera.rotationQuaternion = null;
+            this.camera.position.copyFrom(base);
+            this.#held = null;
+            return true;
+        }
+
+        // An orthographic view draws the same picture from anywhere along its line of sight: it
+        // stands as far back from the center as it stood behind the plane.
+        const forward = Vector3.Forward().applyRotationQuaternion(turn);
+        const back = Math.max(10, -base.z);
+        this.camera.rotationQuaternion = turn.clone();
+        this.camera.position.copyFrom(new Vector3(base.x, base.y, 0).subtractInPlace(forward.scaleInPlace(back)));
+        this.#held = { base, written: this.camera.position.clone() };
+        return true;
     }
 
     /**
@@ -332,7 +368,10 @@ export class TwoDCameraController {
         );
         // A small margin for visual comfort, unless a padding stands in for it
         const margin = this.fitPadding === undefined ? 1.1 : 1;
-        const orthoSize = Math.max(sizeX / (2 * free.width), sizeY / (2 * viewportAspect * free.height)) * margin;
+        const fitted = Math.max(sizeX / (2 * free.width), sizeY / (2 * viewportAspect * free.height)) * margin;
+        // No nearer than the largest zoom: the half-width spans half the canvas's CSS width
+        const orthoSize =
+            this.fitMaxZoom === undefined ? fitted : Math.max(fitted, clientWidth / (2 * this.fitMaxZoom));
 
         // Center the box on the free area rather than on the canvas.
         const [offsetX, offsetY] = this.toWorld(free.x * orthoSize, free.y * orthoSize * viewportAspect);

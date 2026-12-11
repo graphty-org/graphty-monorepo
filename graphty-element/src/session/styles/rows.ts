@@ -265,9 +265,12 @@ const PINNED_ROW_ID = "graphty:starting-pinned";
  */
 export const LEGACY_DRAFT_ROW_ID = "graphty:source-draft";
 
-/** One default row: its template id, where it is pinned, and what it is written with. */
+/**
+ * One default row: its template id (none for a row added since the ids stopped being written),
+ * where it is pinned, and what it is written with.
+ */
 export interface StartingRow {
-    readonly templateId: StartingRowId;
+    readonly templateId?: StartingRowId;
     readonly pin: "top" | "bottom";
     readonly spec: RowSpec;
 }
@@ -296,16 +299,30 @@ export const STARTING_GHOST_LOOK = {
 } as const;
 
 /**
+ * What the Peeked row starts drawing on what `session.selection.peek` shows: a slate halo and band,
+ * in no hue the data draws with, dark enough to read on the element's light canvas.
+ */
+const STARTING_PEEK_LOOK = {
+    "node.haloColor": "#334155",
+    "node.haloScale": 1.6,
+    "node.haloOpacity": 1,
+    "edge.bandColor": "#334155",
+    "edge.bandWidth": 2.5,
+    "edge.bandOpacity": 1,
+} as const;
+
+/**
  * The default rows a project starts with, as plain data written once: each is an ordinary row
  * selecting on a calculated value (`everything`, or the state `filteredOut`, `selected`,
- * `hovered`, `pinned`, `outsideWindow`), and nothing keeps it in step with a setting afterwards.
+ * `hovered`, `peeked`, `pinned`, `outsideWindow`), and nothing keeps it in step with a setting
+ * afterwards.
  * @param look - What the rows are written with.
  * @param look.selection - The selection settings' node halo and edge band, which Selected draws.
  * @param look.selection.color - The halo's color.
  * @param look.selection.scale - The halo's size, as a multiple of the node's drawn radius.
  * @param look.selection.edgeColor - The band's color.
  * @param look.selection.edgeScale - The band's width, as a multiple of twice the line's width.
- * @param look.everything - The values Everything holds (the base look while `editableBase` is on).
+ * @param look.everything - The values Everything holds (the base look).
  * @param look.pinned - The halo Pinned draws; no Pinned row when absent.
  * @param look.pinned.color - The halo's color.
  * @param look.pinned.scale - The halo's size.
@@ -316,7 +333,7 @@ export const STARTING_GHOST_LOOK = {
  * @param look.hovered.opacity - How solid the halo is.
  * @returns The rows, in the order they are added: Everything (pinned to the bottom), then Filtered
  *   Out (hides what the filters leave out; give it a faint look to ghost it instead), Pinned,
- *   Selected and Hovered, each pinned to the top above the one before. Given `timelineHidden`
+ *   Selected, Hovered and Peeked, each pinned to the top above the one before. Given `timelineHidden`
  *   instead, the timeline's one row, Timeline Hidden, pinned to the top: `"hidden"` sets
  *   `visible: false`; `"ghost"` draws what lies outside the time window gray and faint.
  */
@@ -437,6 +454,15 @@ export function startingRows(
                           },
                       }),
                 source: source("graphty:starting-hovered"),
+            },
+        },
+        {
+            pin: "top",
+            spec: {
+                name: "Peeked",
+                target: "both",
+                selector: { match: "state", state: "peeked" },
+                set: STARTING_PEEK_LOOK,
             },
         },
     ];

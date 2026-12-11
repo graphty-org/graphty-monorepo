@@ -545,4 +545,45 @@ describe("the Path popover, on the real element", () => {
         });
         assert.isNotNull(await screen.findByRole("combobox", { name: "Filter analyses" }), "the list is still open");
     });
+
+    it("walks the hits with the arrow keys, names a missing or unknown end, and closes from its x", async () => {
+        const { session, element } = await openFriends();
+        element.focus();
+        await pressP();
+        const form = await pathForm();
+        const from = within(form).getByRole("combobox", { name: "From node" });
+        await waitFor(() => {
+            assert.equal(document.activeElement, from);
+        });
+        // "Z" finds Zed and Zoe: Down moves the mark to the second, Up back past the first to the
+        // last, and Enter picks the marked one.
+        await userEvent.keyboard("Z");
+        const zed = await within(form).findByRole("option", { name: "Zed" });
+        const zoe = within(form).getByRole("option", { name: "Zoe" });
+        assert.equal(from.getAttribute("aria-activedescendant"), zed.id);
+        await userEvent.keyboard("{ArrowDown}");
+        assert.equal(from.getAttribute("aria-activedescendant"), zoe.id);
+        await userEvent.keyboard("{ArrowUp}{ArrowUp}");
+        assert.equal(from.getAttribute("aria-activedescendant"), zoe.id);
+        await userEvent.keyboard("{Enter}");
+        assert.equal((from as HTMLInputElement).value, "Zoe");
+
+        // To left empty: Find path asks for a node there, and runs nothing.
+        const runs = session.runs.list().length;
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Find path", exact: true }));
+        await within(form).findByText("Choose a node");
+        // A name no node has: Find path says so.
+        await userEvent.type(
+            page.elementLocator(form).getByRole("combobox", { name: "To node", exact: true }),
+            "Nobody",
+        );
+        await userEvent.click(page.elementLocator(form).getByRole("button", { name: "Find path", exact: true }));
+        await within(form).findByText("No node named Nobody");
+        assert.equal(session.runs.list().length, runs);
+
+        await userEvent.click(page.getByRole("button", { name: "Close Shortest path", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("form", { name: "Shortest path" }));
+        });
+    });
 });

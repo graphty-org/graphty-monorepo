@@ -9,6 +9,7 @@ import "../../src/graphty-element";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
+import { dataManagerInternals } from "../../src/managers/DataManager";
 
 const mounted: Graphty[] = [];
 
@@ -123,6 +124,27 @@ describe("batchedAboveNodes", () => {
         await element.session.data.addNodes(nodes(10, 1));
         await element.session.data.addEdges([{ src: 0, dst: 11 }]);
         assert.strictEqual(element.renderPath, "objects");
+    });
+
+    it("switches before the first rows of a file that ends past it are stored, so they get no Node", async () => {
+        // A file loads in chunks of 2000 rows: the first chunks alone stay under 2500, the file does not.
+        const element = await mount(
+            onObjects((e) => {
+                e.batchedAboveNodes = 2500;
+            }),
+        );
+        const nodeTags = Array.from({ length: 3000 }, (_, i) => `<node id="n${i}"/>`).join("");
+        const text = `<?xml version="1.0"?><graphml xmlns="http://graphml.graphdrawing.org/xmlns"><graph edgedefault="undirected">${nodeTags}</graph></graphml>`;
+        const report = await element.session.project.open(new File([text], "big.graphml"), { load: {} });
+        await report.draft?.load({});
+        await element.waitForStableFrame();
+        assert.strictEqual(element.renderPath, "batched");
+        assert.strictEqual(element.session.data.nodes().length, 3000);
+        assert.strictEqual(
+            [...dataManagerInternals.builtNodes(element.graph.getDataManager())].length,
+            0,
+            "no row was stored with a Node",
+        );
     });
 
     it("reads an empty attribute as no threshold", async () => {

@@ -28,6 +28,7 @@ import { batchUploadFrames } from "../meshes/FrameRoster";
 import type { Node } from "../Node";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import type { GpuBufferHandle, GpuDeviceHandle } from "./gpuHandles";
+import { NodeMoveLog } from "./NodeMoveLog";
 
 /** Texels across both textures: a shader reads texel `i` at `(i % 1024, i / 1024)`. */
 const ROW_TEXTURE_WIDTH = 1024;
@@ -76,6 +77,8 @@ export interface RowMeasure {
     readonly shapeType?: string | undefined;
     /** A flat shape's outline in units of its box's half size, or null (`surfaceReach`). */
     readonly reachOutline: readonly (readonly [x: number, y: number])[] | null;
+    /** How far past its fill a line leaving it in a unit direction stops, at its border's outer edge. */
+    borderReachAlong(dir: Readonly<{ x: number; y: number; z: number }>): number;
 }
 
 /** What {@link RowTable.extentOf} reads. */
@@ -356,11 +359,12 @@ export class RowTable {
      * clear. Unchanged, no row is drawn anywhere new, so a walk of the drawn positions skips the rows.
      */
     moves = 0;
-    /**
-     * {@link moves} less the writes of {@link place}, which moves only the row of a node with a mesh: unchanged, no
-     * row was moved but by its own `Node`, so a row with no `Node` is where it was.
-     */
-    unplacedMoves = 0;
+    /** What the edge walk reads to learn which rows were drawn somewhere new since it last read (issue #10871). */
+    readonly moveLog = new NodeMoveLog();
+    /** The lane's `relocations` when the table last followed it; see {@link RowTable.logLaneMoves}. */
+    private laneRelocations = -1;
+    /** The lane's `changes` when the table last logged its rows; see {@link RowTable.logLaneMoves}. */
+    private laneLogged = -1;
     /**
      * The float64 place of each row held off its lane, three a row ({@link RowTable.restingPlaceOf}); null until a row
      * is first held, so a table whose rows all stand on their lane keeps none.
@@ -559,6 +563,75 @@ export class RowTable {
         return this.bounds;
     }
 
+    /** {@link RowTable.scanBounds} read ahead of a publish the lane owes, and what it was read at. */
+    private ahead: Float32Array<ArrayBuffer> | null = null;
+    /** The lane's generation, the table's `drawnWrites`, its rows and the view when {@link ahead} was read. */
+    private readonly aheadAt = [-1, -1, -1, -1];
+    /**
+     * {@link RowTable.rowBounds} as they stand once the publish the lane owes is written, read without writing it:
+     * what the pick scan walks over every row (a hover under a still pointer, a click). Bringing every row up to a
+     * running layout's owed landing for that walk wrote the whole publish (about 55 ms at 100,000 rows) and repacked
+     * every row (about 22 ms), every third frame of a running layout under a still pointer, undoing the owed publish
+     * (issue #11867). Read once per lane generation and table write; the table's own rows are left as they were.
+     * @returns The bounds, four floats a row as `rowBounds` holds them.
+     */
+    get scanBounds(): Float32Array<ArrayBuffer> {
+        const lane = this.lane();
+        if (!lane.owesRows) {
+            return this.rowBounds;
+        }
+
+        const twoD = (this.scene.metadata as GraphSceneMetadata | null)?.twoD === true;
+        const key = [lane.generation, this.drawnWrites, this.rows, twoD ? 1 : 0];
+        const { aheadAt } = this;
+        if (this.ahead?.length === this.bounds.length && key.every((value, i) => aheadAt[i] === value)) {
+            return this.ahead;
+        }
+
+        const ahead = this.ahead?.length === this.bounds.length ? this.ahead : new Float32Array(this.bounds.length);
+        // rows the repack leaves (held, shrunk, past the lane) stand as the table holds them
+        ahead.set(this.bounds);
+        const rows = lane.aheadView();
+        if (rows === null) {
+            // the publish cannot be read by row: write it, as before
+            return this.rowBounds;
+        }
+
+        this.readAhead(rows, ahead, twoD);
+        this.ahead = ahead;
+        key.forEach((value, i) => {
+            aheadAt[i] = value;
+        });
+        return ahead;
+    }
+
+    /**
+     * Fill {@link RowTable.scanBounds}' rows from the lane's rows read ahead of its owed publish, as `repackRowAt`
+     * writes them.
+     * @param lane - The lane's rows, three floats a row.
+     * @param ahead - The bounds, holding the table's own.
+     * @param twoD - Whether the view is 2D.
+     */
+    private readAhead(lane: Readonly<Float32Array>, ahead: Float32Array, twoD: boolean): void {
+        const radii = this.extents.floats;
+        const last = Math.min(this.rows, lane.length / 3);
+        for (let row = 0; row < last; row++) {
+            const flags = this.flags[row] ?? 0;
+            if ((flags & (HELD | SHRUNK)) !== 0) {
+                continue;
+            }
+
+            const x = lane[3 * row] ?? Number.NaN;
+            const placed = Number.isFinite(x);
+            const to = row * POSITION_FLOATS;
+            ahead[to] = placed ? x : 0;
+            ahead[to + 1] = placed ? (lane[3 * row + 1] ?? 0) : 0;
+            ahead[to + 2] = placed && !twoD ? (lane[3 * row + 2] ?? 0) : 0;
+            ahead[to + 3] =
+                placed && (flags & HIDDEN) === 0 ? (radii[row * EXTENT_FLOATS + EXTENT_BOUNDING_RADIUS] ?? 0) : 0;
+        }
+    }
+
     /**
      * The CPU copy of `rowExtent`.
      * @returns The array.
@@ -681,7 +754,7 @@ export class RowTable {
         this.copiedAt = this.lane().changes;
         // The rows are drawn somewhere new, whether or not the lane follows them this frame.
         this.moves++;
-        this.unplacedMoves++;
+        this.moveLog.everyRowMoved();
         this.drawnWrites++;
         this.copies++;
         return true;
@@ -704,7 +777,7 @@ export class RowTable {
         this.positions.clean();
         this.copiedAt = this.lane().changes;
         this.moves++;
-        this.unplacedMoves++;
+        this.moveLog.everyRowMoved();
         this.drawnWrites++;
         this.landedUploads++;
         this.uploads++;
@@ -768,11 +841,8 @@ export class RowTable {
     extentOf(row: number): RowExtent {
         const { floats } = this.extents;
         const base = row * EXTENT_FLOATS;
-        const flags = this.flags[row] ?? 0;
-        // a shrunk row keeps its whole size here, and how much of it is drawn in w, which hiding zeroes
-        const part =
-            (flags & SHRUNK) !== 0 && (flags & HIDDEN) === 0 ? this.positions.floats[row * POSITION_FLOATS + 3] : 1;
-        const of = (i: number): number => (floats[base + i] ?? 0) * (part ?? 1);
+        const part = this.drawnPart(row);
+        const of = (i: number): number => (floats[base + i] ?? 0) * part;
         return {
             scale: of(0),
             round: ((floats[base + 3] ?? 0) & ROW_EXTENT_ROUND) === 0 ? null : of(1),
@@ -793,6 +863,35 @@ export class RowTable {
     }
 
     /**
+     * How far a row keeps others away for `nodeGap`, from {@link RowTable.extentOf} with nothing allocated: a round
+     * row's radius plus its border, any other row's half extents' length. A simulation asks it of every row when it
+     * starts, about 7 ms at 100,000 rows through `extentOf` on a 2D/3D switch (issue #11867).
+     * @param row - The row.
+     * @param flat - Whether depth does not count.
+     * @returns The radius; null before the row is measured.
+     */
+    spacingRadiusOf(row: number, flat: boolean): number | null {
+        const { floats } = this.extents;
+        const base = row * EXTENT_FLOATS;
+        const part = this.drawnPart(row);
+        if ((floats[base] ?? 0) * part <= 0) {
+            return null;
+        }
+
+        const code = floats[base + 3] ?? 0;
+        if ((code & ROW_EXTENT_ROUND) !== 0) {
+            const border = (code & ROW_EXTENT_SCREEN_BORDER) === 0 ? (floats[base + 2] ?? 0) * part : 0;
+            return (floats[base + 1] ?? 0) * part + border;
+        }
+
+        return Math.hypot(
+            (floats[base + 4] ?? 0) * part,
+            (floats[base + 5] ?? 0) * part,
+            flat ? 0 : (floats[base + 6] ?? 0) * part,
+        );
+    }
+
+    /**
      * {@link RowTable.extentOf}'s scale, round radius and border, written into `out`, with nothing allocated: what a
      * rest placement reads of every row (`restPlacement.ts`).
      * @param row - The row.
@@ -807,13 +906,43 @@ export class RowTable {
             return false;
         }
 
-        const flags = this.flags[row] ?? 0;
-        const part =
-            (flags & SHRUNK) !== 0 && (flags & HIDDEN) === 0 ? this.positions.floats[row * POSITION_FLOATS + 3] : 1;
-        out[0] = (floats[base] ?? 0) * (part ?? 1);
-        out[1] = (floats[base + 1] ?? 0) * (part ?? 1);
-        out[2] = (code & ROW_EXTENT_SCREEN_BORDER) === 0 ? (floats[base + 2] ?? 0) * (part ?? 1) : 0;
+        const part = this.drawnPart(row);
+        out[0] = (floats[base] ?? 0) * part;
+        out[1] = (floats[base + 1] ?? 0) * part;
+        out[2] = (code & ROW_EXTENT_SCREEN_BORDER) === 0 ? (floats[base + 2] ?? 0) * part : 0;
         return true;
+    }
+
+    /**
+     * {@link RowTable.extentOf}'s scale and its half extents grown by its border, written into `out`, with nothing
+     * allocated: the box a fit frames a row drawn with no `Node` by, which a 2D/3D switch asks of every row twice in
+     * its first frame (issue #11867).
+     * @param row - The row.
+     * @param out - Written with its scale, then its half extents plus its border along x, y and z.
+     */
+    boxExtentOf(row: number, out: Float64Array): void {
+        const { floats } = this.extents;
+        const base = row * EXTENT_FLOATS;
+        const part = this.drawnPart(row);
+        const border = ((floats[base + 3] ?? 0) & ROW_EXTENT_SCREEN_BORDER) === 0 ? (floats[base + 2] ?? 0) * part : 0;
+        out[0] = (floats[base] ?? 0) * part;
+        out[1] = (floats[base + 4] ?? 0) * part + border;
+        out[2] = (floats[base + 5] ?? 0) * part + border;
+        out[3] = (floats[base + 6] ?? 0) * part + border;
+    }
+
+    /**
+     * How much of a row's measure is drawn: a shrunk row keeps its whole size in the table, and how much of it is
+     * drawn in w, which hiding zeroes.
+     * @param row - The row.
+     * @returns The part, 1 for a row drawn whole.
+     */
+    private drawnPart(row: number): number {
+        const flags = this.flags[row] ?? 0;
+        return (
+            ((flags & SHRUNK) !== 0 && (flags & HIDDEN) === 0 ? this.positions.floats[row * POSITION_FLOATS + 3] : 1) ??
+            1
+        );
     }
 
     /**
@@ -899,8 +1028,9 @@ export class RowTable {
      * @param x - Drawn x.
      * @param y - Drawn y.
      * @param z - Drawn z.
+     * @param byNode - False when no `Node` draws the row (a transition's row): the edge walk is told the row.
      */
-    place(row: number, x: number, y: number, z: number): void {
+    place(row: number, x: number, y: number, z: number, byNode = true): void {
         if (row >= this.rows) {
             return;
         }
@@ -927,7 +1057,9 @@ export class RowTable {
         this.ownRowWrites += next === flags ? 0 : 1;
         const base = row * POSITION_FLOATS;
         const { floats } = this.positions;
+        const { moves } = this;
         const unchanged = this.countPlace(base, flags, next, atLane, x, y, z);
+        this.logPlace(this.moves !== moves, row, byNode);
         const { bounds } = this;
         floats[base] = bounds[base] = x;
         floats[base + 1] = bounds[base + 1] = y;
@@ -954,6 +1086,24 @@ export class RowTable {
         } else {
             this.positions.touch(row);
             this.mirror(row);
+        }
+    }
+
+    /**
+     * Tell the move log about a {@link RowTable.place} write.
+     * @param moved - Whether the write drew the row somewhere new.
+     * @param row - The row.
+     * @param byNode - Whether a `Node` draws it, whose own walk finds it.
+     */
+    private logPlace(moved: boolean, row: number, byNode: boolean): void {
+        if (!moved) {
+            return;
+        }
+
+        if (byNode) {
+            this.moveLog.nodeMoved();
+        } else {
+            this.moveLog.rowMoved(row);
         }
     }
 
@@ -1070,30 +1220,72 @@ export class RowTable {
      * @param node - The node, or the row drawn with no `Node` (`ColumnRow`).
      */
     measure(node: RowMeasure): void {
-        const row = node.index;
-        const flags = this.flags[row] ?? SHRUNK;
-        if (row >= this.rows || (flags & SHRUNK) !== 0) {
-            return;
+        const flags = this.flags[node.index] ?? SHRUNK;
+        if (node.index < this.rows && (flags & SHRUNK) === 0) {
+            this.writeExtent(node.index, this.measureOf(node));
+        }
+    }
+
+    /**
+     * {@link RowTable.measure} for rows that all measure as one does (rows drawn with no `Node` from one paint and
+     * source): measured once, written to each row that does not hold it already. Measured a row at a time, a 2D/3D
+     * switch measured 100,000 rows of a few looks; written to each, it rewrote every row the switch left at its size
+     * (issue #11867).
+     * @param like - What every row measures as.
+     * @param rows - The rows.
+     */
+    measureAll(like: RowMeasure, rows: readonly number[]): void {
+        let extent: Float32Array | null = null;
+        for (const row of rows) {
+            if (row < this.rows && ((this.flags[row] ?? SHRUNK) & SHRUNK) === 0) {
+                extent ??= Float32Array.from(this.measureOf(like));
+                if (!this.holdsExtent(row, extent)) {
+                    this.writeExtent(row, extent);
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether a measured row holds a measure already, but for {@link ROW_EXTENT_HIDDEN_PLACED}, which a measure keeps.
+     * @param row - The row, in the table and not shrunk.
+     * @param measured - Its `rowExtent` floats.
+     * @returns True when writing them would change nothing.
+     */
+    private holdsExtent(row: number, measured: Float32Array): boolean {
+        if (((this.flags[row] ?? 0) & KNOWN) === 0) {
+            return false;
         }
 
+        const base = row * EXTENT_FLOATS;
+        const { floats } = this.extents;
+        for (let i = 0; i < EXTENT_FLOATS; i++) {
+            const held = floats[base + i] ?? 0;
+            if ((i === 3 ? held & ~ROW_EXTENT_HIDDEN_PLACED : held) !== measured[i]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * What {@link RowTable.measure} writes for a row, but for {@link ROW_EXTENT_HIDDEN_PLACED}, which hide and place
+     * keep.
+     * @param node - The row.
+     * @returns Its `rowExtent` floats.
+     */
+    private measureOf(node: RowMeasure): number[] {
         const half = node.drawnHalfExtents;
         this.widest = Math.max(this.widest, half.x, half.y, half.z);
         const outline = node.outlineHalfExtents;
         const round = node.roundRadius;
-        const base = row * EXTENT_FLOATS;
         const extentFlags =
             (round === null ? 0 : ROW_EXTENT_ROUND) |
             (node.shapeType === "ellipse" ? ROW_EXTENT_ELLIPSE : 0) |
             (node.paintedOpacity < 1 ? ROW_EXTENT_SEEN_THROUGH : 0) |
-            (node.screenBorder === true ? ROW_EXTENT_SCREEN_BORDER : 0) |
-            // not a measure: hide and place keep it
-            ((this.extents.floats[base + 3] ?? 0) & ROW_EXTENT_HIDDEN_PLACED);
-        if (((this.extents.floats[base + 3] ?? 0) & TURN_FLAGS) !== (extentFlags & TURN_FLAGS)) {
-            this.roundWrites++;
-            this.turned = this.turned === null || this.turned.size >= MAX_TURNED ? null : this.turned.add(row);
-        }
-
-        const extent = [
+            (node.screenBorder === true ? ROW_EXTENT_SCREEN_BORDER : 0);
+        return [
             node.drawnScale,
             round ?? 0,
             node.borderReach,
@@ -1107,13 +1299,35 @@ export class RowTable {
             outline.z,
             (extentFlags & ROW_EXTENT_SEEN_THROUGH) === 0 ? 0 : this.outlineCode(node.reachOutline),
         ];
+    }
+
+    /**
+     * Write one row's measure ({@link RowTable.measureOf}).
+     * @param row - The row, in the table and not shrunk.
+     * @param measured - Its `rowExtent` floats.
+     */
+    private writeExtent(row: number, measured: ArrayLike<number>): void {
+        const base = row * EXTENT_FLOATS;
         const { floats } = this.extents;
-        if (extent.some((value, i) => floats[base + i] !== Math.fround(value))) {
+        // not a measure: hide and place keep it
+        const extentFlags = (measured[3] ?? 0) | ((floats[base + 3] ?? 0) & ROW_EXTENT_HIDDEN_PLACED);
+        if (((floats[base + 3] ?? 0) & TURN_FLAGS) !== (extentFlags & TURN_FLAGS)) {
+            this.roundWrites++;
+            this.turned = this.turned === null || this.turned.size >= MAX_TURNED ? null : this.turned.add(row);
+        }
+
+        let changed = false;
+        for (let i = 0; i < EXTENT_FLOATS && !changed; i++) {
+            changed = floats[base + i] !== Math.fround(i === 3 ? extentFlags : (measured[i] ?? 0));
+        }
+
+        if (changed) {
             this.drawnWrites++;
         }
 
-        floats.set(extent, base);
-        this.flags[row] = flags | KNOWN;
+        floats.set(measured, base);
+        floats[base + 3] = extentFlags;
+        this.flags[row] = (this.flags[row] ?? 0) | KNOWN;
         this.extents.touch(row);
         // A measure keeps the row's place and w: only its bound moves. Writing w through `writeW` uploaded
         // and mirrored a row nothing moved, one GPU queue write per ring slot per row (a restyle of 50,000
@@ -1175,8 +1389,15 @@ export class RowTable {
             this.twoD === ((this.scene.metadata as GraphSceneMetadata | null)?.twoD === true);
         if (!kept) {
             this.moves++;
-            this.unplacedMoves++;
             this.drawnWrites++;
+        }
+
+        if (remap !== null) {
+            this.moveLog.renumber(remap);
+        }
+
+        if (!kept) {
+            this.logLaneMoves(lane);
         }
 
         this.keptChanges = kept ? lane.changes : -1;
@@ -1232,7 +1453,8 @@ export class RowTable {
     cleared(): void {
         this.turned = null;
         this.moves++;
-        this.unplacedMoves++;
+        this.moveLog.everyRowMoved();
+        this.laneLogged = -1;
         this.drawnWrites++;
         this.ownRowWrites++;
         this.flags.fill(0);
@@ -1288,11 +1510,45 @@ export class RowTable {
         }
 
         // a lane change that left every repacked row where it was (a drag's own row, written by place) moves none
-        if (this.repack(lane.view(Math.min(this.rows, lane.count)), this.copiedAt !== lane.changes) && !kept) {
-            this.unplacedMoves++;
+        const moved = this.repack(lane.view(Math.min(this.rows, lane.count)), this.copiedAt !== lane.changes);
+        if (kept) {
+            // nothing moved; the rows the lane lists up to here are drawn where they were
+            this.laneLogged = lane.changes;
+            this.laneRelocations = lane.relocations;
+        } else if (moved) {
+            this.logLaneMoves(lane);
+        } else {
+            this.moveLog.nodeMoved();
+            this.laneLogged = lane.changes;
+            this.laneRelocations = lane.relocations;
         }
 
         this.copiedAt = -1;
+    }
+
+    /**
+     * Tell the move log which rows the lane moved since the table last told it. Only a placed row drawn somewhere
+     * else moves an edge: a seeded new row, or a freeze that renumbered rows, leaves every other row where it was, and
+     * walking every placed edge for them was the cost of an add (issue #9164). A GPU landing owes the lane its
+     * publish (`ElementPositions.owe`): its rows moved, but `changes` waits for the publish, so the lane lists none of
+     * them, and the log is told every row (issue #9858).
+     * @param lane - The lane.
+     */
+    private logLaneMoves(lane: ElementPositions): void {
+        const { relocations } = lane;
+        if (relocations === this.laneRelocations) {
+            this.moveLog.nodeMoved();
+        } else {
+            const rows = this.laneLogged < 0 ? null : lane.rowsChangedSince(this.laneLogged);
+            if (rows === null || rows.length === 0) {
+                this.moveLog.everyRowMoved();
+            } else {
+                this.moveLog.rowsMoved(rows);
+            }
+        }
+
+        this.laneRelocations = relocations;
+        this.laneLogged = lane.changes;
     }
 
     /**
@@ -1323,9 +1579,9 @@ export class RowTable {
             moved = this.repackRowAt(row, at.x, at.y, at.z) || moved;
         }
 
-        // the repack after it finds these rows already where the lane put them, so they count here
+        // the repack after it finds these rows already where the lane put them, so they count here: a landing
         if (moved) {
-            this.unplacedMoves++;
+            this.moveLog.everyRowMoved();
         }
 
         this.owedRowsCaughtUp += Math.max(0, last - first);

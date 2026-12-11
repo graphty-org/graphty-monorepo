@@ -208,8 +208,10 @@ describe("the work of a plain edge pick on batched", () => {
     // Loaded by a glob, not imported at the top: the build from before the batched path has no PickService (nor
     // renderManagerOf), and this file's other cases run against that build too (benchmarks/compare/
     // parity-vs-reference.mjs, behavior stage). There the glob finds nothing and these cases fail, as they should.
-    const pickService = import.meta.glob<{ edgePickWork: { rowLines: number } }>("../../src/render/PickService.ts");
-    let edgePickWork: { rowLines: number };
+    const pickService = import.meta.glob<{ edgePickWork: { rowLines: number; measured: number } }>(
+        "../../src/render/PickService.ts",
+    );
+    let edgePickWork: { rowLines: number; measured: number };
     beforeAll(async () => {
         const load = pickService["../../src/render/PickService.ts"];
         assert.isFunction(load, "the pick service is in this build");
@@ -237,16 +239,18 @@ describe("the work of a plain edge pick on batched", () => {
      * The grid of lines, drawn on `"batched"`.
      * @param renderer - The engine.
      * @param viewMode - The view.
+     * @param directed - Draw arrowheads, which a row line does not: each edge is an `Edge`.
      * @returns The element, and the nodes as added.
      */
     async function lineGrid(
         renderer: "webgl" | "webgpu",
         viewMode: "2d" | "3d",
+        directed = false,
     ): Promise<{ element: Graphty; nodes: { id: string; position: { x: number; y: number; z: number } }[] }> {
         const element = document.createElement("graphty-element");
         element.renderer = renderer;
         element.renderPath = "batched";
-        element.directed = false;
+        element.directed = directed;
         element.style.display = "block";
         element.style.width = "500px";
         element.style.height = "400px";
@@ -566,6 +570,84 @@ describe("the work of a plain edge pick on batched", () => {
             },
         );
     }
+
+    // Every curve the edge ID target does not draw -- one drawn with no `Edge`, and a curved `Edge`, which an arrowhead
+    // makes -- used to be measured point by point on every pick: 200,000 curves of up to 64 points each took 2-3 s an
+    // input at 100,000 nodes (issue #11870). Only a curve whose box on screen is near the point may be measured.
+    for (const renderer of ["webgl", "webgpu"] as const) {
+        for (const directed of [false, true]) {
+            const kind = directed ? "curved Edges" : "curves drawn with no Edge";
+            it.skipIf(renderer === "webgpu" && ADAPTER === "")(
+                `measures only the ${kind} near a hover and a press on ${renderer}, 3d`,
+                async () => {
+                    const { element } = await lineGrid(renderer, "3d", directed);
+                    await element.session.styles.add({
+                        name: "curved",
+                        target: "edge",
+                        selector: { match: "everything" },
+                        set: { "edge.curvature": true },
+                    });
+                    await graphModule.operationQueueOf(element.graph).waitForCompletion();
+                    await element.waitForStableFrame();
+                    const manager = element.graph.getDataManager();
+                    const lines = element.graph.getEdgeRowLines();
+                    const curves = directed
+                        ? [...manager.edges.values()].filter((edge) => edge.drawnCurve !== null).length
+                        : (lines?.shownCurveRows().length ?? 0);
+                    assert.strictEqual(curves, LINES, `every edge is one of the ${kind}`);
+                    const reads = (): number => element.graph.getEdgeIdTarget()?.counts.reads ?? 0;
+                    const work = (): number => (directed ? edgePickWork.measured : edgePickWork.rowLines);
+
+                    // The first move may rebuild and draw the edge ID target.
+                    let before = reads();
+                    await hover(element, { x: 2, y: 2 });
+                    await readBack(element, before);
+                    await element.waitForStableFrame();
+                    const empty = work();
+                    before = reads();
+                    await hover(element, { x: 3, y: 3 });
+                    await readBack(element, before);
+                    assert.strictEqual(work() - empty, 0, "over empty canvas no curve is measured");
+
+                    // The middle of the curve between nodes n420 and n421, off its chord.
+                    const [id] = dataManagerInternals.incidentEdgeIds(manager, "n420");
+                    const root = element.graph.scene.getTransformNodeByName("graph-root")?.computeWorldMatrix(true);
+                    let points: Vector3[] = [];
+                    if (directed) {
+                        points = manager.edges.get(id)?.drawnCurve ?? [];
+                    } else {
+                        const row = dataManagerInternals.edgeRowOf(manager, id)?.row ?? -1;
+                        lines?.forEachShownCurve(
+                            (_, at) => {
+                                for (let k = 0; k < at.length; k += 4) {
+                                    points.push(new Vector3(at[k], at[k + 1], at[k + 2]));
+                                }
+                            },
+                            [row],
+                        );
+                    }
+                    assert.isAbove(points.length, 2, "the curve has points");
+                    const half = points[Math.floor(points.length / 2)];
+                    const point = element.graph.worldToScreen(
+                        root === undefined ? half : Vector3.TransformCoordinates(half, root),
+                    );
+                    const near = work();
+                    before = reads();
+                    await hover(element, point);
+                    await readBack(element, before);
+                    const measured = work() - near;
+                    assert.isAbove(measured, 0, "the curve under the pointer is measured");
+                    assert.isBelow(measured, 10, "only the curves near the pointer are measured");
+                    const canvas = element.graph.scene.getEngine().getInputElement();
+                    assert.strictEqual(canvas?.style.cursor, "pointer", "the cursor shows the curve");
+
+                    const pressed = work();
+                    assert.deepEqual(element.elementAt(point), { kind: "edge", id }, "elementAt names the curve");
+                    assert.isBelow(work() - pressed, 10, "and measures only the curves near it");
+                },
+            );
+        }
+    }
 });
 
 describe("picking a curved edge, and a line while the layout moves it", () => {
@@ -700,5 +782,36 @@ describe("the edge ID target's row line vertices on batched", () => {
         const edges = count + 2;
         assert.isAtLeast(rows, edges, "a row for every edge");
         assert.isAtMost(rows, Math.max(1024, edges + Math.ceil(edges / 4)), "and at most a quarter more");
+    });
+});
+
+// A 2D/3D switch repaints every row line with the same ends. The edge ID target wrote them whole into a new vertex
+// buffer each time, which costs the buffer, the mesh's sub-mesh and, on WebGPU, an empty draw: about 21 ms of the
+// switch's first frame at 100k nodes (issue #11867).
+describe("the edge ID target on a 2D/3D switch on batched", () => {
+    it("keeps its row lines' vertex buffer when the lines did not change", async () => {
+        const element = await plainEdges("batched", "2d", "webgl");
+        await hover(element, { x: 5, y: 5 });
+        await element.waitForStableFrame();
+        type Rows = { rowBuffer: unknown; counts: { draws: number; rowsWritten: number } };
+        const target = element.graph.getEdgeIdTarget() as unknown as Rows | null;
+        assert.isNotNull(target);
+        const buffer = target?.rowBuffer;
+        assert.isNotNull(buffer ?? null, "the row lines have a buffer");
+
+        for (const viewMode of ["3d", "2d"] as const) {
+            const [draws, written] = [target?.counts.draws ?? 0, target?.counts.rowsWritten ?? 0];
+            await element.setViewMode(viewMode);
+            await graphModule.operationQueueOf(element.graph).waitForCompletion();
+            await element.waitForStableFrame();
+            // A hover draws the target, which writes the rows the switch repainted.
+            await hover(element, between(element, "a", "b"));
+            await element.waitForStableFrame();
+            assert.isAbove(target?.counts.draws ?? 0, draws, `the target is drawn in ${viewMode}`);
+            assert.isAbove(target?.counts.rowsWritten ?? 0, written, `the switch to ${viewMode} rewrote its rows`);
+            assert.strictEqual(target?.rowBuffer, buffer, `into the same buffer in ${viewMode}`);
+            const [ab] = dataManagerInternals.incidentEdgeIds(element.graph.getDataManager(), "a");
+            assert.deepEqual(element.elementAt(between(element, "a", "b")), { kind: "edge", id: ab }, "and finds it");
+        }
     });
 });

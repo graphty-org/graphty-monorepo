@@ -63,7 +63,7 @@ async function openWorkspace(place?: "data"): Promise<GraphSession> {
 async function openLayer(where?: UnionLeaf): Promise<{ session: GraphSession; layer: Layer }> {
     const session = await openWorkspace();
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const layer = await session.styles.add({
         name: "Calm",
         target: "node",
@@ -169,7 +169,7 @@ describe("a style layer's workspace", () => {
             })),
         };
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+        await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
         await session.styles.add({
             name: "Calm",
             target: "node",
@@ -190,6 +190,10 @@ describe("a style layer's workspace", () => {
         });
         within(ws).getByText(`${String(most)} cards at most`);
         assert.strictEqual(add.getAttribute("aria-description"), `At most ${String(most)} cards`);
+        // A click on it opens no value picker (force: Playwright will not click an aria-disabled button).
+        await userEvent.click(page.elementLocator(ws).getByRole("button", { name: /^Card$/ }), { force: true });
+        assert.strictEqual(add.getAttribute("aria-expanded"), "false", "+ Card stays shut");
+        assert.isNull(screen.queryByRole("combobox", { name: "Find attributes, results" }), "no picker opened");
 
         await userEvent.click(page.elementLocator(ws).getByRole("button", { name: "More for A", exact: true }));
         const duplicate = await screen.findByRole("menuitem", { name: /^Duplicate/ });

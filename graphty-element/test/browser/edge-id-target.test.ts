@@ -296,11 +296,8 @@ describe("the edge ID target", () => {
         const empty = edgePickWork.measured;
         const emptyRows = edgePickWork.fromRows;
         await hover(element, { x: 2, y: 2 });
-        assert.strictEqual(
-            edgePickWork.measured - empty,
-            1,
-            "over empty canvas only the loop the target cannot draw is measured",
-        );
+        // The loop the target cannot draw is measured only where its box on screen is near (issue #11870).
+        assert.strictEqual(edgePickWork.measured - empty, 0, "over empty canvas, away from the loop, none is measured");
         // The target names no edge there, so no straight edge is read from the rows either.
         assert.strictEqual(edgePickWork.fromRows - emptyRows, 0, "over empty canvas no edge is read from the rows");
         assert.strictEqual(canvas?.style.cursor, "", "empty canvas");
@@ -309,12 +306,31 @@ describe("the edge ID target", () => {
         const beforeRows = edgePickWork.fromRows;
         await hover(element, mid);
         assert.strictEqual(canvas?.style.cursor, "pointer", "a line");
-        // The edges near the pointer are measured from the rows; only the loop goes through worldToScreen.
-        assert.strictEqual(edgePickWork.measured - before, 1, "only the loop is measured point by point");
+        // The edges near the pointer are measured from the rows; only the loop goes through worldToScreen, and only
+        // when its box on screen is near the pointer.
+        assert.isAtMost(edgePickWork.measured - before, 1, "only the loop is measured point by point");
         // A full walk would read all EDGES straight edges from the rows; the target names only those near.
         const rows = edgePickWork.fromRows - beforeRows;
         assert.isAbove(rows, 0, "the edge under the pointer is read from the rows");
         assert.isBelow(rows, EDGES / 4, "only the edges near the pointer are read from the rows");
+    });
+
+    it("draws the target no second time in the frame after its first read (#11925)", async () => {
+        // Babylon draws a render-once target in the first frame after it joins the scene's targets, which the first
+        // read does; on WebGL that read draws it itself, so the frame drew it a second time.
+        const element = await edgeGraph("2d");
+        const target = element.graph.getEdgeIdTarget();
+        if (target === null) {
+            assert.fail("the batched path keeps an edge target");
+        }
+
+        while (target.candidates(1, 1, 1) === null) {
+            await nextFrame();
+        }
+
+        const { draws } = target.counts;
+        element.graph.scene.render();
+        assert.strictEqual(target.counts.draws - draws, 0, "a frame no read asked for drew the target");
     });
 
     it.skipIf(ADAPTER === "")("hovers an edge with a real pointer on WebGPU", async () => {
@@ -352,8 +368,8 @@ describe("the edge ID target", () => {
                     continue;
                 }
 
-                // The loop is a curve: it alone goes on screen point by point.
-                assert.strictEqual(edgePickWork.measured - before, 1, `only the loop is measured ${where}`);
+                // The loop is a curve: it alone goes on screen point by point, when its box on screen is near.
+                assert.isAtMost(edgePickWork.measured - before, 1, `only the loop is measured ${where}`);
                 edgesNamed += got === null ? 0 : 1;
                 const expected = walked(element, point.x, point.y);
                 if (got?.id === expected) {
@@ -409,9 +425,10 @@ describe("the edge ID target", () => {
         await element.waitForStableFrame();
         const before = edgePickWork.measured;
         await hover(element, { x: 2, y: 2 });
-        assert.strictEqual(edgePickWork.measured - before, 1, "over empty canvas only the loop is measured");
+        // The loop is a curve, held as its box on screen, which is away from the corner (issue #10728).
+        assert.strictEqual(edgePickWork.measured - before, 0, "over empty canvas no edge is measured");
         const press = edgePickWork.measured;
         element.graph.elementAt({ x: 2, y: 2 });
-        assert.strictEqual(edgePickWork.measured - press, 1, "elementAt measures only the loop there too");
+        assert.strictEqual(edgePickWork.measured - press, 0, "elementAt measures none there either");
     });
 });

@@ -8,6 +8,7 @@
  * ledger records only who the credential was (design section 14.2).
  */
 
+import type { DuplicatePolicy } from "@graphty/graph-format";
 import {
     type Credential,
     credentials,
@@ -29,7 +30,7 @@ import { aggregateErrors, columnsMapping, sourceGraph, toRecords } from "../../d
 import { GraphtyError } from "../../errors/GraphtyError";
 import { describeRows } from "../attributes";
 import type { HeldRows } from "../commands/data";
-import type { DataImportSourceCommand } from "../commands/source-load";
+import { type DataImportSourceCommand, importSourceMark } from "../commands/source-load";
 import { DEFAULT_LIMITS, tooLargeError } from "../limits";
 import { historyMark, supersededError } from "../loadLine";
 import type { SessionCommand } from "../planning";
@@ -39,11 +40,10 @@ import type { RowUpdate } from "../types";
 import { originOf, resolve, slotNameOf, slotOf } from "./credentialLookup";
 import { notYetRun, toGraphtyError } from "./errors";
 import { factParams } from "./expand";
-import type { SourceHost } from "./host";
+import type { LoadRows, SourceHost } from "./host";
 import { isSourceFactKey, SOURCE_ATTR, sourceLoadsOf } from "./ids";
 import { descriptorOf } from "./pending";
 import { refreshReport } from "./refreshReport";
-import type { Row } from "./steps/types";
 import type {
     SourceCheck,
     SourceInput,
@@ -333,7 +333,7 @@ function importCommand(
     key: string,
     input: SourceInput,
     read: Read,
-    options: SourceLoadOptions & { readonly sourceKey?: SourceKey },
+    options: SourceLoadOptions & { readonly sourceKey?: SourceKey; readonly repeated?: DuplicatePolicy },
 ): DataImportSourceCommand {
     // Every row names the load that brought it, so expand, collapse and refresh can find its source.
     // A merge joins a held node's `_source.loads` to this key (ingest's withHeldLoads). ponytail: an
@@ -351,9 +351,10 @@ function importCommand(
         nodes: read.held.nodes.map(stampNode),
         edges: read.held.edges.map(stamp),
         // A merge re-reads edges the graph may already hold (a next page, a rerun of a saved load):
-        // one per pair, as an expansion does. ponytail: also folds a real parallel edge the source
-        // returns again; match on the source's edge id instead if parallel edges matter.
-        ...(merge ? { repeated: "first" as const } : {}),
+        // one per pair, as an expansion does, unless the caller names the rule (a refresh folds by
+        // its load's). ponytail: also folds a real parallel edge the source returns again; match on
+        // the source's edge id instead if parallel edges matter.
+        ...(merge ? { repeated: options.repeated ?? "first" } : {}),
     };
     const command: DataImportSourceCommand = {
         op: "data.import-source",
@@ -858,7 +859,10 @@ export async function previewSource(
     input: SourceInput,
     options: SourcePreviewOptions,
 ): Promise<SourcePreview> {
-    const { maxNodes = PREVIEW_NODES, ...rest } = options;
+    const { maxNodes: asked = PREVIEW_NODES, ...rest } = options;
+    // The caller's own cap holds here as it would on a load: the preview reads no more than either.
+    const callerCap = rest.limits?.maxNodes;
+    const maxNodes = callerCap === undefined ? asked : Math.min(asked, callerCap);
     const access = await accessFor(host, input.source, rest, input.config);
     const readUpTo = (cap: number): Promise<Read> =>
         readRows(input.source, input.config, access, {
@@ -890,8 +894,20 @@ export async function previewSource(
         serverFacts: Object.freeze(
             Object.entries(facts).map(([name, value]) => Object.freeze({ code: `source.${name}`, params: { value } })),
         ),
-        issues: Object.freeze(read.issues),
+        // A cap the preview set for itself is `more`, not the caller's cap: only the caller's warns.
+        issues: Object.freeze(
+            maxNodes === callerCap ? read.issues : read.issues.filter((issue) => !isNodeCapWarning(issue)),
+        ),
     });
+}
+
+/**
+ * Whether an issue is graph-io's warning that the node cap was reached.
+ * @param issue - the issue
+ * @returns true for `W_SOURCE_LIMIT` on `maxNodes`
+ */
+function isNodeCapWarning(issue: CodedFact): boolean {
+    return issue.code === "W_SOURCE_LIMIT" && issue.params.limit === "maxNodes";
 }
 
 /**
@@ -987,12 +1003,8 @@ export async function refreshSource(
 
     if (host.refreshSteps !== undefined) {
         // Stamped as a load's rows are, so the copy matches the one the load kept.
-        const { held } = importCommand(host, loadKey, { source: record.source, config }, read, { mode: "merge" });
-        const tables = {
-            ...(held.nodes.length > 0 ? { nodes: held.nodes as readonly Row[] } : {}),
-            ...(held.edges.length > 0 ? { edges: held.edges as readonly Row[] } : {}),
-        };
-        const stepsReport = await host.refreshSteps(loadKey, tables);
+        const command = importCommand(host, loadKey, { source: record.source, config }, read, { mode: "merge" });
+        const stepsReport = await host.refreshSteps(loadKey, command);
         if (stepsReport !== undefined) {
             settleRefresh(host, record, read, access);
             return stepsReport;
@@ -1000,23 +1012,24 @@ export async function refreshSource(
     }
 
     const directed = host.directed();
-    const own = (row: Readonly<Record<string, unknown>> | undefined): boolean => sourceLoadsOf(row).includes(loadKey);
+    const repeated = repeatRuleOf(host, record);
     const elsewhere = (row: Readonly<Record<string, unknown>> | undefined): boolean =>
         sourceLoadsOf(row).some((k) => k !== loadKey);
-    const nodes = host.nodeIds().flatMap((id) => {
-        const row = host.node(id);
-        return row !== undefined && own(row) ? [{ id, data: row }] : [];
-    });
+    // A node another load would make stays, as replaceSource keeps it (issue #11968): an edge table
+    // that adds its unmatched ends makes the nodes it links, though it stamps none of them.
+    const sourceKey = host.sourceKeyOf(loadKey);
+    const makers = host.nodeMakers();
+    const madeElsewhere = (id: NodeId): boolean => makers.get(id)?.some((k) => k !== sourceKey) === true;
+    const { nodes, edges } = ownRows(host, loadKey);
     const allEdges = host.edges();
-    const edges = allEdges
-        .filter((edge) => own(edge.record))
-        .map((edge) => ({ id: edge.id, source: edge.source, target: edge.target, data: edge.record }));
     const graphPairs = new Set(allEdges.map((edge) => pairKey(edge.source, edge.target, directed)));
     const plan = planReplace({
         nodes,
         edges,
         shared: {
-            nodes: new Set(nodes.filter((each) => elsewhere(each.data)).map((each) => each.id)),
+            nodes: new Set(
+                nodes.filter((each) => elsewhere(each.data) || madeElsewhere(each.id)).map((each) => each.id),
+            ),
             edges: new Set(edges.filter((each) => elsewhere(each.data)).map((each) => each.id)),
         },
         graphPairs,
@@ -1024,6 +1037,7 @@ export async function refreshSource(
         directed,
         held: read.held,
         paths: { nodeId: "id", source: "source", target: "target" },
+        repeated,
     });
     const report = refreshReport({
         added: { nodes: plan.nodes.added, edges: plan.edges.added },
@@ -1032,12 +1046,50 @@ export async function refreshSource(
     });
     const changed = report.fact.code === "I_SOURCE_REFRESHED";
 
-    if (changed) {
-        await host.dispatch(refreshBatch(host, record, config, read, plan, report));
+    // The columns the load read and the newer copy lacks come off the rows it keeps (issue #11978).
+    const dropped = host.droppedColumns(loadKey, nodes, edges, read.held, plan);
+    if (changed || dropped.length > 0) {
+        await host.dispatch(refreshBatch(host, record, config, read, plan, report, { repeated, dropped }));
     }
 
     settleRefresh(host, record, read, access);
     return report;
+}
+
+/**
+ * The nodes and edges a load's key stamps, each with its record.
+ * @param host - the session pieces
+ * @param loadKey - the load
+ * @returns its rows
+ */
+function ownRows(
+    host: SourceHost,
+    loadKey: string,
+): {
+    readonly nodes: LoadRows<NodeId>;
+    readonly edges: readonly { id: EdgeId; source: NodeId; target: NodeId; data: Readonly<Record<string, unknown>> }[];
+} {
+    const own = (row: Readonly<Record<string, unknown>> | undefined): boolean => sourceLoadsOf(row).includes(loadKey);
+    const nodes = host.nodeIds().flatMap((id) => {
+        const row = host.node(id);
+        return row !== undefined && own(row) ? [{ id, data: row }] : [];
+    });
+    const edges = host
+        .edges()
+        .filter((edge) => own(edge.record))
+        .map((edge) => ({ id: edge.id, source: edge.source, target: edge.target, data: edge.record }));
+    return { nodes, edges };
+}
+
+/**
+ * The rule a load folded a repeated edge pair by: a merge keeps the first (see `importCommand`),
+ * a replacing load the graph's `data.knownFields.repeatedEdges`.
+ * @param host - the session pieces
+ * @param record - the load
+ * @returns the rule
+ */
+function repeatRuleOf(host: SourceHost, record: SourceLoadRecord): DuplicatePolicy {
+    return record.options?.mode === "merge" ? "first" : host.repeatedEdges();
 }
 
 /**
@@ -1102,6 +1154,9 @@ async function readPages(
  * @param read - what the source holds now
  * @param plan - what differs
  * @param report - the counts
+ * @param how - how it applies
+ * @param how.repeated - the rule the load folds a repeated pair by
+ * @param how.dropped - the steps that take the columns the newer copy lacks off the kept rows
  * @returns the batch
  */
 function refreshBatch(
@@ -1111,6 +1166,7 @@ function refreshBatch(
     read: Read,
     plan: ReturnType<typeof planReplace>,
     report: SourceRefreshReport,
+    { repeated, dropped }: { readonly repeated: DuplicatePolicy; readonly dropped: readonly SessionCommand[] },
 ): SessionCommand {
     const directed = host.directed();
     const graphPairs = new Set(host.edges().map((edge) => pairKey(edge.source, edge.target, directed)));
@@ -1127,6 +1183,8 @@ function refreshBatch(
         ...(plan.removeNodes.length === 0
             ? []
             : [{ op: "data.apply", mutation: { kind: "remove-nodes", ids: [...plan.removeNodes] } } as const]),
+        // Before the new values, as a replace orders them: each strip writes its row whole.
+        ...dropped,
         ...update("edge", plan.edgeRows),
         ...update("node", plan.nodeRows),
     ];
@@ -1137,7 +1195,7 @@ function refreshBatch(
                 record.key,
                 { source: record.source, config },
                 { ...read, held: { ...read.held, nodes: newNodes, edges: newEdges } },
-                { mode: "merge", ...sameEntry(host, record.key) },
+                { mode: "merge", repeated, ...sameEntry(host, record.key) },
             ),
         );
     }
@@ -1240,21 +1298,43 @@ async function readPending(host: SourceHost, id: string, options: SourceLoadOpti
     // reads (a file saved without the experiment) is merged as before.
     let swapped = false;
     if (host.refreshSteps !== undefined) {
-        const { held } = importCommand(host, record.key, { source: record.source, config }, read, { mode: "merge" });
-        const report = await host.refreshSteps(record.key, {
-            ...(held.nodes.length > 0 ? { nodes: held.nodes as readonly Row[] } : {}),
-            ...(held.edges.length > 0 ? { edges: held.edges as readonly Row[] } : {}),
-        });
+        const command = importCommand(host, record.key, { source: record.source, config }, read, { mode: "merge" });
+        const report = await host.refreshSteps(record.key, command);
         swapped = report !== undefined;
     }
     if (!swapped) {
+        const command = importCommand(host, record.key, { source: record.source, config }, read, {
+            ...readOnly,
+            mode: "merge",
+            existing: "update",
+            ...sameEntry(host, record.key),
+        });
+        // The columns the saved load read and the source no longer has come off the rows it keeps,
+        // in the load's own step, as a refresh takes them off (issue #11982). A merge removes no row,
+        // so only the rows the newer copy supplies again lose them; a row it no longer returns stays
+        // as saved.
+        const { nodes, edges } = ownRows(host, id);
+        const directed = host.directed();
+        const heldIds = new Set(read.held.nodes.map((row) => String(row.id)));
+        const heldPairs = new Set(
+            read.held.edges.map((row) => pairKey(String(row.source), String(row.target), directed)),
+        );
+        const dropped = host.droppedColumns(
+            id,
+            nodes.filter((row) => heldIds.has(String(row.id))),
+            edges.filter((row) => heldPairs.has(pairKey(row.source, row.target, directed))),
+            read.held,
+            { removeNodes: [], removeEdges: [] },
+        );
         await host.dispatch(
-            importCommand(host, record.key, { source: record.source, config }, read, {
-                ...readOnly,
-                mode: "merge",
-                existing: "update",
-                ...sameEntry(host, record.key),
-            }),
+            dropped.length === 0
+                ? command
+                : {
+                      op: "batch",
+                      ...importSourceMark(command),
+                      steps: [...dropped, command],
+                      ...historyMark(readOnly),
+                  },
         );
     }
     host.pending.delete(id);

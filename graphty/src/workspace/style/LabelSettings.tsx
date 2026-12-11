@@ -12,6 +12,7 @@ import type { LabelStyle } from "@graphty/graphty-element/schema";
 import { Group, SimpleGrid, Stack, TextInput } from "@mantine/core";
 import React, { useId } from "react";
 
+import { useKeptEntry } from "../state/useKeptEntry";
 import { ControlLabel } from "./ControlLabel";
 
 /** A field of the label style as the popover draws it. */
@@ -253,6 +254,8 @@ interface LabelSettingsProps {
      * vary glyph beside the style's field.
      */
     vary?: (key: keyof LabelStyle) => VaryField | undefined;
+    /** Where the words typed in a text field and not yet written are kept, each field under it by its key. */
+    keptAs: string;
 }
 
 /** How a field varies: the channel's field in place of the style's, or the vary glyph beside it. */
@@ -272,6 +275,7 @@ export interface VaryField {
  * @param props.onChange - called with the fields to change
  * @param props.vary - how the text color and background vary by a value
  * @param props.beneath - what the layers beneath write for the label's style
+ * @param props.keptAs - where the words typed in a text field are kept
  * @returns The groups
  */
 export function LabelSettings({
@@ -279,6 +283,7 @@ export function LabelSettings({
     onChange,
     vary,
     beneath = {},
+    keptAs,
 }: Readonly<LabelSettingsProps>): React.JSX.Element {
     const look: Readonly<Partial<Record<keyof LabelStyle, unknown>>> = labelLook(style.look ?? "default")?.style ?? {};
     // The gradient's shape and colors show once a gradient is on: an unset gradient draws none.
@@ -300,6 +305,7 @@ export function LabelSettings({
                 suffix={field.key === "sizePx" && unit === "screen" ? " px" : undefined}
                 value={style[field.key]}
                 fallback={underneath(field.key, look, beneath)}
+                keptAs={`${keptAs}:${field.key}`}
                 onChange={(value) => {
                     onChange({ [field.key]: value });
                 }}
@@ -392,6 +398,11 @@ interface FieldControlProps {
     readonly onChange: (value: unknown) => void;
 }
 
+/** Where a text field's words typed and not yet written are kept. */
+interface Kept {
+    readonly keptAs: string;
+}
+
 /**
  * One field: written here, or showing what lies beneath.
  * @param props - Component props
@@ -400,6 +411,7 @@ interface FieldControlProps {
  * @param props.fallback - what lies beneath, if anything draws it
  * @param props.suffix - a number's unit, written after it
  * @param props.onChange - called with the new value, or undefined to clear it
+ * @param props.keptAs - where a text field's words typed are kept
  * @returns The control
  */
 function FieldControl({
@@ -408,10 +420,19 @@ function FieldControl({
     fallback,
     suffix,
     onChange,
-}: Readonly<FieldControlProps & { field: Field }>): React.JSX.Element {
+    keptAs,
+}: Readonly<FieldControlProps & Kept & { field: Field }>): React.JSX.Element {
     switch (field.kind) {
         case "text":
-            return <TextFieldControl word={field.word} value={value} fallback={fallback} onChange={onChange} />;
+            return (
+                <TextFieldControl
+                    word={field.word}
+                    value={value}
+                    fallback={fallback}
+                    onChange={onChange}
+                    keptAs={keptAs}
+                />
+            );
         case "colors":
             return <ColorsField word={field.word} value={value} look={fallback} onChange={onChange} />;
         case "color":
@@ -439,6 +460,7 @@ function FieldControl({
  * @param props.value - what the layer writes, if anything
  * @param props.fallback - what lies beneath, if anything draws it
  * @param props.onChange - called with the new value, or undefined to clear it
+ * @param props.keptAs - where the words typed and not yet written are kept
  * @returns The control
  */
 function TextFieldControl({
@@ -446,8 +468,15 @@ function TextFieldControl({
     value,
     fallback,
     onChange,
-}: Readonly<FieldControlProps & { word: string }>): React.JSX.Element {
+    keptAs,
+}: Readonly<FieldControlProps & Kept & { word: string }>): React.JSX.Element {
     const text = typeof value === "string" ? value : "";
+    // The words typed and not yet written, kept in the workspace store until they are written.
+    const [typed, keepTyped] = useKeptEntry("textDrafts", keptAs);
+    const commit = (next: string): void => {
+        keepTyped(undefined);
+        commitText(next, value, onChange);
+    };
     return (
         <TextInput
             // Keyed by the value, so Undo, Redo or another edit shows the new text.
@@ -456,17 +485,21 @@ function TextFieldControl({
             variant="outlined"
             label={word}
             placeholder={typeof fallback === "string" ? fallback : NONE}
-            defaultValue={text}
+            // on reload: fresh: derived: the kept words typed, else the layer's own words
+            defaultValue={typed?.words ?? text}
             // The not-set look every style field shares, while the box shows its placeholder.
             data-is-default={text === "" ? "true" : "false"}
+            onChange={(event) => {
+                keepTyped({ words: event.currentTarget.value });
+            }}
             onBlur={(event) => {
-                commitText(event.currentTarget.value, value, onChange);
+                commit(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
                 // Enter commits and keeps focus in the field (drawn again with the new
                 // text, it takes focus back), never on the page.
                 if (event.key === "Enter") {
-                    commitText(event.currentTarget.value, value, onChange);
+                    commit(event.currentTarget.value);
                 }
             }}
         />

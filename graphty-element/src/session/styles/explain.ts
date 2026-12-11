@@ -137,13 +137,12 @@ export interface ChannelExplanation {
  *
  * | Code | Params |
  * | --- | --- |
- * | `layer.locked` | `layerId`, `name`: the layer, which belongs to the element and refuses every edit; add a layer above it instead |
  * | `channel.encoded` | `layerId`, `name`: the layer; `channel`; `path`: the path the layer works the channel out from. Resolve the rule to a fixed value (`styles.resolveToStatic`) first |
  *
  * New codes may be added in a minor release: word an unknown one generically.
  * @since 3.17.0
  */
-export type ChannelRefusalCode = "layer.locked" | "channel.encoded";
+export type ChannelRefusalCode = "channel.encoded";
 
 /** Everything there is to say about why one element looks the way it does. */
 export interface StyleExplanation {
@@ -540,6 +539,11 @@ export interface ExplainSources {
      * same moment already tested ({@link createSelectorMatches}). Absent, every test is run.
      */
     readonly matches?: SelectorMatches;
+    /**
+     * Whether a binding that reads data paints an element, answered from what an earlier reading
+     * of the same moment already worked out ({@link createPaintAnswers}). Absent, each is painted.
+     */
+    readonly paints?: PaintAnswers;
 }
 
 /**
@@ -558,22 +562,66 @@ export type SelectorMatches = (test: ElementPredicate, index: number) => boolean
  * @returns The answers, filled as they are asked for.
  */
 export function createSelectorMatches(): SelectorMatches {
-    const masks = new WeakMap<ElementPredicate, Uint8Array>();
-    // The last test's mask: a walk asks one test of every element in a run (`groupByApplies`).
-    let lastTest: ElementPredicate | null = null;
+    return keptAnswers(testSelector);
+}
+
+/**
+ * Whether a binding that reads data paints the element on a row.
+ * @param prepared - The binding.
+ * @param index - The element's dense index.
+ * @param columns - Where the element's value is read from.
+ * @returns True when it paints the element.
+ */
+export type PaintAnswers = (prepared: PreparedBinding, index: number, columns: ElementColumns) => boolean;
+
+/**
+ * Paint answers kept per binding, one byte per element row, as {@link createSelectorMatches} keeps
+ * selector answers: a run's layer landing at 100,000 nodes was painted per node by each layer's
+ * count the legend took, by the Style panel's two agreements over its row, and once more to tell
+ * a value outside the scale, only to learn whether it paints (issue #11868). Valid only while
+ * nothing a binding reads changes: the caller drops it when the moment moves.
+ * @returns The answers, filled as they are asked for.
+ */
+export function createPaintAnswers(): PaintAnswers {
+    return keptAnswers(paintsElement);
+}
+
+/**
+ * Work out whether one binding paints one element, counted.
+ * @param prepared - The binding.
+ * @param index - The element.
+ * @param columns - Where its value is read from.
+ * @returns True when it paints the element.
+ */
+function paintsElement(prepared: PreparedBinding, index: number, columns: ElementColumns): boolean {
+    agreementCounters.paintsWorked++;
+    return prepared.paint(prepared.path === null ? undefined : columns.value(index, prepared.path)) !== undefined;
+}
+
+/**
+ * Yes-or-no answers kept per question and element row (0 unasked, 1 no, 2 yes).
+ * @param work - Works one answer out.
+ * @returns The answers, filled as they are asked for.
+ */
+function keptAnswers<K extends object, R extends unknown[]>(
+    work: (key: K, index: number, ...rest: R) => boolean,
+): (key: K, index: number, ...rest: R) => boolean {
+    const masks = new WeakMap<K, Uint8Array>();
+    // The last question's mask: a walk asks one question of every element in a run (`groupByApplies`).
+    let lastKey: K | null = null;
     let lastMask: Uint8Array | undefined;
-    return (test, index) => {
-        let mask = test === lastTest ? lastMask : masks.get(test);
+    return (key, index, ...rest) => {
+        let mask = key === lastKey ? lastMask : masks.get(key);
         if (mask === undefined || index >= mask.length) {
             const grown = new Uint8Array(Math.max(index + 1, (mask?.length ?? 0) * 2, 64));
             grown.set(mask ?? []);
             mask = grown;
-            masks.set(test, mask);
+            masks.set(key, mask);
         }
-        lastTest = test;
+        lastKey = key;
         lastMask = mask;
         if (mask[index] === 0) {
-            mask[index] = testSelector(test, index) ? 2 : 1;
+            mask[index] = work(key, index, ...rest) ? 2 : 1;
         }
         return mask[index] === 2;
     };
@@ -779,22 +827,12 @@ function paintOne(
 
 /**
  * Why a channel cannot be edited on the layer that won it, or undefined when it can.
- *
- * TWO REFUSALS, IN THIS ORDER, because the first is the stronger one: an element-owned layer
- * refuses every edit whatever the channel is, so saying "convert the rule first" about one would
- * send a person down a road that also ends in `E_PROTECTED`.
  * @param winner - The layer that won the channel and how.
  * @param channel - The channel.
  * @returns The fact, or undefined when a control may be offered.
  */
 function refusal(winner: Winner, channel: Channel): { fact: CodedFact<ChannelRefusalCode> } | undefined {
     const { layer, mode, path } = winner;
-
-    if (layer.locked) {
-        return {
-            fact: { code: "layer.locked", params: { layerId: layer.id, name: layer.name } },
-        };
-    }
 
     if (mode === "encoded") {
         return {
@@ -909,8 +947,21 @@ export function explainStyle(target: ExplainTarget, sources: ExplainSources): St
 
 /** A tally of one channel across the elements read so far. */
 interface Tally {
-    /** Each value and deciding layer, keyed so equal answers fold together. */
-    readonly shares: Map<string, { value: unknown; layerId: LayerId; count: number }>;
+    /** Each value and deciding layer, in the order met; see {@link shareOf}. */
+    readonly shares: Share[];
+    /** The shares of values an object holds, by a key that compares them by content. */
+    readonly keyed: Map<string, Share>;
+    /**
+     * The shares of plain values (strings, numbers, booleans, null, undefined), by deciding layer and then
+     * by the value itself, so finding one builds no key.
+     */
+    readonly plain: Map<LayerId, Map<unknown, Share>>;
+    /**
+     * The share each painted object last folded into, by identity: a ramp hands out the same color
+     * object for every element in its step, so 50,000 elements are spelled as a key only once per
+     * object rather than once each (issue #11798).
+     */
+    readonly byObject: Map<object, Share>;
     /** How many elements something painted on this channel. */
     painted: number;
     /** How many of those draw a shader instead of the channel. */
@@ -926,8 +977,64 @@ interface Tally {
  * @returns The key.
  */
 function shareKey(layerId: LayerId, value: unknown): string {
+    agreementCounters.keys++;
     return JSON.stringify([layerId, typeof value, value]);
 }
+
+/** One value and deciding layer of a tally, and how many elements it was the answer on. */
+interface Share {
+    value: unknown;
+    layerId: LayerId;
+    count: number;
+}
+
+/**
+ * The share an answer folds into, made when it is the first of its kind.
+ *
+ * A PLAIN VALUE IS ITS OWN KEY. A label read from each node's name is a different string on every node:
+ * spelling each as a JSON key in a map that also kept the order met made the agreement over 50,000
+ * labeled nodes about twice what it is now, on the click that turns labels on (issue #11695). A value an
+ * object holds is still compared by content.
+ * @param tally - The channel's tally.
+ * @param layerId - The deciding layer.
+ * @param value - The painted value.
+ * @param byLayer - Fold every value the layer painted into one share.
+ * @returns The share, its count not yet raised for this answer.
+ */
+function shareOf(tally: Tally, layerId: LayerId, value: unknown, byLayer: boolean): Share {
+    if (!byLayer && value !== null && (typeof value === "object" || typeof value === "function")) {
+        const same = tally.byObject.get(value);
+        if (same?.layerId === layerId) {
+            return same;
+        }
+        const key = shareKey(layerId, value);
+        let share = tally.keyed.get(key);
+        if (share === undefined) {
+            share = { value, layerId, count: 0 };
+            tally.keyed.set(key, share);
+            tally.shares.push(share);
+        }
+        tally.byObject.set(value, share);
+        return share;
+    }
+
+    let byValue = tally.plain.get(layerId);
+    if (byValue === undefined) {
+        byValue = new Map();
+        tally.plain.set(layerId, byValue);
+    }
+    const key = byLayer ? ANY_VALUE : value;
+    let share = byValue.get(key);
+    if (share === undefined) {
+        share = { value, layerId, count: 0 };
+        byValue.set(key, share);
+        tally.shares.push(share);
+    }
+    return share;
+}
+
+/** The one key every value of a layer folds under when an agreement compares layers alone. */
+const ANY_VALUE = Symbol("any value");
 
 /**
  * Count one element's answer on one channel into its tally.
@@ -938,6 +1045,7 @@ function shareKey(layerId: LayerId, value: unknown): string {
  * @param covered - Whether a shader draws in place of the channel on this element.
  * @param own - The layers of the row being read over, if any.
  * @param weight - How many elements this one stands for.
+ * @param byLayer - Fold answers by deciding layer alone, whatever value it painted.
  */
 function tallyOne(
     tally: Tally,
@@ -945,26 +1053,110 @@ function tallyOne(
     covered: boolean,
     own: ReadonlySet<LayerId> | undefined,
     weight: number,
+    byLayer: boolean,
 ): void {
     const { layerId, value } = winner;
     tally.painted += weight;
     tally.covered += covered ? weight : 0;
     tally.overridden += covered || own?.has(layerId) === false ? weight : 0;
-    const key = shareKey(layerId, value);
-    const share = tally.shares.get(key);
-    if (share === undefined) {
-        tally.shares.set(key, { value, layerId, count: weight });
-    } else {
-        share.count += weight;
+    shareOf(tally, layerId, value, byLayer).count += weight;
+}
+
+/** The channels whose data, per element, decides what a shader covers on every other channel. */
+const SHADER_DECIDERS: readonly Channel[] = ["node.shaders", "edge.shaders", "node.shape"];
+
+/**
+ * The channels some binding of the stack paints from data.
+ * @param stack - The stack.
+ * @returns The channels.
+ */
+function dataChannels(stack: readonly StackEntry[]): ReadonlySet<Channel> {
+    const channels = new Set<Channel>();
+    for (const { bindings } of stack) {
+        for (const { path, channel } of bindings) {
+            if (path !== null) {
+                channels.add(channel);
+            }
+        }
     }
+
+    return channels;
+}
+
+/**
+ * The stack cut down to the bindings that paint some of the channels, and the layers that hold them.
+ * @param stack - The stack.
+ * @param channels - The channels.
+ * @returns The smaller stack.
+ */
+function stackOf(stack: readonly StackEntry[], channels: ReadonlySet<Channel>): StackEntry[] {
+    return stack
+        .map(({ entry, bindings }) => ({ entry, bindings: bindings.filter(({ channel }) => channels.has(channel)) }))
+        .filter(({ bindings }) => bindings.length > 0);
+}
+
+/**
+ * Walk a stack over each element and hand each channel's winner to the element's tally.
+ * @param stack - The stack to walk.
+ * @param how - How the elements are read.
+ * @param how.target - Their kind.
+ * @param how.columns - Their columns.
+ * @param how.matches - Selector answers an earlier reading kept.
+ * @param how.only - The one channel asked about, or every channel.
+ * @param indices - The elements.
+ * @param tallyAt - The tally for the element at a place in `indices`.
+ */
+function walkPerElement(
+    stack: readonly StackEntry[],
+    how: {
+        readonly target: SelectorTarget;
+        readonly columns: ElementColumns;
+        readonly matches?: SelectorMatches;
+        readonly only?: Channel;
+    },
+    indices: readonly number[],
+    tallyAt: (at: number) => (channel: Channel, winner: { layerId: LayerId; value: unknown }) => void,
+): void {
+    const winners = new Map<Channel, { layerId: LayerId; value: unknown }>();
+    indices.forEach((index, at) => {
+        agreementCounters.valueWalks++;
+        winners.clear();
+        paintOne(
+            stack,
+            { target: how.target, index },
+            how.columns,
+            (layer, prepared, result) => {
+                if (how.only === undefined || prepared.channel === how.only) {
+                    winners.set(prepared.channel, { layerId: layer.id, value: result });
+                }
+            },
+            how.matches,
+        );
+        const tally = tallyAt(at);
+        for (const [channel, winner] of winners) {
+            tally(channel, winner);
+        }
+    });
 }
 
 /** Work done by {@link styleAgreement}, for a test that counts it rather than times it. */
 export const agreementCounters = {
     /** Walks of the stack over one element. */
     walks: 0,
+    /** Walks of the bindings that read data over one element, for its own value. */
+    valueWalks: 0,
     /** Selector tests run to find which layers apply to an element. */
     selectorTests: 0,
+    /** Bindings painted on one element only to learn whether they paint it ({@link createPaintAnswers}). */
+    paintsWorked: 0,
+    /** Answers spelled as a text key to fold equal ones together (a value an object holds). */
+    keys: 0,
+    /** Bound bindings spelled as text for the key a kept agreement or count is held under. */
+    bindingsSpelled: 0,
+    /** Characters of the keys a count or an agreement is kept under, spelled for each reading. */
+    keyChars: 0,
+    /** Elements {@link valueReach} walked the stack over to find what a legend row reaches. */
+    reachWalks: 0,
 };
 
 /**
@@ -977,6 +1169,7 @@ export const agreementCounters = {
  * @param only - One channel to restrict the answer to. Absent, every channel is answered.
  * @param own - The layers of the row the elements were read over. Given, each channel also counts
  *     the elements those layers do not decide or a shader covers (`overridden`).
+ * @param byLayer - Fold each channel's answers by deciding layer alone (`compare: "layer"`).
  * @returns Per channel, the value they agree on or how they split, and how many nothing painted.
  * @throws A `GraphtyError` with code `E_UNKNOWN_CHANNEL` when `only` names no channel.
  */
@@ -985,6 +1178,7 @@ export function styleAgreement(
     sources: ExplainSources,
     only?: Channel,
     own?: ReadonlySet<LayerId>,
+    byLayer = false,
 ): StyleAgreement {
     if (only !== undefined) {
         requireChannel(only);
@@ -1000,9 +1194,50 @@ export function styleAgreement(
     // layers apply to look alike, so one walk stands for all of them (issue #7966: a panel's
     // readings walked 50,000 nodes each after every filter change). Groups are tallied in the order
     // their first element came, which keeps the order shares were first met in.
-    const grouped = readsNoData(stack, []);
+    // SPLIT BY CHANNEL when only some channels read data: a label read from each node's name kept
+    // every other channel from being walked once per look, and turning labels on at 10,000 nodes
+    // walked all of them per node (issue #11462). The channels no data-reading binding paints are
+    // walked once per look; the ones it paints are walked per element over only the bindings that
+    // paint them. Not when the data reaches the shader list or the shape, which decide what a shader
+    // covers on every channel.
+    // COMPARING LAYERS ALONE, data is read only for whether each binding that reads it paints an
+    // element (a value missing paints nothing and lets a layer below win), as styleCounts does:
+    // elements alike in that and in which layers apply are alike, so one walk stands for each group
+    // and no element's own value is tallied. A label read from each of 50,000 nodes' names was
+    // walked and tallied per node on the click that turned labels on (issue #11695).
+    const { perElement, split, byPaints, grouped } = walkPlan(stack, byLayer);
+    /** What a shader covers on each look's elements, by the look's key, for the per-element walk. */
+    const coverings = new Map<number | string, readonly Channel[]>();
 
-    const one = (target: SelectorTarget, columns: ElementColumns, index: number, weight: number): void => {
+    const tally = (
+        channel: Channel,
+        winner: { layerId: LayerId; value: unknown },
+        covered: boolean,
+        weight: number,
+    ): void => {
+        let held = tallies.get(channel);
+        if (held === undefined) {
+            held = {
+                shares: [],
+                keyed: new Map(),
+                plain: new Map(),
+                byObject: new Map(),
+                painted: 0,
+                covered: 0,
+                overridden: 0,
+            };
+            tallies.set(channel, held);
+        }
+
+        tallyOne(held, winner, covered, own, weight, byLayer);
+    };
+
+    const one = (
+        target: SelectorTarget,
+        columns: ElementColumns,
+        index: number,
+        weight: number,
+    ): readonly Channel[] => {
         agreementCounters.walks++;
         totals[target] += weight;
         winners.clear();
@@ -1037,18 +1272,20 @@ export function styleAgreement(
         );
 
         for (const [channel, winner] of winners) {
-            let tally = tallies.get(channel);
-            if (tally === undefined) {
-                tally = { shares: new Map(), painted: 0, covered: 0, overridden: 0 };
-                tallies.set(channel, tally);
+            if (!split || !perElement.has(channel)) {
+                tally(channel, winner, covering?.covers.includes(channel) === true, weight);
             }
-
-            tallyOne(tally, winner, covering?.covers.includes(channel) === true, own, weight);
         }
+
+        return covering?.covers ?? [];
     };
+
+    // The bindings that paint a channel read per element, and the layers that hold them.
+    const dataStack = split ? stackOf(stack, perElement) : [];
 
     const read = (target: SelectorTarget, indices: Iterable<number>): void => {
         const columns = columnsFor(sources.elements, target);
+        const paints = byPaints ? paintsOf(stack, target, columns, sources.paints ?? createPaintAnswers()) : [];
         if (!grouped) {
             for (const index of indices) {
                 one(target, columns, index, 1);
@@ -1056,9 +1293,22 @@ export function styleAgreement(
             return;
         }
 
-        for (const { index, weight } of groupByApplies(stack, target, [...indices], sources.matches, []).values()) {
-            one(target, columns, index, weight);
+        const list = [...indices];
+        const keys: (number | string)[] = [];
+        coverings.clear();
+        for (const [key, { index, weight }] of groupByApplies(stack, target, list, sources.matches, paints, keys)) {
+            coverings.set(key, one(target, columns, index, weight));
         }
+        if (!split || (only !== undefined && !perElement.has(only))) {
+            return;
+        }
+
+        walkPerElement(dataStack, { target, columns, matches: sources.matches, only }, list, (at) => {
+            const covers = coverings.get(keys[at] ?? 0) ?? [];
+            return (channel, winner) => {
+                tally(channel, winner, covers.includes(channel), 1);
+            };
+        });
     };
 
     read("node", elements.nodes);
@@ -1073,7 +1323,7 @@ export function styleAgreement(
         }
 
         const unpainted = totals[channel.startsWith("node.") ? "node" : "edge"] - tally.painted;
-        const shares = [...tally.shares.values()];
+        const shares = [...tally.shares];
         const [first] = shares;
         const covered = {
             ...(tally.covered > 0 ? { covered: tally.covered } : {}),
@@ -1102,6 +1352,49 @@ export function styleAgreement(
 }
 
 /**
+ * How {@link styleAgreement} walks a stack's elements.
+ * @param stack - The stack.
+ * @param byLayer - Whether answers are compared by deciding layer alone.
+ * @returns The channels some binding paints from data; whether those are walked per element apart
+ *     from the rest (`split`) or grouped by whether each such binding paints (`byPaints`); and
+ *     whether elements are grouped at all.
+ */
+function walkPlan(
+    stack: readonly StackEntry[],
+    byLayer: boolean,
+): { perElement: ReadonlySet<Channel>; split: boolean; byPaints: boolean; grouped: boolean } {
+    const perElement = dataChannels(stack);
+    // Data reaching the shader list or the shape decides what a shader covers on every channel.
+    const apart = perElement.size > 0 && !SHADER_DECIDERS.some((channel) => perElement.has(channel));
+    const byPaints = apart && byLayer;
+    const split = apart && !byLayer;
+    return { perElement, split, byPaints, grouped: perElement.size === 0 || apart };
+}
+
+/**
+ * For each binding of a target's layers that reads data, whether it paints an element.
+ * @param stack - The stack.
+ * @param target - Nodes or edges.
+ * @param columns - Their columns.
+ * @param paints - The paint answers of this moment.
+ * @returns One test per such binding.
+ */
+function paintsOf(
+    stack: readonly StackEntry[],
+    target: SelectorTarget,
+    columns: ElementColumns,
+    paints: PaintAnswers,
+): ((index: number) => boolean)[] {
+    return stack
+        .filter(({ entry }) => entry.layer.target === target)
+        .flatMap(({ bindings }) =>
+            bindings.flatMap((prepared) =>
+                prepared.path === null ? [] : [(index: number): boolean => paints(prepared, index, columns)],
+            ),
+        );
+}
+
+/**
  * Every channel a layer writes, each counted at 0.
  * @param layer - The layer.
  * @returns A tally with one key per channel the layer sets or encodes.
@@ -1124,12 +1417,16 @@ function zeroPerChannel(layer: Layer): Partial<Record<Channel, number>> {
  * @param own - The layer's prepared bindings.
  * @param columns - What the session can read about elements of the layer's kind.
  * @param index - The element.
+ * @param paints - The paint answers of this moment: with no value hidden, a binding paints exactly
+ *     what it would paint ignoring hidden values, so the kept answer says whether a value is outside
+ *     its scale without painting it again.
  * @returns Whether it lacks a value for some field, and whether some value has no place on its scale.
  */
 function readValues(
     own: readonly PreparedBinding[],
     columns: ElementColumns,
     index: number,
+    paints: PaintAnswers,
 ): { readonly missing: boolean; readonly outside: boolean } {
     let missing = false;
     let outside = false;
@@ -1141,7 +1438,11 @@ function readValues(
         const value = columns.value(index, prepared.path);
         if (value === undefined || value === null) {
             missing = true;
-        } else if (prepared.paintIgnoringHidden(value) === undefined) {
+        } else if (
+            prepared.hidden.size === 0
+                ? !paints(prepared, index, columns)
+                : prepared.paintIgnoringHidden(value) === undefined
+        ) {
             outside = true;
         }
     }
@@ -1523,24 +1824,54 @@ export const countCounters = {
     walks: 0,
     /** Tests of the counted layer's own selector on one element. */
     ownTests: 0,
+    /** Values read from the element columns for one count. */
+    valueReads: 0,
 };
 
 /**
- * Whether no binding of the stack or of a layer reads the element's data, so a walk over an
- * element is decided by which layers apply to it alone.
- * @param stack - The stack with its bindings.
- * @param own - The counted layer's bindings.
- * @returns True when every binding is a literal.
+ * The columns, each element's value for a path read once for the life of one count: a count asks each element's value
+ * of each of its bindings for what is missing, again for what a scale adjusted and again to group alike elements
+ * (issue #11695: three reads of each of 50,000 names on the first count after labels were turned on).
+ * @param columns - The columns.
+ * @returns The same columns, each value kept once read.
  */
-function readsNoData(stack: readonly StackEntry[], own: readonly PreparedBinding[]): boolean {
-    return (
-        own.every(({ path }) => path === null) &&
-        stack.every(({ bindings }) => bindings.every(({ path }) => path === null))
-    );
+function readOnce(columns: ElementColumns): ElementColumns {
+    const held = new Map<Path, { values: unknown[]; read: Uint8Array }>();
+    return {
+        ...columns,
+        value: (index, path) => {
+            let kept = held.get(path);
+            if (kept === undefined || index >= kept.read.length) {
+                const read = new Uint8Array(Math.max(index + 1, 2 * (kept?.read.length ?? 0), 64));
+                read.set(kept?.read ?? []);
+                kept = { values: kept?.values ?? [], read };
+                held.set(path, kept);
+            }
+            if (kept.read[index] === 1) {
+                return kept.values[index];
+            }
+            countCounters.valueReads++;
+            const value = columns.value(index, path);
+            kept.values[index] = value;
+            kept.read[index] = 1;
+            return value;
+        },
+    };
 }
 
 /** Whether {@link styleCounts} groups alike elements; off, it walks every element (a test's oracle). */
 export const countGrouping = { enabled: true };
+
+/**
+ * The channels a layer's counts read ({@link styleCounts}): its own, the shader list and the
+ * captions' arrows they depend on, and the shape. Another layer of its kind changes its counts
+ * only through a binding on one of these.
+ * @param layer - The layer.
+ * @returns The channels.
+ */
+export function countedChannels(layer: Layer): ReadonlySet<Channel> {
+    return countReads(layer.target, zeroPerChannel(layer)).all;
+}
 
 /**
  * The channels a count of one layer reads off a walk.
@@ -1625,6 +1956,7 @@ const MOST_KEY_BITS = 30;
  * @param matches - Selector answers an earlier reading kept. Absent, each selector is tested.
  * @param extras - More facts that keep elements apart (an edge's direction, whether a binding that
  *     reads data paints the element), one bit each.
+ * @param keyOf - Given, receives each element's group key, at the element's place in `indices`.
  * @returns The groups.
  */
 function groupByApplies(
@@ -1633,26 +1965,40 @@ function groupByApplies(
     indices: readonly number[],
     matches: SelectorMatches | undefined,
     extras: readonly ((index: number) => boolean)[],
+    keyOf?: (number | string)[],
 ): Map<number | string, { index: number; weight: number }> {
     const groups = new Map<number | string, { index: number; weight: number }>();
     const own = stack.filter(({ entry }) => entry.layer.target === target);
     if (own.length + extras.length > MOST_KEY_BITS) {
         for (const index of indices) {
-            countInGroup(
-                groups,
+            const key =
                 appliesKey(stack, { target, index }, matches) +
-                    extras.map((fact) => (fact(index) ? "1" : "0")).join(""),
-                index,
-            );
+                extras.map((fact) => (fact(index) ? "1" : "0")).join("");
+            keyOf?.push(key);
+            countInGroup(groups, key, index);
         }
         return groups;
     }
 
     const keys = new Int32Array(indices.length);
     const test = matches ?? testSelector;
+    let places: Int32Array | null = null;
     own.forEach(({ entry: { layer, selector } }, at) => {
         const bit = 1 << at;
         if (!layer.enabled) {
+            return;
+        }
+        // A selector that lists its rows (a state's: the selection, the hovered node) sets its bit on those, not by
+        // a test of every element: on 50,000 nodes the state layers' tests were most of a panel's agreement.
+        const listed = selector.test === null ? null : (selector.members?.() ?? null);
+        if (listed !== null) {
+            places ??= placesOf(indices);
+            for (const member of listed) {
+                const place = member < places.length ? places[member] : -1;
+                if (place >= 0) {
+                    keys[place] |= bit;
+                }
+            }
             return;
         }
         for (let i = 0; i < indices.length; i++) {
@@ -1670,9 +2016,27 @@ function groupByApplies(
         }
     });
     for (let i = 0; i < indices.length; i++) {
+        keyOf?.push(keys[i] ?? 0);
         countInGroup(groups, keys[i] ?? 0, indices[i] ?? 0);
     }
     return groups;
+}
+
+/**
+ * Where each element stands in a list of them.
+ * @param indices - The elements.
+ * @returns By element, its place in `indices`, or -1 for an element not in it.
+ */
+function placesOf(indices: readonly number[]): Int32Array {
+    let most = -1;
+    for (const index of indices) {
+        most = Math.max(most, index);
+    }
+    const places = new Int32Array(most + 1).fill(-1);
+    indices.forEach((index, place) => {
+        places[index] = place;
+    });
+    return places;
 }
 
 /**
@@ -1700,7 +2064,8 @@ export function styleCounts(
     const own = sources.encoding(layerId);
     const painted = zeroPerChannel(layer);
     const stack = prepareStack(sources);
-    const columns = columnsFor(sources.elements, layer.target);
+    const columns = readOnce(columnsFor(sources.elements, layer.target));
+    const paintsAt = sources.paints ?? createPaintAnswers();
     let matched = 0;
     let noValue = 0;
     let outsideScale = 0;
@@ -1739,7 +2104,7 @@ export function styleCounts(
     // What the layer reads of the element itself: per element when its bindings read data.
     const countOwn = (index: number, weight: number): void => {
         matched += weight;
-        const { missing, outside } = readValues(own, columns, index);
+        const { missing, outside } = readValues(own, columns, index, paintsAt);
         noValue += missing ? weight : 0;
         outsideScale += outside ? weight : 0;
         countAdjustments(own, columns, index, adjusted, weight);
@@ -1754,11 +2119,20 @@ export function styleCounts(
     // ONLY THE LAYERS THAT CAN TAKE A CHANNEL FROM IT. A layer that writes none of the channels
     // this count reads cannot change it, so the walk leaves it out.
     const { all, byValue } = countReads(layer.target, painted);
-    const relevant = stack.filter(
-        ({ entry, bindings }) =>
-            entry.layer.target === layer.target &&
-            (entry.layer.id === layerId || bindings.some(({ channel }) => all.has(channel))),
-    );
+    // Of those, only the bindings on a channel the count reads: a label another layer reads from
+    // each node's name paints nothing a count of colors reads (issue #11639), and the counts are
+    // kept by what these read (`countShapeOf` in StylesApi.ts).
+    const relevant = stack
+        .filter(
+            ({ entry, bindings }) =>
+                entry.layer.target === layer.target &&
+                (entry.layer.id === layerId || bindings.some(({ channel }) => all.has(channel))),
+        )
+        .map(({ entry, bindings }) =>
+            entry.layer.id === layerId
+                ? { entry, bindings }
+                : { entry, bindings: bindings.filter(({ channel }) => all.has(channel)) },
+        );
     // WALKED ONCE PER LOOK. What an element is painted on the channels counted here depends only
     // on which of those layers apply to it and, for a binding that reads data, on whether it paints
     // the element at all (a value missing or hidden paints nothing and lets a layer below win), so
@@ -1777,7 +2151,7 @@ export function styleCounts(
     const paints = dataBindings.map(
         (prepared) =>
             (index: number): boolean =>
-                prepared.paint(prepared.path === null ? undefined : columns.value(index, prepared.path)) !== undefined,
+                paintsAt(prepared, index, columns),
     );
     // A selector that lists its rows (a state's) is walked over those, not tested on every element.
     const members = selector.members?.() ?? null;
@@ -1785,9 +2159,14 @@ export function styleCounts(
     const walked = inScope === null ? indices : indices.filter((at) => inScope.has(at));
     const selected: number[] = [];
     for (const index of walked) {
+        // Through the kept answers when there are some: the walk of the stack below tests this
+        // selector again on every element, and so does every other reading of this moment.
         if (inScope === null && selector.test !== null) {
-            countCounters.ownTests++;
-            if (!selector.test(index)) {
+            const { matches } = sources;
+            if (matches === undefined) {
+                countCounters.ownTests++;
+            }
+            if (!(matches === undefined ? selector.test(index) : matches(selector.test, index))) {
                 continue;
             }
         }
@@ -1885,7 +2264,9 @@ export function valueReach(
         return undefined;
     }
     const { path } = prepared;
-    const stack = prepareStack(sources);
+    // Only the bindings that paint the channel can win it: a label read from each node's name walked
+    // every other binding of the stack on every node (issue #11462).
+    const stack = stackOf(prepareStack(sources), new Set([channel]));
     const columns = columnsFor(sources.elements, layer.target);
     const tallies = new Map<string, { carried: number; shown: number; by: Map<LayerId, number> }>();
     for (const index of layer.target === "node" ? elements.nodes : elements.edges) {
@@ -1897,6 +2278,7 @@ export function valueReach(
             continue;
         }
         let winner: LayerId | undefined;
+        agreementCounters.reachWalks++;
         paintOne(stack, { target: layer.target, index }, columns, (painter, each) => {
             if (each.channel === channel) {
                 winner = painter.id;
@@ -2074,9 +2456,13 @@ function readPaths(entry: CompiledLayer): Set<Path> {
  * is reported as detached, whatever the directory says.
  * @param sources - The stack and the path directory. With no directory only detached layers are
  *     reported.
- * @returns One entry per layer that reads only paths nothing answers or is detached, bottom first.
+ * @param exemptPaintsSet - Leave out a layer that sets values on every element, which it still
+ *     paints (the default, for an import that turns unbound layers off). False reports it too, for
+ *     an open that keeps every layer as it was left and only tells the reader what reads nothing.
+ * @returns One entry per layer that reads only paths nothing answers (unless it sets values on every
+ *     element and `exemptPaintsSet` holds) or is detached, bottom first.
  */
-export function unboundLayers(sources: ExplainSources): readonly UnboundLayer[] {
+export function unboundLayers(sources: ExplainSources, exemptPaintsSet = true): readonly UnboundLayer[] {
     const directory = sources.paths;
     const unbound: UnboundLayer[] = [];
 
@@ -2109,8 +2495,11 @@ export function unboundLayers(sources: ExplainSources): readonly UnboundLayer[] 
         }
 
         const needs = [...wanted].filter((path) => !directory.answers(path, layer.target));
+        // A selector that reads nothing matches every element, so the values the layer sets
+        // paint whatever its encodings wait for.
+        const paintsSet = exemptPaintsSet && selector.paths.length === 0 && Object.keys(layer.set ?? {}).length > 0;
 
-        if (needs.length === wanted.size) {
+        if (needs.length === wanted.size && !paintsSet) {
             unbound.push({
                 layerId: layer.id,
                 fact: { code: "layer.unanswered", params: { layerId: layer.id, name: layer.name, paths: needs } },
@@ -2220,8 +2609,7 @@ function requireLayer(layerId: LayerId, sources: ExplainSources): CompiledLayer 
  * @param at - The element whose painted value to fix on. Absent, the rule is asked about the
  *     largest group it found, or the middle of the extent it measured.
  * @returns The fixed value and the patch that writes it.
- * @throws A `GraphtyError`: `E_PROTECTED` for an element-owned layer, `E_UNKNOWN_LAYER` when the
- *     stack holds no such layer, and `E_BAD_COMMAND` when that layer works the channel out from
+ * @throws A `GraphtyError`: `E_UNKNOWN_LAYER` when the stack holds no such layer, and `E_BAD_COMMAND` when that layer works the channel out from
  *     nothing or when the rule paints nothing at the value it was asked about.
  */
 export function resolveToStatic(
@@ -2231,18 +2619,6 @@ export function resolveToStatic(
     at?: ExplainTarget,
 ): StaticResolution {
     const { layer } = requireLayer(layerId, sources);
-
-    if (layer.locked) {
-        throw new GraphtyError({
-            code: "E_PROTECTED",
-            message:
-                `"${layer.name}" belongs to the element, so it cannot be edited. ` +
-                "Add a layer of your own above it instead.",
-            source: "style",
-            target: { kind: "layer", id: layer.id },
-            details: { id: layer.id, source: layer.source, channel },
-        });
-    }
 
     const prepared = sources.encoding(layerId).find((binding) => binding.channel === channel && binding.path !== null);
     const path = prepared?.path;

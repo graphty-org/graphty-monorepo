@@ -6,12 +6,11 @@
 import "@graphty/graphty-element";
 
 import { createGraphSession, type GraphSession } from "@graphty/graphty-element/session";
-import { act } from "react";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { columnVerb, openColumnMenu } from "../../../test/column-header";
-import { render, screen, waitFor, type Within, within } from "../../../test/test-utils";
+import { act, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { openDataPage } from "../../data-page/request";
 import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -290,28 +289,41 @@ describe("the timeline on a phone", () => {
         await page.viewport(390, 844);
     });
 
-    /**
-     * Opens the project saved with the timeline, with the dock asked for.
-     * @returns the session.
-     */
-    async function openOnPhone(): Promise<GraphSession> {
-        const store = createWorkspaceStore({ project: { name: "Phone", id: 1 }, place: "graph", timelineOpen: true });
+    it("leaves both side panels open with the dock, and only the panels button hides and shows them", async () => {
+        const store = createWorkspaceStore({ project: { name: "Phone", id: 1 }, place: "graph" });
         const session = await mount("graph", store);
         await session.project.open(await timedProject(), { discard: true });
-        // The saved window is back (it narrows only the drawing).
-        await waitFor(() => {
-            assert.strictEqual(session.data.statistics().edgeCount, 4);
-            assert.isNotNull(session.visibility.window);
-        });
-        return session;
-    }
+        await screen.findByRole("complementary", { name: "Left panel" });
 
-    it("moves the side panels aside for a saved project's dock", async () => {
-        await openOnPhone();
-
-        await screen.findByRole("region", { name: "Timeline" });
-
+        // Opening the dock on a phone (T, on the drawing) leaves both panels where they are: no
+        // autohide (owner, 2026-09-14).
+        document.querySelector("graphty-element")?.focus();
+        await userEvent.keyboard("t");
+        const dock = await screen.findByRole("region", { name: "Timeline" });
         assert.isNotNull(document.querySelector(".tl-phone"));
-        assert.isNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        assert.isAtLeast(dock.getBoundingClientRect().width, 300);
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Inspector" }));
+
+        // The one button hides both and leaves the dock alone; pressed again it shows both.
+        await userEvent.click(page.getByRole("button", { name: "Hide panels", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("complementary", { name: "Left panel" }));
+            assert.isNull(screen.queryByRole("complementary", { name: "Inspector" }));
+        });
+        assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
+        await userEvent.click(page.getByRole("button", { name: "Show panels", exact: true }));
+        await screen.findByRole("complementary", { name: "Left panel" });
+        await screen.findByRole("complementary", { name: "Inspector" });
+        assert.isNotNull(screen.queryByRole("region", { name: "Timeline" }));
+
+        // Closing the dock leaves the panels open too.
+        document.querySelector("graphty-element")?.focus();
+        await userEvent.keyboard("t");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("region", { name: "Timeline" }));
+        });
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Left panel" }));
+        assert.isNotNull(screen.queryByRole("complementary", { name: "Inspector" }));
     });
 });

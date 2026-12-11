@@ -656,6 +656,10 @@ export interface GraphtyElementJSXProps {
      */
     "oncamera-state-changed"?: (event: CustomEvent<EventOfType<"camera-state-changed">>) => void;
     /**
+     * Emitted when the canvas's drawing size changes: the element's box was resized, or the browser's zoom or the screen's pixel density changed. Anything worked out from `getCanvasSize()` -- an image size, whether `canCaptureScreenshot` allows it -- is out of date; read it again.
+     */
+    "oncanvas-resized"?: (event: CustomEvent<EventOfType<"canvas-resized">>) => void;
+    /**
      * Emitted when nodes or edges were added to the graph.
      */
     "ondata-added"?: (event: CustomEvent<EventOfType<"data-added">>) => void;
@@ -727,6 +731,10 @@ export interface GraphtyElementJSXProps {
      * Emitted when `session.capabilities` changes, such as what acceleration is in use.
      */
     "ongraphty-capabilities-change"?: (event: GraphtyElementEventMap["graphty-capabilities-change"]) => void;
+    /**
+     * Emitted when an edge is clicked, with the edge's id and ends, the button and the modifier keys.
+     */
+    "ongraphty-edge-click"?: (event: GraphtyElementEventMap["graphty-edge-click"]) => void;
     /**
      * Emitted when the pointer moves onto an edge, with the edge's id and its tooltip's words.
      */

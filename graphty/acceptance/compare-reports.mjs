@@ -2,10 +2,10 @@
 /**
  * Compare two acceptance reports route by route: the dry run's (run.mjs, report.json in tmp/dry-run or
  * tmp/dry-run-<features>) or the selection workspace test's (selection-workspace-uat.mjs --report <file>). Made to put a run with an
- * experiment on beside one without, so a route that passes on graphty-element's default render path and
- * fails on the batched one (the cosmograph experiment) shows as a difference, with both reasons.
+ * experiment on beside one without, so a route that passes without it and fails with it shows as a
+ * difference, with both reasons.
  *
- *   node graphty/acceptance/compare-reports.mjs tmp/dry-run/report.json tmp/dry-run-cosmograph/report.json
+ *   node graphty/acceptance/compare-reports.mjs tmp/dry-run/report.json tmp/dry-run-file-styles/report.json
  *
  * Prints every route whose result or reason differs, then a count. Exit 0 when every route has the same
  * result in both, 1 when one differs or is missing from one report, 2 on a usage error.

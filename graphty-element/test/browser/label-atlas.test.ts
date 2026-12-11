@@ -12,16 +12,22 @@
  * each load as the order labels arrived in (and so their slots) changed, until the atlas read its texels itself
  * (issue #10632) -- the graph-io-fidelity story cyjs-tokyo, two renders, two pictures (issue #10620).
  *
+ * A camera move turns every label to face the camera; the atlas turns them itself, computing no label's world matrix,
+ * and sorts them natively, and the texture sweep refits them from the same unturned matrices (issue #11659): counted,
+ * and the turned frame read against the labels' own planes.
+ *
  * The atlas keeps no label's canvas (issue #10552): each shrunk copy holds no pixels once the atlas has them, and an
  * atlas that grows copies its layers on the GPU, so the labels it held are drawn as before.
  */
 
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
 import { LabelAtlas, labelAtlasEnabled } from "../../src/meshes/LabelAtlas";
 import { LabelTexture } from "../../src/meshes/LabelTexture";
 import { renderPathDefault } from "../../src/meshes/NodeBatch";
+import { labelPlanesOf } from "../../src/meshes/RichTextLabel";
 import { assertSameFrame, type CanvasFrame, readCanvas } from "../helpers/whole-canvas";
 
 afterEach(() => {
@@ -43,6 +49,11 @@ interface Drawn {
     shrunk: number;
     /** Label materials in the scene: only a label its own plane draws has one (issue #10978). */
     labelMaterials: number;
+    /**
+     * Over a camera turn and the frames that settle it, when asked for: label world matrices the atlas computed, world
+     * matrices computed on any label plane by anything, and instances the atlas wrote.
+     */
+    turning: { computed: number; planeMatrices: number; written: number; parentMatrices: number; staleParents: number };
 }
 
 /** Label words of 1 to 40 letters: many widths, so the array gives a page to each of many slot sizes. */
@@ -55,11 +66,21 @@ const VARIED_WORDS = 40;
  * @param atlas - Whether the atlas is on.
  * @param varied - Give the labels words of many lengths and several letter sizes, rather than one word.
  * @param grow - Grow the atlas by a layer once every label is in it, before the frame is read.
+ * @param turn - Turn the camera about the graph once every label is drawn, before the frame is read.
+ * @param batched - Draw the nodes on the batched path, where a label hangs from a hidden anchor.
  * @returns What was drawn.
  */
-async function labelGrid(count: number, spacing: number, atlas: boolean, varied = false, grow = false): Promise<Drawn> {
+async function labelGrid(
+    count: number,
+    spacing: number,
+    atlas: boolean,
+    varied = false,
+    grow = false,
+    turn = false,
+    batched = false,
+): Promise<Drawn> {
     labelAtlasEnabled.value = atlas;
-    renderPathDefault.value = "objects";
+    renderPathDefault.value = batched ? "batched" : "objects";
     const container = document.createElement("div");
     container.style.width = "640px";
     container.style.height = "480px";
@@ -118,6 +139,56 @@ async function labelGrid(count: number, spacing: number, atlas: boolean, varied 
             const held = LabelAtlas.of(graph.scene) as unknown as { grow(layers: number): void };
             held.grow(2);
         }
+        const turning = { computed: 0, planeMatrices: 0, written: 0, parentMatrices: 0, staleParents: 0 };
+        if (turn) {
+            await readCanvas(graph);
+            const parents = new Set<TransformNode>();
+            let counting = true;
+            for (const plane of labelPlanesOf(graph.scene) ?? []) {
+                const compute = plane.computeWorldMatrix.bind(plane);
+                plane.computeWorldMatrix = (...args) => {
+                    turning.planeMatrices++;
+                    return compute(...args);
+                };
+                if (plane.parent instanceof TransformNode) {
+                    parents.add(plane.parent);
+                }
+            }
+            // The graph root computed again, forced, to the same numbers, as a pick's target or a framing does: to
+            // Babylon every node under it is then out of date (issue #11667).
+            graph.scene.getTransformNodeByName("graph-root")?.computeWorldMatrix(true);
+            for (const parent of parents) {
+                if (!parent.isSynchronized()) {
+                    turning.staleParents++;
+                }
+                const compute = parent.computeWorldMatrix.bind(parent);
+                parent.computeWorldMatrix = (...args) => {
+                    const before = parent.worldMatrixFromCache.updateFlag;
+                    const world = compute(...args);
+                    if (counting && world.updateFlag !== before) {
+                        turning.parentMatrices++;
+                    }
+                    return world;
+                };
+            }
+            const before = LabelAtlas.countsOf(graph.scene);
+            const { position, target } = graph.getCameraState();
+            if (!position || !target) {
+                throw new Error("the camera has no position to turn from");
+            }
+            // About the target, a quarter turn sideways and up a little, at the same distance.
+            const dx = position.x - target.x;
+            const dz = position.z - target.z;
+            await graph.setCameraState({
+                position: { x: target.x + dz, y: position.y + spacing * 4, z: target.z - dx },
+                target,
+            });
+            await readCanvas(graph);
+            const after = LabelAtlas.countsOf(graph.scene);
+            turning.computed = after.computed - before.computed;
+            counting = false;
+            turning.written = after.written - before.written;
+        }
         const frame = await readCanvas(graph);
         const shrunkTextures = graph.scene.textures.filter(
             (texture): texture is LabelTexture => texture instanceof LabelTexture && texture.shrunk,
@@ -140,6 +211,7 @@ async function labelGrid(count: number, spacing: number, atlas: boolean, varied 
             copyPixels,
             shrunk: shrunkTextures.length,
             labelMaterials,
+            turning,
         };
     } finally {
         graph.dispose();
@@ -199,7 +271,8 @@ describe("the label atlas", () => {
     it("keeps no label's pixels on the CPU, and draws the same labels after it grows", async () => {
         const grown = await labelGrid(200, 3, true, false, true);
         const own = await labelGrid(200, 3, false);
-        assert.strictEqual(grown.shrunk, 200, "every label is shrunk");
+        // A label the atlas holds lets its texture go, its canvas with it (issue #11648).
+        assert.strictEqual(grown.shrunk, 0, "no label the atlas draws keeps a texture");
         assert.strictEqual(grown.copyPixels, 0, "no shrunk copy holds pixels once the atlas has them");
         assert.isAbove(own.copyPixels, 0, "a label drawn on its own plane keeps the copy its texture reads");
         assert.strictEqual(grown.atlas.labels, 200);
@@ -218,6 +291,31 @@ describe("the label atlas", () => {
             assertSameFrame(atlas.frame, own.frame, "the atlas draws the labels' own pictures");
         });
     }
+
+    it("turns its labels with the camera without computing their world matrices, as their own planes turned", async () => {
+        const atlas = await labelGrid(200, 3, true, false, false, true);
+        const own = await labelGrid(200, 3, false, false, false, true);
+        assert.isAbove(atlas.turning.written, 0, "the turn wrote the labels again");
+        assert.strictEqual(atlas.turning.computed, 0, "the atlas computed no label's world matrix");
+        assert.strictEqual(atlas.turning.planeMatrices, 0, "nor did anything else, refitting the labels included");
+
+        assert.isAbove(own.turning.planeMatrices, 0, "labels drawn on their own planes are computed, as Babylon does");
+        assert.strictEqual(atlas.atlas.labels, 200, "every label is in the atlas");
+        assertSameFrame(atlas.frame, own.frame, "the turned labels are drawn as their own planes drew them");
+    });
+
+    it("turns batched labels without computing again the nodes they hang from, after the graph root was", async () => {
+        const atlas = await labelGrid(200, 3, true, false, false, true, true);
+        const own = await labelGrid(200, 3, false, false, false, true, true);
+        assert.strictEqual(atlas.turning.staleParents, 200, "the root's forced compute left every label's node stale");
+        assert.strictEqual(
+            atlas.turning.parentMatrices,
+            0,
+            "no node's matrix was computed again: the root's numbers had not changed",
+        );
+        assert.isAbove(atlas.turning.written, 0, "the turn wrote the labels again");
+        assertSameFrame(atlas.frame, own.frame, "the turned labels are drawn as their own planes drew them");
+    });
 
     it("draws labels in every layer of the array as their own planes drew them", async () => {
         const atlas = await labelGrid(400, 3, true, true);

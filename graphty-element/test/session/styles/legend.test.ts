@@ -592,13 +592,11 @@ describe("a block states what a higher value means, and the range a number is bo
 });
 
 describe("what a legend leaves out, and why", () => {
-    it("leaves out the base layers, which are what the picture looks like before anything is said", () => {
+    it("keeps the default look like any other layer: no layer is left out for what it is", () => {
         const blocks = buildLegend(
             harness([
                 {
                     name: "Default",
-                    kind: "base",
-                    source: { by: "element", reason: "default" },
                     selector: { match: "everything" },
                     set: { "node.color": "#333333" },
                 },
@@ -608,9 +606,8 @@ describe("what a legend leaves out, and why", () => {
 
         assert.deepEqual(
             blocks.map((block) => block.layerId),
-            ["l1"],
+            ["l0", "l1"],
         );
-        assert.strictEqual(blocks[0].channel, "node.color");
     });
 
     it("leaves out a disabled layer, which paints nothing", () => {
@@ -623,17 +620,32 @@ describe("what a legend leaves out, and why", () => {
         const block = onlyBlock([
             {
                 name: "Selected",
-                kind: "highlight",
                 selector: { match: "ids", nodes: ["n0"] },
                 set: { "node.color": "#ff9900" },
             },
         ]);
 
-        assert.strictEqual(block.kind, "highlight");
+        assert.strictEqual(block.kind, "literal");
         assert.isUndefined(block.field);
         assert.isUndefined(block.scale);
         assert.isUndefined(block.domain);
         assert.deepEqual(block.swatches, [{ value: "#ff9900", color: "#ff9900" }]);
+    });
+
+    it("calls a fixed value on the elements a run chose a highlight, whatever the layer's kind", () => {
+        for (const kind of [undefined, "custom", "encoding", "highlight"] as const) {
+            const block = onlyBlock([
+                {
+                    name: "Route",
+                    ...(kind === undefined ? {} : { kind }),
+                    selector: { match: "expression", where: 'results."shortest-path".onPath == `true`' },
+                    set: { "node.color": "#ff9900" },
+                    source: { by: "run", runId: "shortest-path", algorithm: "shortest-path", params: {} },
+                },
+            ]);
+
+            assert.strictEqual(block.kind, "highlight", `kind ${String(kind)}`);
+        }
     });
 
     it("gives one block per channel a layer paints, fixed values first and rules second", () => {
@@ -660,8 +672,6 @@ describe("explain answers why one element looks the way it does", () => {
     const stack: readonly LayerSpec[] = [
         {
             name: "Default",
-            kind: "base",
-            source: { by: "element", reason: "default" },
             selector: { match: "everything" },
             set: { "node.color": "#333333", "node.size": 1 },
         },
@@ -743,8 +753,6 @@ describe("explain says whether a channel can be edited where it is, and why not"
     const stack: readonly LayerSpec[] = [
         {
             name: "Default",
-            kind: "base",
-            source: { by: "element", reason: "default" },
             selector: { match: "everything" },
             set: { "node.size": 1 },
         },
@@ -776,13 +784,13 @@ describe("explain says whether a channel can be edited where it is, and why not"
         assert.strictEqual(color.fact?.params.path, "results.betweenness.value");
     });
 
-    it("refuses a control on an element-owned layer, whatever the channel is", () => {
+    it("offers a control on the default look like on any other layer", () => {
         const why = explainStyle({ node: "n3" }, harness(stack).explain);
         const size = channelOf(why, "node.size");
 
         assert.strictEqual(size.mode, "static");
-        assert.strictEqual(size.editable, false);
-        assert.strictEqual(size.fact?.code, "layer.locked");
+        assert.strictEqual(size.editable, true);
+        assert.isUndefined(size.fact);
     });
 
     it("lists the channels in the channel table's order, not in paint order", () => {
@@ -835,23 +843,6 @@ describe("resolveToStatic turns a rule into a fixed value a person can then edit
 
         assert.strictEqual("encode" in resolved.patch, true);
         assert.isUndefined(resolved.patch.encode);
-    });
-
-    it("refuses a layer the element owns", () => {
-        const { explain } = harness([
-            {
-                name: "Default",
-                kind: "base",
-                source: { by: "element", reason: "default" },
-                selector: { match: "everything" },
-                set: { "node.color": "#333333" },
-            },
-        ]);
-
-        assert.strictEqual(
-            codeOf(() => resolveToStatic("l0", "node.color", explain)),
-            "E_PROTECTED",
-        );
     });
 
     it("refuses a channel that is already a fixed value, and a layer that is not there", () => {

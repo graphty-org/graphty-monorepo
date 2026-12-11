@@ -267,7 +267,7 @@ const DEFECTS = {
     }),
     "node outline dashed->solid": eachNode((n) => {
         if (n.stroke !== null && n.stroke.dashClass !== "solid") {
-            n.stroke.dashClass = "solid";
+            redash(n.stroke, "solid");
         }
     }),
     "node outline opacity 0.3": eachNode((n) => {
@@ -873,7 +873,7 @@ const DEFECTS = {
     "group outline dashed (or dashed->solid)": (s) => {
         s.groups.forEach((g) => {
             if (g.stroke !== null) {
-                g.stroke.dashClass = g.stroke.dashClass === "solid" ? "dashed" : "solid";
+                redash(g.stroke, g.stroke.dashClass === "solid" ? "dashed" : "solid");
             }
         });
         return s;
@@ -1197,6 +1197,17 @@ const APPLIES: Partial<Record<keyof typeof DEFECTS, (base: OracleReport, oracle:
                             ORACLE_TOLERANCES.groupSideOfSize * Math.min(g.box.x1 - g.box.x0, g.box.y1 - g.box.y0),
                             ORACLE_TOLERANCES.pixel * (base.transform?.lengthScale ?? 1),
                         ),
+            ),
+        // only where a label is under its node-size rule, at graphty's framing or the program's: where every label
+        // shows well over its rule on both sides (json-vis-synth's 9.5 px letters under a 4 px rule), ignoring it
+        // draws nothing else
+        "node-size label rule ignored": (base, _oracle, graphty) =>
+            graphty.nodes.some(
+                ({ label, sizedLabel: r }) =>
+                    r !== undefined &&
+                    (label === null ||
+                        (r.acrossPx * (base.transform?.lengthScale ?? 1)) / r.min - 1 <=
+                            ORACLE_TOLERANCES.labelRuleShare),
             ),
         "whole drawing mirrored": (base) => base.transform !== null && !base.transform.unrelatedLayout,
         // a quarter more of a head is told only where it takes the head out of the ratio band and more than a render

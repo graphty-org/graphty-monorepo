@@ -519,6 +519,7 @@ export class EventManager implements Manager {
             case "screenshot-ready":
             case "style-changed":
             case "camera-state-changed":
+            case "canvas-resized":
             case "data-loading-progress":
             case "data-loading-error":
             case "data-loading-error-summary":
@@ -620,7 +621,8 @@ export class EventManager implements Manager {
             case "edge-update-after":
             case "edge-update-before":
             case "edge-add-before":
-            case "edge-hover": {
+            case "edge-hover":
+            case "edge-click": {
                 const observer = this.edgeObservable.add((event) => {
                     if (event.type === type) {
                         callback(event);

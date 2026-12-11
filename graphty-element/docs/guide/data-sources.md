@@ -62,17 +62,16 @@ fileInput.addEventListener("change", async (e) => {
 
 Many formats carry what the graph looks like as well as what it holds: Gephi's colors and sizes
 in GEXF, yEd's shapes in GraphML, a Cytoscape visual style, a Cytoscape.js stylesheet, Graphviz
-attributes in DOT. Load with `styles: "file"` to draw them as style layers, so the graph looks as
-it does in the program that wrote the file:
+attributes in DOT. A load draws them as style layers by default (`styles: "file"`), so the graph
+looks as it does in the program that wrote the file:
 
 ```typescript
 await graph.loadFromUrl("https://example.com/proteins.cx2", { styles: "file" });
 ```
 
 `loadFromFile`, the element's `dataSourceConfig` (`{ url, styles: "file" }`) and
-`session.data.import(source, { styles: "file" })` take the same choice. Without it, the default
-`"none"`, a load reads the data alone. Styles from files are the `file-styles` experiment, off
-unless the page switches it on. See [Styles from Files](./file-styles) for what the layers look
+`session.data.import(source, { styles: "file" })` take the same choice. With `"none"` a load reads the data alone,
+leaving the file's look out. See [Styles from Files](./file-styles) for what the layers look
 like, the choices that shape them and how to save them back into a file.
 
 ## Text or Bytes
@@ -1191,7 +1190,8 @@ a `W_STYLE_` code (`W_STYLE_NOT_WRITTEN`, `W_STYLE_APPROXIMATED`, `W_STYLE_RULES
 drawn color, size, shape and width columns are left out, because the style slots carry them.
 
 Without `styles: true` the export is the file it always was, and a graph with layers of its own
-above the element's base layers reports one more loss, `W_STYLES_NOT_EXPORTED`, whose `count` is
+above its floor (the bottom row that selects everything) reports one more loss,
+`W_STYLES_NOT_EXPORTED`, whose `count` is
 how many layers were left out. Use it to warn a reader before their styles are lost. See
 [Styles from Files](./file-styles#exporting-with-styles).
 

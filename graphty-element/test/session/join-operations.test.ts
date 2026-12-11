@@ -7,6 +7,7 @@
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../session";
+import { GraphtyError } from "../../src/errors/GraphtyError";
 import { assertScalesLinearly, visitsDuring } from "../helpers/cost";
 
 /** Forty suppliers, S0 to S39, named "Supplier 0" to "Supplier 39". */
@@ -108,6 +109,39 @@ describe("JoinChoices.aggregate", () => {
         assert.deepInclude(pair, { "time (count)": 3, "time (first)": "t1", "time (last)": "t2" });
         session.dispose();
     });
+
+    it("counts a key column into its own column, never over the edge's end (#11093)", async () => {
+        const session = await suppliers();
+        const draft = await table(session, "transfers.csv", "from,to,amount\nS1,S2,5\nS1,S2,10\nS2,S3,1\n");
+        const keys = [
+            { file: "from", graph: "id" },
+            { file: "to", graph: "id" },
+        ];
+        await draft.load({
+            join: { keys, aggregate: { amount: "sum", from: "count" }, names: { "from (count)": "count" } },
+        });
+        const edges = session.data.edges();
+        assert.deepEqual(
+            edges.map((edge) => [edge.source, edge.target, edge.amount, edge.count]),
+            [
+                ["S1", "S2", 15, 2],
+                ["S2", "S3", 1, 1],
+            ],
+        );
+        assert.lengthOf(session.data.nodes(), 40, "no node is made from a count");
+        session.dispose();
+    });
+
+    it("counts a node key column into its own column, never over the key (#11093)", async () => {
+        const session = await suppliers();
+        const draft = await table(session, "orders.csv", "supplier,amount\nS1,1\nS1,2\n");
+        await draft.load({
+            join: { keys: [{ file: "supplier", graph: "id" }], shape: "node-values", aggregate: { supplier: "count" } },
+        });
+        assert.deepInclude(session.data.node("S1"), { "supplier (count)": 2 });
+        assert.isUndefined(session.data.node("S1")?.supplier);
+        session.dispose();
+    });
 });
 
 /**
@@ -205,6 +239,34 @@ describe("joining by a shared value (shape: link)", () => {
         await session.undo();
         assert.strictEqual(session.data.nodes().length, 40);
         assert.lengthOf(session.data.edges(), 0);
+        session.dispose();
+    });
+
+    it("refuses a link that links no pair with E_JOIN_NO_LINKS and its counts, not E_EMPTY_LOAD (#11401)", async () => {
+        const session = await suppliers();
+        // All twelve hold #topic, over the default maxShared of 10, so no value links a pair.
+        const hub = ["account,tag", ...Array.from({ length: 12 }, (_unused, at) => `S${String(at)},#topic`)].join("\n");
+        const draft = await table(session, "tags.csv", hub);
+        const choices = { keys, shape: "link" as const, link: { columns: ["tag"], minShared: 2 } };
+        const refused = await draft.load({ join: choices }).then(
+            () => undefined,
+            (error: unknown) => error,
+        );
+        assert.instanceOf(refused, GraphtyError);
+        assert.strictEqual(refused.code, "E_JOIN_NO_LINKS");
+        assert.deepInclude(refused.details, {
+            shape: "link",
+            pairsLinked: 0,
+            valuesOverCap: 1,
+            pairsBelowMin: 0,
+            maxShared: 10,
+            minShared: 2,
+        });
+        assert.lengthOf(session.data.edges(), 0);
+
+        const raised = await table(session, "tags.csv", hub);
+        await raised.load({ join: { ...choices, link: { columns: ["tag"], maxShared: 12 } } });
+        assert.lengthOf(session.data.edges(), 66);
         session.dispose();
     });
 

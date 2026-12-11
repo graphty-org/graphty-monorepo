@@ -2,8 +2,9 @@
  * The provider pages the Assistant links to, on the REAL graphty-element, by real clicks and keys:
  * the key field's (?) opens the steps to make a key and the key page by click or keyboard and Esc
  * closes it, and a provider out of credit warns with an Add credit link, in the chat and in
- * Settings, until a new key clears it. The provider is the element's real Google path; only the
- * network answers, with what Gemini sends for a key out of quota.
+ * Settings, until a new key clears it. Delete all chats asks first, a too-short key is refused,
+ * and a saved key is kept by a Save with the field left empty. The provider is the element's real
+ * Google path; only the network answers, with what Gemini sends for a key out of quota.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -13,7 +14,12 @@ import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { cleanup, render, screen, waitFor, within } from "../../../test/test-utils";
-import { writeAssistantChoice } from "../../assistant-door/provider";
+import {
+    effortLevels,
+    providerDescriptor,
+    readAssistantChoice,
+    writeAssistantChoice,
+} from "../../assistant-door/provider";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { PROVIDER_PAGES } from "../providerPages";
@@ -161,5 +167,92 @@ describe("the provider pages the Assistant links to", () => {
         const again = await screen.findByRole("dialog", { name: "Settings" });
         await within(again).findByLabelText("API key");
         assert.isNull(within(again).queryByRole("note"));
+    });
+
+    it("keeps Delete all chats behind a confirm, refuses a too-short key, then saves one Save keeps when left empty", async () => {
+        const dialog = await openKeyPage();
+        const more = page.elementLocator(dialog).getByRole("button", { name: "More for this provider", exact: true });
+        // Keep them shuts the confirm and deletes nothing; Delete all shuts it too.
+        for (const answer of ["Keep them", "Delete all"]) {
+            await userEvent.click(more);
+            await userEvent.click(page.getByRole("menuitem", { name: "Delete all chats...", exact: true }));
+            await screen.findByRole("dialog", { name: "Delete all chats?" });
+            await userEvent.click(page.getByRole("button", { name: answer, exact: true }));
+            await waitFor(() => {
+                assert.isNull(screen.queryByRole("dialog", { name: "Delete all chats?" }));
+            });
+        }
+
+        // Another model and Remember switched off, then a key too short to be Google's: Save says
+        // the key is too short, keeps the key field in focus, and saves no choice.
+        const model = within(dialog).getByRole("combobox", { name: "Model" });
+        const before = (model as HTMLInputElement).value;
+        await userEvent.click(page.elementLocator(dialog).getByLabelText("Model", { exact: true }));
+        const listbox = await screen.findByRole("listbox");
+        const other = within(listbox)
+            .getAllByRole("option")
+            .map((option) => option.textContent)
+            .find((name) => name !== before);
+        assert.isDefined(other);
+        await userEvent.click(page.getByRole("option", { name: other, exact: true }));
+        await waitFor(() => {
+            assert.notEqual((model as HTMLInputElement).value, before);
+        });
+        const remember = within(dialog).getByRole("checkbox", { name: /^Remember on this device/ });
+        const remembered = (remember as HTMLInputElement).checked;
+        await userEvent.click(page.elementLocator(dialog).getByRole("checkbox", { name: /^Remember on this device/ }));
+        assert.equal((remember as HTMLInputElement).checked, !remembered);
+        const field = page.elementLocator(dialog).getByLabelText("API key", { exact: true });
+        await userEvent.click(field);
+        await userEvent.keyboard("AIza");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
+        await within(dialog).findByText("This key is too short.");
+        assert.equal(document.activeElement, within(dialog).getByLabelText("API key"));
+        assert.isNull(readAssistantChoice());
+
+        // A key of the right shape saves the model and Remember; Settings again holds the key, so
+        // Save with the field left empty keeps it, and Forget key takes it away.
+        await userEvent.clear(field);
+        await userEvent.keyboard(KEY);
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
+        await screen.findByRole("textbox", { name: "Message the assistant" });
+        assert.deepInclude(readAssistantChoice(), { provider: "google", remember: !remembered });
+        await userEvent.click(page.getByRole("button", { name: "Options", exact: true }));
+        await userEvent.click(
+            page.getByRole("dialog", { name: "Options" }).getByRole("button", { name: `${other}...` }),
+        );
+        const again = await screen.findByRole("dialog", { name: "Settings" });
+        await waitFor(() => {
+            assert.notEqual(within(again).getByLabelText("API key").getAttribute("placeholder"), null);
+        });
+        await userEvent.click(page.elementLocator(again).getByRole("button", { name: "Save", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Settings" }));
+        });
+    });
+
+    it("keeps the level picked in the composer and Talk's send setting through a Save with a new key", async () => {
+        // A choice saved earlier, with no key kept: the composer's effort level for a model that
+        // takes several, and Talk set to wait in the composer rather than send.
+        const model = providerDescriptor("google").models.find(
+            (each) => effortLevels({ provider: "google", model: each.id }).length > 1,
+        );
+        assert.isDefined(model);
+        const levels = effortLevels({ provider: "google", model: model?.id ?? "" });
+        const effort = levels.at(-1);
+        writeAssistantChoice({
+            provider: "google",
+            model: model?.id ?? "",
+            remember: false,
+            effort,
+            sendSpoken: false,
+        });
+
+        const dialog = await openKeyPage();
+        await userEvent.click(page.elementLocator(dialog).getByLabelText("API key", { exact: true }));
+        await userEvent.keyboard(KEY);
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
+        await screen.findByRole("textbox", { name: "Message the assistant" });
+        assert.deepInclude(readAssistantChoice(), { provider: "google", model: model?.id, effort, sendSpoken: false });
     });
 });

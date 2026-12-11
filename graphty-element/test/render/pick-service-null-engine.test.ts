@@ -151,6 +151,8 @@ interface FakeEdgeFields {
     disposed?: boolean;
     hidden?: boolean;
     rows?: [number, number];
+    /** Counts each read of the edge's curve points (`drawnCurve`, `appendDrawnCurve`). */
+    reads?: { curve: number };
 }
 
 /**
@@ -163,7 +165,24 @@ function fakeEdge(fields: FakeEdgeFields): Edge {
         id: fields.id,
         isDisposed: () => fields.disposed === true,
         isRenderVisible: () => fields.hidden !== true,
-        drawnCurve: fields.curve ?? null,
+        get drawnCurve() {
+            if (fields.reads !== undefined) {
+                fields.reads.curve++;
+            }
+
+            return fields.curve ?? null;
+        },
+        appendDrawnCurve: (out: number[]) => {
+            if (fields.reads !== undefined) {
+                fields.reads.curve++;
+            }
+
+            for (const point of fields.curve ?? []) {
+                out.push(point.x, point.y, point.z);
+            }
+
+            return fields.curve?.length ?? 0;
+        },
         mesh: null,
         srcNode: { drawnWorldPosition: fields.a },
         dstNode: { drawnWorldPosition: fields.b },
@@ -461,7 +480,7 @@ describe("hoverNodeId", () => {
             useNodeIdTarget(scene, { target: nodeTarget(pick), nodeIdAt, hiddenRows: () => hiddenRows });
             return hoverNodeId(scene, CX, CY);
         };
-        const drawn = { x: 1, y: 2, radius: 3 };
+        const drawn = { x: CX + 2, y: CY, radius: 3 };
 
         assert.deepEqual(read({ texel: 3 }), { id: "row3" });
         assert.deepEqual(read({ texel: 3, drawn }), { id: "row3", drawn });
@@ -469,9 +488,20 @@ describe("hoverNodeId", () => {
         assert.deepEqual(read({ texel: ID_NONE }), { id: undefined }, "a pixel of nothing");
         assert.deepEqual(await read(Promise.resolve({ texel: 3, drawn })), { id: "row3", drawn }, "once read back");
 
+        // The target answers for a whole pixel, whose center may lie on a row the pointer itself is just past (#11392).
+        const small = { x: CX + 1, y: CY, radius: 0.71 };
+        assert.deepEqual(
+            read({ texel: 3, drawn: small }),
+            { id: "row3", drawn: { ...small, radius: 1.5 } },
+            "a pointer past a small row's rim, inside the disc the target grows it to",
+        );
+        const past = { x: CX + 2, y: CY, radius: 0.71 };
+        assert.deepEqual(read({ texel: 3, drawn: past }), { id: undefined }, "a pointer off the row as drawn");
+
         nodeBox(scene, "mesh", Vector3.Zero());
         assert.deepEqual(read({ texel: ID_OBJECT }), { id: "mesh" }, "a mesh that is not a row");
         assert.deepEqual(read({ texel: ID_NONE }, true), { id: "mesh" }, "a row the target cannot see");
+        assert.deepEqual(read({ texel: 3, drawn: past }), { id: "mesh" }, "off the row, the pick a click asks answers");
 
         useNodeIdTarget(scene, null);
         assert.deepEqual(hoverNodeId(scene, CX, CY), { id: "mesh" }, "the target is let go");
@@ -491,6 +521,41 @@ describe("the edge test", () => {
 
     const across = (id: string, y: number, extra: Partial<FakeEdgeFields> = {}): Edge =>
         fakeEdge({ id, a: new Vector3(-5, y, 0), b: new Vector3(5, y, 0), ...extra });
+
+    it("hovers through the screen index of the objects path, rebuilt when the edges change", () => {
+        const { scene, toScreen } = drawnScene();
+        const disposed = across("disposed", 0, { disposed: true });
+        const near = across("near", 0.05);
+        const first = [disposed, across("far", 3), near];
+
+        assert.strictEqual(
+            hoverEdgeAt(scene, () => first, CX, CY, toScreen),
+            "near",
+        );
+        assert.isUndefined(
+            hoverEdgeAt(scene, () => first, CX, 5, toScreen),
+            "the index held: nothing near",
+        );
+
+        const before = edgePickWork.indexed;
+        const second = [across("other", 0.02), near];
+        assert.strictEqual(
+            hoverEdgeAt(scene, () => second, CX, CY, toScreen),
+            "other",
+            "another set of edges",
+        );
+        assert.strictEqual(edgePickWork.indexed - before, 2, "the index was built again for the new edges");
+    });
+
+    it("measures whole a curve with a point in the camera's plane, wherever the pointer is", () => {
+        const { scene, toScreen } = drawnScene();
+        const curve = [new Vector3(-5, 0, 0), new Vector3(0, 30, -20), new Vector3(5, 0, 0)];
+        const edges = [across("bent", 0, { curve }), across("straight", 0)];
+        const before = edgePickWork.measured;
+
+        assert.isUndefined(hoverEdgeAt(scene, () => edges, 5, 5, toScreen));
+        assert.strictEqual(edgePickWork.measured - before, 1, "only the curve, which has no box on screen");
+    });
 
     it("picks nothing before the first frame", () => {
         const { scene, camera } = makeScene();
@@ -548,7 +613,8 @@ describe("the edge test", () => {
 
         assert.strictEqual(pickEdgeId(scene, edges, CX, CY, toScreen), "rows", "the rows put the edge on the origin");
         assert.strictEqual(edgePickWork.fromRows - rowsBefore, 1);
-        assert.strictEqual(edgePickWork.measured - measuredBefore, 3, "the rest are measured point by point");
+        // the curve's box on screen is away from the point, so none of its points is measured (issue #11870)
+        assert.strictEqual(edgePickWork.measured - measuredBefore, 2, "the rest but the far curve are measured");
 
         assert.strictEqual(
             hoverEdgeAt(scene, () => edges, CX, CY, toScreen),
@@ -568,5 +634,94 @@ describe("the edge test", () => {
             hoverEdgeAt(scene, () => [across("plain", 0)], CX, CY, toScreen),
             "plain",
         );
+    });
+
+    it("reads no curve's points on a pick once its box is held (issue #11870)", () => {
+        const { scene, toScreen } = drawnScene();
+        openRows(scene, [
+            [-5, 0, 0],
+            [5, 0, 0],
+        ]);
+        useEdgeIdTarget(scene, { candidates: () => null } as unknown as EdgeIdTarget);
+        const reads = { curve: 0 };
+        const curve = [new Vector3(-5, 3, 0), new Vector3(0, 4, 0), new Vector3(5, 3, 0)];
+        const edges = [across("rows", 9, { rows: [0, 1], reads })];
+        for (let i = 0; i < 100; i++) {
+            edges.push(across(`curve${i}`, 3, { rows: [0, 1], curve, reads }));
+        }
+
+        assert.strictEqual(pickEdgeId(scene, edges, CX, CY, toScreen), "rows");
+        assert.strictEqual(reads.curve, 101, "the first pick reads each edge's points once, to hold its box");
+        reads.curve = 0;
+        assert.strictEqual(pickEdgeId(scene, edges, CX, CY, toScreen), "rows");
+        assert.strictEqual(reads.curve, 0, "a second pick of the same picture reads none");
+        useEdgeIdTarget(scene, null);
+    });
+});
+
+describe("Babylon's own picks once a node ID target draws the rows", () => {
+    /**
+     * A scene with rows on the batched path: a row table open and a node ID target in use.
+     * @returns The scene, its camera and the rows.
+     */
+    function batchedRows(): { scene: Scene; camera: FreeCamera; graph: RowGraph } {
+        const { scene, camera } = makeScene();
+        const graph = openRows(scene, [
+            [0, 0, 0],
+            [6, 0, 0],
+        ]);
+        useNodeIdTarget(scene, { target: nodeTarget(null), nodeIdAt: () => undefined, hiddenRows: () => false });
+        return { scene, camera, graph };
+    }
+
+    it("answers scene.pick and scene.pickWithRay with the row under the point", () => {
+        const { scene } = batchedRows();
+
+        const info = scene.pick(CX, CY);
+        assert.isTrue(info.hit);
+        assert.deepEqual(info.pickedMesh?.metadata, { nodeId: "row0" });
+        assert.isBelow(info.distance, 20, "met in front of the row's center");
+
+        const ray = new Ray(new Vector3(0, 0, -20), new Vector3(0, 0, 1), 100);
+        const byRay = scene.pickWithRay(ray);
+        assert.deepEqual(byRay?.pickedMesh?.metadata, { nodeId: "row0" });
+        assert.strictEqual(byRay?.ray, ray);
+        assert.isFalse(scene.pick(5, 5).hit, "no row off the point");
+    });
+
+    it("leaves the row out when the pick's predicate refuses it", () => {
+        const { scene } = batchedRows();
+
+        assert.isFalse(scene.pick(CX, CY, () => false).hit);
+        const rowsOnly = (mesh: AbstractMesh): boolean => mesh.name.startsWith("anchor");
+        assert.deepEqual(scene.pick(CX, CY, rowsOnly).pickedMesh?.metadata, { nodeId: "row0" });
+    });
+
+    it("leaves a pick through another camera, and a pointer move's pick, to Babylon", () => {
+        const { scene } = batchedRows();
+        const other = new FreeCamera("other", new Vector3(0, 0, -20), scene);
+        other.setTarget(Vector3.Zero());
+
+        assert.isFalse(scene.pick(CX, CY, undefined, false, other).hit, "the rows answer the active camera only");
+        scene.pointerMovePredicate = (mesh: AbstractMesh) => mesh.name.startsWith("anchor");
+        assert.isFalse(scene.pick(CX, CY, scene.pointerMovePredicate).hit, "a hover reads the ID target instead");
+    });
+
+    it("leaves a row drawn by a mesh of its own to Babylon's pick of that mesh", () => {
+        const { scene, graph } = batchedRows();
+        const own = nodeBox(scene, "own", Vector3.Zero());
+        Object.assign(graph.rows[0], { drawnPickMesh: own });
+
+        assert.strictEqual(scene.pick(CX, CY).pickedMesh, own);
+    });
+
+    it("answers no row near a point, and no row line, with no active camera", () => {
+        const { scene } = batchedRows();
+        const scan = rowScanOf(scene);
+        scene.activeCamera = null;
+
+        assert.isNull(scan?.smallRowNear(CX, CY, 10) ?? null);
+        const lines = { forEachShown: () => undefined, idOf: () => undefined };
+        assert.isNull(scan?.nearestRowLine(CX, CY, 10, lines) ?? null);
     });
 });

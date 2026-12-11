@@ -513,6 +513,8 @@ describe("GML styles: who wrote the file", () => {
         expect(edge$("sourceArrow")).toEqual(["none", "inverted", "none"]);
         expect(edge$("lineStyle")[1]).toBe("dotted");
         expect(edge$("visible")[2]).toBe(false);
+        // edge 2 ends at the invisible node 2 and is not invis itself: Graphviz draws it, so it stays drawn
+        expect(edge$("visible")[1]).toBeNull();
         // a straight spline is the straight edge it looks like
         expect(edge$("bends")[0]).toBeNull();
     });

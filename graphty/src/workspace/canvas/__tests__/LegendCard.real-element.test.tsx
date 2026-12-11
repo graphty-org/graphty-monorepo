@@ -16,15 +16,10 @@ import { assert, describe, it } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { inBothSchemes, insetRing } from "../../../test/focus-ring";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** Where the pictures for the owner's review go, relative to this file. */
 const SHOTS = "../../../../../design/ui/studio/tier3/build/tree-key-settings";
@@ -54,7 +49,7 @@ async function scene(
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     const ids = session.data.nodes().map((node) => node.id);
     await session.styles.add({
         name: "Key people",
@@ -222,6 +217,27 @@ describe("the canvas key on the real element", () => {
         assert.notInclude(line.textContent, "SolidSolid", "the pattern is not printed twice");
     });
 
+    it("keys an edge layer whose only paint is no arrowhead on some edges, with how many it holds", async () => {
+        const { session } = await scene(1440, 900);
+        const edges = session.data.edges().length;
+        await session.styles.add({
+            name: "Reversible",
+            target: "edge",
+            selector: {
+                match: "ids",
+                edges: session.data
+                    .edges()
+                    .slice(0, 2)
+                    .map((edge) => edge.id),
+            },
+            set: { "edge.arrowHead": "none" },
+        });
+        await session.styles.settled();
+        const legend = await screen.findByRole("region", { name: "Legend" });
+        const section = await within(legend).findByRole("group", { name: /Reversible/ });
+        assert.include(section.textContent, `2 of ${edges} edges`);
+    });
+
     it("keys what encodes the data, never the Selected row's glow or halo, with a node selected", async () => {
         const { session } = await scene(1440, 900);
         const legend = await screen.findByRole("region", { name: "Legend" });
@@ -367,7 +383,7 @@ describe("the canvas key on the real element", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await element.waitForStableFrame();
         assert.isNull(screen.queryByRole("region", { name: "Legend" }), "no key yet: nothing is keyed");
 
@@ -417,7 +433,7 @@ describe("the canvas key on the real element", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await element.waitForStableFrame();
         assert.isFalse(element.cameraPlaced, "the element frames the graph on its own");
         const drawn = (): number[] =>
@@ -480,7 +496,7 @@ describe("the canvas key on the real element", () => {
             throw new Error("the element never came up");
         }
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         const ids = session.data.nodes().map((node) => node.id);
         const layer = await session.styles.add({
             name: "Glowing",

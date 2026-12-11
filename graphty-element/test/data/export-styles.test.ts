@@ -20,9 +20,6 @@ import {
 } from "../../session";
 import { formatDescriptor } from "../../src/catalog/formats";
 import { type ExportLoss, exportSession } from "../../src/data/export";
-import { fileStylesOn } from "../helpers/file-styles-on";
-
-fileStylesOn();
 
 /** The formats that keep layers, and the options that pick each. */
 const FORMATS: readonly [string, string, Readonly<Record<string, unknown>>][] = [
@@ -202,27 +199,24 @@ const SCOPE = String.raw`data\.(?:"el_load[^"]*"|el_load(?: \([^)]*\))?)`;
  * @returns The layers above the element's own, bottom first.
  */
 function specs(session: GraphSession): Record<string, unknown>[] {
-    return session.styles
-        .list()
-        .filter((layer) => layer.source.by !== "element")
-        .map((layer) => {
-            let { selector } = layer;
-            if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
-                selector = { match: "everything" };
-            } else if (selector.match === "expression") {
-                const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
-                selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
-            }
+    return session.styles.list().map((layer) => {
+        let { selector } = layer;
+        if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
+            selector = { match: "everything" };
+        } else if (selector.match === "expression") {
+            const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
+            selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
+        }
 
-            return {
-                name: layer.name,
-                target: layer.target,
-                kind: layer.kind,
-                selector,
-                set: layer.set ?? {},
-                encode: layer.encode ?? {},
-            };
-        });
+        return {
+            name: layer.name,
+            target: layer.target,
+            kind: layer.kind,
+            selector,
+            set: layer.set ?? {},
+            encode: layer.encode ?? {},
+        };
+    });
 }
 
 /**
@@ -273,6 +267,21 @@ describe("styles written into a file come back as the same layers", () => {
             },
         );
     }
+
+    it("writes what the default look's row binds to data, not only its fixed values", async () => {
+        const session = await chain();
+        const [floor] = session.styles.tree();
+        await session.styles.writeRow(floor.id, {
+            set: { "node.color": undefined },
+            encode: { "node.color": { by: "data.w", palette: "viridis" } },
+        });
+        const result = exportSession(session, "gexf", { styles: true });
+
+        const back = await loadBack(await result.text(), "gexf");
+        assert.deepEqual(picture(back), picture(session), "the bound colors come back");
+        session.dispose();
+        back.dispose();
+    });
 
     it("writes a palette as the colors it paints, says so, and draws the same colors after a load", async () => {
         const session = await chain();

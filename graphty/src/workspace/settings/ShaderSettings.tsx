@@ -68,7 +68,9 @@ export function BackgroundShader({
     const { store } = useWorkspace();
     const [paste, setPaste] = useShaderEditorOn("background");
     // The gallery opens by itself for a row just added, not under the shader editor a reload reopened.
+    // on reload: fresh: pointer: a gallery opened to pick from; nothing is written until a pick
     const [picking, setPicking] = useState(startOpen && paste === null);
+    // on reload: fresh: pointer: a settings pop-out opened for a change; each change is written at once
     const [settings, setSettings] = useState(false);
     const fail =
         (what: string) =>
@@ -192,6 +194,7 @@ function shaderPlaceWords(shader: ReturnType<typeof heldShaders>[number]): strin
  */
 function HeldShadersRow({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element | null {
     const { store } = useWorkspace();
+    // on reload: fresh: pointer: a pop-out opened for a look
     const [open, setOpen] = useState(false);
     const held = heldShaders(session);
     if (held.length === 0) {

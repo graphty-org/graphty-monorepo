@@ -13,7 +13,6 @@ import "@graphty/graphty-element";
 import { afterEach, assert, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import {
     addModel,
@@ -27,10 +26,6 @@ import {
     written,
 } from "./modelHarness";
 import { quadGlb } from "./quadGlb";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Waits until focus is on a tile of the pop-over, by its name.
@@ -115,7 +110,7 @@ describe("models in the Shape field, on the real element", () => {
 
         // A built-in shape: the model and its settings go, in one undo step.
         await userEvent.click(shapeField(tab));
-        await userEvent.click(page.getByRole("option", { name: "Sphere", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: /^Sphere/ }));
         await waitFor(() => {
             assert.isUndefined(written(session, "node.model"));
             assert.equal(written(session, "node.shape"), "sphere");
@@ -333,5 +328,38 @@ describe("models in the Shape field, on the real element", () => {
             assert.isNull(within(models).queryByRole("group", { name: "In this project" }));
             assert.equal(store.get().announcement, "plane removed from project");
         });
+    });
+
+    it("a layer naming only a model: a built-in shape picked replaces it on that layer, and the minus removes it", async () => {
+        const { session, tab, store } = await openShapes([], { "node.model": "asset:sample/box" });
+        await within(tab).findByRole("combobox", { name: "Node shape, Box" });
+
+        await userEvent.click(shapeField(tab));
+        await userEvent.click(page.getByRole("option", { name: /^Sphere/ }));
+        await waitFor(() => {
+            assert.equal(store.get().announcement, "Node shape now Sphere");
+        });
+        assert.isUndefined(written(session, "node.model"), "the model is off");
+        assert.equal(written(session, "node.shape"), "sphere", "the shape goes to the layer that named the model");
+
+        await session.undo();
+        await within(tab).findByRole("combobox", { name: "Node shape, Box" });
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node shape", exact: true }));
+        await waitFor(() => {
+            assert.equal(store.get().announcement, "Node shape removed");
+        });
+        assert.isUndefined(written(session, "node.model"));
+        assert.isUndefined(written(session, "node.shape"));
+    });
+
+    it("a built-in shape picked with no model is written as the line's own value", async () => {
+        const { session, tab } = await openShapes();
+
+        await userEvent.click(shapeField(tab));
+        await userEvent.click(page.getByRole("option", { name: /^Sphere/ }));
+        await waitFor(() => {
+            assert.equal(written(session, "node.shape"), "sphere");
+        });
+        assert.isUndefined(written(session, "node.model"));
     });
 });

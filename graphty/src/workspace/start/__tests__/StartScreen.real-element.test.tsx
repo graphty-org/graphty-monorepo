@@ -39,21 +39,14 @@ const SAMPLES = [
  * @returns the names of the added layers.
  */
 function addedLayers(session: GraphSession): string[] {
-    return [
-        ...new Set(
-            session.styles
-                .list()
-                .filter((layer) => layer.kind !== "base")
-                .map((layer) => layer.name),
-        ),
-    ];
+    return [...new Set(session.styles.list().map((layer) => layer.name))];
 }
 
 /**
  * What the app starts every project it opens with: the starting rows, and nothing else (Timeline
  * Hidden comes only when the timeline turns on).
  */
-const STARTING_ROWS = ["Everything", "Filtered Out", "Selected", "Pinned", "Hovered"];
+const STARTING_ROWS = ["Everything", "Filtered Out", "Selected", "Pinned", "Hovered", "Peeked"];
 
 afterEach(() => {
     forgetUsageAnswer();

@@ -33,6 +33,7 @@ import type { AnnotationMeshMetadata } from "../../src/meshes/AnnotationMeshes";
 import type { ArrowCap, ArrowCapBatch } from "../../src/meshes/ArrowCapBatch";
 import { JOIN_FLOATS_PER_PIECE } from "../../src/meshes/edgeJoinShader";
 import { type EdgeLineBatch, type EdgeLineMeta, patternSpacing } from "../../src/meshes/EdgeLineBatch";
+import type { LabelPlane } from "../../src/meshes/LabelPlane";
 import { readLabelTable } from "../../src/meshes/labelTable";
 import { pointLists } from "../../src/meshes/nodeDecoration";
 import type { NodeDecorationPiece } from "../../src/meshes/NodeDecorationMesh";
@@ -141,7 +142,7 @@ export class Projector {
      * @param mesh - the mesh, or a batched node's body
      * @returns the screen box
      */
-    box(mesh: Placed): ScreenBox {
+    box(mesh: Placed | LabelPlane): ScreenBox {
         const world = mesh.computeWorldMatrix(true);
         const { minimum: a, maximum: b } = mesh.getBoundingInfo().boundingBox;
         const out: ScreenBox = {
@@ -494,6 +495,8 @@ export interface DrawnLabel {
         rounded: boolean;
         /** Whether it is a disc (`backgroundShape: "circle"`). */
         circle: boolean;
+        /** Whether its ends come to a point (`backgroundShape: "hexagon"`). */
+        pointed?: boolean;
         border: { color: string; opacity: number; width: number } | null;
     } | null;
 }
@@ -671,7 +674,11 @@ export function readLabel(label: RichTextLabel | null | undefined, p: Projector)
     // screen pixels per label unit, along the plane's height
     const unitPx = dims.height > 0 ? planePx / dims.height : 0;
     const textColor = cssColor(run?.style.color ?? "#000000");
-    const planeAlpha = (material?.alpha ?? 1) * mesh.visibility;
+    // a label its size rule alone hides (`mesh.visibility` 0, the rule's own switch) is read at the opacity the rule
+    // shows it at: whether it shows is `enabled` and `sizeRule`, and a framing that meets the rule draws these words
+    // (`labelAtScale` in oracle/compare-oracle.ts), never words drawn clear
+    const rule = sizeRuleOf(label);
+    const planeAlpha = (material?.alpha ?? 1) * (rule.sizeRule?.hidden === true ? 1 : mesh.visibility);
     const bgCss = typeof opt.backgroundColor === "string" ? cssColor(opt.backgroundColor) : null;
     const border = (opt.borders ?? []).find((b) => b.width > 0);
     const borderCss = border === undefined ? null : cssColor(border.color ?? "#000000");
@@ -695,7 +702,7 @@ export function readLabel(label: RichTextLabel | null | undefined, p: Projector)
         rotation: (Math.atan2(x.y - o.y, x.x - o.x) * 180) / Math.PI,
         textBox,
         opacity: textColor.alpha * planeAlpha,
-        ...sizeRuleOf(label),
+        ...rule,
         lineCount,
         tall: label.textRuns.map((line) => line.length > 0),
         align,
@@ -726,8 +733,9 @@ export function readLabel(label: RichTextLabel | null | undefined, p: Projector)
                       ),
                       color: bgCss !== null && bgCss.alpha > 0 ? bgCss.hex : null,
                       opacity: (bgCss?.alpha ?? 0) * planeAlpha,
-                      rounded: (opt.cornerRadius ?? 0) > 0,
+                      rounded: (opt.cornerRadius ?? 0) > 0 || opt.backgroundShape === "pill",
                       circle: opt.backgroundShape === "circle",
+                      pointed: opt.backgroundShape === "hexagon",
                       border:
                           border === undefined || borderCss === null
                               ? null

@@ -1,4 +1,4 @@
-import { detCos, detSin, INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
+import { detCos, detPow, detSin, INVALID_INDEX, type NodeMask } from "@graphty/graph-format";
 import ngraphCreateLayout, { Body, Layout as NGraphLayout } from "ngraph.forcelayout";
 import createGraph, { Graph as NGraph, Link as NGraphLink, Node as NGraphNode } from "ngraph.graph";
 import random from "ngraph.random";
@@ -18,6 +18,7 @@ import {
     readBodyCommunities,
     sameCommunities,
 } from "./clusterForce";
+import { COOLING_FLOOR, coolingIterationsOption } from "./coolingOption";
 import type { D3RowSource, RowExtent } from "./D3GraphLayoutEngine";
 import {
     edgeEndsFollowNodes,
@@ -26,7 +27,9 @@ import {
     heldEdgeProblems,
     LayoutEngine,
     Position,
+    type RowBodies,
 } from "./LayoutEngine";
+import { createPhysicsSimulator } from "./ngraphPhysics";
 import { nodeGapFrontOption, nodeGapOption } from "./nodeGapOptions";
 import { seedSchema } from "./seedOption";
 
@@ -97,8 +100,19 @@ const ngraphLayoutOptionsSchema = defineOptions({
             advanced: true,
         },
     },
+    coolingIterations: coolingIterationsOption,
     nodeGap: nodeGapOption,
     nodeGapFront: nodeGapFrontOption,
+    packComponents: {
+        schema: z.boolean().default(false),
+        meta: {
+            label: "Pack Components",
+            description:
+                "Once the layout settles, set each separate piece of the graph (nodes joined to nothing else) in rows, " +
+                "largest first, instead of where the forces left it. Off, pieces drift as far apart as the forces push them",
+            advanced: true,
+        },
+    },
     seed: {
         schema: seedSchema,
         meta: {
@@ -120,6 +134,11 @@ const STALL_COOLING = 0.8;
 
 /** How many extra sweeps a forced stop, or a stop at an overlap standoff, may spend pushing overlapping nodes apart. */
 const MAX_FINAL_SWEEPS = 100;
+
+/** The clear space packed components keep round each other, in spring lengths. */
+const PACK_MARGIN = 1;
+/** How wide a row of packed components runs, against the side of a square that holds them all. */
+const PACK_ROW_WIDTH = 1.3;
 
 /** The mass of a group following its members: small enough that it pushes and pulls nothing. */
 const FOLLOWER_MASS = 1e-9;
@@ -177,9 +196,16 @@ const START_SPREAD_3D = 1;
 const START_SPREAD_2D = 0.75;
 
 /**
+ * The steps after which the force layout is called at rest whatever is still moving: a body nothing pulls on (a node
+ * with no edges) is pushed outward for ever and never lets the movement fall under the settle threshold. Its
+ * accelerated driver stops at the same step (`LayoutManager`).
+ */
+export const NGRAPH_MAX_STEPS = 1000;
+
+/**
  * NGraph force-directed layout engine using ngraph.forcelayout
  */
-export class NGraphEngine extends LayoutEngine {
+export class NGraphEngine extends LayoutEngine implements RowBodies {
     static readonly type: string = "ngraph";
     static readonly maxDimensions: number = 3;
     static readonly zodOptionsSchema: OptionsSchema = ngraphLayoutOptionsSchema;
@@ -225,6 +251,10 @@ export class NGraphEngine extends LayoutEngine {
     _lastMoves: number[] = [];
     /** The configured time step, which {@link NGraphEngine.coolWhenStalled} shortens and a restart restores. */
     private readonly timeStep: number;
+    /** The time step as {@link NGraphEngine.coolWhenStalled} left it, before `coolingIterations` scales it. */
+    private stalledStep: number;
+    /** `coolingIterations`, or null for none. */
+    private readonly coolingIterations: number | null;
     /** The least mean movement since the stall window began, the most ever, and the steps since it fell. */
     private leastMovement = Infinity;
     private mostMovement = 0;
@@ -244,6 +274,8 @@ export class NGraphEngine extends LayoutEngine {
     private readonly nodeGap: number | null = null;
     /** Whether `nodeGap` ignores depth: see the option. */
     private readonly nodeGapFront: boolean = false;
+    /** Whether a settled layout sets its connected components in rows: see the option. */
+    private readonly packComponents: boolean = false;
     /** Reused by {@link NGraphEngine.separate}: each body, its radius and whether it may move. */
     private readonly bodies: { x: number; y: number; z?: number }[] = [];
     private radii = new Float64Array(0);
@@ -292,6 +324,9 @@ export class NGraphEngine extends LayoutEngine {
         // Build ngraph configuration from provided config
         const ngraphConfig: Record<string, unknown> = {
             dimensions: typedConfig.dim !== undefined ? typedConfig.dim : 3,
+            // ngraph's own simulator compiles its physics with `new Function`, which a strict
+            // Content-Security-Policy refuses; this one runs the same code compiled ahead of time.
+            createSimulator: createPhysicsSimulator,
         };
 
         // Map from layout config to ngraph parameters
@@ -334,8 +369,12 @@ export class NGraphEngine extends LayoutEngine {
         }
 
         this.nodeGapFront = typedConfig.nodeGapFront === true;
+        this.packComponents = typedConfig.packComponents === true;
 
         this.timeStep = typedConfig.timeStep as number;
+        this.stalledStep = this.timeStep;
+        this.coolingIterations =
+            typeof typedConfig.coolingIterations === "number" ? typedConfig.coolingIterations : null;
         this.ngraphLayout = ngraphCreateLayout(this.ngraph, ngraphConfig);
         if (typeof typedConfig.clusterBy === "string") {
             this.clusterBy = typedConfig.clusterBy;
@@ -364,6 +403,12 @@ export class NGraphEngine extends LayoutEngine {
             this.readClusters();
         }
 
+        if (this.coolingIterations !== null) {
+            // A restart cools again from the start: see unsettle().
+            const cooled = Math.min(this._stepCount, this.coolingIterations) / this.coolingIterations;
+            this.ngraphLayout.simulator.settings.timeStep = this.stalledStep * detPow(COOLING_FLOOR, cooled);
+        }
+
         const ngraphSettled = this.ngraphLayout.step();
         const { lastMove } = this.ngraphLayout;
         const nodeCount = this.nodeMapping.size + this.rowNodes.size;
@@ -383,7 +428,6 @@ export class NGraphEngine extends LayoutEngine {
 
         // Use a more forgiving threshold or force settling after many steps
         const customThreshold = 0.05; // More forgiving than ngraph's 0.01
-        const maxSteps = 1000; // Force settling after 1000 steps
 
         // With `nodeGap` set the simulation is not at rest while two nodes still overlap; the last
         // step before a forced stop pushes them apart until none do.
@@ -395,11 +439,11 @@ export class NGraphEngine extends LayoutEngine {
         const overlaps = this.separate(!resting);
         this.countOverlapStandoff(resting && overlaps > 0, avgMovement);
         this._settled =
-            (resting && overlaps === 0) || this.overlapStandoffSteps >= STALL_STEPS || this._stepCount >= maxSteps;
-        if (this._settled && overlaps > 0) {
-            for (let sweep = 0; sweep < MAX_FINAL_SWEEPS && this.separate() > 0; sweep++) {
-                // Each sweep resolves what the one before it pushed into a neighbor.
-            }
+            (resting && overlaps === 0) ||
+            this.overlapStandoffSteps >= STALL_STEPS ||
+            this._stepCount >= NGRAPH_MAX_STEPS;
+        if (this._settled) {
+            this.finishSettling(overlaps);
         }
 
         // KEPT DELIBERATELY, even though `LayoutManager` publishes after every step batch as
@@ -409,6 +453,118 @@ export class NGraphEngine extends LayoutEngine {
         // testable without a renderer; an engine that never publishes is still correct, which is
         // what the layout extension test pins from the other side.
         this.publishPositions();
+    }
+
+    /**
+     * On the step that settles: push apart what still overlaps, then pack the components when asked to.
+     * @param overlaps How many pairs of nodes still overlapped after this step's separation.
+     */
+    private finishSettling(overlaps: number): void {
+        if (overlaps > 0) {
+            for (let sweep = 0; sweep < MAX_FINAL_SWEEPS && this.separate() > 0; sweep++) {
+                // Each sweep resolves what the one before it pushed into a neighbor.
+            }
+        }
+        if (this.packComponents) {
+            this.pack();
+        }
+    }
+
+    /**
+     * Set the connected components in rows from the top, largest first (most nodes; the first loaded on a tie), each
+     * row {@link PACK_ROW_WIDTH} times the side of a square holding them all, every component kept as the forces drew
+     * it and {@link PACK_MARGIN} spring lengths clear of its neighbors; the whole keeps the center the forces left it
+     * at. Packed again whenever the layout settles. Packs nothing while any body is pinned or follows a
+     * group, which it would carry away from what holds it.
+     */
+    private pack(): void {
+        const parent = new Map<NodeIdType, NodeIdType>();
+        const root = (id: NodeIdType): NodeIdType => {
+            let at = id;
+            while (parent.get(at) !== at) {
+                at = parent.get(at) as NodeIdType;
+            }
+            // point the whole path at the root, so a long chain is walked once, not once per member
+            for (let step = id; step !== at;) {
+                const next = parent.get(step) as NodeIdType;
+                parent.set(step, at);
+                step = next;
+            }
+            return at;
+        };
+        let held = false;
+        this.ngraph.forEachNode((node) => {
+            parent.set(node.id, node.id);
+            held ||= this.ngraphLayout.isNodePinned(node) || this.ngraphLayout.getBody(node.id)?.mass === FOLLOWER_MASS;
+        });
+        if (held || parent.size < 2) {
+            return;
+        }
+        this.ngraph.forEachLink((link) => {
+            parent.set(root(link.fromId), root(link.toId));
+        });
+
+        const pieces = new Map<NodeIdType, Body[]>();
+        for (const id of parent.keys()) {
+            const body = this.ngraphLayout.getBody(id);
+            if (body !== undefined) {
+                const key = root(id);
+                const piece = pieces.get(key);
+                if (piece === undefined) {
+                    pieces.set(key, [body]);
+                } else {
+                    piece.push(body);
+                }
+            }
+        }
+        if (pieces.size < 2) {
+            return;
+        }
+
+        const margin = PACK_MARGIN * this.ngraphLayout.simulator.settings.springLength;
+        // loops, not Math.min(...xs): a spread past about 120,000 bodies overflows the call stack (#11874)
+        const boxes = [...pieces.values()].map((bodies) => {
+            let [x, y, right, top] = [Infinity, Infinity, -Infinity, -Infinity];
+            for (const { pos } of bodies) {
+                x = Math.min(x, pos.x);
+                y = Math.min(y, pos.y);
+                right = Math.max(right, pos.x);
+                top = Math.max(top, pos.y);
+            }
+            return { bodies, x, y, w: right - x + margin, h: top - y + margin };
+        });
+        // a stable sort, so a tie keeps load order
+        boxes.sort((a, b) => b.bodies.length - a.bodies.length);
+        const all = boxes.flatMap((box) => box.bodies);
+        const center = [
+            all.reduce((t, b) => t + b.pos.x, 0) / all.length,
+            all.reduce((t, b) => t + b.pos.y, 0) / all.length,
+        ];
+        // one box per component, so as many as there are nodes: a fold, not a spread
+        const width = boxes.reduce(
+            (widest, box) => Math.max(widest, box.w),
+            PACK_ROW_WIDTH * Math.sqrt(boxes.reduce((t, box) => t + box.w * box.h, 0)),
+        );
+        let [x, y, rowHeight] = [0, 0, 0];
+        const moves = boxes.map((box) => {
+            if (x > 0 && x + box.w > width) {
+                [x, y, rowHeight] = [0, y + rowHeight, 0];
+            }
+            // rows run down the page from the top, y up
+            const move = { box, dx: x - box.x, dy: -y - box.h - box.y };
+            x += box.w;
+            rowHeight = Math.max(rowHeight, box.h);
+            return move;
+        });
+        const [cx, cy] = [
+            moves.reduce((t, m) => t + m.box.bodies.reduce((u, b) => u + b.pos.x + m.dx, 0), 0) / all.length,
+            moves.reduce((t, m) => t + m.box.bodies.reduce((u, b) => u + b.pos.y + m.dy, 0), 0) / all.length,
+        ];
+        for (const { box, dx, dy } of moves) {
+            for (const body of box.bodies) {
+                body.setPosition(body.pos.x + dx + center[0] - cx, body.pos.y + dy + center[1] - cy, body.pos.z);
+            }
+        }
     }
 
     /**
@@ -676,6 +832,23 @@ export class NGraphEngine extends LayoutEngine {
      */
     override get spacesBySize(): boolean {
         return this.nodeGap !== null;
+    }
+
+    /**
+     * This engine holds a body for each row stored with no `Node`, and a link for each edge row.
+     * @returns The engine itself.
+     */
+    protected override get rowTaker(): RowBodies {
+        return this;
+    }
+
+    /**
+     * A 2D/3D switch starts the simulation from the arrangement it replaces.
+     * @returns True.
+     * @internal
+     */
+    override get startsFromArrangement(): boolean {
+        return true;
     }
 
     /**
@@ -1052,6 +1225,7 @@ export class NGraphEngine extends LayoutEngine {
         this._settled = false;
         this._stepCount = 0;
         this._lastMoves = [];
+        this.stalledStep = this.timeStep;
         this.ngraphLayout.simulator.settings.timeStep = this.timeStep;
         this.leastMovement = Infinity;
         this.mostMovement = 0;
@@ -1113,7 +1287,8 @@ export class NGraphEngine extends LayoutEngine {
         }
 
         if (this.traveledInShape() < this.stallPath * STALL_WANDER) {
-            settings.timeStep *= STALL_COOLING;
+            this.stalledStep *= STALL_COOLING;
+            settings.timeStep = this.stalledStep;
         }
 
         this.restartStallWindow(avgMovement);

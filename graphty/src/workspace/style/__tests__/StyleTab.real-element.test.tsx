@@ -12,15 +12,10 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { act, findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { registration } from "../commands";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 const NODES = [
     { id: "1", name: "Alpha", dept: "east", code: 1 },
@@ -90,7 +85,7 @@ function styleTab(): HTMLElement {
  * @returns the layers, bottom first.
  */
 function readerLayers(session: GraphSession): ReturnType<GraphSession["styles"]["list"]> {
-    return session.styles.list().filter((l) => l.source.by !== "element");
+    return session.styles.list();
 }
 
 describe("labels from an attribute (task T10) on the real element", () => {
@@ -161,7 +156,8 @@ describe("labels from an attribute (task T10) on the real element", () => {
         store.set({ inspected: { kind: "attribute", id: "data.name" } });
         await command.run(ctx);
         assert.deepEqual(userLayers(), byPlus);
-        assert.deepEqual(store.get().inspected, { kind: "everything-row" });
+        // A new project's default look is the row that paints the whole graph.
+        assert.deepEqual(store.get().inspected, { kind: "layer-row", id: session.styles.tree()[0]?.id });
     });
 });
 

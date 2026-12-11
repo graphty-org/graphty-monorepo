@@ -10,9 +10,6 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
-import { fileStylesOn } from "../helpers/file-styles-on";
-
-fileStylesOn();
 
 const WIDTH = 480;
 const HEIGHT = 360;
@@ -130,6 +127,17 @@ describe("the framing setting", () => {
         assert.closeTo(b.x, (WIDTH * 3) / 4, 1, "b's center is a quarter in from the right");
         assert.closeTo((a.y + b.y) / 2, HEIGHT / 2, 1, "the box is centered up and down");
     });
+
+    it.each(["2d", "3d"] as const)("frames no nearer than the largest zoom, centered (%s)", async (view) => {
+        const element = await mounted();
+        await element.setViewMode(view);
+        // the centers, 200 units apart across, would fill the canvas; half a pixel per unit draws them 100 px apart
+        await element.session.config.set({ framing: { extent: "centers", padding: 0, maxZoom: 0.5 } });
+        const { a, b } = await framed(element);
+        assert.closeTo(b.x - a.x, 100, 1, "the centers are drawn at the largest zoom");
+        assert.closeTo((a.x + b.x) / 2, WIDTH / 2, 1, "centered across");
+        assert.closeTo((a.y + b.y) / 2, HEIGHT / 2, 1, "centered up and down");
+    });
 });
 
 /** A Pajek drawing: four vertices inside the file's 0..1 square, which Pajek frames whatever the vertices' extent. */
@@ -229,7 +237,11 @@ describe("a file's fixed framing box", () => {
         assert.closeTo(gap(), 0.6 * (box.max[0] - box.min[0]), 1e-3, "the nodes are drawn at the box's scale");
 
         // Unstyled, nothing sets a scale or a box: the spacing spread draws the 0.6 side three node widths long.
-        await element.loadFromFile(new File([PAJEK], "square.net"), { replace: true, layout: "recommended" });
+        await element.loadFromFile(new File([PAJEK], "square.net"), {
+            replace: true,
+            layout: "recommended",
+            styles: "none",
+        });
         await operationQueueOf(element.graph).waitForCompletion();
         await element.waitForStableFrame();
         assert.isUndefined(element.session.config.framing?.box, "no box frames the unstyled load");
@@ -242,7 +254,11 @@ describe("a file's fixed framing box", () => {
         await loadPajek(element);
         assert.isDefined(element.session.config.framing?.box, "the load framed Pajek's square");
 
-        await element.loadFromFile(new File([PAJEK], "square.net"), { replace: true, layout: "recommended" });
+        await element.loadFromFile(new File([PAJEK], "square.net"), {
+            replace: true,
+            layout: "recommended",
+            styles: "none",
+        });
         await operationQueueOf(element.graph).waitForCompletion();
         await element.waitForStableFrame();
         assert.isUndefined(element.session.config.framing?.box, "the new graph is not framed by the last file's box");

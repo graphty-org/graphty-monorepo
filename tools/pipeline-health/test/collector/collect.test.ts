@@ -9,7 +9,7 @@ import { type HoldersSnapshot, SNAPSHOT } from "../../src/collector/snapshots.js
 import { MIN, type ObservationItem, sourceKey } from "../../src/model/items.js";
 import { getCursor } from "../../src/model/raw.js";
 import { readSnapshot } from "../../src/model/snapshots.js";
-import { MemoryStore } from "../../src/model/store.js";
+import { type Key, MemoryStore } from "../../src/model/store.js";
 import { SLAS } from "../../src/sla/config.js";
 import { evaluate } from "../../src/sla/engine.js";
 import { fakeGitHub, fixture, NOW } from "./fake-github.js";
@@ -320,6 +320,22 @@ describe("collector with the GitHub App", () => {
         expect(again.items).toBeLessThan(60);
     });
 
+    it("never reads the home row of an observation it is about to write: its id holds this cycle's time (#11723)", async () => {
+        const store = new MemoryStore();
+        const fake = fakeGitHub({ coveralls: "2026-10-25T23:00:00Z" });
+        await collect(deps(store, fake));
+        const reads: string[] = [];
+        const get = store.get.bind(store);
+        store.get = (key: Key) => {
+            reads.push(key.pk);
+            return get(key);
+        };
+        await collect(deps(store, fake, NOW + 5 * MIN));
+        // Every observation of the cycle is written, and not one of them was looked up first.
+        expect(observed(store, "ci.jobs_running", NOW + 5 * MIN)).toBe(0);
+        expect(reads.filter((pk) => pk.startsWith("R#obs#"))).toEqual([]);
+    });
+
     it("records a failing part against its source and still finishes the cycle", async () => {
         const store = new MemoryStore();
         const fake = fakeGitHub();
@@ -462,8 +478,8 @@ describe("collector deploy trigger", () => {
     const TREE = "a".repeat(40);
     const HEAD = "b".repeat(40);
     /** GitHub that answers only the deploy query, with master's tools/pipeline-health tree `tree()`. */
-    const gh = (tree: () => string) =>
-        new GitHub(
+    const gh = (tree: () => string, other?: (g: GitHub) => void) => {
+        const g = new GitHub(
             () => Promise.resolve("ghs_test"),
             (url, init) => {
                 const body = (init?.body as string | undefined) ?? "";
@@ -472,9 +488,12 @@ describe("collector deploy trigger", () => {
                         Response.json({ data: { repository: { tree: { oid: tree() }, head: { oid: HEAD } } } }),
                     );
                 }
+                other?.(g);
                 return Promise.resolve(new Response("{}", { status: 500 }));
             },
         );
+        return g;
+    };
     const builds = (opts: { status?: string; fail?: boolean } = {}) => {
         const started: string[] = [];
         return {
@@ -544,6 +563,26 @@ describe("collector deploy trigger", () => {
         );
         expect(b.started).toEqual([HEAD, HEAD]);
         expect(await store.get(sourceKey("deploy"))).toMatchObject({ lastOkAt: NOW + 10 * MIN });
+    });
+
+    it("starts the build before the other GitHub parts spend the run's time (#11558)", async () => {
+        // 2026-12-04: slow job pages spent the GitHub time every cycle from 11:03Z, the deploy part ran last and was
+        // skipped every time, and the stack kept the pre-#11514 histogram code: ci.runner_wait read bin 19's middle.
+        const store = new MemoryStore();
+        let spent = false;
+        // Any other request spends the rest of the run's GitHub time.
+        const timed = gh(
+            () => TREE,
+            (g) => {
+                spent = true;
+                g.deadline = 0;
+            },
+        );
+        const b = builds();
+        const report = await run(store, timed, b);
+        expect(spent).toBe(true);
+        expect(report.skipped.some((s) => s.startsWith("deploy:"))).toBe(false);
+        expect(b.started).toEqual([HEAD]);
     });
 
     it("does not start while the last build is still in progress", async () => {

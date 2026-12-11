@@ -40,7 +40,7 @@ async function openTree(): Promise<{ session: GraphSession; key: string; degree:
         { source: 2, target: 3 },
         { source: 3, target: 4 },
     ]);
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     const key = await session.styles.add({
         name: "Key people",
         target: "node",
@@ -82,10 +82,7 @@ async function row(name: string): Promise<HTMLElement> {
  * @returns their names.
  */
 function paintOrder(session: GraphSession): string[] {
-    return session.styles
-        .list()
-        .filter((layer) => !layer.locked)
-        .map((layer) => layer.name);
+    return session.styles.list().map((layer) => layer.name);
 }
 
 describe("the style tree on the real element", () => {
@@ -123,7 +120,11 @@ describe("the style tree on the real element", () => {
     it("refuses a drop into a pinned band, and Alt+ArrowUp moves the focused row up one", async () => {
         const { session } = await openTree();
         const before = paintOrder(session);
-        assert.sameMembers(before.slice(-2), ["Selected", "Hovered"], "the starting rows pinned to the top");
+        assert.sameMembers(
+            before.slice(-4),
+            ["Selected", "Hovered", "Peeked", "Peeked"],
+            "the starting rows pinned to the top",
+        );
 
         await userEvent.dragAndDrop(await row("Key people"), await row("Hovered"));
         await session.styles.settled();

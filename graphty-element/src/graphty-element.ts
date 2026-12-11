@@ -17,6 +17,7 @@ import type {
 import type { GraphOverview, OverviewOptions } from "./camera/overview";
 import type { SkippedPreset } from "./camera/presets";
 import type { CameraViewExtent, ViewInsets } from "./camera/types";
+import type { CanvasKeyAction } from "./catalog/canvasKeys";
 import { layoutDescriptor, layoutIdForEngine } from "./catalog/layouts";
 import type {
     AlgorithmKey,
@@ -53,7 +54,7 @@ import {
     type NodeEventDetail,
     nodeEventDetail,
 } from "./events";
-import { type EnabledFeatures, featureOff, resolveFeatures } from "./features/resolve";
+import type { EnabledFeatures } from "./features/resolve";
 import {
     featuresFrom,
     type FileLoadOptions,
@@ -486,7 +487,10 @@ export class Graphty extends LitElement {
         source: string,
         params: Readonly<Record<string, unknown>>,
         options: SourceLoadOptions = {},
-    ): Promise<{ key: string }> {
+    ): Promise<{
+        /** The load's key, as `session.data.loads()` lists it. */
+        key: string;
+    }> {
         const { data } = this.session;
         await data.import({ source, config: params }, options);
         return { key: data.loads().at(-1)?.key ?? "" };
@@ -1167,6 +1171,18 @@ export class Graphty extends LitElement {
             );
         });
         this.#graph.eventManager.onEdgeEvent.add((event) => {
+            if (event.type === "edge-click") {
+                const detail: EdgeEventDetail = {
+                    edgeId: event.edgeId,
+                    source: event.source,
+                    target: event.target,
+                    button: event.button,
+                    modifiers: event.modifiers,
+                };
+                this.dispatchEvent(new CustomEvent("graphty-edge-click", { detail, bubbles: true, composed: true }));
+                return;
+            }
+
             if (event.type !== "edge-hover") {
                 return;
             }
@@ -1643,7 +1659,7 @@ export class Graphty extends LitElement {
     #featuresValue: readonly string[] | undefined;
 
     /**
-     * The experiments to switch on, space separated (`features="file-styles source-steps"`); `all`
+     * The experiments to switch on, space separated (`features="source-steps cosmograph"`); `all`
      * switches on every one this build declares. Absent takes the page default
      * (`setDefaultFeatures`). Read once, when the element first renders; see `enabledFeatures`.
      * Features marked `@experimental` may change or disappear in a minor release.
@@ -2523,33 +2539,6 @@ export class Graphty extends LitElement {
         });
     }
 
-    /**
-     * A source's options as the element loads them: with the file styles experiment off, a
-     * `styles: "file"` is refused (recorded in {@link Graphty.refusedFeatures} under `styles`) and
-     * the data loads without the file's styles.
-     * @param config - The options.
-     * @returns The options, without `styles` and `styleOptions` when they were refused.
-     */
-    #withoutRefusedStyles(config: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-        if (config?.styles !== "file") {
-            return config;
-        }
-
-        // Before the first update the session is not settled, so `features` as set now decides.
-        const enabled = this.#settingUp ? resolveFeatures(this.#featuresValue).enabled : this.session.features.enabled;
-        if (enabled.includes("file-styles")) {
-            return config;
-        }
-
-        this.#refusedFeatures.set("styles", {
-            code: "E_FEATURE_OFF",
-            params: { feature: "file-styles", key: "styles" },
-        });
-        elementLogger.error("dataSourceConfig.styles was refused.", asError(featureOff("file-styles", "styles")));
-        const { styles: _styles, styleOptions: _styleOptions, ...rest } = config;
-        return rest;
-    }
-
     /** How many pair loads {@link #runImport} started that have not settled. */
     #pairLoads = 0;
 
@@ -2572,8 +2561,7 @@ export class Graphty extends LitElement {
      * @returns Settles once the load ran or failed.
      */
     #startImport(source: ImportSource, setup: boolean): Promise<void> {
-        const { type } = source;
-        const config = this.#withoutRefusedStyles(source.config);
+        const { type, config } = source;
         if (type !== undefined && config !== undefined) {
             const pair = { type, config };
             this.#loadedPair = pair;
@@ -4908,7 +4896,10 @@ export class Graphty extends LitElement {
             restoreCamera?: boolean;
             signal?: AbortSignal;
         },
-    ): Promise<{ /** How the tour ended. */ reason: import("./camera/tour.js").TourEndReason }> {
+    ): Promise<{
+        /** How the tour ended. */
+        reason: import("./camera/tour.js").TourEndReason;
+    }> {
         return this.#graph.playTour(tour, options);
     }
 
@@ -5163,6 +5154,29 @@ export class Graphty extends LitElement {
     }
 
     /**
+     * Move the camera one step of a canvas key's action, as one tap of that key on the focused
+     * canvas does, so an on-screen navigation button moves the camera the way its key does.
+     * The actions and their keys are `CANVAS_KEY_DESCRIPTORS` (`@graphty/graphty-element/catalog`);
+     * one the drawing's camera has no key for (a turn in 2D, a pan in 3D) does nothing. Not an
+     * undoable step: the camera is view state.
+     * @param action - The action, such as `"turn-left"` or `"roll-right"`.
+     * @since 3.40.0
+     * @example
+     * ```typescript
+     * import { CANVAS_KEY_DESCRIPTORS } from "@graphty/graphty-element/catalog";
+     * for (const key of CANVAS_KEY_DESCRIPTORS.filter((entry) => entry.view === "3d")) {
+     *     const button = document.createElement("button");
+     *     button.textContent = key.plainName;
+     *     button.onclick = () => element.cameraStep(key.action);
+     *     document.body.append(button);
+     * }
+     * ```
+     */
+    cameraStep(action: CanvasKeyAction): void {
+        this.#graph.cameraStep(action);
+    }
+
+    /**
      * Center the camera on the selection -- its nodes and the ends of its edges -- keeping where
      * it stands. With nothing selected
      * the camera does not move. Not an undoable step: the camera is view state.
@@ -5247,7 +5261,14 @@ export class Graphty extends LitElement {
      * @deprecated Read `session.catalog.cameras()` for the camera views and `session.views` for
      *     the saved ones.
      */
-    getCameraPresets(): Record<string, import("./screenshot/types.js").CameraState | { builtin: true }> {
+    getCameraPresets(): Record<
+        string,
+        | import("./screenshot/types.js").CameraState
+        | {
+              /** True: a built-in preset, whose camera state is computed when it is applied. */
+              builtin: true;
+          }
+    > {
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- the deprecated element method forwards to Graph's own
         return this.#graph.getCameraPresets();
     }
@@ -5571,7 +5592,10 @@ export class Graphty extends LitElement {
         type: string,
         opts?: object,
         options?: { replace?: boolean; signal?: AbortSignal },
-    ): Promise<{ loadId: number }> {
+    ): Promise<{
+        /** The load's id, which every load event about it carries as `loadId`. */
+        loadId: number;
+    }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -5591,7 +5615,13 @@ export class Graphty extends LitElement {
      * await element.loadFromUrl('https://example.com/graph.json');
      * ```
      */
-    async loadFromUrl(url: string, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromUrl(
+        url: string,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every load event about it carries as `loadId`. */
+        loadId: number;
+    }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -5613,7 +5643,13 @@ export class Graphty extends LitElement {
      * await element.loadFromFile(file);
      * ```
      */
-    async loadFromFile(file: File, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromFile(
+        file: File,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every load event about it carries as `loadId`. */
+        loadId: number;
+    }> {
         const held = this.#afterRestore();
         if (held !== undefined) {
             await held;
@@ -6466,7 +6502,12 @@ export class Graphty extends LitElement {
      * // Position a tooltip at screenPos
      * ```
      */
-    worldToScreen(worldPos: { x: number; y: number; z: number }): { x: number; y: number } {
+    worldToScreen(worldPos: { x: number; y: number; z: number }): {
+        /** CSS pixels from the element's left edge. */
+        x: number;
+        /** CSS pixels from the element's top edge. */
+        y: number;
+    } {
         return this.#graph.worldToScreen(worldPos);
     }
 
@@ -6554,7 +6595,14 @@ export class Graphty extends LitElement {
      * }
      * ```
      */
-    screenToWorld(screenPos: { x: number; y: number }): { x: number; y: number; z: number } | null {
+    screenToWorld(screenPos: { x: number; y: number }): {
+        /** X coordinate in world space. */
+        x: number;
+        /** Y coordinate in world space. */
+        y: number;
+        /** Z coordinate in world space. */
+        z: number;
+    } | null {
         return this.#graph.screenToWorld(screenPos);
     }
 
@@ -7616,11 +7664,11 @@ export class Graphty extends LitElement {
      * drawing again until something changes, as `layoutBehavior.rendering.onDemand` does, whether or
      * not that is set. A screenshot taken at any time is the multisampled picture.
      *
-     * `"shader"` builds the canvas without multisampling, as `false` does, and under renderPath
-     * "batched" draws plain straight edges with the cheaper line program, their edges smoothed by
-     * the line shader itself: smooth lines, still or moving, at close to `false`'s cost. Everything
-     * else -- nodes, curved, looped, bent, arc, animated, dashed and capped lines, lines with
-     * `blending` off, and every line on renderPath "objects" -- is smoothed after the frame is drawn,
+     * `"shader"` builds the canvas without multisampling, as `false` does, and draws plain straight
+     * edges with their edges smoothed by the line shader itself: smooth lines, still or moving, at
+     * close to `false`'s cost (under renderPath "batched", with the cheaper line program). Both render
+     * paths draw the same picture. Everything else -- nodes, curved, looped, bent, arc, animated,
+     * dashed and capped lines, and lines with `blending` off -- is smoothed after the frame is drawn,
      * by one full-canvas FXAA pass, whose cost does not grow with the graph.
      * @remarks
      * Set it as an attribute, in any position in the tag, or as a property before using any other
@@ -7631,7 +7679,6 @@ export class Graphty extends LitElement {
      *
      * With `atRestAboveEdges` set, a `true` reads and draws as `"at-rest"` while the graph holds
      * more edges than that.
-     * @experimental cosmograph
      * @example
      * ```html
      * <graphty-element render-path="batched" antialias="at-rest"></graphty-element>
@@ -7658,6 +7705,19 @@ export class Graphty extends LitElement {
         }
 
         this.requestUpdate("antialias", oldValue);
+    }
+
+    /**
+     * Whether the frame on the canvas now was drawn multisampled. Under `antialias` `"at-rest"` it
+     * is true only for the frame a still scene rests on (and frames drawn while a screenshot is
+     * taken), and false for the frames drawn while anything moves; under `true`, every frame is;
+     * under `false` or `"shader"`, none is. Read it beside the canvas's pixels to compare two
+     * frames drawn the same way: under `"at-rest"` the switch from the multisampled frame to a
+     * moving one changes the edges of every line, whatever else changed.
+     * @returns Whether the shown frame is multisampled; false before the engine is built.
+     */
+    get frameMultisampled(): boolean {
+        return this.#builtGraph?.frameMultisampled ?? false;
     }
 
     /**
@@ -7751,7 +7811,6 @@ export class Graphty extends LitElement {
      * Past it a node no style layer gives a `node.meshDetail` is drawn `"low"`; a layer that sets
      * one keeps it. Raise it for full detail on a larger graph on a fast GPU, lower it for a slow one.
      * @returns The limits asked for.
-     * @experimental cosmograph
      * @example
      * ```js
      * graph.renderPath = "batched";
@@ -8041,6 +8100,8 @@ declare global {
         "graphty-node-drag-end": CustomEvent<NodeEventDetail>;
         /** Emitted when the pointer moves onto an edge, with the edge's id and its tooltip's words. */
         "graphty-edge-hover": CustomEvent<EdgeEventDetail>;
+        /** Emitted when an edge is clicked, with the edge's id and ends, the button and the modifier keys. */
+        "graphty-edge-click": CustomEvent<EdgeEventDetail>;
         /** Emitted when how many node labels are drawn, or hidden and why, changes. */
         "graphty-label-change": CustomEvent<NodeLabelCounts>;
         /** Emitted once the element has started, with the experiments it switched on and the ids it did not recognize. */

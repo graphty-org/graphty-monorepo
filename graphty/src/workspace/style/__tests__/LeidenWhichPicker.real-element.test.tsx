@@ -40,7 +40,7 @@ async function openScene(): Promise<GraphSession> {
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
     // The starting rows a new project in the app gets: Everything, Selected and Hovered.
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     await session.styles.settled();
     return session;
 }

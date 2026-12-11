@@ -1,9 +1,10 @@
 import { SegmentedControl } from "@graphty/compact-mantine";
 import type { AiApprovalRequest, AiQuestionRequest } from "@graphty/graphty-element/ai";
 import { Button, Checkbox, Group, Input, Select, Stack, Text } from "@mantine/core";
-import React, { useState } from "react";
+import React from "react";
 
 import type { AssistantChoice } from "../assistant-door/provider";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { ChipRow } from "./Checks";
 import { answerQuestion, decide } from "./connection";
@@ -100,7 +101,11 @@ function QuestionCard({
 }: Readonly<{ request: AiQuestionRequest; choice: AssistantChoice }>): React.JSX.Element {
     const { element, store } = useWorkspace();
     const refused = useWorkspaceState((state) => state.assistantRefused);
-    const [picked, setPicked] = useState<readonly string[]>([]);
+    const [kept, keep] = useKeptEntry("questionPicks", request.id);
+    const picked = kept?.picked ?? [];
+    const setPicked = (next: readonly string[]): void => {
+        keep({ picked: next });
+    };
     // The question is the card's title, so it reads as the approval title does, not as a field caption.
     const label = (
         <Text span size="sm" fw={600} c="var(--cm-text)">

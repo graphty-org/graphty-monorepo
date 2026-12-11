@@ -10,7 +10,6 @@ import type { ShaderParamAddress } from "@graphty/graphty-element/schema";
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { dragAcross } from "../../../test/real-pointer";
 import { waitFor, within } from "../../../test/test-utils";
 import {
@@ -29,8 +28,6 @@ declare module "vitest/browser" {
         grantClipboard: () => Promise<void>;
     }
 }
-
-withoutFeatures(["file-styles"]);
 
 afterEach(removeElement);
 
@@ -171,6 +168,32 @@ describe("a shader row's settings", () => {
             assert.isAtLeast(foil as number, 0, "inside its range");
         });
         assert.strictEqual(session.history.position, steps + 1, "one undo step for the whole drag");
+    });
+
+    it("a number typed in Cel shade's Bands lands on its whole-number grid inside its range; a typed Ink color is written", async () => {
+        const mounted = await openSettings("Cel shade");
+        const { layer } = mounted;
+        // Locators by role and exact name: an element handed to userEvent becomes a label selector,
+        // which also matches the row's "Reset bands" once a value is set.
+
+        await userEvent.click(page.getByRole("spinbutton", { name: "Bands", exact: true }));
+        await userEvent.keyboard("{Control>}a{/Control}9{Enter}");
+        await waitFor(() => {
+            assert.strictEqual(paramsOn(mounted, layer)?.bands, 6, "held to its largest value");
+        });
+
+        await userEvent.click(page.getByRole("spinbutton", { name: "Bands", exact: true }));
+        await userEvent.keyboard("{Control>}a{/Control}4.6{Enter}");
+        await waitFor(() => {
+            assert.strictEqual(paramsOn(mounted, layer)?.bands, 5, "rounded to a whole number");
+        });
+
+        await userEvent.click(page.getByRole("textbox", { name: /^Ink color/ }));
+        await userEvent.keyboard("{Control>}a{/Control}112233{Enter}");
+        await waitFor(() => {
+            assert.strictEqual(paramsOn(mounted, layer)?.inkColor, "#112233");
+        });
+        assert.strictEqual(paramsOn(mounted, layer)?.bands, 5, "the other value stays");
     });
 
     it("a varying parameter binds to an attribute; its unlink stops the varying", async () => {

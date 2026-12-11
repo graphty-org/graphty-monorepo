@@ -87,6 +87,22 @@ export function bendsToPoints(source: BendPoint, target: BendPoint, value: strin
 }
 
 /**
+ * Where graphty-element hangs an edge's label on a route drawn through points (its ends and bends): the middle of the
+ * route's middle segment, or the joint between its two middle ones. An edge's `labelOffsetX` / `labelOffsetY` move the
+ * label from this point, so an importer measures a stored label place from it.
+ * @param flat - the route's points, flat, `dims` numbers each, at least one point
+ * @param dims - how many numbers each point has (2 for x, y; 3 for x, y, z)
+ * @returns the point, `dims` numbers
+ * @category Styles
+ */
+export function routeMiddle(flat: readonly number[], dims = 2): number[] {
+    const m = flat.length / dims - 1;
+    const a = dims * Math.floor(m / 2);
+    const b = dims * Math.ceil(m / 2);
+    return Array.from({ length: dims }, (_, k) => (flat[a + k] + flat[b + k]) / 2);
+}
+
+/**
  * The points a piecewise cubic Bezier curve passes through, sampled evenly in its parameter: the first control point,
  * then `steps` points along each segment, its last control point included. The input is `3n + 1` control points
  * (a Graphviz spline, a cubic path), each segment sharing its first point with the one before.

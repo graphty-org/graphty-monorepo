@@ -68,7 +68,7 @@ import { DEFAULT_EDGE_WIDTH_RANGE, DEFAULT_SIZE_RANGE } from "./derive";
 import { overflowHalf, requireChannel, type RuleBinding, shaderParamDescriptor } from "./encoding";
 import { columnPaletteFor, sequentialSamples } from "./palettes";
 import { requireRun } from "./runLayers";
-import type { ScaleRegistry } from "./scales";
+import { asNumber, type ScaleRegistry } from "./scales";
 
 // ---------------------------------------------------------------------------------------------
 // What encode() is asked for, and what it needs to know
@@ -186,7 +186,8 @@ export interface ColumnEncodingSpec extends EncodingOptions {
  * text) in its params, and:
  *
  * - `"E_UNSUPPORTED"` -- the element has no default drawing for what the column measures on this
- *   channel: groups on a size, amounts on a shape, or a time column on any channel. Params add
+ *   channel: groups on a size, text with no order on a color, or a time column whose values name
+ *   no instant. Params add
  *   `measurement`, null for a column with no values.
  * - `"E_CAP_EXCEEDED"` -- a categorical column has more distinct values than the attribute walk
  *   counts, so it cannot be colored one value at a time. Params add `limit`, the count (256).
@@ -768,7 +769,7 @@ function chooseDefault(
         case "steps":
             return steppedBinding(descriptor);
         default:
-            // Time has no default yet; groups on a size or amounts on a shape have none at all.
+            // Groups on a size, or a measurement with no order, have no default.
             return { refuse: "E_UNSUPPORTED" };
     }
 }
@@ -781,13 +782,13 @@ type DefaultRoute =
 /**
  * Which default a column gets on a kind of channel: the one decision both
  * {@link proposeColumnBinding} and {@link columnFits} read.
- * @param column - The column's measurement.
+ * @param column - The column's measurement, and its sample values for a time column.
  * @param declaration - The column's declaration, read for an ordinal column's order.
  * @param accepts - What the channel carries.
  * @returns The route.
  */
 function defaultRoute(
-    column: Pick<AttributeDescriptor, "measurement">,
+    column: Pick<AttributeDescriptor, "measurement" | "sampleValues">,
     declaration: MeasurementDeclaration | undefined,
     accepts: ChannelValueKind,
 ): DefaultRoute {
@@ -801,7 +802,10 @@ function defaultRoute(
         return { kind: "order", order };
     }
 
-    if (measurement !== "quantitative") {
+    // A time column whose values read as instants (dates, or numbers) ramps, sizes and steps as
+    // amounts do; one declared time over values that name no instant has nothing to place.
+    const instants = measurement === "time" && column.sampleValues.some((value) => !Number.isNaN(asNumber(value)));
+    if (measurement !== "quantitative" && !instants) {
         return { kind: "none" };
     }
 
@@ -811,13 +815,13 @@ function defaultRoute(
 /**
  * Whether a column can drive a kind of channel with no scale named: exactly when
  * {@link proposeColumnBinding} would propose a binding rather than refuse.
- * @param column - The column's measurement and distinct count.
+ * @param column - The column's measurement, distinct count and sample values.
  * @param declaration - The column's declaration, read for an ordinal column's order.
  * @param accepts - What the channel carries.
  * @returns True when a binding would be proposed.
  */
 export function columnFits(
-    column: Pick<AttributeDescriptor, "measurement" | "uniqueCount">,
+    column: Pick<AttributeDescriptor, "measurement" | "uniqueCount" | "sampleValues">,
     declaration: MeasurementDeclaration | undefined,
     accepts: ChannelValueKind,
 ): boolean {

@@ -17,15 +17,10 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { findTreeRow } from "../../graph-place/rows";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Les Miserables with Louvain's groups as layers in a "Louvain" folder, named as the app names
@@ -45,7 +40,7 @@ async function openScene(): Promise<{ session: GraphSession; store: WorkspaceSto
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const run = await session.runs.start(
         "louvain",
         {},
@@ -285,10 +280,12 @@ describe("bulk editing a run's folder of group layers, after the first pilot", (
         });
         // Each shape row draws the shape beside its name: the picker's glyph at once, then the
         // node itself as graphty-element draws it (its nodeThumbnail).
-        const shapeKey = within(legend).getByRole("group", { name: "Shape: Louvain" });
-        const icons = within(shapeKey).getAllByTestId("data-row-icon");
-        assert.isNotEmpty(icons);
+        // Read the key afresh on every try: a row the key draws again is a new element, and one held
+        // from before would never show its picture.
         await waitFor(() => {
+            const shapeKey = within(legend).getByRole("group", { name: "Shape: Louvain" });
+            const icons = within(shapeKey).getAllByTestId("data-row-icon");
+            assert.isNotEmpty(icons);
             for (const icon of icons) {
                 const picture = icon.querySelector<HTMLImageElement>("img[data-node-picture]");
                 assert.match(picture?.src ?? "", /^data:image\/png/, "the node's own picture");

@@ -76,6 +76,7 @@ function useHistoryVersion(session: GraphSession | null): void {
             },
         };
     }, [session]);
+    // on reload: fresh: read: the session's undo history, read again from graphty-element
     useSyncExternalStore(store.subscribe, store.read);
 }
 

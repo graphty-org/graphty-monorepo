@@ -194,12 +194,15 @@ import {
     proposeColumnBinding,
 } from "./EncodingSpec";
 import {
+    agreementCounters,
     type AgreementElements,
     countedChannels,
+    createPaintAnswers,
     createSelectorMatches,
     type ExplainSources,
     explainStyle,
     type ExplainTarget,
+    type PaintAnswers,
     read as readAt,
     resolveToStatic as resolveRule,
     type SelectorMatches,
@@ -346,6 +349,13 @@ export interface AgreementOptions {
     readonly below?: StyleRowId;
     /** Read only the elements this row matches; see {@link StylesApi.agreement}. */
     readonly over?: StyleRowId;
+    /**
+     * What tells two elements' answers apart on a channel: `"value"` (the default), the value and
+     * the layer that decided it; `"layer"`, the deciding layer alone. See
+     * {@link StylesApi.agreement}.
+     * @since 3.40.0
+     */
+    readonly compare?: "value" | "layer";
 }
 
 /**
@@ -423,7 +433,13 @@ export interface TemplateOptions extends RunOptions {
 }
 
 /** Where `applyTemplate` puts a document's layers. */
-export type TemplatePosition = "top" | "aboveBase" | { readonly before: LayerId };
+export type TemplatePosition =
+    | "top"
+    | "aboveBase"
+    | {
+          /** The layer the document's layers go directly beneath. */
+          readonly before: LayerId;
+      };
 
 /**
  * How `styles.update` runs: a signal and a progress handler, and whether the layer may be left
@@ -495,7 +511,12 @@ export interface UpdateManyResult {
     /** The layers changed, as they now stand, in the order of the patches. */
     readonly updated: readonly Layer[];
     /** The layers left as they were: `E_LOCKED`, the reader's lock on their row. */
-    readonly skipped: readonly { readonly id: LayerId; readonly code: "E_LOCKED" }[];
+    readonly skipped: readonly {
+        /** The layer left as it was. */
+        readonly id: LayerId;
+        /** Why it was left: `E_LOCKED`, the reader locked its row. */
+        readonly code: "E_LOCKED";
+    }[];
 }
 
 /**
@@ -673,7 +694,12 @@ export interface StylesApi {
      * @throws `E_BAD_COMMAND` for a rule that is not a valid union leaf.
      * @beta
      */
-    showBranches(view: BranchesView): { end(): void; readonly notDrawn: readonly HiddenNotDrawn[] };
+    showBranches(view: BranchesView): {
+        /** Ends the view and puts the stack's picture back in the same repaint. */
+        end(): void;
+        /** What the view asked to draw that is not drawn while `workingGraph` is on. */
+        readonly notDrawn: readonly HiddenNotDrawn[];
+    };
     /**
      * Draw a displayed source draft's join preview (`draft.display(true)`, under the `source-steps`
      * experiment): every layer of the stack is suspended (kept, listed, and not an undo step), as a
@@ -1151,6 +1177,11 @@ export interface StylesApi {
      *     selected, Hovered), it reads the elements of the row's kinds through only the layers whose
      *     selector matches every element -- what an element would get on entering the row -- and
      *     says so in {@link StyleAgreement.readOver}. Since 3.26.0.
+     * @param options.compare - `"layer"` folds the elements by the layer that decided each channel,
+     *     whatever value it painted: a channel is `"agree"` when one layer decides every painted
+     *     element, and each share stands for one layer, its `value` the first one met. For a reader
+     *     that asks only who decides a channel and how often (a label read from each node's name
+     *     paints 50,000 different values, and comparing them is most of the read). Since 3.40.0.
      * @returns Per channel, the value and deciding layer they all share or how they split, and how
      *     many elements nothing painted on it.
      * @throws A `GraphtyError` with code `E_UNKNOWN_CHANNEL` when `channel` names no channel, and
@@ -1636,13 +1667,17 @@ export interface StylesApi {
 
 /** A style file: the layers alone, as {@link StylesApi.toFile} writes it. */
 export interface StyleFileDocument extends StyleDocument {
+    /** Always `"graphty-style"`: marks the document as a style file. */
     readonly kind: "graphty-style";
 }
 
 /** The palette a color binding naming none uses, per palette kind. */
 export interface DefaultPalettes {
+    /** The id of the categorical palette a binding on groups uses; absent keeps the current one. */
     readonly categorical?: string;
+    /** The id of the sequential palette a binding on amounts uses; absent keeps the current one. */
     readonly sequential?: string;
+    /** The id of the diverging palette a binding with a `midpoint` uses; absent keeps the current one. */
     readonly diverging?: string;
 }
 
@@ -2009,6 +2044,9 @@ const NO_FIELDS: readonly FieldDescriptor[] = Object.freeze([]);
  * A layer's text may be spelled inside another string, its quotes escaped.
  */
 const RESULT_READERS = /results\.|\\*"define\\*"|\\*"kind\\*":\\*"union\\*"/;
+
+/** How many bound bindings' texts {@link createStylesApi}'s keys name by number before it forgets them all. */
+const BINDING_NUMBERS_CAP = 256;
 
 /** The node column holding the reader's pins: a path reading it follows a pin as a state leaf does. */
 const PINNED_PATH = "graphty.pinned";
@@ -2537,8 +2575,16 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         sources.elements.reading === undefined ? read() : sources.elements.reading(read);
     /** A reading of the stack, kept while nothing it reads changes (see `readingCache.ts`). */
     const kept = createReadingCache(readingToken, reading);
-    /** The selector answers of one moment, kept apart from the readings: a reading asks for them mid-read. */
-    const keptMatches = createReadingCache(readingToken, reading);
+    /**
+     * The selector and paint answers of one moment, kept apart from the readings: a reading asks for
+     * them mid-read. A set's members are read by a selector that names the set, and a Top-N rule
+     * with no `within` ranks within what the working graph shows; both move with no other part of
+     * the token.
+     */
+    const keptMatches = createReadingCache((): readonly unknown[] | null => {
+        const token = readingToken();
+        return token === null ? null : [...token, sources.setsRevision?.() ?? 0, sources.workingGraph?.() === true];
+    }, reading);
     /**
      * What a layer's counts read of the stack, kept while the reading token stands: each layer's
      * spec with the fixed values no count reads left out, and the bindings the counts walk with.
@@ -3002,6 +3048,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         ...explainSources,
         stack: () => basePainting(current()),
         matches: selectorMatches(),
+        paints: paintAnswers(),
     });
 
     /**
@@ -3010,6 +3057,11 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @returns The selector answers of this moment.
      */
     const selectorMatches = (): SelectorMatches => keptMatches("selectorMatches", createSelectorMatches);
+    /**
+     * Whether each binding that reads data paints each element, kept as the selector answers are.
+     * @returns The paint answers of this moment.
+     */
+    const paintAnswers = (): PaintAnswers => keptMatches("paintAnswers", createPaintAnswers);
 
     /** What an explanation, an unbound report and a resolved rule are read from. */
     const explainSources: ExplainSources = {
@@ -3094,6 +3146,20 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
 
     /**
+     * Whether every element of a kind is drawn: no filter step hides any.
+     * @param target - The kind.
+     * @returns True when the drawn elements are all of them.
+     */
+    const everyDrawn = (target: SelectorTarget): boolean => {
+        const drawn = sources.resolveScope?.(DRAWN);
+        const whole = sources.resolveScope?.(WHOLE_GRAPH);
+        if (drawn === undefined || whole === undefined) {
+            return false;
+        }
+        return target === "node" ? drawn.nodeCount === whole.nodeCount : drawn.edgeCount === whole.edgeCount;
+    };
+
+    /**
      * How many of the elements in a scope one layer selects carry each value of a path.
      * @param id - The layer.
      * @param path - The category path.
@@ -3149,11 +3215,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const edges = compiled?.layer.target === "edge";
         const drawn = sources.drawn?.() ?? elementsOf(DRAWN);
         const test = compiled?.selector.test ?? null;
+        // Through the kept answers: the layer's counts test the same selector on the same elements.
+        const matches = selectorMatches();
         let matched = 0;
         let of = 0;
         for (const index of edges ? drawn.edges : drawn.nodes) {
             of++;
-            if (test === null || test(index)) {
+            if (test === null || matches(test, index)) {
                 matched++;
             }
         }
@@ -3255,6 +3323,14 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 return undefined;
             }
 
+            // A layer that selects every element, with every element drawn, shows every category its column
+            // carries: no walk (a label read from each of 50,000 names counted them all, issue #11695).
+            const target = byId().get(id)?.layer.target;
+            if (byId().get(id)?.selector.test === null && target !== undefined && everyDrawn(target)) {
+                return undefined;
+            }
+
+            drawnCounters.shownWalks++;
             const held = categoryCounts(id, binding.by, DRAWN);
             return new Set([...held].filter(([, count]) => count > 0).map(([key]) => key));
         },
@@ -5292,56 +5368,106 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      */
     const agreementOf = (scope: Scope, channel: Channel | undefined, options: AgreementOptions): StyleAgreement => {
         const { below, over } = options;
+        const byLayer = options.compare === "layer";
         // Read through the stack's own layers, never a branches view's: which layer decides a
         // value does not change while a selection is being picked.
         const read =
             below === undefined
                 ? countSources()
-                : { ...explainSources, stack: () => stackBelow(below), matches: selectorMatches() };
+                : {
+                      ...explainSources,
+                      stack: () => stackBelow(below),
+                      matches: selectorMatches(),
+                      paints: paintAnswers(),
+                  };
         const matches = read.matches ?? createSelectorMatches();
         if (over === undefined) {
-            return styleAgreement(shownElementsOf(scope), read, channel);
+            return styleAgreement(shownElementsOf(scope), read, channel, undefined, byLayer);
         }
 
         // The row's elements: those of the scope some layer of the row matches, hidden or not.
         const parts = layersOfRows([over]).flatMap((layer) => byId().get(layer.id) ?? []);
         const scoped = shownElementsOf(scope);
-        const nodes = [...scoped.nodes];
-        const edges = [...scoped.edges];
-        const within = (target: "node" | "edge", indices: readonly number[]): number[] =>
-            indices.filter((index) =>
-                parts.some(
-                    ({ layer, selector }) =>
-                        layer.target === target && (selector.test === null || matches(selector.test, index)),
-                ),
-            );
-        const matched = { nodes: within("node", nodes), edges: within("edge", edges) };
-        if (matched.nodes.length + matched.edges.length > 0) {
+        // Read in place, never copied: at 100,000 nodes a copy of every shown node and edge, and a
+        // walk of every edge for a row of node layers only, were a click's work (issue #11868).
+        const within = (target: "node" | "edge", indices: Iterable<number>): Iterable<number> => {
+            const tests = parts.filter(({ layer }) => layer.target === target).map(({ selector }) => selector.test);
+            // A layer of the row that matches every element keeps them all: no test per element.
+            if (tests.includes(null)) {
+                return indices;
+            }
+            const kept: number[] = [];
+            if (tests.length === 0) {
+                return kept;
+            }
+            for (const index of indices) {
+                if (tests.some((test) => test !== null && matches(test, index))) {
+                    kept.push(index);
+                }
+            }
+            return kept;
+        };
+        const matched = { nodes: within("node", scoped.nodes), edges: within("edge", scoped.edges) };
+        const isEmpty = (indices: Iterable<number>): boolean => indices[Symbol.iterator]().next().done === true;
+        if (!isEmpty(matched.nodes) || !isEmpty(matched.edges)) {
             const own = new Set(parts.map(({ layer }) => layer.id));
-            return { ...styleAgreement(matched, read, channel, own), readOver: "row" };
+            return { ...styleAgreement(matched, read, channel, own, byLayer), readOver: "row" };
         }
 
         // It matches nothing: read the row's kinds through the layers that match every element.
         const kinds = new Set(parts.map(({ layer }) => layer.target));
         const floor = { ...read, stack: () => read.stack().filter((entry) => entry.selector.test === null) };
         const every = {
-            nodes: kinds.has("node") ? nodes : [],
-            edges: kinds.has("edge") ? edges : [],
+            nodes: kinds.has("node") ? scoped.nodes : [],
+            edges: kinds.has("edge") ? scoped.edges : [],
         };
 
-        return { ...styleAgreement(every, floor, channel), readOver: "everyElement" };
+        return { ...styleAgreement(every, floor, channel, undefined, byLayer), readOver: "everyElement" };
     };
 
     /**
      * What a prepared binding paints, as data a key can compare: a fixed one by the value it
      * paints and how it adjusts it, a bound one whole.
+     *
+     * A bound one is spelled ONCE PER PREPARED BINDING and the text kept: it holds every category
+     * the column carries, so a label read from each of 50,000 nodes' names spelled 50,000 names
+     * for every agreement or count a panel read, about 20 ms of each click that turned labels on
+     * (issue #11695). A prepared binding never changes, so its text never goes stale.
+     *
+     * A KEY NAMES THAT TEXT BY A NUMBER, one per distinct text: the text itself, put in every key,
+     * was spelled again, scanned and compared on every count and agreement a panel read, about
+     * 20 ms of the click that turned labels on at 50,000 nodes. Equal texts share a number, so a
+     * binding prepared again the same keeps the readings kept under it.
      * @param binding - The binding.
      * @returns Its shape.
      */
-    const bindingShape = (binding: PreparedBinding): readonly unknown[] =>
-        binding.path === null
-            ? [binding.channel, binding.paint(undefined) ?? null, binding.adjustment(undefined) ?? null]
-            : [binding];
+    const bindingShape = (binding: PreparedBinding): readonly unknown[] => {
+        if (binding.path === null) {
+            return [binding.channel, binding.paint(undefined) ?? null, binding.adjustment(undefined) ?? null];
+        }
+        let named = spelledBindings.get(binding);
+        if (named === undefined) {
+            agreementCounters.bindingsSpelled++;
+            const text = JSON.stringify(binding);
+            named = bindingNumbers.get(text);
+            if (named === undefined) {
+                // ponytail: forgets every text past a cap rather than tracking which are still held;
+                // a forgotten one gets a new number, so a kept reading is read again, never wrong.
+                if (bindingNumbers.size >= BINDING_NUMBERS_CAP) {
+                    bindingNumbers.clear();
+                }
+                named = nextBindingNumber++;
+                bindingNumbers.set(text, named);
+            }
+            spelledBindings.set(binding, named);
+        }
+        return [binding.channel, binding.path, named];
+    };
+    /** Each bound binding's number, once spelled; see {@link bindingShape}. */
+    const spelledBindings = new WeakMap<PreparedBinding, number>();
+    /** The number of each bound binding's text. */
+    const bindingNumbers = new Map<string, number>();
+    let nextBindingNumber = 0;
     /** A number for each object an agreement key names by identity. */
     const identities = new WeakMap<object, number>();
     let nextIdentity = 0;
@@ -6204,11 +6330,13 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 channel ?? null,
                 below ?? null,
                 over ?? null,
+                options.compare ?? "value",
                 sources.workingGraph?.() === true,
             ]);
             // Kept under the layers it reads rather than the whole stack: a layer added above the
             // row read beneath, or a run's result no layer reads, keeps it (issue #11696).
             const stack = agreementStackKey(below, over);
+            agreementCounters.keyChars += stack?.length ?? 0;
             if (stack === null) {
                 return kept(question, () => agreementOf(scope, channel, options));
             }
@@ -6367,6 +6495,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 byId().get(id)?.layer.target === "edge" && liftPainted() ? (sources.liftDrawn?.() ?? false) : null;
             const shape = countShapeOf(id);
             const key = JSON.stringify(["counts", id, scope, lift, shape, resultsReadBy(shape, drawnShape())]);
+            agreementCounters.keyChars += key.length;
             const counts = (pointerFree(id) ? keptCountsPointerFree : keptCounts)(key, () => countsOf(id, scope));
             return stampedWith(counts, countsRevision());
         },
@@ -6550,6 +6679,8 @@ export const GROUP_OUTLINE_CAP = 32;
 export const drawnCounters = {
     /** Walks of the drawn elements through one layer's selector. */
     walks: 0,
+    /** Walks of the drawn elements for the categories a legend block's layer shows. */
+    shownWalks: 0,
 };
 
 /** A group's key: its `groupBy` value, or null for a use drawing one outline. */

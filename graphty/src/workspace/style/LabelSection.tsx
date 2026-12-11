@@ -845,6 +845,7 @@ function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryPro
                             target={target}
                             channel={kind.words}
                             lines={cardLines(words)}
+                            keptAs={`${textScope(ctx)}:${kind.id}:card`}
                             onLines={(lines) => {
                                 writeLine(session, ctx.row, target, kind.words, { template: lines }, ctx.fresh).catch(
                                     onFail,
@@ -855,7 +856,12 @@ function TextEntry({ ctx, kind, onWords, onPart, onFail }: Readonly<TextEntryPro
                             }}
                         />
                     ) : null}
-                    <LabelSettings style={style} onChange={writeStyle} vary={vary} />
+                    <LabelSettings
+                        style={style}
+                        onChange={writeStyle}
+                        vary={vary}
+                        keptAs={`${textScope(ctx)}:${kind.id}:field`}
+                    />
                 </SettingsPopout>
                 <Tooltip label={`Remove ${noun}`}>
                     <ActionIcon

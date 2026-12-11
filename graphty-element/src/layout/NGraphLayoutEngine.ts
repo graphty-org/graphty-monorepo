@@ -484,7 +484,12 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
             while (parent.get(at) !== at) {
                 at = parent.get(at) as NodeIdType;
             }
-            parent.set(id, at);
+            // point the whole path at the root, so a long chain is walked once, not once per member
+            for (let step = id; step !== at;) {
+                const next = parent.get(step) as NodeIdType;
+                parent.set(step, at);
+                step = next;
+            }
             return at;
         };
         let held = false;
@@ -504,7 +509,12 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
             const body = this.ngraphLayout.getBody(id);
             if (body !== undefined) {
                 const key = root(id);
-                pieces.set(key, [...(pieces.get(key) ?? []), body]);
+                const piece = pieces.get(key);
+                if (piece === undefined) {
+                    pieces.set(key, [body]);
+                } else {
+                    piece.push(body);
+                }
             }
         }
         if (pieces.size < 2) {
@@ -512,11 +522,16 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
         }
 
         const margin = PACK_MARGIN * this.ngraphLayout.simulator.settings.springLength;
+        // loops, not Math.min(...xs): a spread past about 120,000 bodies overflows the call stack (#11874)
         const boxes = [...pieces.values()].map((bodies) => {
-            const xs = bodies.map((b) => b.pos.x);
-            const ys = bodies.map((b) => b.pos.y);
-            const [x, y] = [Math.min(...xs), Math.min(...ys)];
-            return { bodies, x, y, w: Math.max(...xs) - x + margin, h: Math.max(...ys) - y + margin };
+            let [x, y, right, top] = [Infinity, Infinity, -Infinity, -Infinity];
+            for (const { pos } of bodies) {
+                x = Math.min(x, pos.x);
+                y = Math.min(y, pos.y);
+                right = Math.max(right, pos.x);
+                top = Math.max(top, pos.y);
+            }
+            return { bodies, x, y, w: right - x + margin, h: top - y + margin };
         });
         // a stable sort, so a tie keeps load order
         boxes.sort((a, b) => b.bodies.length - a.bodies.length);
@@ -525,9 +540,10 @@ export class NGraphEngine extends LayoutEngine implements RowBodies {
             all.reduce((t, b) => t + b.pos.x, 0) / all.length,
             all.reduce((t, b) => t + b.pos.y, 0) / all.length,
         ];
-        const width = Math.max(
+        // one box per component, so as many as there are nodes: a fold, not a spread
+        const width = boxes.reduce(
+            (widest, box) => Math.max(widest, box.w),
             PACK_ROW_WIDTH * Math.sqrt(boxes.reduce((t, box) => t + box.w * box.h, 0)),
-            ...boxes.map((box) => box.w),
         );
         let [x, y, rowHeight] = [0, 0, 0];
         const moves = boxes.map((box) => {

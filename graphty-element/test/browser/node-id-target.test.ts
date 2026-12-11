@@ -347,6 +347,49 @@ describe("the node ID target", () => {
         assert.isAtMost(target.counts.draws - draws, ids.length, "at most one drawing a move");
     });
 
+    it("draws the target once on the first hover after a load, as on a later one (#11925)", async () => {
+        // The target joins the scene's render targets at its first read, and Babylon draws a render-once target in
+        // the first frame after it joins. The read had drawn it already, so the first hover's frame drew it a second
+        // time: on a 100,000-node page, about 90 ms of label placement no later hover paid.
+        const element = await batchedGraph("3d", "sphere");
+        const { graph } = element;
+        const target = graph.getNodeIdTarget();
+        if (target === null) {
+            assert.fail("the batched path keeps a target");
+        }
+
+        const scaling = graph.scene.getEngine().getHardwareScalingLevel();
+        const at = (id: string): { x: number; y: number } => {
+            const screen = graph.worldToScreen(graph.getNode(id)?.drawnWorldPosition ?? Vector3.Zero());
+            return { x: screen.x * scaling, y: screen.y * scaling };
+        };
+        const engine = graph.scene.getEngine() as unknown as { _compiledEffects: Record<string, unknown> };
+        const compiled = (): number => Object.keys(engine._compiledEffects).length;
+        const off = { x: 2 * scaling, y: 2 * scaling };
+        // The pointer comes in over nothing, as it does on a page: that first read starts the target's compiles.
+        await hover(element, off);
+        while (target.read(off.x, off.y) === null) {
+            await nextFrame();
+        }
+
+        await element.waitForStableFrame();
+        const hoverOnce = async (id: string): Promise<{ draws: number; shaders: number }> => {
+            const { draws } = target.counts;
+            const shaders = compiled();
+            await hover(element, at(id));
+            assert.strictEqual(element.session.selection.hovered, id, "pointing at a node hovers it");
+            await element.waitForStableFrame();
+            const counted = { draws: target.counts.draws - draws, shaders: compiled() - shaders };
+            await hover(element, off);
+            await element.waitForStableFrame();
+            return counted;
+        };
+
+        const first = await hoverOnce("n0");
+        const later = await hoverOnce("n1");
+        assert.deepEqual(first, later, "the first hover drew and compiled what a later one does");
+    });
+
     it("names a row smaller than a pixel wherever the scan does", async () => {
         const element = await batchedGraph("2d", "box");
         const target = await readyTarget(element);

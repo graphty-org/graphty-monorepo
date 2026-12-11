@@ -389,6 +389,11 @@ export class NodeIdTarget {
     private engage(): void {
         if (!this.scene.customRenderTargets.includes(this.target)) {
             this.scene.customRenderTargets.push(this.target);
+            // Babylon draws a render-once target in the first frame after it joins, whatever its counter says
+            // later. The read that joins it draws it itself (WebGL) or asks a frame for it (WebGPU), so that
+            // drawing was a second one, inside the first hover's frame: about 90 ms of label placement at
+            // 100,000 nodes that no later hover paid (issue #11925). Asking once spends it.
+            this.target._shouldRender();
         }
     }
 

@@ -113,12 +113,13 @@ describe("create and the caps", () => {
         const l = fresh();
         const extra = Array.from({ length: MAX_ISSUES }, (_, k) => ({ n: k + 2, test: k < 2 ? "T3" : "T5" }));
         assert.throws(() => make(l, 1, extra), /issues already|effort points/);
-        // Issues of effort high (3 points each), and one of low or medium for the rest, to reach MAX_POINTS + 1.
-        const highs = Math.floor((MAX_POINTS + 1) / 3);
-        const rest = (MAX_POINTS + 1) % 3;
+        // Issues of effort high (3 points each), one of low or medium for the rest of MAX_POINTS, and one low issue
+        // (factsOf's default) past it, so a group of two or more issues reaches MAX_POINTS + 1.
+        const highs = Math.floor(MAX_POINTS / 3);
+        const rest = MAX_POINTS % 3;
         const spec = Object.fromEntries(Array.from({ length: highs }, (_, k) => [k + 1, ["effort:high"]]));
         if (rest) spec[highs + 1] = [rest === 1 ? "effort:low" : "effort:medium"];
-        const members = Array.from({ length: highs + (rest ? 1 : 0) - 1 }, (_, k) => ({ n: k + 2, test: "T3" }));
+        const members = Array.from({ length: highs + (rest ? 1 : 0) }, (_, k) => ({ n: k + 2, test: "T3" }));
         assert.throws(() => make(fresh(), 1, members, factsOf(spec)), new RegExp(`${MAX_POINTS + 1}|effort points`));
     });
 
@@ -150,7 +151,7 @@ describe("create and the caps", () => {
     });
 
     it("lets a critical issue group only through T1 or T2 (rubric X2)", () => {
-        const f = factsOf({ 1: ["priority:critical"] });
+        const f = factsOf({ 1: ["priority:critical", "effort:low"] });
         assert.throws(() => make(fresh(), 1, [{ n: 2, test: "T3" }], f), /critical/);
         assert.equal(make(fresh(), 1, [{ n: 2, test: "T2" }], f).members.length, 2);
     });
@@ -361,10 +362,10 @@ describe("route", () => {
 
     it("adds to a proposed group, joins a ready one, and starts its own when the target is full", () => {
         const l = fresh();
-        // #1 (medium), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
-        const fillers = Array.from({ length: MAX_POINTS - 3 }, (_, k) => k + 10);
+        // #1 (low), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
+        const fillers = Array.from({ length: MAX_POINTS - 2 }, (_, k) => k + 10);
         const f = factsOf({
-            1: ["effort:medium"],
+            1: ["effort:low"],
             2: ["effort:low"],
             3: ["effort:low"],
             ...Object.fromEntries(fillers.map((n) => [n, ["effort:low"]])),

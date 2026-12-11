@@ -1016,6 +1016,11 @@ export async function refreshSource(
     const own = (row: Readonly<Record<string, unknown>> | undefined): boolean => sourceLoadsOf(row).includes(loadKey);
     const elsewhere = (row: Readonly<Record<string, unknown>> | undefined): boolean =>
         sourceLoadsOf(row).some((k) => k !== loadKey);
+    // A node another load would make stays, as replaceSource keeps it (issue #11968): an edge table
+    // that adds its unmatched ends makes the nodes it links, though it stamps none of them.
+    const sourceKey = host.sourceKeyOf(loadKey);
+    const makers = host.nodeMakers();
+    const madeElsewhere = (id: NodeId): boolean => makers.get(id)?.some((k) => k !== sourceKey) === true;
     const nodes = host.nodeIds().flatMap((id) => {
         const row = host.node(id);
         return row !== undefined && own(row) ? [{ id, data: row }] : [];
@@ -1029,7 +1034,9 @@ export async function refreshSource(
         nodes,
         edges,
         shared: {
-            nodes: new Set(nodes.filter((each) => elsewhere(each.data)).map((each) => each.id)),
+            nodes: new Set(
+                nodes.filter((each) => elsewhere(each.data) || madeElsewhere(each.id)).map((each) => each.id),
+            ),
             edges: new Set(edges.filter((each) => elsewhere(each.data)).map((each) => each.id)),
         },
         graphPairs,
@@ -1046,8 +1053,10 @@ export async function refreshSource(
     });
     const changed = report.fact.code === "I_SOURCE_REFRESHED";
 
-    if (changed) {
-        await host.dispatch(refreshBatch(host, record, config, read, plan, report, repeated));
+    // The columns the load read and the newer copy lacks come off the rows it keeps (issue #11978).
+    const dropped = host.droppedColumns(loadKey, nodes, edges, read.held, plan);
+    if (changed || dropped.length > 0) {
+        await host.dispatch(refreshBatch(host, record, config, read, plan, report, { repeated, dropped }));
     }
 
     settleRefresh(host, record, read, access);
@@ -1127,7 +1136,9 @@ async function readPages(
  * @param read - what the source holds now
  * @param plan - what differs
  * @param report - the counts
- * @param repeated - the rule the load folds a repeated pair by
+ * @param how - how it applies
+ * @param how.repeated - the rule the load folds a repeated pair by
+ * @param how.dropped - the steps that take the columns the newer copy lacks off the kept rows
  * @returns the batch
  */
 function refreshBatch(
@@ -1137,7 +1148,7 @@ function refreshBatch(
     read: Read,
     plan: ReturnType<typeof planReplace>,
     report: SourceRefreshReport,
-    repeated: DuplicatePolicy,
+    { repeated, dropped }: { readonly repeated: DuplicatePolicy; readonly dropped: readonly SessionCommand[] },
 ): SessionCommand {
     const directed = host.directed();
     const graphPairs = new Set(host.edges().map((edge) => pairKey(edge.source, edge.target, directed)));
@@ -1154,6 +1165,8 @@ function refreshBatch(
         ...(plan.removeNodes.length === 0
             ? []
             : [{ op: "data.apply", mutation: { kind: "remove-nodes", ids: [...plan.removeNodes] } } as const]),
+        // Before the new values, as a replace orders them: each strip writes its row whole.
+        ...dropped,
         ...update("edge", plan.edgeRows),
         ...update("node", plan.nodeRows),
     ];

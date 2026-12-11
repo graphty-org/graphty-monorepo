@@ -1,0 +1,258 @@
+/**
+ * @file A PageRank run landing in the graphty app at 100,000 nodes walks every node several times:
+ * the result's ranking, the style stack's reads of the new layer, its counts and the legend. Each
+ * walk paid per element for work that does not depend on the element (issue #11868): the ranking
+ * printed every node's id to break ties that were not there, and every read of a run's value
+ * looked the run up again, twice. Counted, never timed.
+ */
+
+import { assert, it } from "vitest";
+
+import { createGraphSession } from "../../../session";
+import { detachedRunContext } from "../../../src/algorithms/metrics/context";
+import type { MetricMeasurement } from "../../../src/algorithms/metrics/types";
+import { PageRankAlgorithm } from "../../../src/algorithms/PageRankAlgorithm";
+import type { NodeId } from "../../../src/catalog/types";
+import { createRunResult } from "../../../src/session/results";
+import { rankOrder } from "../../../src/session/results/statistics";
+import { ManagedRun, type RunExecutionContext, type RunOutcome } from "../../../src/session/runs";
+import type { Layer } from "../../../src/session/styles/Layer";
+import { createSessionGraph } from "../../helpers/session-graph";
+
+const NODES = 2000;
+
+it("ranks distinct values without printing a single id, and ties still in printed-id order", () => {
+    let printed = 0;
+    const distinct = rankOrder(
+        NODES,
+        (position) => position * 0.5,
+        (position) => {
+            printed++;
+            return `n${String(position)}`;
+        },
+    );
+    // Before the fix every ranked element's id was printed (2,000).
+    assert.strictEqual(printed, 0, "no id printed when no two values tie");
+    assert.strictEqual(distinct[0], NODES - 1, "best first");
+    assert.lengthOf(distinct, NODES);
+
+    printed = 0;
+    const values = [3, Number.NaN, 1, 3, 2, 3];
+    const ids = ["c", "x", "z", "a", "y", "b"];
+    const tied = rankOrder(
+        values.length,
+        (position) => values[position],
+        (position) => {
+            printed++;
+            return ids[position];
+        },
+    );
+    assert.deepEqual(
+        [...tied].map((position) => ids[position]),
+        ["a", "b", "c", "y", "z"],
+    );
+    assert.isAtMost(printed, 3, "only the tied elements' ids are printed");
+});
+
+/**
+ * A run that scores every node with a distinct value.
+ * @param context - The run being executed.
+ * @returns The outcome.
+ */
+function scored(context: RunExecutionContext): Promise<RunOutcome> {
+    return Promise.resolve({
+        result: createRunResult({
+            runId: context.runId,
+            shape: "node-metric",
+            fields: [
+                {
+                    name: "value",
+                    plainName: "Score",
+                    technicalName: "value",
+                    kind: "node",
+                    type: "number",
+                    path: `results.${context.runId}.value`,
+                },
+            ],
+            measured: { nodes: NODES, edges: 0 },
+            nodes: Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}`, values: { value: i } })),
+            caveats: { exact: true, direction: "as-loaded", precision: "f64", method: "test", facts: [], notes: [] },
+            durationMs: 1,
+        }),
+    });
+}
+
+/**
+ * A session over a path of NODES nodes with a scored PageRank run landed and its layer painted.
+ * @returns The session and the run's layer.
+ */
+async function landedRun(): Promise<{ session: ReturnType<typeof createGraphSession>; layer: Layer }> {
+    const session = createGraphSession({ runs: { execute: scored } });
+    await session.config.set({ startingRows: true });
+    const nodes = Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}` }));
+    const edges = Array.from({ length: NODES - 1 }, (_unused, i) => ({
+        source: `n${String(i)}`,
+        target: `n${String(i + 1)}`,
+    }));
+    await session.data.import({ type: "json", config: { data: JSON.stringify({ nodes, edges }) } });
+    await session.runs.start("pagerank");
+    await session.styles.settled();
+    const layer = session.styles.list().find((each) => each.source.by === "run");
+    assert.isDefined(layer);
+    return { session, layer };
+}
+
+it("reads a run's value for every node without looking the run's status up per node", async () => {
+    const { session, layer } = await landedRun();
+
+    const descriptor = Object.getOwnPropertyDescriptor(ManagedRun.prototype, "status");
+    assert.isDefined(descriptor?.get);
+    const real = descriptor.get;
+    let reads = 0;
+    Object.defineProperty(ManagedRun.prototype, "status", {
+        ...descriptor,
+        get(this: ManagedRun) {
+            reads++;
+            return real.call(this) as unknown;
+        },
+    });
+    try {
+        // A fresh walk of every node through the run's layer: its counts over the whole graph.
+        const counts = session.styles.counts(layer.id, { scope: "graph" });
+        assert.isAbove(counts.matched, 0);
+    } finally {
+        Object.defineProperty(ManagedRun.prototype, "status", descriptor);
+    }
+
+    // Before the fix each node's value read the run's status (about 2,000 and more per walk).
+    assert.isBelow(reads, 50, `status reads during a walk of ${String(NODES)} nodes: ${String(reads)}`);
+    session.dispose();
+});
+
+it("looks a run's result up once per walk of every node, not once per node", async () => {
+    const { session, layer } = await landedRun();
+
+    const real = ManagedRun.prototype.resultUnlessRemoved;
+    let lookups = 0;
+    ManagedRun.prototype.resultUnlessRemoved = function (this: ManagedRun) {
+        lookups++;
+        return real.call(this) as unknown;
+    };
+    try {
+        // A fresh walk of every node through the run's layer: its selector and its binding read
+        // the run's value of each node.
+        const counts = session.styles.counts(layer.id, { scope: "graph" });
+        assert.isAbove(counts.matched, 0);
+    } finally {
+        ManagedRun.prototype.resultUnlessRemoved = real;
+    }
+
+    // Before the fix every value read looked the run up again: 8,001 lookups for 2,000 nodes.
+    assert.isBelow(lookups, 50, `run lookups during a walk of ${String(NODES)} nodes: ${String(lookups)}`);
+    session.dispose();
+});
+
+it("reads each node's run value about twice across the legend, the counts and the row's agreements", async () => {
+    const { session, layer } = await landedRun();
+    const result = session.runs.list()[0]?.result;
+    assert.isDefined(result);
+    const proto = Object.getPrototypeOf(result) as { fieldAt: (...args: unknown[]) => unknown };
+    const real = proto.fieldAt;
+    let reads = 0;
+    proto.fieldAt = function (this: unknown, ...args: unknown[]) {
+        reads++;
+        return real.apply(this, args);
+    };
+    try {
+        // What the graphty app reads of one moment after the run lands: the legend (the counts of
+        // the run's layer and of the base layer beneath it), and the Style panel's two
+        // agreements over the run's row.
+        assert.isNotEmpty(session.styles.legend());
+        session.styles.agreement("graph", undefined, { over: layer.id, compare: "layer" });
+        session.styles.agreement("graph", "node.color", { below: layer.id, over: layer.id });
+        for (const each of session.styles.list()) {
+            session.styles.counts(each.id);
+        }
+    } finally {
+        proto.fieldAt = real;
+    }
+
+    // Once to test the layer's "has a value" selector and once for the value it paints. Before
+    // the fix every reading tested the selector again and painted every node again only to learn
+    // whether it paints: 14,000 reads for 2,000 nodes.
+    assert.isAtMost(reads, 2 * NODES + 50, `run value reads over ${String(NODES)} nodes: ${String(reads)}`);
+    session.dispose();
+});
+
+/** PageRank's measurement, reached as a run reaches it. */
+class MeasuredPageRank extends PageRankAlgorithm {
+    /**
+     * Measure every node of the graph.
+     * @param nodeIds - The nodes.
+     * @returns What the run publishes.
+     */
+    measureAll(nodeIds: readonly NodeId[]): Promise<MetricMeasurement> {
+        return this.measure(detachedRunContext("run-1"), nodeIds);
+    }
+}
+
+it("publishes PageRank's ranks as a column, with no object per node", async () => {
+    const graph = await createSessionGraph({
+        nodes: Array.from({ length: NODES }, (_unused, i) => ({ id: `n${String(i)}` })),
+        edges: Array.from({ length: NODES - 1 }, (_unused, i) => ({
+            srcId: `n${String(i)}`,
+            dstId: `n${String(i + 1)}`,
+        })),
+    });
+    const ids = Array.from({ length: NODES }, (_unused, i) => `n${String(i)}`);
+    const { nodes } = await new MeasuredPageRank(graph).measureAll(ids);
+
+    // Before the fix each node was published as an object of its own (2,000 of them), which the
+    // result read back into a column.
+    const objects = "columns" in nodes ? 0 : nodes.length;
+    assert.strictEqual(objects, 0, "objects published, one per node");
+    if ("columns" in nodes) {
+        assert.deepEqual(nodes.ids, ids);
+        const ranks = nodes.columns.value;
+        assert.isDefined(ranks);
+        assert.lengthOf(ranks, NODES);
+        const sum = ranks.reduce((total, rank) => total + rank, 0);
+        assert.closeTo(sum, 1, 1e-6, "the ranks sum to one");
+    }
+});
+
+it("reads the agreement over a run's row without copying the shown elements or walking an edge", async () => {
+    const { session, layer } = await landedRun();
+    const row = layer.row ?? layer.id;
+
+    // Every element a typed index list hands out, counted: the shown nodes and edges are such lists.
+    const typed = Object.getPrototypeOf(Uint32Array.prototype) as { [Symbol.iterator]: () => Iterator<number> };
+    const real = Object.getOwnPropertyDescriptor(typed, Symbol.iterator);
+    assert.isDefined(real);
+    const values = real.value as (this: unknown) => Iterator<number>;
+    let stepped = 0;
+    Object.defineProperty(typed, Symbol.iterator, {
+        ...real,
+        value(this: unknown): Iterator<number> {
+            const inner = values.call(this);
+            return {
+                next: (): IteratorResult<number> => {
+                    stepped++;
+                    return inner.next();
+                },
+            };
+        },
+    });
+    let readOver: string | undefined;
+    try {
+        ({ readOver } = session.styles.agreement("graph", undefined, { over: row, compare: "layer" }));
+    } finally {
+        Object.defineProperty(typed, Symbol.iterator, real);
+    }
+
+    assert.strictEqual(readOver, "row", "read over the row's own nodes");
+    // Before the fix every shown node and every shown edge was copied for a row of node layers
+    // (about 4,000 steps over 2,000 nodes), and the nodes were then walked again.
+    assert.isAtMost(stepped, NODES + 50, `typed list steps over ${String(NODES)} nodes: ${String(stepped)}`);
+    session.dispose();
+});

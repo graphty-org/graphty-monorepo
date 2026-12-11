@@ -34,6 +34,7 @@ import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 import type { BrowserCommand } from "vitest/node";
 
+import { SHARDED_THRESHOLDS } from "../tools/coverage-thresholds.mjs";
 import { withFeaturesOn } from "../tools/features-on.mjs";
 import { shardCacheDir } from "../tools/test-slots.mjs";
 import { withTestGuards } from "../tools/test-wait-guard.mjs";
@@ -90,6 +91,7 @@ const MINIMUM_WORK_TESTS = [
     "test/browser/a-glyph-and-an-annotation-redraw-when-their-font-loads.test.ts",
     "test/browser/an-image-annotation-is-in-the-stable-frame.test.ts",
     "test/browser/simulation-owed-pre-steps.test.ts",
+    "test/browser/owed-pre-steps-publish-nothing-early.test.ts",
     "test/browser/camera/owed-fit-reads-late-inputs.test.ts",
     "test/browser/camera/refit-on-resize.test.ts",
     "test/browser/camera/view-insets.test.ts",
@@ -1764,6 +1766,15 @@ const config = defineConfig({
                 // would demand coverage of branches only a future test is meant to reach.
                 "src/testing/**",
             ],
+            // 90 in all four, on the whole package only. CI runs this package in shards (--shard, --project), and
+            // one shard covers only part of it, so a shard run checks none: coverage.yml judges the union of every
+            // shard's report against the same numbers (tools/coverage-thresholds.mjs). A local run of a few files
+            // (COVERAGE_DIR, --project) is likewise left unjudged.
+            thresholds:
+                process.env.COVERAGE_DIR ||
+                process.argv.some((arg) => arg.startsWith("--shard") || arg.startsWith("--project"))
+                    ? undefined
+                    : SHARDED_THRESHOLDS["graphty-element"],
         },
         // dangerouslyIgnoreUnhandledErrors: true,
         slowTestThreshold: 60000,

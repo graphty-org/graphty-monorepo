@@ -727,11 +727,8 @@ export interface DefaultPaletteControls {
 
 // @public
 export interface DefaultPalettes {
-    // (undocumented)
     readonly categorical?: string;
-    // (undocumented)
     readonly diverging?: string;
-    // (undocumented)
     readonly sequential?: string;
 }
 
@@ -3279,9 +3276,7 @@ export interface SnapshotLayoutRegistration {
 
 // @public
 export interface SnapshotLayoutWarning {
-    // (undocumented)
     readonly code: GraphtyWarningCode;
-    // (undocumented)
     readonly params: Readonly<Record<string, unknown>>;
 }
 

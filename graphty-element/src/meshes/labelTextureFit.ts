@@ -13,6 +13,22 @@ export interface ScreenFittedTexture {
      * @returns True when it was redrawn.
      */
     fitTextureToScreen(camera: Camera): boolean;
+    /**
+     * The label and the size its texture was last fitted to, for the message of a wait that gave up.
+     * @returns For example `n12 at 76.1 texels per em`.
+     */
+    describeFit?(): string;
+}
+
+/** The redraws in consecutive walks after which a label is named, at whatever sizes it was redrawn. */
+const FLIPS_NAMED = 3;
+
+/** A label's redraws in consecutive walks; see {@link Sweep.noteFit}. */
+interface Redraws {
+    /** The walk it was last redrawn in. */
+    walk: number;
+    /** The sizes of its redraws in consecutive walks, the newest last, at most {@link FLIPS_NAMED}. */
+    sizes: string[];
 }
 
 /**
@@ -64,6 +80,14 @@ class Sweep {
     uploadsOwed = false;
     /** Takes the sweep off the scene's record of pending work, once it is on it. */
     private unwatch: (() => void) | null = null;
+    /** Walks started, counting the one under way. */
+    private walks = 0;
+    /** The labels redrawn in the last walks; see {@link noteFit}. */
+    private readonly redraws = new WeakMap<ScreenFittedTexture, Redraws>();
+    /** A label redrawn in each of the last walks, named in the reason the sweep is pending; or null. */
+    private flipping: string | null = null;
+    /** Whether the walk under way has redrawn a label; one that redraws none clears {@link flipping}. */
+    private walkRedrew = false;
 
     constructor(
         private readonly scene: Scene,
@@ -77,7 +101,7 @@ class Sweep {
         if (this.unwatch === null && work !== undefined) {
             this.unwatch = work.watch(
                 "label-texture",
-                "label textures are being redrawn for their size on screen",
+                () => this.reason(),
                 () => this.owed > 0,
             );
         }
@@ -128,10 +152,15 @@ class Sweep {
         while (spent < budget && checked < checks && this.unchecked > 0) {
             const label = this.next();
             if (label === undefined) {
+                // No labels left: none is owed a check. Labels taken away in the middle of a walk (a labels layer
+                // removed) left it owed checks no walk could pay, and the frame was never final (issue #11935).
+                this.owed = 0;
+                this.unchecked = 0;
                 break;
             }
 
             const fitted = label.fitTextureToScreen(camera);
+            this.noteFit(label, fitted);
             redrawn = fitted || redrawn;
             checked++;
             this.unchecked--;
@@ -189,15 +218,64 @@ class Sweep {
     }
 
     /**
+     * Note a label's redraw, and name it when it was redrawn in each of the last walks, at any sizes: each redraw starts
+     * another walk, so such a label keeps the frame from ever being final. Named at alternating sizes only, a label
+     * redrawn at the same size on every walk went unnamed (issues #11844, #11935).
+     * @param label - The label.
+     * @param redrawn - Whether it was redrawn.
+     */
+    private noteFit(label: ScreenFittedTexture, redrawn: boolean): void {
+        if (!redrawn) {
+            return;
+        }
+        this.walkRedrew = true;
+        const size = label.describeFit?.() ?? "a label";
+        const last = this.redraws.get(label);
+        if (last === undefined || last.walk < this.walks - 1) {
+            this.redraws.set(label, { walk: this.walks, sizes: [size] });
+            return;
+        }
+        if (last.walk === this.walks) {
+            return;
+        }
+        last.walk = this.walks;
+        last.sizes = [...last.sizes, size].slice(-FLIPS_NAMED);
+        if (last.sizes.length === FLIPS_NAMED) {
+            this.flipping = `a label was redrawn in each of the last ${String(FLIPS_NAMED)} walks: ${last.sizes.join(", then ")}`;
+        }
+    }
+
+    /**
+     * What the sweep is doing while it holds the picture, naming a label redrawn in each of the last walks.
+     * @returns The reason.
+     */
+    private reason(): string {
+        const reason = "label textures are being redrawn for their size on screen";
+        return this.flipping === null ? reason : `${reason}; ${this.flipping}`;
+    }
+
+    /**
+     * Start a walk through the labels.
+     * @returns The walk.
+     */
+    private startWalk(): Iterator<ScreenFittedTexture> {
+        if (!this.walkRedrew) {
+            this.flipping = null;
+        }
+        this.walkRedrew = false;
+        this.walks++;
+        this.walk = this.labels.values();
+        return this.walk;
+    }
+
+    /**
      * The next label of the walk, starting a new walk at the end of one.
      * @returns The label, or undefined when there are none.
      */
     private next(): ScreenFittedTexture | undefined {
-        this.walk ??= this.labels.values();
-        let next = this.walk.next();
+        let next = (this.walk ?? this.startWalk()).next();
         if (next.done === true) {
-            this.walk = this.labels.values();
-            next = this.walk.next();
+            next = this.startWalk().next();
         }
 
         return next.done === true ? undefined : next.value;

@@ -1139,8 +1139,9 @@ function putUntabbedPanel(size: Size, radius: number | null, put: PutValue): voi
  * Writes the picture of a GroupNodeStyle's icon on its tab (`groupIconPicture`): `groupIcon` (none unset) on an open
  * group, `folderIcon` (a plus unset) on a collapsed one, over a white round square (`iconBackgroundShape`,
  * `iconBackgroundFill`) in #AAAAAA (`iconForegroundFill`), 14 across (`iconSize`), as yEd Live 8.5.16 draws
- * `yed-live-graphml-specimen-groups-p2` to `-p4`.
- * ponytail: a tab on the top only, the one place the sheets draw an icon; another side's icon is not drawn.
+ * `yed-live-graphml-specimen-groups-p2` to `-p4`, and on a tab at the top's either end (`TOP_TRAILING` in
+ * `graphml-yfiles-html-ss13-tree`) where the top's own tab draws it.
+ * ponytail: a tab on the top only, the one place the drawings show an icon; another side's icon is not drawn.
  * @param refs - the references
  * @param style - the style
  * @param size - the group's size
@@ -1160,7 +1161,7 @@ function putGroupIcon(
 ): void {
     const { attr, color } = styleReader(refs, style, at);
     const sign = collapsed ? (attr("folderIcon") ?? "PLUS") : (attr("groupIcon") ?? "NONE");
-    if (position !== "TOP") {
+    if (!position.startsWith("TOP")) {
         return;
     }
     const number = (name: string, unset: number): number => canonNumber(attr(name) ?? unset, at("image")) ?? unset;
@@ -1171,6 +1172,7 @@ function putGroupIcon(
         position: attr("iconPosition") ?? "TRAILING",
         size: number("iconSize", 14),
         offset: number("iconOffset", 0),
+        inset: number("tabInset", 4),
         foregroundFill: color("iconForegroundFill") ?? "#aaaaaa",
         backgroundFill: color("iconBackgroundFill") ?? "#ffffff",
     });
@@ -2837,6 +2839,15 @@ const WRAPPINGS: ReadonlyMap<string, Wrapping> = new Map(
     }),
 );
 
+/**
+ * How much narrower than its box yEd Live 8.5.16 fits a wrapped label's line: a line 49.4 wide does not fit a box 50
+ * wide ("this text" at 12px DejaVu Sans breaks to "this", and WORD_ELLIPSIS cuts "this te..." 49.8 wide back to
+ * "this t...", yed-live-graphml-specimen-labels-p3), while "A long la..." 53.7 wide fits one 56 wide (-p2). The
+ * drawings bound it between 0.6 and 2.3; one pixel, as a line whose width rounded up to whole pixels must stay under
+ * the box's.
+ */
+const YFILES_WRAP_SLACK = 1;
+
 /** How tall yEd Live 8.5.16 draws a label's line, in its font's size: 18 apart at 12px (yFiles' line spacing 0.5). */
 const YFILES_LINE_HEIGHT = 1.5;
 
@@ -2869,11 +2880,15 @@ function readLabelLayout(ls: StyleObject, size: number, put: PutValue): void {
         put("labelBackgroundShape", ended);
     }
     const wrap = WRAPPINGS.get(treeAttr(ls.e, "wrapping") ?? "");
-    const [width, height] = (treeAttr(ls.e, "maximumSize") ?? "").split(",").map(Number);
-    if (wrap === undefined || !Number.isFinite(width) || width <= 0) {
+    const [boxWidth, boxHeight] = (treeAttr(ls.e, "maximumSize") ?? "").split(",").map(Number);
+    if (wrap === undefined || !Number.isFinite(boxWidth) || boxWidth <= 0) {
         return;
     }
-    put("labelWrapWidth", width);
+    // the words wrap inside the box less its textWrappingPadding on every side
+    const padding = Math.max(0, Number(treeAttr(ls.e, "textWrappingPadding") ?? 0) || 0);
+    const width = boxWidth - 2 * padding - YFILES_WRAP_SLACK;
+    const height = boxHeight - 2 * padding;
+    put("labelWrapWidth", Math.max(1, width));
     if (wrap.anywhere) {
         put("labelWrapAnywhere", true);
     }

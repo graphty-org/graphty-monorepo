@@ -434,6 +434,7 @@ function kindControl(
 export function MultiRowPanel({ ids }: Readonly<{ ids: readonly string[] }>): React.JSX.Element | null {
     const { session, element, store } = useWorkspace();
     useStyleVersion(session, element);
+    // on reload: fresh: notice: what the last write did, said under it with Also set those
     const [last, setLast] = useState<LastWrite | null>(null);
     if (session === null) {
         return null;

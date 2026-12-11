@@ -313,6 +313,13 @@ export class LabelDeclutter {
     private nodesSeen = 0;
     /** Reused every pass while avoiding: each drawn node and edge on screen, and their buckets. */
     private readonly nodeSlots = new Map<NodeIdType, number>();
+    /**
+     * Each node row's slot this pass, -1 for none: an edge drawn with no `Edge` finds its ends by their rows, where two lookups by id string for each of 100,000 edges were most of the edge part of a pass
+     * (issue #11695).
+     */
+    private rowSlots = new Int32Array(0);
+    /** Lookups of a slot by node id the last pass made, for a test that counts them. */
+    slotLookups = 0;
     /** Reused every pass: the graph root's world matrix, which a row drawn with no `Node` is placed in. */
     private readonly rootWorld = new Matrix();
     /**
@@ -1356,6 +1363,8 @@ export class LabelDeclutter {
         }
 
         this.nodeSlots.clear();
+        this.rowSlots.fill(-1);
+        this.slotLookups = 0;
         // The built nodes and edges, then the rows drawn with none: walking `nodes` and `edges` builds every one.
         const manager = this.context.getDataManager();
         this.projectNodes(manager, size);
@@ -1367,13 +1376,29 @@ export class LabelDeclutter {
         }
 
         const lines = this.context.getEdgeRowLines?.() ?? null;
-        const unbuilt =
-            lines === null ? [] : dataManagerInternals.unbuiltEdgeRows(manager, (row) => !lines.isHidden(row));
-        for (const { source, target } of unbuilt) {
-            if (this.projectSegment(source, target, index, size)) {
+        if (lines === null) {
+            return;
+        }
+
+        // Read by their ends: an edge row object and id string per edge was a third of the pass at 50,000 nodes.
+        // Its ends are found by their rows; those of a line not drawn here by their ids.
+        dataManagerInternals.forEachUnbuiltEdgeEnds(manager, (row, source, target) => {
+            if (lines.isHidden(row)) {
+                return;
+            }
+            const from = lines.endRow(row, 0);
+            const to = lines.endRow(row, 1);
+            if (
+                this.projectSlots(
+                    from === -1 ? this.slotOf(source) : this.slotOfRow(from),
+                    to === -1 ? this.slotOf(target) : this.slotOfRow(to),
+                    index,
+                    size,
+                )
+            ) {
                 index++;
             }
-        }
+        });
     }
 
     /**
@@ -1446,8 +1471,45 @@ export class LabelDeclutter {
         this.nodeAreas[at + 2] = r;
         this.nodeAreas[at + 3] = r;
         this.nodeAreas[at + 4] = 1;
+        this.slotRow(row, slot);
         this.slotNode(id, slot, size);
         return true;
+    }
+
+    /**
+     * Note a node row's slot this pass.
+     * @param row - The node row, or a negative number for none.
+     * @param slot - Its slot.
+     */
+    private slotRow(row: number, slot: number): void {
+        if (row < 0) {
+            return;
+        }
+        if (row >= this.rowSlots.length) {
+            const grown = new Int32Array(Math.max(row + 1, 2 * this.rowSlots.length)).fill(-1);
+            grown.set(this.rowSlots);
+            this.rowSlots = grown;
+        }
+        this.rowSlots[row] = slot;
+    }
+
+    /**
+     * The slot of a row a batch draws with no `Node`, this pass.
+     * @param row - The node row.
+     * @returns Its slot, or -1 when it has none.
+     */
+    private slotOfRow(row: number): number {
+        return row >= this.rowSlots.length ? -1 : this.rowSlots[row];
+    }
+
+    /**
+     * The slot of a node by its id, this pass.
+     * @param id - The node's id.
+     * @returns Its slot, or -1 when it has none.
+     */
+    private slotOf(id: NodeIdType): number {
+        this.slotLookups++;
+        return this.nodeSlots.get(id) ?? -1;
     }
 
     /**
@@ -1490,6 +1552,7 @@ export class LabelDeclutter {
             nodeAreas[at + 4] = 1;
         }
 
+        this.slotRow(dataManagerInternals.rowOf(this.context.getDataManager(), node.id), slot);
         this.slotNode(node.id, slot, size);
         return true;
     }
@@ -1565,9 +1628,19 @@ export class LabelDeclutter {
      * @returns False when an end is not projected or the segment is not in view.
      */
     private projectSegment(source: NodeIdType, target: NodeIdType, index: number, size: number): boolean {
-        const from = this.nodeSlots.get(source);
-        const to = this.nodeSlots.get(target);
-        if (from === undefined || to === undefined) {
+        return this.projectSlots(this.slotOf(source), this.slotOf(target), index, size);
+    }
+
+    /**
+     * Project one drawn edge between two projected nodes, by their slots, as {@link projectSegment} does by their ids.
+     * @param from - Its source node's slot, or -1.
+     * @param to - Its target node's slot, or -1.
+     * @param index - Its index.
+     * @param size - The grid's cell size in pixels.
+     * @returns False when an end is not projected or the segment is not in view.
+     */
+    private projectSlots(from: number, to: number, index: number, size: number): boolean {
+        if (from === -1 || to === -1) {
             return false;
         }
 
@@ -1849,9 +1922,9 @@ export class LabelDeclutter {
         for (const edge of dataManagerInternals.builtEdges(manager).values()) {
             count(edge.srcId, edge.dstId);
         }
-        for (const { source, target } of dataManagerInternals.unbuiltEdgeRows(manager)) {
+        dataManagerInternals.forEachUnbuiltEdgeEnds(manager, (_row, source, target) => {
             count(source, target);
-        }
+        });
 
         this.degrees = degrees;
         this.edgeVersion = edgeVersion;

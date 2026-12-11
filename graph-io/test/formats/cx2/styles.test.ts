@@ -534,7 +534,7 @@ describe("CX2 parallel edges fanned by Cytoscape desktop", () => {
         ]);
         const { snapshot, styles } = await load(text);
         return resolveStyles(styles as ExtractedStyles, "edge", "bends", snapshot).map((b) =>
-            typeof b === "string" ? Math.sign(Number(b.split(",")[1])) : null,
+            typeof b === "string" ? Math.sign(Number(b.split(" ")[0].split(",")[1])) : null,
         );
     }
 

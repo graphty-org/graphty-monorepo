@@ -122,6 +122,13 @@ const LABEL_MAX_FONT_PX = 64;
  */
 const TEXEL_STEPS_PER_DOUBLING = 4;
 
+/**
+ * How far below the line between shrunk and whole a label uploaded whole may measure and stay whole, as a share of its
+ * size on screen: far above the disagreement of the two ways its size is measured (about 4e-8; see `screenFit`), far
+ * below a step, so a label's texture still depends on its size on screen alone everywhere but on the line itself.
+ */
+const WHOLE_MARGIN = 1e-5;
+
 /** The fewest texture pixels per em a label is uploaded with, however small it is on screen. */
 const MIN_TEXELS_PER_EM = 4;
 
@@ -690,6 +697,9 @@ export class RichTextLabel {
 
     /** Texture pixels per em the label is uploaded at for its size on screen; null uploads its canvas whole. */
     private screenTexelsPerEm: number | null = null;
+
+    /** Whether the label has been fitted to its size on screen, so a null {@link screenTexelsPerEm} means whole. */
+    private screenFitted = false;
 
     /** Set while the label is made: its texture is drawn but not uploaded until its size on screen is known. */
     private uploadHeld = false;
@@ -1588,6 +1598,7 @@ export class RichTextLabel {
 
         this.uploadOwed = false;
         this.screenTexelsPerEm = target;
+        this.screenFitted = true;
         this.uploadAt(texture, this.screenTexelsPerEm);
         this.upload(texture);
         return true;
@@ -1621,7 +1632,34 @@ export class RichTextLabel {
         const own = this.canvasTexelsPerEm(texture);
         const step = Math.ceil(Math.log2(Math.max(onScreen, MIN_TEXELS_PER_EM)) * TEXEL_STEPS_PER_DOUBLING);
         const wanted = 2 ** (step / TEXEL_STEPS_PER_DOUBLING);
-        return wanted >= own ? null : wanted;
+        if (wanted >= own) {
+            return null;
+        }
+        // A label uploaded whole stays whole while its size is within WHOLE_MARGIN below the line. Whole, the plane
+        // draws it, and its size is measured from the plane's camera-facing matrix; shrunk, the atlas draws it, measured
+        // from the atlas's unturned placement. The two differ in the last bits (about 4e-8 of the size), so a label
+        // between them was made whole by one and shrunk by the other, went in and out of the atlas on every walk of the
+        // texture sweep, and the frame was never final (issue #11844). The margin covers that disagreement and no more:
+        // a whole step of it kept a label whole that had been whole on its way to the view, so the same view drew
+        // another texture on each render path, by its history (issue #11887).
+        if (!this.screenFitted || this.screenTexelsPerEm !== null) {
+            return wanted;
+        }
+        const loose = Math.ceil(
+            Math.log2(Math.max(onScreen * (1 + WHOLE_MARGIN), MIN_TEXELS_PER_EM)) * TEXEL_STEPS_PER_DOUBLING,
+        );
+        return 2 ** (loose / TEXEL_STEPS_PER_DOUBLING) >= own ? null : wanted;
+    }
+
+    /**
+     * The label and the size its texture was last fitted to, for the message of a wait that gave up; see
+     * labelTextureFit.
+     * @returns For example `label "Paris" (richLabel_k3x9q) at 76.1 texels per em`.
+     */
+    public describeFit(): string {
+        const size =
+            this.screenTexelsPerEm === null ? "whole" : `at ${this.screenTexelsPerEm.toFixed(1)} texels per em`;
+        return `label ${JSON.stringify(this.options.text.slice(0, 40))} (${this.id}) ${size}`;
     }
 
     /**
@@ -1687,6 +1725,7 @@ export class RichTextLabel {
             const fit = this.screenFit(camera, texture);
             if (fit !== undefined) {
                 this.screenTexelsPerEm = fit;
+                this.screenFitted = true;
                 this.uploadAt(texture, fit);
             }
         }

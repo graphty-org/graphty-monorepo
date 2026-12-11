@@ -58,6 +58,7 @@ import type {
 import { isPairConfig } from "../data/CSVDataSource";
 import { fixedIdsOf } from "../data/declaredPins";
 import { edgeCounterOf, edgeIdOf, pairKey as pairKeyOf, recordType, type RepeatGroup } from "../data/edgeIdentity";
+import { readEndpoint } from "../data/endpoints";
 import type { GraphStore } from "../data/GraphStore";
 import { readonlyPositions } from "../data/lane";
 import { rowOfEitherSpelling } from "../data/nodeIdSpelling";
@@ -180,12 +181,12 @@ import { overRepresentedValues } from "./overRepresented";
 import type { SessionCommand } from "./planning";
 import type { Dispatcher } from "./project/Dispatcher";
 import { frozenRecord } from "./project/draft";
-import { columnsEligible, failedEnd, HELD_KINDS, Ingest, progressSource } from "./project/ingest";
+import { columnsEligible, copyColumns, failedEnd, HELD_KINDS, Ingest, progressSource } from "./project/ingest";
 import { RecordMap, recordsSource, rowsView } from "./project/recordMap";
 import type { GraphRecord, GraphSlice, RunEntry, VisibilityState } from "./project/state";
 import type { SearchAnswer, SearchRequest } from "./query";
 import { readableValues } from "./readable";
-import { pairKey, planReplace, rejoined, type ReplacePlan } from "./replace";
+import { pairKey, planReplace, rejoined, type ReplaceInput, type ReplacePlan } from "./replace";
 import {
     primaryResultColumn,
     type ResolvedResult,
@@ -205,7 +206,7 @@ import { searchOf } from "./selection/targets";
 import type { CodedFact, ColumnRef, ProgressChange } from "./shared";
 import { draftOpenError, SourceDraftHandle } from "./sourceDraft";
 import { type SavedSourceDraft, setSourceDraftHooks } from "./sourceDraftHooks";
-import { ExpansionState, type HostEdge, type LoadStamp, type SourceHost } from "./sources/host";
+import { ExpansionState, type HostEdge, type LoadRows, type LoadStamp, type SourceHost } from "./sources/host";
 import {
     isSourceFactKey,
     SOURCE_ATTR,
@@ -230,6 +231,7 @@ import {
 import { pendingSourceLoads, targetOf } from "./sources/pending";
 import {
     heldCounts,
+    nodeMakers,
     type Provenance,
     PROVENANCE_VALUE,
     provenanceIndex,
@@ -2793,12 +2795,14 @@ export class SessionData implements SessionDataApi {
             ceilings: () => writes.ceilings?.overrides,
             loads: () => this.loads(),
             sourceKeyOf: (load) => this.listed().find((each) => each.loadKey === load)?.key,
+            nodeMakers: () => this.nodeMakers(this.provenance()),
             ...(this.stepsOn()
                 ? {
                       refreshSteps: (load: string, command: DataImportSourceCommand) =>
                           this.refreshStepsSource(load, command),
                   }
                 : {}),
+            droppedColumns: this.droppedColumns,
             labelPath: () => this.readConfig().knownFields.nodeLabelPath,
             repeatedEdges: () => this.readConfig().knownFields.repeatedEdges,
             credentialSlotOf: (load) => {
@@ -6239,6 +6243,23 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * The loads that would make each node on a fresh read of them (see {@link nodeMakers}): what
+     * replacing or refreshing a load counts as another load sharing a node.
+     * @param provenance - the value, or undefined when no load recorded one
+     * @returns the loads by node id, oldest first
+     */
+    private nodeMakers(provenance: Provenance | undefined): Map<NodeId, SourceKey[]> {
+        return nodeMakers(
+            provenance,
+            new Map(
+                this.listed()
+                    .filter((each) => each.choices?.unmatched === "leave-out")
+                    .map((each) => [each.key, each.tableRows]),
+            ),
+        );
+    }
+
+    /**
      * replaceSource, once the loads asked for before it have landed.
      * @param key - as replaceSource takes it
      * @param source - as replaceSource takes it
@@ -6305,6 +6326,7 @@ export class SessionData implements SessionDataApi {
         const index = provenanceIndex(provenance);
         const supplied = provenance?.[key] ?? { nodes: [], edges: [] };
         const others = (keys: readonly SourceKey[] | undefined): boolean => keys?.some((k) => k !== key) === true;
+        const makers = this.nodeMakers(provenance);
         // A join's ends the graph held before it stay, as removing the join keeps them.
         const added = new Set(nodesJoinAdded(entry, provenance).map(String));
         const nodes = supplied.nodes
@@ -6321,14 +6343,16 @@ export class SessionData implements SessionDataApi {
         const plan = planReplace({
             nodes,
             edges,
-            shared: {
-                nodes: new Set(
-                    nodes
-                        .filter((each) => others(index.nodes.get(each.id)) || !added.has(String(each.id)))
-                        .map((each) => each.id),
-                ),
-                edges: new Set(edges.filter((each) => others(index.edges.get(each.id))).map((each) => each.id)),
-            },
+            ...(await this.sharing(
+                { key, entry, nodes, edges },
+                {
+                    // Only another load that would make a node shares it: an edge table read with its
+                    // unmatched ends left out, which only named it, leaves it to this load (issue #11691).
+                    node: (id) => others(makers.get(id)) || !added.has(String(id)),
+                    edge: (id) => others(index.edges.get(id)),
+                },
+                () => this.oldCopy(key, entry),
+            )),
             graphPairs: new Set(
                 this.edges({ scope: "graph" }).map((each) => pairKey(each.source, each.target, snapshot.directed)),
             ),
@@ -6344,16 +6368,10 @@ export class SessionData implements SessionDataApi {
             ...(captured.unmatched === undefined ? {} : { unmatched: captured.unmatched }),
         });
         // The columns the load's own copy read: only those come off the kept rows, never a value
-        // written later or a join's. A copy read from an address may have changed since, so it
-        // is not read again and nothing comes off.
-        const was = this.sourceInput(key);
-        const own =
-            was === undefined || hasAddress(was)
-                ? undefined
-                : // Read as the load was, never with the caller's choices for the newer copy; a copy
-                  // that cannot be read so takes nothing off.
-                  (await this.captureLoad(was, withReadRoles(entry)).catch(() => undefined))?.held;
-        const { unbound, strip } = this.unboundBy(key, nodes, edges, held, plan, own);
+        // written later or a join's. The load records them when it reads (issue #11700); a load
+        // listed before that record was kept has its copy read again, except from an address,
+        // which may have changed since, so nothing comes off.
+        const { unbound, strip } = this.unboundBy(key, nodes, edges, held, plan, await this.ownColumns(key, entry));
         await send({
             op: "batch",
             label: `Replaced ${entry.name ?? key}`,
@@ -6442,6 +6460,7 @@ export class SessionData implements SessionDataApi {
         const provenance = this.provenance();
         const index = provenanceIndex(provenance);
         const supplied = provenance?.[key] ?? { nodes: [], edges: [] };
+        const makers = this.nodeMakers(provenance);
         const isOld = (load: string): boolean => load === old || load.startsWith(`${old ?? ""}/`);
         const others = (keys: readonly SourceKey[] | undefined): boolean => keys?.some((k) => k !== key) === true;
         // A load's own rows: those it supplied and those its expansions brought, which carry no provenance.
@@ -6480,10 +6499,16 @@ export class SessionData implements SessionDataApi {
         const plan = planReplace({
             nodes,
             edges,
-            shared: {
-                nodes: new Set(nodes.filter((each) => others(index.nodes.get(each.id))).map((each) => each.id)),
-                edges: new Set(edges.filter((each) => others(index.edges.get(each.id))).map((each) => each.id)),
-            },
+            ...(await this.sharing(
+                { key, entry, nodes, edges },
+                {
+                    // Only another load that would make a node shares it, as replaceSourceNow decides (issue #11968).
+                    node: (id) => others(makers.get(id)),
+                    edge: (id) => others(index.edges.get(id)),
+                },
+                // The network read before this one is not kept: a load without a record leaves nothing alone.
+                () => Promise.resolve(undefined),
+            )),
             graphPairs: new Set(this.edges().map((each) => pairKey(each.source, each.target, snapshot.directed))),
             hasNode: (id) => rowOfEitherSpelling(snapshot.ids, id) !== INVALID_INDEX,
             directed: snapshot.directed,
@@ -6491,10 +6516,9 @@ export class SessionData implements SessionDataApi {
             paths: { nodeId: "id", source: "source", target: "target" },
             repeated: this.readConfig().knownFields.repeatedEdges,
         });
-        // ponytail: the network read before this one is not kept, so a column it read cannot be told
-        // from a value written later and nothing comes off the kept rows; keep each load's columns
-        // if a network replace must drop them.
-        const { unbound, strip } = this.unboundBy(key, nodes, edges, draft.held, plan, undefined);
+        // The columns the load read, as it recorded them (issue #11700); a load listed before that
+        // record was kept takes nothing off, as its earlier read is not kept.
+        const { unbound, strip } = this.unboundBy(key, nodes, edges, draft.held, plan, entry.readColumns);
         const readIds = new Set(draft.held.nodes.map((row) => String(row.id)));
         const pair = (from: unknown, to: unknown): string => pairKey(String(from), String(to), snapshot.directed);
         const readPairs = new Set(draft.held.edges.map((row) => pair(row.source, row.target)));
@@ -6558,17 +6582,17 @@ export class SessionData implements SessionDataApi {
      * @param edges - the load's edges now
      * @param held - the copy's rows
      * @param plan - the replacement's plan, for the rows it removes
-     * @param own - the rows the load's own copy read, whose columns alone come off the kept rows;
-     *   undefined when they cannot be read again, and then nothing comes off
+     * @param own - the columns the load's own copy read, which alone come off the kept rows;
+     *   undefined when they are not known, and then nothing comes off
      * @returns the facts, and the steps that take the columns off the kept rows
      */
     private unboundBy(
         key: SourceKey,
-        nodes: readonly { readonly id: NodeId; readonly data: Readonly<Record<string, unknown>> }[],
-        edges: readonly { readonly id: EdgeId; readonly data: Readonly<Record<string, unknown>> }[],
+        nodes: LoadRows<NodeId>,
+        edges: LoadRows<EdgeId>,
         held: HeldRows,
         plan: Pick<ReplacePlan, "removeNodes" | "removeEdges">,
-        own: Pick<HeldRows, "nodes" | "edges"> | undefined,
+        own: { readonly nodes: Iterable<string>; readonly edges: Iterable<string> } | undefined,
     ): { readonly unbound: readonly CodedFact<ReplaceUnboundCode>[]; readonly strip: readonly SessionCommand[] } {
         const gone = this.goneColumns(key, nodes, edges, held);
         const facts: CodedFact<ReplaceUnboundCode>[] = [];
@@ -6582,7 +6606,7 @@ export class SessionData implements SessionDataApi {
             ["node", nodes, plan.removeNodes],
             ["edge", edges, plan.removeEdges],
         ] as const) {
-            const read = new Set((kind === "node" ? own?.nodes : own?.edges)?.flatMap((row) => Object.keys(row)));
+            const read = new Set((kind === "node" ? own?.nodes : own?.edges) ?? []);
             const names = new Set(
                 gone.filter((each) => each.kind === kind && read.has(each.name)).map((each) => each.name),
             );
@@ -6602,6 +6626,161 @@ export class SessionData implements SessionDataApi {
         }
 
         return { unbound: Object.freeze(facts), strip };
+    }
+
+    /**
+     * The steps a refresh of a network load takes the columns it read and its newer copy lacks off
+     * the rows it keeps with, as a replace does (issue #11978), and the step that records the newer
+     * copy's columns as the load's, so a later refresh or replace no longer counts the dropped ones.
+     * A load that kept no record of its columns gets none, as its earlier read is not kept.
+     * @param load - the load's key, from `loads()`
+     * @param nodes - the load's nodes now
+     * @param edges - the load's edges now
+     * @param held - the newer copy's rows
+     * @param plan - the refresh's plan, for the rows it removes
+     * @returns the steps, to run before the refresh's own updates
+     */
+    private readonly droppedColumns: SourceHost["droppedColumns"] = (load, nodes, edges, held, plan) => {
+        const key = this.listed().find((each) => each.loadKey === load)?.key;
+        const stored = this.storedSources();
+        const entry = stored.find((each) => each.key === key);
+        if (key === undefined || entry?.readColumns === undefined) {
+            return [];
+        }
+
+        const { strip } = this.unboundBy(key, nodes, edges, held, plan, entry.readColumns);
+        const readColumns = copyColumns(held);
+        const same = (["nodes", "edges"] as const).every(
+            (kind) => readColumns[kind].join("\n") === entry.readColumns?.[kind].join("\n"),
+        );
+        if (same) {
+            return strip;
+        }
+
+        return [
+            ...strip,
+            {
+                op: "data.setSource",
+                source: this.source() ?? describeLoaded(entry),
+                sources: stored.map((each) => (each === entry ? Object.freeze({ ...each, readColumns }) : each)),
+            },
+        ];
+    };
+
+    /**
+     * The columns a load's own copy read: those it recorded when it read them, or, for a load
+     * listed before that record was kept, those of its copy read again as it was first read. A
+     * copy from an address may have changed since, and one that cannot be read so gives none.
+     * @param key - the load
+     * @param entry - its entry
+     * @returns the node and edge columns, or undefined when they are not known
+     */
+    private async ownColumns(
+        key: SourceKey,
+        entry: LoadedSource,
+    ): Promise<{ readonly nodes: Iterable<string>; readonly edges: Iterable<string> } | undefined> {
+        if (entry.readColumns !== undefined) {
+            return entry.readColumns;
+        }
+
+        const held = await this.oldCopy(key, entry);
+        const names = (rows: readonly Readonly<Record<string, unknown>>[]): string[] =>
+            rows.flatMap((row) => Object.keys(row));
+        return held === undefined ? undefined : { nodes: names(held.nodes), edges: names(held.edges) };
+    }
+
+    /**
+     * A load's copy read again as it was first read, never with the caller's choices for the newer
+     * copy: undefined for a copy from an address, which may have changed since, and for one that
+     * cannot be read so.
+     * @param key - the load
+     * @param entry - its entry
+     * @returns the copy's rows
+     */
+    private async oldCopy(key: SourceKey, entry: LoadedSource): Promise<HeldRows | undefined> {
+        const was = this.sourceInput(key);
+        if (was === undefined || hasAddress(was)) {
+            return undefined;
+        }
+
+        return (await this.captureLoad(was, withReadRoles(entry)).catch(() => undefined))?.held;
+    }
+
+    /**
+     * The load's nodes and edges another load also supplied, and for each such node the columns
+     * whose value is another load's, which a replacement of the load leaves alone (issue #11507).
+     * Those are decided from the columns each load recorded it read (issue #11700): in the order
+     * the loads were first read, the first load to read a column writes it, and a later merge with
+     * `existing: "update"` writes over it. When a load sharing the node kept no record, the load's
+     * copy is read again as it was first read and a column whose value now differs from that copy's
+     * is another load's; with no copy to read, nothing is left alone.
+     * @param load - the load and its nodes and edges now
+     * @param load.key - the load
+     * @param load.entry - its entry
+     * @param load.nodes - its nodes now
+     * @param load.edges - its edges now
+     * @param shares - whether another load shares a node, an edge
+     * @param shares.node - for a node
+     * @param shares.edge - for an edge
+     * @param old - reads the load's copy as it was first read
+     * @returns what the plan reads as `shared` and `othersColumns`
+     */
+    private async sharing(
+        load: {
+            readonly key: SourceKey;
+            readonly entry: LoadedSource;
+            readonly nodes: readonly { readonly id: NodeId; readonly data: Readonly<Record<string, unknown>> }[];
+            readonly edges: readonly { readonly id: EdgeId }[];
+        },
+        shares: { readonly node: (id: NodeId) => boolean; readonly edge: (id: EdgeId) => boolean },
+        old: () => Promise<HeldRows | undefined>,
+    ): Promise<Pick<ReplaceInput, "shared" | "othersColumns">> {
+        const { key, entry, nodes } = load;
+        const shared = new Set(nodes.filter((each) => shares.node(each.id)).map((each) => each.id));
+        const edges = new Set(load.edges.filter((each) => shares.edge(each.id)).map((each) => each.id));
+        const byNode = provenanceIndex(this.provenance()).nodes;
+        // A replaced load is listed last, but its place among the loads is when it was first read.
+        const at = (each: LoadedSource): string => this.loadFacts.get(each.key)?.loadedAt ?? each.loadedAt ?? "";
+        const loads = [...this.storedSources()].sort((a, b) => at(a).localeCompare(at(b)));
+        // A merge's `existing` choice is kept with the import choices of its first read.
+        const updates = (each: LoadedSource): boolean =>
+            (each.choices?.existing ?? this.loadFacts.get(each.key)?.options?.existing) === "update";
+        let wasRows: Map<string, Readonly<Record<string, unknown>>> | undefined;
+        const result = new Map<NodeId, Set<string>>();
+        for (const node of nodes) {
+            if (!shared.has(node.id)) {
+                continue;
+            }
+
+            const keys = new Set(byNode.get(node.id));
+            const sharing = loads.filter((each) => keys.has(each.key));
+            let theirs: readonly string[];
+            if (sharing.every((each) => each.readColumns !== undefined)) {
+                theirs = (entry.readColumns?.nodes ?? []).filter(
+                    (name) => columnWriter(sharing, name, updates) !== key,
+                );
+            } else {
+                if (wasRows === undefined) {
+                    const held = await old();
+                    const path = held?.idPath ?? this.readConfig().knownFields.nodeIdPath ?? "id";
+                    wasRows = new Map((held?.nodes ?? []).map((row) => [String(readEndpoint(row, path)), row]));
+                }
+
+                const was = wasRows.get(String(node.id));
+                theirs =
+                    was === undefined
+                        ? []
+                        : Object.keys(was).filter(
+                              (name) => JSON.stringify(was[name]) !== JSON.stringify(node.data[name]),
+                          );
+            }
+
+            if (theirs.length > 0) {
+                result.set(node.id, new Set(theirs));
+            }
+        }
+
+        return { shared: { nodes: shared, edges }, othersColumns: result };
     }
 
     /**
@@ -10464,6 +10643,30 @@ function movesRows(
     later: { readonly rowsAre?: unknown },
 ): boolean {
     return later.rowsAre !== undefined && earlier?.rowsAre !== undefined && later.rowsAre !== earlier.rowsAre;
+}
+
+/**
+ * The load whose value a node's column holds, among the loads that supplied the node in the order
+ * they were first read: the first to read the column, or the last merge with `existing: "update"`
+ * that read it after.
+ * @param loads - the loads that supplied the node, oldest first, each with its record of columns
+ * @param column - the column
+ * @param updates - whether a load merged with `existing: "update"`
+ * @returns the load's key, or undefined when none read it
+ */
+function columnWriter(
+    loads: readonly LoadedSource[],
+    column: string,
+    updates: (load: LoadedSource) => boolean,
+): SourceKey | undefined {
+    let writer: SourceKey | undefined;
+    for (const each of loads) {
+        if (each.readColumns?.nodes.includes(column) === true && (writer === undefined || updates(each))) {
+            writer = each.key;
+        }
+    }
+
+    return writer;
 }
 
 /**

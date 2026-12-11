@@ -9,7 +9,15 @@ import { afterEach, assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { screen, waitFor } from "../../../test/test-utils";
-import { addNodeLayer, mountElement, removeElement, renderPanel, section } from "./shaderHarness";
+import {
+    addNodeLayer,
+    mountElement,
+    mountWorkspace,
+    removeElement,
+    renderPanel,
+    section,
+    treeRow,
+} from "./shaderHarness";
 
 afterEach(removeElement);
 
@@ -47,6 +55,33 @@ describe("Wireframe in Shape", () => {
         await waitFor(() => {
             assert.notProperty(set(), "node.wireframe");
             assert.notProperty(set(), "node.meshDetail");
+        });
+    });
+
+    it("on two layers edited together, '+' on Wireframe writes wireframe and low detail on each", async () => {
+        const session = await mountWorkspace();
+        const alpha = await addNodeLayer(session, undefined, "Alpha");
+        const beta = await addNodeLayer(session, undefined, "Beta");
+        await session.styles.settled();
+        const set = (id: typeof alpha): Record<string, unknown> => ({ ...session.styles.get(id)?.set });
+
+        await userEvent.click(await treeRow("Beta"));
+        await userEvent.click(await treeRow("Alpha"), { modifiers: ["Control"] });
+        await screen.findByRole("heading", { name: "2 layers" });
+        await userEvent.click(
+            page
+                .elementLocator(section("node", "shape"))
+                .getByRole("button", { name: "Node shape settings", exact: true }),
+        );
+        const settings = await screen.findByRole("dialog", { name: "Node shape" });
+        await userEvent.click(
+            page.elementLocator(settings).getByRole("button", { name: "Add node wireframe", exact: true }),
+        );
+        await waitFor(() => {
+            for (const id of [alpha, beta]) {
+                assert.strictEqual(set(id)["node.wireframe"], true);
+                assert.strictEqual(set(id)["node.meshDetail"], "low");
+            }
         });
     });
 

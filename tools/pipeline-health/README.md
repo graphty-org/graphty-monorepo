@@ -442,6 +442,13 @@ make, and dispatches nothing. To check the slots, look up its log group in the s
 `"releaseScheduler"`. Once it has logged all 56 slots of two weeks, one change sets the mode to `"live"` and
 deletes the Worker.
 
+It also does the Worker's other two jobs. At 03:17 UTC the schedule `DeployKeyCheckSchedule` invokes it with
+`{"check":"deploy-keys"}`: it reads the repository's deploy keys as the App (in dry run too) and logs
+`{"deployKeyCheck":"ok"|"failed","writeKeyIds":[...]}`; the release key must be the only write key. When that check
+fails, or a live dispatch fails, it opens the Worker's issue (or comments on the open one with the same title). In
+dry run it opens nothing and logs `{"wouldFileIssue":{title,body,labels}}` instead. The alarm
+`graphty-health-release-slot-missed` emails when no slot was logged for two 6-hour periods in a row.
+
 ## Deployment
 
 Two CDK stacks in AWS account 494945606241, Region us-east-2: `graphty-health` (the table, API, Lambdas,

@@ -4121,7 +4121,7 @@
             "background": 1,
             "raster.arrowhead": 0.97,
             "raster.canvas": 0.99,
-            "raster.edge": 0.8,
+            "raster.edge": 0.85,
             "raster.label": 0.97,
             "raster.nodeBody": 0.98,
             "raster.nodeOutline": 0.95,
@@ -17587,7 +17587,7 @@
             "frame.zoom": 1,
             "background": 1,
             "raster.arrowhead": 0.92,
-            "raster.canvas": 0.98,
+            "raster.canvas": 0.99,
             "raster.edge": 0.96,
             "raster.label": 0.93,
             "raster.nodeBody": 0.96,
@@ -28652,7 +28652,7 @@
             "group.stroke": 1,
             "group.strokeWidth": 1,
             "group.strokeDash": 1,
-            "group.label": 0.714,
+            "group.label": 1,
             "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
@@ -28728,7 +28728,7 @@
             "group.stroke": 1,
             "group.strokeWidth": 1,
             "group.strokeDash": 1,
-            "group.label": 0.714,
+            "group.label": 1,
             "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
@@ -29598,7 +29598,7 @@
             "group.strokeWidth": 1,
             "group.strokeDash": 1,
             "group.label": 1,
-            "stray.present": 0.625,
+            "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
             "frame.zoom": 1,
@@ -29673,7 +29673,7 @@
             "group.strokeWidth": 1,
             "group.strokeDash": 1,
             "group.label": 1,
-            "stray.present": 0.625,
+            "stray.present": 1,
             "frame.mirror": 1,
             "frame.rotation": 1,
             "frame.zoom": 1,
@@ -30734,7 +30734,7 @@
             "node.sizeToSpacing": 1,
             "edge.curve": 1,
             "edge.wiggle": 1,
-            "node.sizeToExtent": 0
+            "node.sizeToExtent": 1
         },
         "json-vis-lesmiserables@matched": {
             "node.present": 1,
@@ -41663,7 +41663,7 @@
             "node.stroke": 1,
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
-            "label.present": 0.947,
+            "label.present": 1,
             "label.text": 1,
             "label.size": 1,
             "label.weight": 1,
@@ -41705,7 +41705,7 @@
             "node.stroke": 1,
             "node.strokeWidth": 1,
             "node.strokeDash": 1,
-            "label.present": 0.947,
+            "label.present": 1,
             "label.text": 1,
             "label.size": 1,
             "label.weight": 1,
@@ -56436,20 +56436,12 @@
                 "date": "2026-11-23"
             }
         },
-        "graphml-yfiles-html-ss13-tree": {
-            "stray.present": {
-                "floor": 0.625,
-                "to": 0.6,
-                "reason": "yFiles for HTML markup labels now read (h3, strong): the labels pair with yEd Live's, which shows faults hidden while they did not -- edge label rotation not kept upright (graphty 125.7, yEd Live -54.3) and the h3 group label's anchor and offset; stray.present 5/8 -> 3/5 is three texts becoming paired labels, no new unmatched stray",
-                "date": "2026-11-07"
-            }
-        },
-        "graphml-yfiles-html-ss13-tree@matched": {
-            "stray.present": {
-                "floor": 0.625,
-                "to": 0.6,
-                "reason": "yFiles for HTML markup labels now read (h3, strong): the labels pair with yEd Live's, which shows faults hidden while they did not -- edge label rotation not kept upright (graphty 125.7, yEd Live -54.3) and the h3 group label's anchor and offset; stray.present 5/8 -> 3/5 is three texts becoming paired labels, no new unmatched stray",
-                "date": "2026-11-07"
+        "json-vis-lesmiserables@matched": {
+            "edge.route": {
+                "floor": 0.921,
+                "to": 0.917,
+                "reason": "tracked by #5708: at vis-network's own positions, once the vis-network reader spaces this file at vis-network's density, graphty's support point for the dynamic smooth curve 35->34 rests elsewhere than vis-network's, the owner-accepted residue of #4271",
+                "date": "2026-12-06"
             }
         },
         "json-vis-siblings": {
@@ -56509,43 +56501,19 @@
             }
         },
         "yed-live-graphml-specimen-labels-p5": {
-            "node.extra": {
-                "floor": 1,
-                "to": 0.952,
-                "reason": "Markup labels now match yEd Live's text, so the geometric association seeds its frame from 7 label pairs instead of the extent, and that frame misses the 6x6 corner body rect@30,890 for anchor-sw (comparator association, graphty draws the node as before); stray.present 5/7 -> 0/2 is texts becoming paired labels",
-                "date": "2026-11-07"
-            },
             "stray.present": {
                 "floor": 0.714,
                 "to": 0,
                 "reason": "Markup labels now match yEd Live's text, so the geometric association seeds its frame from 7 label pairs instead of the extent, and that frame misses the 6x6 corner body rect@30,890 for anchor-sw (comparator association, graphty draws the node as before); stray.present 5/7 -> 0/2 is texts becoming paired labels",
                 "date": "2026-11-07"
-            },
-            "label.weight": {
-                "floor": 1,
-                "to": 0.941,
-                "reason": "yEd Live cuts a markup label at its bold run, \"A long\" + an ellipsis drawn unbold, so the label's weight reads mixed; graphty draws the ellipsis bold (#8190)",
-                "date": "2026-11-17"
             }
         },
         "yed-live-graphml-specimen-labels-p5@matched": {
-            "node.extra": {
-                "floor": 1,
-                "to": 0.952,
-                "reason": "Markup labels now match yEd Live's text, so the geometric association seeds its frame from 7 label pairs instead of the extent, and that frame misses the 6x6 corner body rect@30,890 for anchor-sw (comparator association, graphty draws the node as before); stray.present 5/7 -> 0/2 is texts becoming paired labels",
-                "date": "2026-11-07"
-            },
             "stray.present": {
                 "floor": 0.714,
                 "to": 0,
                 "reason": "Markup labels now match yEd Live's text, so the geometric association seeds its frame from 7 label pairs instead of the extent, and that frame misses the 6x6 corner body rect@30,890 for anchor-sw (comparator association, graphty draws the node as before); stray.present 5/7 -> 0/2 is texts becoming paired labels",
                 "date": "2026-11-07"
-            },
-            "label.weight": {
-                "floor": 1,
-                "to": 0.941,
-                "reason": "yEd Live cuts a markup label at its bold run, \"A long\" + an ellipsis drawn unbold, so the label's weight reads mixed; graphty draws the ellipsis bold (#8190)",
-                "date": "2026-11-17"
             }
         }
     }

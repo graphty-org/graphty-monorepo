@@ -24,8 +24,8 @@ const SHEETS = resolve(import.meta.dirname, "../../fidelity/specimens/yed-live-g
  * @param sheet - the sheet's file name
  * @returns the reader
  */
-async function sheet(sheet: string) {
-    const result = await registry.importGraph(new Uint8Array(readFileSync(join(SHEETS, sheet))), {
+async function sheet(sheet: string, edit: (text: string) => string = (text) => text) {
+    const result = await registry.importGraph(edit(readFileSync(join(SHEETS, sheet), "utf8")), {
         format: "graphml",
         styles: { toolDefaults: true },
         errorLimit: Infinity,
@@ -888,6 +888,16 @@ describe("yEd Live GraphML: a group's panel and tab band", () => {
         expect(svg(p4.node, "v2-group-folder-state")).toContain('fill="#aaaaaa" d="M0.7,-3.5h-1.4v2.8h-2.8');
     });
 
+    it("draws the icon on a tab at the top's trailing end, tabInset and iconOffset in from the corner", async () => {
+        // graphml-yfiles-html-ss13-tree.svg: tabPosition TOP_TRAILING, tabInset 3, iconOffset 2: the icon's box
+        // centered at translate(w - 12, 12)
+        const { node } = await sheet("specimen-groups-p2.graphml", (text) =>
+            text.replace('groupIcon="PLUS"', 'groupIcon="PLUS" tabPosition="TOP_TRAILING" tabInset="3" iconOffset="2"'),
+        );
+        const image = node("image", "group-icon-plus");
+        expect(decodeURIComponent(String(image).split(",")[1])).toContain('transform="translate(138 12) scale(1)"');
+    });
+
     it("draws a collapsed group at its FolderNodeState layout, as yEd Live does", async () => {
         // FolderNodeState Layout="990,416,60,40"; yEd Live 8.5.16 draws the plus at translate(49 11) on that box
         const p4 = await sheet("specimen-groups-p4.graphml");
@@ -1059,10 +1069,14 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         expect(p3("labelBackgroundShape", "v2-label-shape-hexagon")).toBe("hexagon");
         expect(p3("labelItalic", "v2-font-style-italic")).toBe(true);
         expect(p3("labelTextAlign", "v2-horizontal-right")).toBe("right");
-        // -p3 draws a 2.6 CHARACTER label broken between letters at its maximumSize's width ("Wrap th" / "is text")
-        expect(p3("labelWrapWidth", "v2-wrapping-character")).toBe(50);
+        // -p3 draws a 2.6 CHARACTER label broken between letters a pixel inside its maximumSize's width ("Wrap th" /
+        // "is text"), and WORD breaks "this text" (49.4 of 50 at 12px) to "this"
+        expect(p3("labelWrapWidth", "v2-wrapping-character")).toBe(49);
         expect(p3("labelWrapAnywhere", "v2-wrapping-character")).toBe(true);
-        expect(p3("labelWrapWidth", "v2-wrapping-word")).toBe(50);
+        expect(p3("labelWrapWidth", "v2-wrapping-word")).toBe(49);
+        // an ELLIPSE wrapping shape with textWrappingPadding 2 wraps inside the box less the padding ("Wrap" / "this")
+        expect(p3("labelWrapWidth", "v2-text-wrapping-shape")).toBe(51);
+        expect(p3("labelMaxLines", "v2-text-wrapping-shape")).toBe(2);
         expect(p3("labelWrapAnywhere", "v2-wrapping-word")).toBe(null);
         // its box holds two 12px lines: WORD drops the third ("Wrap" / "this"), WORD_ELLIPSIS runs on ("this t...")
         expect(p3("labelMaxLines", "v2-wrapping-word")).toBe(2);
@@ -1070,7 +1084,7 @@ describe("yEd Live GraphML: spellings yEd Live 8.5.16 reads, and the ones it ign
         expect(p3("labelMaxLinesEllipsis", "v2-wrapping-word-ellipsis")).toBe(true);
         // -p2's 3.0 box holds one 10px line: "A long lab" for WRAP_CHARACTER, "A long la..." for the *_ELLIPSIS ones
         const p2 = (await sheet("specimen-labels-p2.graphml")).node;
-        expect(p2("labelWrapWidth", "wrapping-trim-character-ellipsis")).toBe(56);
+        expect(p2("labelWrapWidth", "wrapping-trim-character-ellipsis")).toBe(55);
         expect(p2("labelMaxLines", "wrapping-wrap-character")).toBe(1);
         expect(p2("labelWrapAnywhere", "wrapping-wrap-character")).toBe(true);
         expect(p2("labelMaxLinesEllipsis", "wrapping-wrap-character")).toBe(false);

@@ -57,6 +57,9 @@ const EGL = process.env.BENCH_EGL ?? join(MAIN, "tmp/egl/root/usr/lib/x86_64-lin
 const FILES = join(REPO, "design/ui/studio/tool/files");
 const CAP_MS = Number(process.env.LAT_CAP_MS ?? 30000);
 const SMOKE = process.env.LAT_SMOKE === "1";
+// A file to append each timed input's frames to: the style passes in each and the rows each painted, one line per
+// repetition, so a slow repetition shows its frames and its counted work.
+const FRAME_LOG = process.env.LAT_FRAME_LOG ?? "";
 const PERCEIVED_MS = 300;
 /** A page process that makes no progress for this long has hung: its case is recorded as died and it exits. */
 const STALL_MS = Number(process.env.LAT_STALL_MS ?? 10 * 60 * 1000);
@@ -84,37 +87,80 @@ const PROBE = () => {
     };
     const scratch = document.createElement("canvas");
     const g2 = scratch.getContext("2d", { willReadFrequently: true });
+    // The source rectangle of `pix` in canvas pixels, and the size it is read at.
+    const boxOf = (c, pix) => {
+        const r = c.getBoundingClientRect();
+        const kx = c.width / r.width,
+            ky = c.height / r.height;
+        if (pix === "all") return { sx: 0, sy: 0, sw: c.width, sh: c.height, dw: 256, dh: 200 };
+        const w = pix.w ?? 12,
+            h = pix.h ?? 12;
+        const sx = Math.max(0, Math.round((pix.x - w / 2 - r.left) * kx));
+        const sy = Math.max(0, Math.round((pix.y - h / 2 - r.top) * ky));
+        const sw = Math.max(1, Math.min(c.width - sx, Math.round(w * kx)));
+        const sh = Math.max(1, Math.min(c.height - sy, Math.round(h * ky)));
+        return { sx, sy, sw, sh, dw: Math.min(sw, 256), dh: Math.min(sh, 256) };
+    };
     // A region of the drawn canvas as RGBA bytes: `pix` is { x, y, w, h } in page pixels around a point, or "all" for
     // a 256 x 200 thumbnail of the whole canvas (one node's halo still covers tens of its pixels). The canvas keeps
     // its last drawn frame (graphty-element's preserveDrawingBuffer, on by default), so this reads what is on screen.
     const grab = (pix) => {
         const c = canvasOf();
         if (!c) return null;
-        const r = c.getBoundingClientRect();
-        const kx = c.width / r.width,
-            ky = c.height / r.height;
-        let sx = 0,
-            sy = 0,
-            sw = c.width,
-            sh = c.height,
-            dw = 256,
-            dh = 200;
-        if (pix !== "all") {
-            const w = pix.w ?? 12,
-                h = pix.h ?? 12;
-            sx = Math.max(0, Math.round((pix.x - w / 2 - r.left) * kx));
-            sy = Math.max(0, Math.round((pix.y - h / 2 - r.top) * ky));
-            sw = Math.max(1, Math.min(c.width - sx, Math.round(w * kx)));
-            sh = Math.max(1, Math.min(c.height - sy, Math.round(h * ky)));
-            dw = Math.min(sw, 256);
-            dh = Math.min(sh, 256);
-        }
+        const { sx, sy, sw, sh, dw, dh } = boxOf(c, pix);
         if (scratch.width !== dw) scratch.width = dw;
         if (scratch.height !== dh) scratch.height = dh;
         g2.clearRect(0, 0, dw, dh);
         g2.drawImage(c, sx, sy, sw, sh, 0, 0, dw, dh);
         return g2.getImageData(0, 0, dw, dh).data;
     };
+    // The same region read without stalling the frame (issue #11957): grab's getImageData waits until the GPU has
+    // drawn everything queued on the canvas (about 6.5 ms a frame on the 100,000-node page), and the timed input paid
+    // that every frame. Here the canvas's own WebGL2 context copies the box into a pixel buffer on the GPU, and the
+    // bytes are fetched once a fence says the copy is done, a frame or so later; they show the frame the copy was
+    // queued in. Bindings are put back as they were, so graphty-element's cached GL state stays true. The rows are
+    // bottom-up, unlike grab's: compare only with bytes from shot. Without a WebGL2 canvas (a WebGPU engine), or for
+    // the thumbnail ("all") or a box wider than 256 canvas pixels, it falls back to grab.
+    // A promise of the RGBA bytes, or of null with no canvas.
+    const shot = (pix) => {
+        const c = canvasOf();
+        if (!c) return Promise.resolve(null);
+        const gl = c.getContext("webgl2");
+        const { sx, sy, sw, sh } = boxOf(c, pix);
+        if (!gl || pix === "all" || sw > 256 || sh > 256) return Promise.resolve(grab(pix));
+        const P = gl.PIXEL_PACK_BUFFER;
+        const pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
+        const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(P, buf);
+        gl.bufferData(P, sw * sh * 4, gl.STREAM_READ);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.readPixels(sx, c.height - sy - sh, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+        gl.bindBuffer(P, pack);
+        const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        return new Promise((resolve) => {
+            const poll = () => {
+                if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return setTimeout(poll, 1);
+                const a = new Uint8ClampedArray(sw * sh * 4);
+                const now = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
+                gl.bindBuffer(P, buf);
+                gl.getBufferSubData(P, 0, a);
+                gl.bindBuffer(P, now);
+                gl.deleteBuffer(buf);
+                gl.deleteSync(fence);
+                resolve(a);
+            };
+            poll();
+        });
+    };
+    // Whether the frame on the canvas was drawn multisampled (graphty-element's frameMultisampled; undefined on an
+    // element without it). Under antialias "at-rest" the element multisamples only the frame a still scene rests on,
+    // so the switch between that frame and a moving one changes the edges of every line (about 5,400 of a
+    // thumbnail's 51,200 pixels at 200,000 edges), whatever the input did: pixels are compared only between two
+    // frames drawn the same way (issue #11946).
+    const multisampled = () => el()?.frameMultisampled;
     // Changed: at least one pixel in 2000 (and at least two) moved by more than 24 levels in a channel. A canvas
     // cleared by a resize (every pixel transparent) is not a drawn result.
     const blank = (a) => {
@@ -132,7 +178,8 @@ const PROBE = () => {
     // `look`: { id | x, y, w, h, rgb, absent } -- the box at node id's position this frame (or at x, y) shows the
     // color rgb (or, with absent, no longer shows it). For a graph a layout moves every frame, where "the box
     // changed" proves nothing (INPUT-CATALOG.md, section 4.4).
-    const lookSeen = (look) => {
+    // The box `look` is read in this frame, or null when its node is not drawn.
+    const lookBox = (look) => {
         let at = look;
         if (look.id !== undefined) {
             const e = el();
@@ -140,16 +187,34 @@ const PROBE = () => {
             // under the pointer is not known until it is there).
             const sel = e.session.selection;
             const id = { "@hovered": sel.hovered, "@selected": sel.nodes[0] }[look.id] ?? look.id;
-            if (id === null || id === undefined) return false;
+            if (id === null || id === undefined) return null;
             const p = e.nodeScreenPosition(id);
-            if (!p?.visible) return false;
+            if (!p?.visible) return null;
             const r = e.getBoundingClientRect();
             at = { x: r.left + p.x, y: r.top + p.y };
         }
-        const a = grab({ x: at.x, y: at.y, w: look.w ?? 30, h: look.h ?? 30 });
+        return { x: at.x, y: at.y, w: look.w ?? 30, h: look.h ?? 30 };
+    };
+    // Whether a box's bytes show `look`.
+    const lookIn = (a, look) => {
         if (!a || blank(a)) return false;
         const n = near(a, look.rgb);
         return look.absent ? n < 3 : n >= 6;
+    };
+    // This frame's box `pix` and `look`'s box, copied without stalling the frame (see shot): `px` and `lk` hold
+    // their bytes once `ready`; `t` is the frame's time and `ms` how it was drawn (see multisampled).
+    const copyNow = (pix, look) => {
+        const sh = { t: performance.now(), ms: multisampled(), px: null, lk: null, ready: false };
+        const box = look ? lookBox(look) : null;
+        Promise.all([pix ? shot(pix) : null, box ? shot(box) : null])
+            .then(([px, lk]) => Object.assign(sh, { px, lk }))
+            .catch(() => {})
+            .finally(() => (sh.ready = true));
+        return sh;
+    };
+    const lookSeen = (look) => {
+        const box = lookBox(look);
+        return !!box && lookIn(grab(box), look);
     };
     const canvasSize = () => {
         const c = canvasOf();
@@ -171,6 +236,78 @@ const PROBE = () => {
             same = now === last ? same + 1 : 0;
             last = now;
         }
+    };
+    // Counts each style pass the element announces (session.paint.onPainted): its node and edge rows and the
+    // page time, into log.passes. A page whose session exposes no paint records no passes.
+    const watchPasses = (log) => {
+        const session = el()?.session;
+        // The rows a repaint drawn over several frames still has waiting, as the element publishes them.
+        const offProgress = session?.on?.("progress:changed", (c) => {
+            if (c.task === "paint") log.progress = { completed: c.completed, total: c.total };
+        });
+        const paint = session?.paint;
+        if (!paint?.onPainted) return offProgress ?? null;
+        const offPainted = paint.onPainted(() =>
+            log.passes.push({
+                at: +performance.now().toFixed(1),
+                nodes: paint.lastPainted("node").length,
+                edges: paint.lastPainted("edge").length,
+            }),
+        );
+        return () => {
+            offProgress?.();
+            offPainted();
+        };
+    };
+    // How many pixels of two thumbnails (grab("all")) differ by more than 24 levels.
+    const thumbMoved = (a, b) => {
+        if (!a || !b) return 0;
+        let n = 0;
+        for (let i = 0; i < a.length; i += 4)
+            if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 24) n++;
+        return n;
+    };
+    // Logs FRAMES_AFTER frames past the result, so a result drawn early for another reason shows what the input
+    // then drew, and stops counting passes.
+    const finishLog = async (log, s) => {
+        for (let k = 0; k < FRAMES_AFTER; k++) {
+            s.frameT = await raf();
+            logFrame(log, s, true);
+        }
+        log.off?.();
+    };
+    // A new frame log for an input timed at `pix`. Its reads stall each frame as grab does, so a run with
+    // LAT_FRAME_LOG shows where time went but is not a timing run.
+    const frameLogOf = (pix) => {
+        const box = pix && pix !== "all" ? pix : null;
+        const log = { frames: [], passes: [], pix: box, base: box && grab(box), all0: grab("all") };
+        log.off = watchPasses(log);
+        return log;
+    };
+    // How many frames the frame log keeps after the result.
+    const FRAMES_AFTER = 45;
+    // One frame of the log: its time from the input, the passes announced and the paint progress since the frame
+    // before, and whether the box (and how much of the canvas) differs from before the input.
+    const logFrame = (log, s, after) => {
+        const rel = (t) => +(t - s.tInput).toFixed(1);
+        const passes = log.passes.splice(0).map((x) => ({ ...x, at: rel(x.at) }));
+        const box = log.pix ? grab(log.pix) : null;
+        const px = box ? differs(box, log.base) : null;
+        // How many pixels of the whole canvas's 256 x 200 thumbnail differ from before the input: a change drawn
+        // somewhere else, or the whole picture redrawn (smoothed or not), shows here when the box alone says little.
+        const moved = thumbMoved(grab("all"), log.all0);
+        // `ms`: whether the frame was drawn multisampled (only under "at-rest" does it change from frame to frame).
+        const ms = multisampled();
+        log.frames.push({
+            t: rel(s.frameT),
+            passes,
+            progress: log.progress,
+            px,
+            moved,
+            ms,
+            ...(after ? { after } : {}),
+        });
+        log.progress = undefined;
     };
     // What one timed input measured, from its probe state `s` (see arm).
     const resultOf = (s, { tDrawn, tSettled, press, base, look, mustDraw, clock, capMs }) => {
@@ -285,12 +422,33 @@ const PROBE = () => {
         // hand-off no real finger or trackpad pays; it is kept as handoffMs. `camTrack` keeps the camera of every frame
         // before the input (s.lastCam, s.camPrev), for conditions that compare with the frame before it. With
         // `mustDraw`, a result the canvas never shows is a visibility failure (notDrawn), never a state time.
-        arm({ type, cond, params, event, capMs, pix, look, settle, startNow, clock, camTrack, mustDraw }) {
+        async arm({
+            type,
+            cond,
+            params,
+            event,
+            capMs,
+            pix,
+            look,
+            settle,
+            startNow,
+            clock,
+            camTrack,
+            mustDraw,
+            frameLog,
+        }) {
             // Reading the camera marks the view as changed, which makes graphty-element rebuild its frozen mesh list
             // on the next frame: only the cases that compare cameras read it.
             const camCase = camTrack || settle === "camera" || /cam0|lastCam|camPrev/.test(cond ?? "");
             const s = { tInput: null, tState: null, tPix: null, tEvent: null, frames: 0, cam0: camCase ? cam() : null };
-            const base = pix ? grab(pix) : null;
+            const base = pix ? await shot(pix) : null;
+            // How the "before" frame was drawn; `moving`, the first frame after the input drawn the other way, as
+            // the "before" of the frames drawn like it (see pixChanged).
+            const baseMs = multisampled();
+            let moving = null;
+            // LAT_FRAME_LOG: each frame from the input to the result, with the style passes announced in it and the
+            // node and edge rows each painted (counted work, not times), so a slow repetition shows where it went.
+            const log = frameLog ? frameLogOf(pix) : null;
             // A look already drawn before the input means the case's setup failed, as for cond below.
             if (look && lookSeen(look)) s.preTrue = true;
             if (startNow) {
@@ -331,12 +489,44 @@ const PROBE = () => {
                 } catch {
                     s.preTrue = false;
                 }
-            const pixSeen = () => (base && differs(grab(pix), base)) || (look && lookSeen(look));
+            // Whether the box differs from before the input, between frames drawn the same way, and when that frame
+            // was read (null: now). Under "at-rest", with the page at rest before the input, the frames after it are
+            // drawn without multisampling until it rests again: the first of them is their "before" (it already
+            // shows the switch, and may show the result), and a later one that differs from it shows the result. The
+            // multisampled frame the page rests on again is compared with the one before the input: if it differs
+            // when no moving frame did, the result was already on the first moving frame, so it is timed from that
+            // frame. A result that changes no pixel is never seen, and its state time stands in (noVisible).
+            const pixChanged = (sh) => {
+                if (sh.ms === baseMs) return differs(sh.px, base) && (moving?.t ?? sh.t);
+                // A frame drawn the other way from "before" (only under "at-rest").
+                if (!baseMs) return false;
+                if (moving === null) {
+                    moving = { px: sh.px, t: sh.t };
+                    return false;
+                }
+                return differs(sh.px, moving.px) && sh.t;
+            };
+            // Each frame's copies (see copyNow), in frame order; a copy is judged once its bytes arrive and stands
+            // for the frame it was copied in.
+            const shots = [];
+            // The time of the first frame whose copy shows the result, or null.
+            const shown = (sh) => {
+                const at = base ? pixChanged(sh) : false;
+                if (at !== false) return at;
+                return look && lookIn(sh.lk, look) ? sh.t : null;
+            };
+            const pixSeen = () => {
+                if (!base && !look) return null;
+                shots.push(copyNow(pix, look));
+                let at = null;
+                while (at === null && shots[0]?.ready) at = shown(shots.shift());
+                return at;
+            };
             // One frame after the input: true when the result is drawn, or never will be.
             const over = () => {
                 // eslint-disable-next-line sonarjs/code-eval -- the runner's own expressions, in its own page
                 if (s.tState === null && test(el(), s, params ?? {})) s.tState = performance.now();
-                if (s.tPix === null && pixSeen()) s.tPix = performance.now();
+                if (s.tPix === null) s.tPix = pixSeen();
                 // Drawn, but the state never says so (a 2D pinch moves no camera field): ten frames' grace, then done.
                 if (s.tState === null && s.tPix !== null && ++wait.noState >= 10) return true;
                 if (s.tState === null) return false;
@@ -362,6 +552,7 @@ const PROBE = () => {
                     // Each frame's own rAF timestamp: two reads in one frame never count as two frames.
                     s.frameT = await raf();
                     s.frames++;
+                    if (log && s.tInput !== null) logFrame(log, s, false);
                     if (s.tInput === null && camTrack) trackCam(s);
                     if (s.tInput !== null && over()) break;
                     if (performance.now() - t0 > capMs) {
@@ -371,12 +562,16 @@ const PROBE = () => {
                 }
                 await raf();
                 const tDrawn = performance.now();
+                if (log) await finishLog(log, s);
                 const tSettled = await settled();
                 removeEventListener(type, onInput, { capture: true });
                 if (event) el().removeEventListener(event, onEvent);
                 removeEventListener("pointerdown", onDown, { capture: true });
                 removeEventListener("pointerup", onUp, { capture: true });
-                return resultOf(s, { tDrawn, tSettled, press, base, look, mustDraw, clock, capMs });
+                return {
+                    ...resultOf(s, { tDrawn, tSettled, press, base, look, mustDraw, clock, capMs }),
+                    ...(log && { frameLog: log.frames }),
+                };
             })();
             armed = s;
         },
@@ -608,7 +803,7 @@ async function timed(page, spec, act) {
     // While a layout moves every node, every pixel changes every frame, so "the box changed" proves nothing: such a
     // phase reads the look's own color at the node's position each frame (`moving`), or ends on state alone.
     const s = STATE_ONLY.has(page) ? { ...spec, pix: undefined, look: spec.look ?? spec.moving } : spec;
-    await page.evaluate((a) => globalThis.__lat.arm(a), { capMs: CAP_MS, ...s });
+    await page.evaluate((a) => globalThis.__lat.arm(a), { capMs: CAP_MS, frameLog: !!FRAME_LOG, ...s });
     // A case that compares with the camera's step before the input needs two frames of it first.
     if (s.camTrack) await frames(page, 2);
     const prof = process.env.LAT_CPU_PROFILE ? await page.context().newCDPSession(page) : null;
@@ -1002,8 +1197,12 @@ async function retarget(page, t) {
 async function hoverUntimed(page, t) {
     await retarget(page, t);
     await page.mouse.move(t.x, t.y);
-    if (!(await until(page, "String(el.session.selection.hovered) === p.id", { id: t.id }, 600)))
+    const cond = t.crowded ? "el.session.selection.hovered !== null" : "String(el.session.selection.hovered) === p.id";
+    if (!(await until(page, cond, { id: t.id }, 600)))
         throw new Error(`set-up: the pointer on node ${t.id} did not hover it`);
+    // A crowded cold target becomes the node the element reports under the pointer, as a reader's click would.
+    if (t.crowded)
+        t.id = String(await page.evaluate(() => document.querySelector("graphty-element").session.selection.hovered));
 }
 
 async function clickEmptyUntimed(page, ctx) {
@@ -1472,8 +1671,9 @@ const ELEMENT = [
                 page,
                 {
                     type: "pointermove",
-                    cond: "String(el.session.selection.hovered) === p.id",
-                    params: { id: t.id },
+                    // A crowded cold target (issue #11923) counts whichever node the element's pick finds there.
+                    cond: "p.crowded ? el.session.selection.hovered !== null : String(el.session.selection.hovered) === p.id",
+                    params: { id: t.id, crowded: !!t.crowded },
                     event: "graphty-node-hover",
                     pix: at(t, 40, 40),
                 },
@@ -3416,6 +3616,11 @@ function recordRep(g, r) {
     }
 }
 
+/** With LAT_FRAME_LOG, appends a repetition's samples (each with its frame log) to that file. */
+function logFrames(inter, rep, r) {
+    if (FRAME_LOG) appendFileSync(FRAME_LOG, JSON.stringify({ id: inter.id, rep, samples: [r].flat() }) + "\n");
+}
+
 /** One repetition of one interaction, into `g`; a rep that throws is recorded and its held keys let go. */
 async function oneRep(page, ctx, inter, rep, cdp, g) {
     const had = [g.samples.length, g.errors.length, g.missed];
@@ -3432,6 +3637,7 @@ async function oneRep(page, ctx, inter, rep, cdp, g) {
         await releaseHeld(page, ctx);
         if (ctx.moving) await markStill(page, r);
         recordRep(g, r);
+        logFrames(inter, rep, r);
         if (inter.moves) {
             ctx.dirty = true;
             // Moving a node restarts the force layout: the next case starts on a graph that holds still.
@@ -3673,7 +3879,7 @@ async function coldPages(list, load, contextOf, base, out) {
             b = await load();
             const ctx = await contextOf(b.page);
             ctx.cdp = b.cdp;
-            if (ctx.nodes.length < 1) throw new Error("no isolated node drawn for a cold input");
+            if (ctx.nodes.length < 1) throw new Error("no node drawn in the canvas's middle for a cold input");
             await roundRobin(b.page, ctx, [inter], 1, base, out, b.cdp);
         } catch (e) {
             const err = String(e?.message ?? e)
@@ -3934,17 +4140,19 @@ async function coldContext(page, spec) {
             return d;
         };
         const mid = (p) => p.x > 0.2 * r.width && p.x < 0.8 * r.width && p.y > 0.2 * r.height && p.y < 0.8 * r.height;
-        // The three clearest (a diagram of large nodes side by side has none 30 px clear), at least 4 px clear.
+        // The three clearest (a diagram of large nodes side by side has none 30 px clear). One under 4 px clear is
+        // crowded (every node in the middle of a 100,000-node page, issue #11923): another node may be drawn over its
+        // center, so the cold input counts whichever node the element's own pick finds at that point.
         const ranked = pts
             .filter((p) => mid(p))
             .map((p) => ({ p, c: clearance(p) }))
-            .filter(({ c }) => c >= 4)
             .sort((a, b) => b.c - a.c);
         const nodes = [];
-        for (const { p } of ranked) {
+        for (const { p, c } of ranked) {
             if (nodes.length >= 3) break;
             const top = document.elementFromPoint(r.left + p.x, r.top + p.y);
-            if (top === el || el.contains(top)) nodes.push({ id: p.id, x: r.left + p.x, y: r.top + p.y });
+            if (top === el || el.contains(top))
+                nodes.push({ id: p.id, x: r.left + p.x, y: r.top + p.y, ...(c < 4 && { crowded: true }) });
         }
         const outs = [
             { x: r.left + 20, y: r.top - 10 },
@@ -5059,26 +5267,65 @@ const PANEL_IDS = [
     "drag-pan",
 ];
 
+/** Opens Analyze with PageRank chosen; false when the app offers no PageRank (the popover closed again). */
+async function openPagerank(page) {
+    await page.getByRole("button", { name: "Analyze", exact: true }).click();
+    const opt = page.getByRole("option", { name: /^PageRank\b/ }).first();
+    if (!(await opt.count())) {
+        await dismiss(page);
+        return false;
+    }
+    await opt.click();
+    return true;
+}
+
+/**
+ * The PageRank layer's look at a node, from one untimed run and its undo: a node target whose box shows the color the
+ * layer gives it once the run is drawn, and did not show it before.
+ * @returns {Promise<{id: string, rgb: number[], w: number, h: number} | null>} The look, or null when no node shows it.
+ */
+async function pagerankLook(page, ctx) {
+    await clickEmptyUntimed(page, ctx);
+    if (!(await openPagerank(page))) return null;
+    const before = await page.evaluate(TREE_COUNT);
+    await page.getByRole("button", { name: /^Run PageRank/ }).click();
+    await until(page, `${TREE_COUNT} > p.before`, { before }, 600);
+    await page.evaluate(() => document.querySelector("graphty-element").waitForPainted());
+    await frames(page, 3);
+    const drawn = [];
+    for (const t of (ctx.nodes ?? []).slice(0, 6)) {
+        const hex = await page.evaluate(
+            `(() => { const el = document.querySelector('graphty-element'); return ${COLOR_OF(t.id)}; })()`,
+        );
+        const m = typeof hex === "string" && /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})/i.exec(hex);
+        const look = m && { id: t.id, rgb: [1, 2, 3].map((i) => Number.parseInt(m[i], 16)), w: 30, h: 30 };
+        if (look && (await until(page, "globalThis.__lat.lookSeen(p)", look, 10))) drawn.push(look);
+    }
+    await undoUntimed(page, ctx);
+    await until(page, `${TREE_COUNT} === p.before`, { before }, 300);
+    // Shown before the run, the color would read as drawn at once (the probe marks that preTrue).
+    for (const look of drawn) if (!(await until(page, "globalThis.__lat.lookSeen(p)", look, 1))) return look;
+    return null;
+}
+
 const APP_LATE_MORE = [
     {
         id: "app-run-pagerank",
-        name: "Analyze > PageRank > Run (its layer listed and drawn)",
+        name: "Analyze > PageRank > Run (its layer drawn: the layer's color at a node; listed as state)",
         async run(page, ctx) {
+            // The result's look, found once by an untimed run: ending on any changed pixel ended on the Analyze
+            // popover closing (~50 ms), long before the result was drawn (issue #11868).
+            if (ctx.pagerankLook === undefined) ctx.pagerankLook = await pagerankLook(page, ctx);
+            if (ctx.pagerankLook === null) throw new Error("set-up: no node shows the PageRank layer's color");
             await clickEmptyUntimed(page, ctx);
-            await page.getByRole("button", { name: "Analyze", exact: true }).click();
-            const opt = page.getByRole("option", { name: /^PageRank\b/ }).first();
-            if (!(await opt.count())) {
-                await dismiss(page);
-                return { skip: "no PageRank in Analyze" };
-            }
-            await opt.click();
+            if (!(await openPagerank(page))) return { skip: "no PageRank in Analyze" };
             const before = await page.evaluate(TREE_COUNT);
             const RUNS = "document.querySelector('graphty-element').session.runs.list().length";
             const runs = await page.evaluate(RUNS);
             const r = await clickTimed(page, page.getByRole("button", { name: /^Run PageRank/ }), {
                 cond: `${TREE_COUNT} > p.before`,
                 params: { before },
-                pix: "all",
+                look: ctx.pagerankLook,
             });
             // A click that started no run is a set-up failure, and is never followed by an undo: the undo would take
             // back earlier history instead (it once emptied the graph for every later repetition).

@@ -33,6 +33,7 @@ import type { NodeId } from "../catalog/types";
 import { backgroundColorOf, DEFAULT_BACKGROUND_COLOR, type GraphBackgroundConfig } from "../config/GraphStyle";
 import { DEFAULT_LIGHTING, type Lighting } from "../config/Lighting";
 import { isGraphtyError } from "../errors/GraphtyError";
+import type { CanvasResizedEvent } from "../events";
 import { GraphtyLogger } from "../logging";
 import type { BackgroundPass } from "../meshes/BackgroundPass";
 import type { BloomPass } from "../meshes/BloomPass";
@@ -450,6 +451,8 @@ const EVENTS_THAT_DRAW_NOTHING: ReadonlySet<string> = new Set([
     // A fit moves only the camera, which the loop compares itself (`sameAsDrawn`). A running layout
     // fits on every pass, so owing a frame for it drew every tick between two landings (#8801).
     "zoom-to-fit-complete",
+    // A resize draws its own frame (`drawNow`) before announcing it.
+    "canvas-resized",
 ]);
 
 /**
@@ -931,6 +934,8 @@ export class RenderManager implements Manager {
     private readonly antialiasAtRest: () => boolean;
     /** Whether the canvas shows the multisampled frame `"at-rest"` rests on. */
     private smoothShown = false;
+    /** Whether the frame on the canvas was drawn through {@link fastPass}, with no multisampling. */
+    private fastShown = false;
     /** How many {@link holdSmooth} holds are open: while any is, every frame is multisampled. */
     private smoothHolds = 0;
     /**
@@ -1524,6 +1529,7 @@ export class RenderManager implements Manager {
         const atRest = this.antialiasAtRest();
         const smooth = atRest && (still || this.smoothHolds > 0);
         this.drawFast(atRest && !smooth);
+        this.fastShown = this.fastCamera !== null;
         if (this.config.smoothsAfterDrawing === true) {
             this.smoothAfterDrawing();
         }
@@ -1608,6 +1614,16 @@ export class RenderManager implements Manager {
     }
 
     /**
+     * Whether the frame on the canvas was drawn fast, with no multisampling: under `"at-rest"`, a
+     * frame drawn while the scene moves. Never under any other setting.
+     * @returns True while the canvas shows a fast frame.
+     * @internal
+     */
+    get fastFrameShown(): boolean {
+        return this.fastShown;
+    }
+
+    /**
      * Under `"at-rest"`, draw every frame multisampled until the hold is released, starting now:
      * a screenshot taken while the scene moves is the multisampled picture too.
      * @returns Releases the hold.
@@ -1665,6 +1681,12 @@ export class RenderManager implements Manager {
             ?.xrHelper?.baseExperience?.state;
         if (resized && (xrState === undefined || xrState === WebXRState.NOT_IN_XR)) {
             this.drawNow();
+        }
+        if (resized) {
+            this.eventManager.emit("canvas-resized", {
+                width: this.engine.getRenderWidth(),
+                height: this.engine.getRenderHeight(),
+            } satisfies Omit<CanvasResizedEvent, "type">);
         }
 
         return resized;

@@ -702,6 +702,13 @@ export interface CameraWaypoint {
 export type CanvasKeyAction = "zoom-in" | "zoom-out" | "pan-up" | "pan-down" | "pan-left" | "pan-right" | "turn-up" | "turn-down" | "turn-left" | "turn-right" | "roll-left" | "roll-right";
 
 // @public
+export interface CanvasResizedEvent {
+    height: number;
+    type: "canvas-resized";
+    width: number;
+}
+
+// @public
 export interface Capabilities {
     readonly acceleration: AccelerationStatus;
     readonly calibration: CalibrationRecord | null;
@@ -3467,6 +3474,7 @@ export class Graph implements GraphContext {
         readonly provider?: ProviderType;
         readonly prefix?: string;
     }): Promise<void>;
+    get frameMultisampled(): boolean;
     get framing(): boolean;
     getAcceleration(): AccelerationController;
     getAiCapabilities(): AiCapabilities | null;
@@ -3891,7 +3899,7 @@ export interface GraphErrorEvent {
 }
 
 // @public
-export type GraphEvent = GraphSettledEvent | GraphErrorEvent | GraphDataLoadedEvent | GraphDataAddedEvent | GraphSnapshotReplacedEvent | GraphSnapshotDroppedEvent | GraphDataClearedEvent | GraphLayoutInitializedEvent | CameraStateChangedEvent | OverviewChangedEvent | GraphGenericEvent | DataLoadingProgressEvent | DataLoadingErrorEvent | DataLoadingErrorSummaryEvent | DataLoadingCompleteEvent | ElementsRemovedEvent | StyleChangedEvent | SelectionChangedEvent | GraphStartedEvent | LayoutChangedEvent | LayoutUpdatedEvent | LayoutWarningEvent | LimitsWarningEvent | BasemapStatusEvent | RenderLostEvent | RenderRestoredEvent | RenderWarningEvent | OperationCanceledEvent | StatsUpdateEvent | InputEnabledChangedEvent | InputBookkeepingEvent | ReducedMotionChangedEvent | AnimationProgressEvent | TourProgressEvent | TourEndedEvent | ViewsChangedEvent | XRSessionStartedEvent | XRSessionEndedEvent | XRMenuSelectEvent | InputPointerEvent | InputWheelEvent | InputTouchEvent | InputTouchEndEvent | InputKeyEvent | InputShortcutEvent;
+export type GraphEvent = GraphSettledEvent | GraphErrorEvent | GraphDataLoadedEvent | GraphDataAddedEvent | GraphSnapshotReplacedEvent | GraphSnapshotDroppedEvent | GraphDataClearedEvent | GraphLayoutInitializedEvent | CameraStateChangedEvent | CanvasResizedEvent | OverviewChangedEvent | GraphGenericEvent | DataLoadingProgressEvent | DataLoadingErrorEvent | DataLoadingErrorSummaryEvent | DataLoadingCompleteEvent | ElementsRemovedEvent | StyleChangedEvent | SelectionChangedEvent | GraphStartedEvent | LayoutChangedEvent | LayoutUpdatedEvent | LayoutWarningEvent | LimitsWarningEvent | BasemapStatusEvent | RenderLostEvent | RenderRestoredEvent | RenderWarningEvent | OperationCanceledEvent | StatsUpdateEvent | InputEnabledChangedEvent | InputBookkeepingEvent | ReducedMotionChangedEvent | AnimationProgressEvent | TourProgressEvent | TourEndedEvent | ViewsChangedEvent | XRSessionStartedEvent | XRSessionEndedEvent | XRMenuSelectEvent | InputPointerEvent | InputWheelEvent | InputTouchEvent | InputTouchEndEvent | InputKeyEvent | InputShortcutEvent;
 
 // @public
 export type GraphEventType = GraphEvent["type"];
@@ -4080,6 +4088,7 @@ export class Graphty extends LitElement {
     get fitInsets(): FitInsets;
     set fitInsets(value: Partial<FitInsets>);
     forgetAiKeys(options?: Parameters<Graph["forgetAiKeys"]>[0]): Promise<void>;
+    get frameMultisampled(): boolean;
     get framing(): boolean;
     getAiCapabilities(): AiCapabilities | null;
     getAiConversation(): AiConversationSnapshot | null;
@@ -6165,6 +6174,8 @@ export class LayoutManager implements Manager {
     reducedMotion: boolean;
     // @internal
     releaseDetachedScope(): void;
+    // @internal
+    replacedFor(choice: LayoutChoice): boolean;
     replacing: () => boolean;
     restoring: () => boolean;
     get running(): boolean;
@@ -8523,7 +8534,6 @@ export interface ProjectOpenOptions {
     readonly fileName?: string;
     readonly files?: Readonly<Record<string, Blob>>;
     readonly history?: "step" | "start";
-    // (undocumented)
     readonly limits?: {
         readonly fileBytes?: number;
     };
@@ -8612,9 +8622,7 @@ export type ProjectSourceKind = "file" | "url" | "network" | "sample" | "derived
 
 // @public
 export interface ProjectStatus {
-    // (undocumented)
     readonly dirty: boolean;
-    // (undocumented)
     readonly name: string | null;
 }
 
@@ -8720,6 +8728,8 @@ export class RenderManager implements Manager {
     // @internal
     drawNow(): void;
     engine: Engine | WebGPUEngine;
+    // @internal
+    get fastFrameShown(): boolean;
     // @internal
     fencedFrames(): number;
     // @internal
@@ -9094,7 +9104,6 @@ export interface RunPainting {
 
 // @public
 export interface SavedProject {
-    // (undocumented)
     readonly report: ProjectSaveReport;
     readonly text: string;
 }
@@ -9330,9 +9339,7 @@ export interface SnapshotLayoutRegistration {
 
 // @public
 export interface SnapshotLayoutWarning {
-    // (undocumented)
     readonly code: GraphtyWarningCode;
-    // (undocumented)
     readonly params: Readonly<Record<string, unknown>>;
 }
 
@@ -9899,7 +9906,7 @@ export class UpdateManager implements Manager {
     stopAutoZoomToFit(): void;
     syncStyles(budgetMs?: number): void;
     syncViewMasks(): void;
-    thawActiveMeshes(): void;
+    thawActiveMeshes(cameraOnly?: boolean): void;
     update(frameMs?: number): void;
     updateConfig(config: Partial<UpdateManagerConfig>): void;
     viewMoved(): void;

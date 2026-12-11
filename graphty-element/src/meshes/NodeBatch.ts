@@ -246,7 +246,11 @@ export class NodeBatch {
             colors[at + 2] === Math.fround(b) &&
             colors[at + 3] === 1;
         if (!same) {
-            colors.set([r, g, b, 1], at);
+            // four writes, not an array built per row (a refill of 100,000 rows built 100,000: issue #11867)
+            colors[at] = r;
+            colors[at + 1] = g;
+            colors[at + 2] = b;
+            colors[at + 3] = 1;
             this.colorsDirty = true;
         }
 
@@ -479,42 +483,59 @@ export class NodeBatch {
      * @param slot - The slot in the current arrays.
      */
     private copyLook(colors: Float32Array, matrices: Float32Array | undefined, from: number, slot: number): void {
-        this.colors.set(colors.subarray(from * COLOR_FLOATS, (from + 1) * COLOR_FLOATS), slot * COLOR_FLOATS);
-        this.matrices?.set(
-            matrices?.subarray(from * MATRIX_FLOATS, (from + 1) * MATRIX_FLOATS) ?? [],
-            slot * MATRIX_FLOATS,
-        );
+        // float by float: a view of each slot was two arrays built per row of a compaction (issue #11867)
+        copyFloats(colors, from * COLOR_FLOATS, this.colors, slot * COLOR_FLOATS, COLOR_FLOATS);
+        if (matrices !== undefined && this.matrices !== undefined) {
+            copyFloats(matrices, from * MATRIX_FLOATS, this.matrices, slot * MATRIX_FLOATS, MATRIX_FLOATS);
+        }
     }
 
-    /** Take the holes out and put the rows in draw order, which keeps depth ties as they were. */
+    /**
+     * Take the holes out and put the rows in draw order, which keeps depth ties as they were. The live keys are sorted
+     * as one typed array, and each finds the slot it came from by its row: an object per row, sorted by a comparator,
+     * cost a refill of 100,000 rows put out of row order about 7 ms of a 2D/3D switch (issue #11867).
+     */
     private compact(): void {
-        const live: { row: number; key: number; from: number }[] = [];
+        const keys = new Float64Array(this.slots);
+        let live = 0;
         for (let slot = 0; slot < this.slots; slot++) {
-            const value = this.rows[slot] ?? HOLE;
-            if (value !== HOLE) {
-                live.push({ row: value, key: this.keys[slot] ?? 0, from: slot });
+            if (this.rows[slot] !== HOLE) {
+                keys[live++] = this.keys[slot] ?? 0;
             }
         }
 
-        live.sort((a, b) => a.key - b.key);
-        const { colors, matrices } = this;
+        const order = keys.subarray(0, live).sort();
+        const { colors, matrices, slotOf } = this;
+        const rows = this.rows.slice(0, this.slots);
         this.colors = new Float32Array(colors.length);
         this.matrices = matrices === undefined ? undefined : identities(this.rows.length);
-        this.slotOf.fill(NO_SLOT);
-        live.forEach(({ row, key, from }, slot) => {
+        this.slotOf = new Int32Array(slotOf.length).fill(NO_SLOT);
+        order.forEach((key, slot) => {
+            // a row has one slot, which its key names: rank * ROWS_PER_RANK + row
+            const from = slotOf[key % ROWS_PER_RANK] ?? NO_SLOT;
+            const row = rows[from] ?? HOLE;
             this.rows[slot] = row;
             this.keys[slot] = key;
             this.copyLook(colors, matrices, from, slot);
             this.setSlot(rowOf(row), slot);
         });
-        this.slots = live.length;
+        this.slots = live;
         this.holes = 0;
         this.unsorted = false;
         this.setBuffers();
     }
 
     /**
-     * Make room, doubling.
+     * Make room for a number of slots at once, so filling them hands Babylon its buffers once instead of at each
+     * doubling: a refill of 100k rows from an empty batch handed them over 13 times (issue #11867).
+     * @param slots - The slots to hold.
+     */
+    reserve(slots: number): void {
+        this.grow(slots);
+    }
+
+    /**
+     * Make room, doubling until the slots fit.
      * @param wanted - The slots to hold.
      */
     private grow(wanted: number): void {
@@ -523,7 +544,11 @@ export class NodeBatch {
             return;
         }
 
-        const next = capacity * 2;
+        let next = capacity * 2;
+        while (next < wanted) {
+            next *= 2;
+        }
+
         const { rows, colors } = this;
         this.rows = new Float32Array(next);
         this.rows.set(rows);
@@ -720,6 +745,97 @@ interface RowFamily {
  */
 function drawsBefore(a: RowGroup, b: RowGroup): number {
     return sourceDrawOrder(a.source, b.source);
+}
+
+/**
+ * A group's rows in row order: the group's own set when they joined in that order, else a sorted copy.
+ * @param members - The rows.
+ * @returns The rows, in row order.
+ */
+function inRowOrder(members: Set<BatchRow>): Iterable<BatchRow> {
+    let last = -1;
+    for (const row of members) {
+        if (row.index < last) {
+            return [...members].sort((a, b) => a.index - b.index);
+        }
+
+        last = row.index;
+    }
+
+    return members;
+}
+
+/**
+ * Put a group's rows into its family's batch, in row order.
+ * @param batch - The batch.
+ * @param group - The group, batched.
+ */
+function putGroup(batch: NodeBatch, group: RowGroup): void {
+    const { scale, rank } = group;
+    if (group.columns === group.members.size) {
+        // rows with no `Node` draw at their source's size: no getter asked per row (issue #11867)
+        for (const row of inRowOrder(group.members) as Iterable<ColumnRow>) {
+            batch.put(row.index, row.paint.color, scale, rank, undefined, scale);
+        }
+
+        return;
+    }
+
+    for (const node of inRowOrder(group.members)) {
+        batch.put(
+            node.index,
+            node.drawnInstanceColor,
+            scale * node.wholeScale,
+            rank,
+            undefined,
+            scale * node.wholeDepthScale,
+        );
+    }
+}
+
+/**
+ * Rows of several lists, each row in one, in row order: placed by their row, with no comparison.
+ * ponytail: an array as long as the highest row; a merge of sorted lists if rows get sparse.
+ * @param lists - The lists.
+ * @returns The rows, in row order.
+ */
+function byRow(lists: readonly (readonly ColumnRow[])[]): ColumnRow[] {
+    let highest = 0;
+    for (const list of lists) {
+        for (const row of list) {
+            highest = Math.max(highest, row.index);
+        }
+    }
+
+    const at = new Array<ColumnRow | undefined>(highest + 1);
+    for (const list of lists) {
+        for (const row of list) {
+            at[row.index] = row;
+        }
+    }
+
+    const rows: ColumnRow[] = [];
+    for (const row of at) {
+        if (row !== undefined) {
+            rows.push(row);
+        }
+    }
+
+    return rows;
+}
+
+/**
+ * Copy floats from one array to another.
+ * @param from - The array read.
+ * @param at - Where to start reading.
+ * @param to - The array written.
+ * @param start - Where to start writing.
+ * @param count - How many floats.
+ */
+function copyFloats(from: Float32Array, at: number, to: Float32Array, start: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+        to[start + i] = from[at + i] ?? 0;
+    }
 }
 
 /**
@@ -945,11 +1061,10 @@ export class ColumnRow implements RowMeasure {
     /**
      * Where its source mesh's box is centered about the row's place: off it for a shape whose box is not centered on
      * its origin (a tetrahedron is centered on its centroid), as `Node.framingBounds` counts a node's mesh box.
-     * @returns The offset.
+     * @returns The offset: the source's own box center, read-only, not a copy, as a fit asks it of every row.
      */
     get drawnBoxCenter(): Readonly<{ x: number; y: number; z: number }> {
-        const { x, y, z } = this.paintedSourceMesh.getBoundingInfo().boundingBox.center;
-        return { x, y, z };
+        return this.paintedSourceMesh.getBoundingInfo().boundingBox.center;
     }
 
     /**
@@ -1139,6 +1254,8 @@ export interface NodeBatchHost {
         /** Each row's x, y, z and w, in the root's space. */
         readonly rowPosition: Float32Array;
         measure(row: RowMeasure): void;
+        /** {@link NodeBatchHost.places}' `measure` for rows that all measure as one does, measured once. */
+        measureAll?(like: RowMeasure, rows: readonly number[]): void;
     };
     /** The transform node every row is drawn inside. */
     root(): TransformNode | null;
@@ -1848,21 +1965,240 @@ export class NodeBatches {
     recolored = 0;
 
     /**
+     * Draw every row with no `Node` again with the paint it is drawn with, onto the sources the view makes now, after a
+     * 2D/3D switch disposed the ones it was drawn from: one look at a time, each look's source found once. Handed to
+     * the style painter instead, every row's paint was queued, ranked by the view, read back and checked against the
+     * visibility mask one row at a time, about 55 ms of the switch's first frame at 100,000 rows (issue #11867).
+     * A plain row, and a row a batch can no longer draw, is handed to the painter (`repaint`), which paints it the
+     * long way.
+     * @returns How many rows were drawn again here.
+     * @internal
+     */
+    redrawOnNewSources(): number {
+        const looks = new Map<NodePaint, number[]>();
+        const left: number[] = [];
+        for (const [index, { paint }] of this.columnRows) {
+            if (isPlainPaint(paint)) {
+                // painted the long way, which also offers its label to label sampling
+                left.push(index);
+                continue;
+            }
+
+            const rows = looks.get(paint);
+            if (rows === undefined) {
+                looks.set(paint, [index]);
+            } else {
+                rows.push(index);
+            }
+        }
+
+        this.dropDisposedGroups();
+        let redrawn = 0;
+        const joins = new Map<Mesh, ColumnRow[][]>();
+        for (const [paint, rows] of looks) {
+            redrawn += this.redrawLook(paint, rows, left, joins);
+        }
+
+        // Looks that differ only in color share a source. Joined a look at a time, a group's rows were out of row
+        // order whenever two looks interleave, and the refill sorted them (issue #11867).
+        for (const [source, lists] of joins) {
+            this.joinAll(lists.length === 1 ? lists[0] : byRow(lists), source);
+        }
+
+        if (left.length > 0) {
+            this.host.repaint?.(left);
+        }
+
+        return redrawn;
+    }
+
+    /**
+     * Groups whose source the cache disposed, of rows with no `Node` alone, dissolved whole, as the rows in them are
+     * about to be drawn on new sources ({@link NodeBatches.redrawOnNewSources}): each row taken out of its group one
+     * at a time freed a slot in a batch the cache had already disposed (issue #11867). A group with a `Node` in it is
+     * left to the flush ({@link NodeBatches.forget}).
+     */
+    private dropDisposedGroups(): void {
+        for (const group of [...this.groups.values()]) {
+            if (!group.source.isDisposed() || group.members.size !== group.columns) {
+                continue;
+            }
+
+            this.groups.delete(group.source);
+            this.host.cache.batchedSources.delete(group.source);
+            this.dirty.delete(group);
+            if (group.family !== null) {
+                group.family.groups.delete(group);
+                this.refills.add(group.family);
+            }
+
+            for (const row of group.members) {
+                this.objectRows.delete(row);
+                this.syncHalo(row as ColumnRow, false);
+            }
+        }
+    }
+
+    /**
+     * Draw the rows of one look again on the source the view makes for it now: its source found, its drawing
+     * checked and its rows measured once ({@link NodeBatchHost.places}' `measureAll`), and the rows joined to their
+     * new group together. A row that still draws from a live source is painted as {@link NodeBatches.paintRow} paints
+     * it.
+     * @param paint - The look.
+     * @param rows - Its rows, each drawn with no `Node` from that paint.
+     * @param left - Takes the rows no batch can draw now, for the painter.
+     * @param joins - Takes the rows to join a group the flush has not batched yet, by source, joined once every look
+     *   is drawn.
+     * @returns How many rows were drawn again.
+     */
+    private redrawLook(
+        paint: NodePaint,
+        rows: readonly number[],
+        left: number[],
+        joins: Map<Mesh, ColumnRow[][]>,
+    ): number {
+        let painted = 0;
+        const was: ColumnRow[] = [];
+        for (const index of rows) {
+            const had = this.columnRows.get(index);
+            if (had?.paintedSourceMesh.isDisposed() === true && this.groupOf(had) === undefined) {
+                was.push(had);
+            } else if (this.paintRow(index, paint)) {
+                painted++;
+            } else {
+                left.push(index);
+            }
+        }
+
+        if (was.length === 0) {
+            return painted;
+        }
+
+        const { source, sourcePaint } = this.sourceFor(null, paint);
+        if (!ColumnRow.drawable(paint, this.view) || (this.groups.get(source)?.objects ?? 0) > 0) {
+            for (const row of was) {
+                this.unpaintRow(row.index);
+                left.push(row.index);
+            }
+
+            return painted;
+        }
+
+        const fresh = was.map((row) => new ColumnRow(row.index, paint, source, sourcePaint));
+        for (const row of fresh) {
+            this.hiddenLooks.delete(row.index);
+            this.columnRows.set(row.index, row);
+        }
+
+        this.paintedBehindEdges ||= (paint.style.shape?.zIndex ?? 0) < 0;
+        this.measureAll(fresh);
+        this.tellRedrawn(was, fresh);
+        if (this.groups.get(source)?.batched === true) {
+            for (const row of fresh) {
+                this.sync(row);
+            }
+        } else {
+            joins.set(source, [...(joins.get(source) ?? []), fresh]);
+        }
+
+        return painted + fresh.length;
+    }
+
+    /**
+     * Measure rows of one look in the row table, once for all of them where the table can.
+     * @param rows - The rows, at least one.
+     */
+    private measureAll(rows: readonly ColumnRow[]): void {
+        const { places } = this.host;
+        if (places.measureAll === undefined) {
+            for (const row of rows) {
+                places.measure(row);
+            }
+        } else {
+            places.measureAll(
+                rows[0],
+                rows.map((row) => row.index),
+            );
+        }
+    }
+
+    /**
+     * Tell the graph of each row {@link NodeBatches.redrawLook} drew again at another size or outline, as
+     * {@link NodeBatches.paintRow} tells it, the effect found once for each source the rows were drawn from.
+     * @param was - The rows as they were drawn.
+     * @param fresh - The same rows drawn again, in the same order, all of one look.
+     */
+    private tellRedrawn(was: readonly ColumnRow[], fresh: readonly ColumnRow[]): void {
+        const [first] = fresh;
+        const { paint } = first;
+        // as `paintRow` decides it, once for each source the rows were drawn from
+        const effects = new Map<Mesh, ReturnType<typeof repaintEffect> | "resize">();
+        was.forEach((had, i) => {
+            let effect = effects.get(had.paintedSourceMesh);
+            if (effect === undefined) {
+                effect = !sameSize(had, first)
+                    ? "resize"
+                    : repaintEffect(
+                          { shape: had.paint.style.shape, border: had.paint.style.border, opacity: had.paintedOpacity },
+                          { shape: paint.style.shape, border: paint.style.border, opacity: first.paintedOpacity },
+                          sameDeep,
+                      );
+                effects.set(had.paintedSourceMesh, effect);
+            }
+
+            if (effect === "resize") {
+                this.host.resized?.(fresh[i].index);
+            } else if (effect === "edgeEnds") {
+                this.host.edgeEndsChanged?.(fresh[i].index);
+            }
+        });
+    }
+
+    /**
+     * {@link NodeBatches.sync} for rows with no `Node` joining a group the flush has not batched yet, together: the
+     * flush settles the group and draws each from the batch.
+     * @param rows - The rows, each drawable by a batch.
+     * @param source - Their source.
+     */
+    private joinAll(rows: readonly ColumnRow[], source: Mesh): void {
+        let group = this.groups.get(source);
+        for (const row of rows) {
+            if (group === undefined) {
+                group = this.join(row, source);
+            } else {
+                group.members.add(row);
+                group.columns++;
+                group.highest = Math.max(group.highest, row.index);
+            }
+        }
+
+        if (group !== undefined) {
+            this.host.cache.batchedSources.add(source);
+            this.dirty.add(group);
+        }
+    }
+
+    /**
      * Paint a row whose new paint keeps its style object and mesh key, so only its color can differ: one write into
      * its batch's color column, uploaded once at the flush. Repainted the long way (left, rejoined, measured, synced),
      * every row of a 50,000-row recolor freed and took back its slot, and the repaint spread over a second of frames
      * (issue #11236).
+     *
+     * A new mesh key over a deep-equal style on the same shader path is the same look: the source the row draws from
+     * is kept for it ({@link NodeBatches.keeps}), so only the color can differ. Hiding or showing a layer whose look
+     * equals the default one (a size of 1 written or not) re-keys every row it covered, and each of 100,000 rows then
+     * left its slot and was measured again, the repaint spread over about 30 frames, 1 s (issue #11890).
      * @param had - The row as drawn now.
      * @param paint - Its new paint.
      * @returns False when the paint changes more than the color, or the row is not drawn by a batch alone.
      */
     private recolor(had: ColumnRow, paint: NodePaint): boolean {
-        if (
-            had.paint.style !== paint.style ||
-            had.paint.meshKey !== paint.meshKey ||
-            had.paintedSourceMesh.isDisposed() ||
-            this.objectRows.has(had)
-        ) {
+        const sameLook =
+            had.paint.meshKey === paint.meshKey
+                ? had.paint.style === paint.style
+                : shaderPartOf(had.paint.meshKey) === shaderPartOf(paint.meshKey) &&
+                  sameDeep(had.paint.style, paint.style);
+        if (!sameLook || had.paintedSourceMesh.isDisposed() || this.objectRows.has(had)) {
             return false;
         }
 
@@ -1919,6 +2255,15 @@ export class NodeBatches {
      */
     columnRowIndices(): number[] {
         return [...this.columnRows.keys()];
+    }
+
+    /**
+     * Whether a row is drawn with no `Node` ({@link NodeBatches.columnRowIndices}), without gathering every such row.
+     * @param index - The row.
+     * @returns True when it is.
+     */
+    drawsColumnRow(index: number): boolean {
+        return this.columnRows.get(index) !== undefined;
     }
 
     /**
@@ -2324,12 +2669,20 @@ export class NodeBatches {
 
         group.batched = batched;
         // Each member trades its mesh for an anchor, or back: together, or it costs the scene's size each (#3247).
-        const source = batched ? group.source : null;
-        handOverTogether(group.source.getScene(), this.host.root(), group.members, (node) => {
-            this.draw(node, node instanceof ColumnRow || !this.held.has(node) ? source : null, group.restVisibility);
-            if (node instanceof ColumnRow) {
-                this.syncHalo(node, batched && !this.objectRows.has(node));
+        // A row with no `Node` has no scene node to hand over, only a halo or border to draw or take down: handed over
+        // one at a time with the `Node`s, 100,000 of them cost a 2D/3D switch about 8 ms (issue #11867).
+        const nodes: Node[] = [];
+        for (const member of group.members) {
+            if (member instanceof ColumnRow) {
+                this.syncHalo(member, batched && !this.objectRows.has(member));
+            } else {
+                nodes.push(member);
             }
+        }
+
+        const source = batched ? group.source : null;
+        handOverTogether(group.source.getScene(), this.host.root(), nodes, (node) => {
+            this.draw(node, this.held.has(node) ? null : source, group.restVisibility);
         });
 
         group.source.visibility = batched ? 0 : group.restVisibility;
@@ -2418,39 +2771,41 @@ export class NodeBatches {
 
     /**
      * Rebuild a family's batch from every batched row of its groups, a source's rows after the
-     * rows of every source the objects path draws before it, each source's in row order.
+     * rows of every source the objects path draws before it, each source's in row order: the rows are put a source at
+     * a time in draw order, and a source's rows are sorted only when they joined out of row order. Gathered into one
+     * list of every row and sorted, a refill of 100,000 rows built an object per row and sorted them all (issue
+     * #11867).
      * @param family - The family.
      * @returns Whether the batch started or stopped drawing.
      */
     private refill(family: RowFamily): boolean {
         family.batch?.clear();
-        const rows: { node: BatchRow; group: RowGroup }[] = [];
+        const groups = [...family.groups].sort(drawsBefore);
+        let rows = 0;
         let restVisibility = 1;
-        [...family.groups].sort(drawsBefore).forEach((group, rank) => {
+        groups.forEach((group, rank) => {
             group.rank = rank;
             if (group.batched) {
                 // A look's opacity is its source's visibility, which a batched source gives up for 0.
                 ({ restVisibility } = group);
-                for (const node of group.members) {
-                    rows.push({ node, group });
-                }
+                rows += group.members.size;
             }
         });
 
-        if (rows.length > 0) {
-            family.batch ??= this.host.cache.batchFor(family.canonical, this.host.places, this.host.root());
-            family.batch.mesh.visibility = restVisibility;
+        if (rows > 0) {
+            const batch = (family.batch ??= this.host.cache.batchFor(
+                family.canonical,
+                this.host.places,
+                this.host.root(),
+            ));
+            batch.mesh.visibility = restVisibility;
+            batch.reserve(rows);
+            for (const group of groups) {
+                if (!group.batched) {
+                    continue;
+                }
 
-            rows.sort((a, b) => a.group.rank - b.group.rank || a.node.index - b.node.index);
-            for (const { node, group } of rows) {
-                family.batch.put(
-                    node.index,
-                    node.drawnInstanceColor,
-                    group.scale * node.wholeScale,
-                    group.rank,
-                    undefined,
-                    group.scale * node.wholeDepthScale,
-                );
+                putGroup(batch, group);
             }
         }
 

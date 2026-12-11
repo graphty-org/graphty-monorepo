@@ -218,6 +218,7 @@ import {
     type StyleRepaintFailure,
 } from "./styles";
 import { savedPaletteDescriptor } from "./styles/carried";
+import { asColorValue } from "./styles/channels";
 import { defaultLookRow, restoreDefaultLook } from "./styles/defaultLook";
 import { coalescedHoverRepaint, createHoverSource, hoverRowsToRepaint } from "./styles/hover";
 import { readsWholeColumn } from "./styles/labelTemplate";
@@ -3480,6 +3481,20 @@ function edgeColorsFromNodes(
     // Set once any edge has been read with `edge.colorFrom`, so a graph that never uses it pays nothing per node pass.
     // ponytail: never cleared, so a removed colorFrom layer keeps the O(degree) walk below; clear it when that shows.
     let followed = false;
+    // The color each node's edges were last given, by row, in the snapshot `seenIn`. A pass that repaints a node
+    // without changing its color (a layer that sets only its size) repaints none of its edges: marking every edge at
+    // every repainted node repainted about 150,000 of 200,000 edges on a node-only layer toggle (issue #11869).
+    let seen = new Map<number, string | undefined>();
+    let seenIn: GraphSnapshot | null = null;
+    const seenFor = (graph: GraphSnapshot): Map<number, string | undefined> => {
+        if (seenIn !== graph) {
+            seen = new Map();
+            seenIn = graph;
+        }
+
+        return seen;
+    };
+    const colorOf = (node: number): string | undefined => asColorValue(engine.styleOf("node", node)["node.color"])?.hex;
 
     const styleOf = (index: number): ResolvedStyle => {
         const style = engine.styleOf("edge", index);
@@ -3493,22 +3508,39 @@ function edgeColorsFromNodes(
         const { src, dst } = graph.edgeList();
         const node = from === "source" ? src[index] : dst[index];
         const color = engine.styleOf("node", node)["node.color"];
+        // Only a first read records a color: a later one may come in the middle of a pass, before the pass's end
+        // below has compared the node's new color with the one its edges were drawn in.
+        const handed = seenFor(graph);
+        if (!handed.has(node)) {
+            handed.set(node, colorOf(node));
+        }
 
         return color === undefined ? style : { ...style, "edge.color": color };
     };
 
-    const lastPainted = (): ArrayLike<number> => {
+    // Worked out once per pass, at its end, and before any other listener reads it: the engine announces to its
+    // listeners in the order they subscribed, and this one subscribes with the session.
+    let marked: ArrayLike<number> | null = null;
+    engine.onPainted(() => {
+        marked = null;
         const edges = engine.lastPainted("edge");
         const nodes = engine.lastPainted("node");
         const graph = indexedBy();
         if (!followed || nodes.length === 0 || graph === null) {
-            return edges;
+            return;
         }
 
         const all = new Set<number>(Array.from(edges));
         const { src, dst } = graph.edgeList();
+        const handed = seenFor(graph);
         for (let at = 0; at < nodes.length; at++) {
             const node = nodes[at];
+            const color = colorOf(node);
+            if (handed.has(node) && handed.get(node) === color) {
+                continue;
+            }
+
+            handed.set(node, color);
             eachAdjacentArc(graph, node, "all", (_other, edge) => {
                 const from = engine.styleOf("edge", edge)["edge.colorFrom"];
                 const end = from === "source" ? src[edge] : dst[edge];
@@ -3518,8 +3550,10 @@ function edgeColorsFromNodes(
             });
         }
 
-        return all.size === edges.length ? edges : Array.from(all);
-    };
+        marked = all.size === edges.length ? null : Array.from(all);
+    });
+
+    const lastPainted = (): ArrayLike<number> => marked ?? engine.lastPainted("edge");
 
     return { styleOf, lastPainted };
 }
@@ -3919,7 +3953,8 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
      * count or a legend reads a value of every element, and each read asked the store for its
      * snapshot again (issue #10227). Null outside a read; empty inside one until first asked.
      */
-    let readingGraph: { graph?: WholeSnapshot } | null = null;
+    let readingGraph: { graph?: WholeSnapshot; results?: Map<RunId, ReturnType<SessionRunsApi["resultOf"]>> } | null =
+        null;
     const snapshot = (): WholeSnapshot => {
         if (readingGraph === null) {
             return wholeGraph(store.store);
@@ -4858,7 +4893,18 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // snapshot the session holds NOW.
     const elements: SessionSelectorSource = createSelectorSource({
         snapshot,
-        results: (runId) => runs.get(runId)?.result,
+        // Inside one read of the stack, each run's result looked up once: a walk reads a run's value
+        // for every element, and each read looked the run up again (issue #11868).
+        results: (runId) => {
+            if (readingGraph === null) {
+                return runs.resultOf(runId);
+            }
+            readingGraph.results ??= new Map();
+            if (!readingGraph.results.has(runId)) {
+                readingGraph.results.set(runId, runs.resultOf(runId));
+            }
+            return readingGraph.results.get(runId);
+        },
         records,
         sourceSteps: sourceStepsOn,
         draft: (target, id) => {

@@ -157,6 +157,7 @@ export interface AddAssetOptions {
 // @public
 export interface AgreementOptions {
     readonly below?: StyleRowId;
+    readonly compare?: "value" | "layer";
     readonly over?: StyleRowId;
 }
 
@@ -4122,6 +4123,10 @@ export interface LoadedSource extends DataSourceDescriptor {
     readonly loadKey?: string;
     readonly mapping?: LoadMappingRead;
     readonly named?: number;
+    readonly readColumns?: {
+        readonly nodes: readonly string[];
+        readonly edges: readonly string[];
+    };
     readonly reloadable?: true;
     readonly rowsLeftOut?: Readonly<Partial<Record<"left-out:empty-key" | "left-out:empty-end" | "left-out:unmatched" | "left-out:fan-out" | "left-out:no-step" | "left-out:repeated-key", number>>>;
     readonly sameName?: SourceKey;
@@ -5163,7 +5168,6 @@ export interface ProjectOpenOptions {
     readonly fileName?: string;
     readonly files?: Readonly<Record<string, Blob>>;
     readonly history?: "step" | "start";
-    // (undocumented)
     readonly limits?: {
         readonly fileBytes?: number;
     };
@@ -5266,9 +5270,7 @@ export type ProjectSourceKind = "file" | "url" | "network" | "sample" | "derived
 
 // @public
 export interface ProjectStatus {
-    // (undocumented)
     readonly dirty: boolean;
-    // (undocumented)
     readonly name: string | null;
 }
 
@@ -6346,7 +6348,6 @@ export interface SavedPalette {
 
 // @public
 export interface SavedProject {
-    // (undocumented)
     readonly report: ProjectSaveReport;
     readonly text: string;
 }
@@ -9382,7 +9383,6 @@ export interface StyleExplanation {
 
 // @public
 export interface StyleFileDocument extends StyleDocument {
-    // (undocumented)
     readonly kind: "graphty-style";
 }
 

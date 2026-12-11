@@ -570,7 +570,18 @@ export interface WorkspaceState {
      * the saved report picked in the Export dialog's Report (`export:report:saved`, its name as
      * `typing`). And the Views place's unfolded camera and tour (`views:cameras:open`,
      * `views:tours:open`, its name as `typing`), and a tour's folded stops
-     * (`views:tours:<tour>:folded`, their places in the tour as `words`, space separated).
+     * (`views:tours:<tour>:folded`, their places in the tour as `words`, space separated). And the
+     * Map layout form's custom map picked before its address is written (`layout:map`, Tiles or
+     * Image as `typing`), with a credit typed before that address (as `words`). And in the Style
+     * tab, by side and layer rows: a label card's row words typed and not yet written
+     * (`node:<row ids>:label:card:<place>`, as `words`), Find a setting's words (`node:<row ids>:find`,
+     * as `words`), and a part's settings page, open (`node:<row ids>:page:<part>[:<item>]`, as
+     * `settings`), with the page an item shows (`...:shown:<item>`, its name as `typing`). And a
+     * label setting's words typed and not yet written (`node:<row ids>:<kind>:field:<key>`, as
+     * `words`), the Shaders gallery, open (`node:<row ids>:shaders:gallery`, as `settings`), with
+     * its search (`...:gallery:search`, as `words`, the origin picked as `typing`), and in the
+     * shader editor a parameter's name typed and not yet written
+     * (`shader-editor:param:<place>:name`, as `words`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
@@ -615,6 +626,11 @@ export interface WorkspaceState {
      * the column it is sorted by.
      */
     readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
+    /**
+     * The choices the reader has picked on a question the Assistant waits on, not yet answered, by
+     * the question's request id.
+     */
+    readonly questionPicks: Readonly<Record<string, { readonly picked?: readonly string[] }>>;
     /**
      * The toolbar's Layout popover as the reader left it (`popover`): the layout row whose form is
      * open beside the list (null: the list alone).
@@ -849,6 +865,7 @@ export const ON_RELOAD = {
     bulkFields: "kept",
     groupLists: "kept",
     matchesWork: "kept",
+    questionPicks: "kept",
     layoutWork: "kept",
     analyzeWork: "kept",
     layoutDrafts: "kept",
@@ -1047,6 +1064,7 @@ const INITIAL: WorkspaceState = {
     bulkFields: {},
     groupLists: {},
     matchesWork: {},
+    questionPicks: {},
     layoutWork: {},
     analyzeWork: {},
     layoutDrafts: {},
@@ -1241,6 +1259,7 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
  * @returns the value.
  */
 export function useStoreValue<T>(store: WorkspaceStore, select: (state: WorkspaceState) => T): T {
+    // on reload: fresh: derived: a store value; the field itself comes back as ON_RELOAD says
     return useSyncExternalStore(store.subscribe, () => select(store.get()));
 }
 

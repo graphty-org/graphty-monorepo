@@ -656,6 +656,8 @@ export class EdgeRowLines implements StraightPieceHolder {
         const line = style.line ?? {};
         return (
             style.visible !== false &&
+            // a force-directed bundle follows its placed route, which a row line never draws (`Edge.pullsLine`)
+            line.route !== "bundled" &&
             (line.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH) > 0 &&
             setsOnly(style, ROW_STYLE_KEYS) &&
             setsOnly(line, ROW_LINE_KEYS) &&

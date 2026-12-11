@@ -298,6 +298,11 @@ describe("a card's setting its run name does not carry (the owner, 2026-11-04)",
             assert.isNotNull(found);
             return found;
         });
+        // A layer's workspace opens on All nodes (Style panel v2); ticking a group adds it to No nodes.
+        await userEvent.click(page.elementLocator(modal).getByText("No nodes", { exact: true }));
+        await waitFor(() => {
+            assert.isTrue(within(modal).getByRole("radio", { name: "No nodes" }).matches(":checked"));
+        });
         await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Value", exact: true }));
         await screen.findByRole("combobox", { name: "Find attributes, results" });
         await userEvent.keyboard("Louvain");

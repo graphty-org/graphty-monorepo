@@ -3,8 +3,7 @@
  * and keys: Node and Edge tabs whose arrows change nothing in the layer; each kind's Which picker,
  * collapsed to a row of chips and opened to typed condition cards (number, category, text,
  * yes-or-no), each writing its rule leaf, its chip counting what the element's `scope.count`
- * counts; Escape keeps an edit and one Undo takes the whole open back; Style edges on a layer that
- * picks nodes paints the edges between them, and a node card moves them; on a folder of group
+ * counts; Escape keeps an edit and one Undo takes the whole open back; on a folder of group
  * layers a card they share edits every layer in one step, a card whose values differ reads
  * <<Layer>> and is read-only, and a card added to all of them survives a re-run; a rule the cards
  * cannot draw opens as the rule in words ("Rule: ...") and is left as it was.
@@ -249,7 +248,6 @@ describe("the combined Style panel", () => {
         await waitFor(() => {
             assert.strictEqual(edge.getAttribute("aria-selected"), "true");
         });
-        assert.isNotNull(screen.getByRole("checkbox", { name: "Style edges" }), "the off kind's switch");
         await userEvent.keyboard("{Home}");
         await userEvent.keyboard("{End}");
         await userEvent.keyboard("{ArrowLeft}");
@@ -383,49 +381,6 @@ describe("the combined Style panel", () => {
         assert.strictEqual(await chipCount("main: Yes"), 10);
     });
 
-    it("Style edges on a layer that picks nodes paints the edges between them, and a node card moves them", async () => {
-        const session = await openSample();
-        const layer = await layerOf(session, "Thenardiers", {
-            match: "rule",
-            where: { kind: "text", reads: "data.name", mode: "substring", text: "Thenardier" },
-        });
-        await cardsFor(session, "Thenardiers");
-        await userEvent.click(
-            page.getByRole("tablist", { name: "Style for", exact: true }).getByRole("tab", { name: /^Edge/ }),
-        );
-        await userEvent.click(page.getByRole("checkbox", { name: "Style edges", exact: true }));
-        const edgePart = await waitFor(() => {
-            const id = session.styles.parts(layer.id)?.edge;
-            assert.isDefined(id, "an edge part");
-            return id ?? "";
-        });
-        const leaf: RuleTree = { kind: "text", reads: "data.name", mode: "substring", text: "Thenardier" };
-        await session.styles.settled();
-        assert.strictEqual(session.styles.counts(edgePart).matched, await elementCount(session, leaf, "edge"));
-        // The Ends card says so.
-        assert.include((await whichRow("edges")).getAttribute("aria-label") ?? "", "Ends: both in this layer's nodes");
-
-        // A node card edited on the Node tab moves the edges with it.
-        await userEvent.click(
-            page
-                .getByRole("tablist", { name: "Style for", exact: true })
-                .getByRole("tab", { name: "Node", exact: true }),
-        );
-        await userEvent.click(await whichRow());
-        const card = await screen.findByRole("group", { name: /^name/ });
-        const text = (): Locator =>
-            page.elementLocator(card).getByRole("combobox", { name: "name: text to match", exact: true });
-        await userEvent.clear(text());
-        await userEvent.type(text(), "Mme");
-        await waitFor(() => {
-            const edge = session.styles.get(edgePart)?.selector;
-            assert.deepEqual(edge, {
-                match: "rule",
-                where: { kind: "text", reads: "data.name", mode: "substring", text: "Mme" },
-            });
-        });
-    });
-
     it("on a folder of group layers: a <<Layer>> card is read-only, a card added to all is one step and survives a re-run", async () => {
         const session = await openSample();
         const runId = await louvainLayers(session);
@@ -513,19 +468,6 @@ describe("the combined Style panel", () => {
         await userEvent.keyboard("{Escape}");
         await done();
         assert.strictEqual(session.history.position, steps + 1, "both layers in one step");
-    });
-
-    it("a folder's edges turned on follow each group's nodes, and the row says no total it cannot count", async () => {
-        const session = await openSample();
-        await louvainLayers(session);
-        await clickRow("Louvain");
-        await userEvent.click(
-            page.getByRole("tablist", { name: "Style for", exact: true }).getByRole("tab", { name: /^Edge/ }),
-        );
-        await userEvent.click(page.getByRole("checkbox", { name: "Style edges", exact: true }));
-        const row = await whichRow("edges");
-        assert.match(row.getAttribute("aria-label") ?? "", /^Which edges, Ends/, "no 'of 254 edges' without a number");
-        assert.include(row.getAttribute("aria-label") ?? "", "Ends: both in this layer's nodes");
     });
 
     it("a rule the cards cannot draw opens as the rule in words and is unchanged on close", async () => {

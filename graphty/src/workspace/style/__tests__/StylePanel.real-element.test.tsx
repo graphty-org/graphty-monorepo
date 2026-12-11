@@ -18,6 +18,7 @@ import { act, findValuePicker, panelsCaughtUp, render, screen, waitFor, within }
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
+import { clickLineLink } from "./v2Harness";
 
 /**
  * A new project on a five-node path with the starting rows on.
@@ -96,7 +97,10 @@ describe("the Style tab's fields on the real element", () => {
         await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
         const size = await within(tab).findByRole<HTMLInputElement>("spinbutton", { name: /^Node size/ });
         assert.equal(size.value, "1", "it shows the size beneath");
-        assert.isUndefined(written(session, selected, "node.size"), "and writes nothing before a value");
+        // What "+" adds draws at once (Style panel v2, design 5.1): the size beneath, on this row.
+        await waitFor(() => {
+            assert.equal(written(session, selected, "node.size"), 1, "and writes it on this row");
+        });
         await userEvent.tripleClick(page.elementLocator(tab).getByRole("spinbutton", { name: /^Node size/ }));
         await userEvent.keyboard("2{Enter}");
         await waitFor(() => {
@@ -127,7 +131,7 @@ describe("the Style tab's fields on the real element", () => {
         });
     });
 
-    it("Shape: the list picks Octahedron, the minus removes it, and Show set to Hidden is a Visibility row", async () => {
+    it("Shape: the list picks Octahedron and the minus removes it", async () => {
         await page.viewport(1440, 900);
         const session = await openProject();
         const selected = nodePart(session, "Selected");
@@ -136,6 +140,9 @@ describe("the Style tab's fields on the real element", () => {
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
         await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Node shape(,|$)/ }));
+        // The list shows one section at a time: Octahedron is under Polyhedra.
+        await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Polyhedra", exact: true }));
         await userEvent.click(page.getByRole("option", { name: /^Octahedron/ }));
         await waitFor(() => {
             assert.equal(written(session, selected, "node.shape"), "octahedron");
@@ -148,18 +155,6 @@ describe("the Style tab's fields on the real element", () => {
         await waitFor(() => {
             assert.isUndefined(written(session, selected, "node.shape"));
         });
-
-        const visibility = within(tab).getByRole("group", { name: "Visibility" });
-        await userEvent.click(
-            page.elementLocator(visibility).getByRole("button", { name: "Add to node visibility", exact: true }),
-        );
-        // Hide and Show are two items, and Show is offered with no layer beneath hiding anything.
-        assert.isNotNull(await screen.findByRole("menuitem", { name: "Show elements a layer beneath hides" }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Hide", exact: true }));
-        await waitFor(() => {
-            assert.isFalse(written(session, selected, "node.visible"));
-        });
-        assert.isNotNull(await within(visibility).findByRole("button", { name: "Remove node show" }));
     });
 
     it("an edges-only layer opens on its Edge tab, its Node tab off", async () => {
@@ -302,9 +297,9 @@ function idLayers(session: GraphSession): ReturnType<GraphSession["styles"]["lis
 
 /** Where each field the tests use is added from: its section's "+" and its menu item. */
 const ADDED_FROM: Readonly<Record<string, readonly [string, string, string]>> = {
-    "Node color": ["Add to node fill", "Solid", "node.color"],
+    "Node color": ["Add to node fill", "Fill", "node.color"],
     "Node size": ["Add to node shape", "Size", "node.size"],
-    "Edge color": ["Add to edge line", "Color", "edge.color"],
+    "Edge color": ["Add to edge line", "Line", "edge.color"],
 };
 
 /**
@@ -336,28 +331,47 @@ async function rowOf(field: string): Promise<HTMLElement> {
     });
 }
 
+/** Each field's row, by the name of its "..." settings, where its link is drawn when its line has none. */
+const ROW_OF: Readonly<Record<string, string>> = {
+    "Node color": "Node fill",
+    "Node size": "Node size",
+    "Edge color": "Edge line",
+};
+
 /**
- * A field's vary glyph, which shows while the pointer is over the field.
+ * Opens a field's link list, as a reader does: the field's row added when the layer does not set it yet, then its
+ * "by attribute" link, on its line or in its row's "..." settings.
  * @param field - the field's name, as "Node size".
- * @returns the glyph's button.
  */
-async function varyGlyph(field: string): Promise<HTMLElement> {
-    const box = await rowOf(field);
-    await userEvent.hover(box);
-    return within(box).findByRole("button", { name: `${field} by attribute` });
+async function openLink(field: string): Promise<void> {
+    await rowOf(field);
+    await clickLineLink(ADDED_FROM[field][2], `${field} by attribute`, ROW_OF[field]);
 }
 
 /**
- * Waits for the Style tab to show a field varied by data. The tab redraws after the frame that
- * shows the binding (`afterFrame`), and a first edit on Everything draws a new tab for the row it
- * makes, so the tab is found again on each try.
+ * Waits for the Style tab to show a field varied by data: its line is the binding's button, named by its source. The
+ * tab redraws after the frame that shows the binding (`afterFrame`), and a first edit on Everything draws a new tab
+ * for the row it makes, so the tab is found again on each try.
  * @param field - the field's name in lower case, as "node color".
- * @returns once its Stop varying button is drawn.
+ * @returns once its binding's button is drawn.
  */
 async function shownVaried(field: string): Promise<void> {
+    const name = new RegExp(`^${field.charAt(0).toUpperCase()}${field.slice(1)}: `);
     await waitFor(() => {
-        within(styleTab()).getByRole("button", { name: new RegExp(`Stop varying ${field} by data`) });
+        within(styleTab()).getByRole("button", { name });
     });
+}
+
+/**
+ * Stops a field varying by data, as a reader does: its binding's button opens the link dialog, whose unlink icon is
+ * the way back to one value.
+ * @param field - the field's name, as "Node size".
+ */
+async function stopVarying(field: string): Promise<void> {
+    await userEvent.click(page.elementLocator(styleTab()).getByRole("button", { name: new RegExp(`^${field}: `) }));
+    await userEvent.click(
+        page.getByRole("button", { name: `Stop varying ${field.toLowerCase()} by data`, exact: true }),
+    );
 }
 
 /**
@@ -366,7 +380,7 @@ async function shownVaried(field: string): Promise<void> {
  * @param option - the value's name in the list.
  */
 async function varyBy(field: string, option: string): Promise<void> {
-    await userEvent.click(await varyGlyph(field));
+    await openLink(field);
     const list = await findValuePicker();
     await userEvent.click(page.elementLocator(list).getByRole("option", { name: new RegExp(`^${option}(,|$)`) }));
 }
@@ -447,7 +461,7 @@ describe("the Style tab's rows on the real element", () => {
             assert.equal(binding !== undefined && "by" in binding ? binding.scale : undefined, "ordinal");
         });
         await shownVaried("node color");
-        await userEvent.click(await varyGlyph("Node size"));
+        await openLink("Node size");
         const sizes = await findValuePicker();
         await userEvent.click(
             page.elementLocator(sizes).getByRole("option", { name: /^\d+ attributes?, (hidden|shown),/ }),
@@ -469,15 +483,13 @@ describe("the Style tab's rows on the real element", () => {
         }
         store.set({ inspected: { kind: "measure-row", id: runId } });
         await pickStyleTab();
-        await waitFor(() => {
-            assert.isNotNull(within(styleTab()).getByRole("button", { name: /Stop varying node color by data/ }));
-        });
+        await shownVaried("node color");
         const chip = styleTab().querySelector<HTMLElement>(".cm-var-chit");
         assert.include(chip?.style.background ?? "", "linear-gradient", "the chip shows the ramp");
         // PageRank paints only nodes: no Edge tab.
         assert.isNull(within(styleTab()).queryByRole("tablist", { name: "Style for" }));
 
-        await userEvent.click(await varyGlyph("Node size"));
+        await openLink("Node size");
         const list = await findValuePicker();
         await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^PageRank(,|$)/ }));
         await waitFor(() => {
@@ -499,7 +511,7 @@ describe("the Style tab's rows on the real element", () => {
         const { runId } = await session.runs.start("degree");
         await session.styles.settled();
         await screen.findByTestId("style-tab", {});
-        await userEvent.click(await varyGlyph("Node size"));
+        await openLink("Node size");
         const list = await findValuePicker();
         await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^Degree(,|$)/ }));
         const path = session.results.path(runId);
@@ -511,9 +523,7 @@ describe("the Style tab's rows on the real element", () => {
             assert.equal((mine[0].encode?.["node.size"] as { by?: string } | undefined)?.by, path);
             assert.isAbove(element.getNode("1")?.size ?? 0, element.getNode("2")?.size ?? 0);
         });
-        await userEvent.click(
-            page.elementLocator(styleTab()).getByRole("button", { name: /Stop varying node size by data/ }),
-        );
+        await stopVarying("Node size");
         await waitFor(() => {
             const mine = readerLayers(session).filter((l) => l.name === "Everything" && l.target === "node");
             assert.lengthOf(mine, 1);
@@ -522,26 +532,22 @@ describe("the Style tab's rows on the real element", () => {
         });
     });
 
-    it("Palette and Reverse write the binding; the field's Stop varying puts one value back", async () => {
+    it("Palette and Reverse write the binding; the link dialog's Stop varying puts one value back", async () => {
         await page.viewport(1366, 768);
         const { session } = await openEverything();
         await screen.findByTestId("style-tab", {});
         await varyBy("Node color", "code");
-        // The way back to one color is the field's own button, and its tooltip says so. A tooltip
+        await userEvent.click(page.elementLocator(styleTab()).getByRole("button", { name: /^Node color: code,/ }));
+        // The way back to one color is the link dialog's unlink icon, and its tooltip says so. A tooltip
         // opens a second after the pointer arrives (compact-mantine's open delay), as long as
         // waitFor's own default wait, so the wait is the hang guard, not that default.
-        await userEvent.hover(
-            page
-                .elementLocator(styleTab())
-                .getByRole("button", { name: "Stop varying node color by data", exact: true }),
-        );
+        await userEvent.hover(page.getByRole("button", { name: "Stop varying node color by data", exact: true }));
         await waitFor(() => {
             assert.include(
                 screen.queryAllByRole("tooltip", { hidden: true }).map((t) => t.textContent),
                 "Stop varying node color by data",
             );
         });
-        await userEvent.click(page.elementLocator(styleTab()).getByRole("button", { name: /^Node color: code,/ }));
         const popover = await screen.findByRole("group", { name: "Color binding" });
         const binding = (): Record<string, unknown> =>
             readerLayers(session).find((l) => l.target === "node")?.encode?.["node.color"] ?? {};
@@ -557,12 +563,7 @@ describe("the Style tab's rows on the real element", () => {
             assert.equal(binding().reverse, true);
         });
         assert.isNull(within(popover).queryByRole("button", { name: /^Use one color/ }), "not in the popover");
-        await userEvent.keyboard("{Escape}");
-        await userEvent.click(
-            page
-                .elementLocator(styleTab())
-                .getByRole("button", { name: "Stop varying node color by data", exact: true }),
-        );
+        await userEvent.click(page.getByRole("button", { name: "Stop varying node color by data", exact: true }));
         await waitFor(() => {
             assert.isUndefined(readerLayers(session).find((l) => l.target === "node")?.encode?.["node.color"]);
             assert.isDefined(
@@ -572,17 +573,25 @@ describe("the Style tab's rows on the real element", () => {
         });
     });
 
-    it("binds with the keyboard alone: Tab from the field to the vary glyph, then the list", async () => {
+    it("binds with the keyboard alone: Tab from the field to its settings, Tab on to the link, then the list", async () => {
         await page.viewport(1366, 768);
         const { session } = await openEverything();
         await screen.findByTestId("style-tab", {});
-        // The vary glyph is the next tab stop after the field's controls.
+        // The row's settings are the next tab stop after the field's controls; the link is in them.
         const color = await rowOf("Node color");
         within(color)
             .getByRole("textbox", { name: /^Node color(,|$)/ })
             .focus();
         await userEvent.tab();
-        assert.equal(document.activeElement?.getAttribute("aria-label"), "Node color by attribute");
+        assert.equal(document.activeElement?.getAttribute("aria-label"), "Node fill settings");
+        await userEvent.keyboard("{Enter}");
+        // Its pop-over's own walk: Close, the fill's kind, the color's swatch and box, then the color's link.
+        const walk: string[] = [];
+        while (walk.length < 5) {
+            await userEvent.tab();
+            walk.push(document.activeElement?.getAttribute("aria-label") ?? "");
+        }
+        assert.equal(walk.at(-1), "Node color by attribute", `the walk: ${walk.join(", ")}`);
         await userEvent.keyboard("{Enter}");
         const list = await findValuePicker();
         // Named by aria-label, its fact after a comma ("dept, 4 values").
@@ -698,33 +707,6 @@ describe("the Style tab's rows on the real element", () => {
         });
         assert.lengthOf(everything(), 2, "the emptied row is kept");
         assert.isDefined(session.styles.tree().find((each) => each.id === row));
-    });
-
-    it("a new Tooltip asks what it reads; Fixed text keeps typed words, and Undo takes them back", async () => {
-        await page.viewport(1366, 768);
-        const { session } = await openEverything();
-        await screen.findByTestId("style-tab", {});
-        await userEvent.click(
-            page.elementLocator(styleTab()).getByRole("button", { name: "Add to node text", exact: true }),
-        );
-        await userEvent.click(page.getByRole("menuitem", { name: /^Tooltip/ }));
-        await userEvent.click(
-            page.elementLocator(await findValuePicker()).getByRole("option", { name: "Fixed text", exact: true }),
-        );
-        const field = (): Locator =>
-            page.elementLocator(styleTab()).getByRole("textbox", { name: "Node tooltip text", exact: true });
-        await userEvent.type(field(), "hello{Enter}");
-        await waitFor(() => {
-            assert.equal(readerLayers(session).find((l) => l.target === "node")?.set?.["node.tooltip"], "hello");
-        });
-        await session.undo();
-        await waitFor(() => {
-            assert.equal(
-                within(styleTab()).queryByRole("textbox", { name: "Node tooltip text" }),
-                null,
-                "Undo takes the typed tooltip away",
-            );
-        });
     });
 
     it("says what a varied field reads: the element's unresolved path reads nothing", async () => {

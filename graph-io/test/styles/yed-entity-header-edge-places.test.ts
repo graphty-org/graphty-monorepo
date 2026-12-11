@@ -178,6 +178,18 @@ describe("a yEd GraphML edge label", () => {
         const curved = edge('sx="0" sy="0" tx="0" ty="0"><y:Point x="70" y="20"/></y:Path>', 'modelName="centered"');
         expect((await placeOf("graphml", curved.replaceAll("PolyLineEdge", "QuadCurveEdge")))[0]).toBeNull();
     });
+
+    it("sits at the box a quad curve's label stores, from where its control polygon leaves the source", async () => {
+        // graphml-magiclantern-architecture n0::e2: yEd draws a side_slider label on a quad curve at its stored box.
+        // The polygon (20,20) -> (70,-80) leaves the source's top at (30,0), so the box's middle is (80,18.5); the
+        // curve is symmetric about x = 70, so graphty hangs the label at x = 70, above the box's middle
+        const path = 'sx="0" sy="0" tx="0" ty="0"><y:Point x="70" y="-80"/></y:Path>';
+        const file = edge(path, 'modelName="side_slider" x="40" y="10"').replaceAll("PolyLineEdge", "QuadCurveEdge");
+        const [position, x, y] = await placeOf("graphml", file);
+        expect(position).toBe("center");
+        expect(x).toBeCloseTo(10, 6);
+        expect(y).toBeGreaterThan(18.5);
+    });
 });
 
 describe("a yEd GML edge label", () => {

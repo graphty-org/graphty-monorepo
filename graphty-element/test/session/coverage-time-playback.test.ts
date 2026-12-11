@@ -202,6 +202,44 @@ describe("session.time: a stepped play paused as it starts", () => {
     });
 });
 
+describe("session.time: a play refused for want of a time field", () => {
+    /**
+     * What a call throws.
+     * @param call - The call.
+     * @returns The thrown value, or undefined when it returned.
+     */
+    function refusal(call: () => void): GraphtyError | undefined {
+        try {
+            call();
+        } catch (error) {
+            return error as GraphtyError;
+        }
+        return undefined;
+    }
+
+    it("changes nothing, and a play after a field is set plays", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const session = createGraphSession();
+        await session.data.import({ type: "csv", config: { data: CSV } });
+        let plays = 0;
+        session.on("time:play", () => plays++);
+        for (const attempt of [1, 2]) {
+            const error = refusal(() => session.time.play({ motion: "steps" }));
+            assert.instanceOf(error, GraphtyError, `refused play ${attempt}`);
+            assert.strictEqual(error.code, "E_NO_TIME_FIELD");
+            assert.isFalse(session.time.playing);
+        }
+        assert.strictEqual(plays, 0);
+
+        await session.time.setField({ edges: { start: "sent" } });
+        session.time.play({ motion: "steps", interval: 100 });
+        assert.isTrue(session.time.playing);
+        assert.strictEqual(plays, 1);
+        session.time.pause();
+        session.dispose();
+    });
+});
+
 describe("session.time: a stepped play whose window goes", () => {
     it("pauses at the next step when the window was cleared", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

@@ -21,6 +21,7 @@ import React from "react";
 
 import { GLYPHS } from "../../glyphs";
 import { useWorkspace } from "../../state/WorkspaceContext";
+import { useLinkBulkOpen } from "../draftScope";
 import { ImageField } from "../ImageField";
 import { shownChannel } from "../offered";
 import { ValueListbox } from "../parts/ValueListbox";
@@ -1346,6 +1347,8 @@ function OneLine({
     const { session, side } = ctx;
     // A line standing for several units edits whichever the row sets.
     const channel = [line.channel, ...(line.units ?? [])].find((c) => setOn(ctx, c)) ?? line.channel;
+    // Several layers' binding pop-over opened from this line's link: the line keeps its link, which draws it.
+    const linkBulk = useLinkBulkOpen(ctx, channel);
     const own = lineIn(ctx, channel);
     // Layout rule 8: a number's Unit on its own channel (the Size's space) is set and removed with the number.
     const parts = PARTS_OF[channel] ?? [];
@@ -1360,7 +1363,10 @@ function OneLine({
     // is dimmed; one drawn only in the other view is not drawn at all (`RubricLine`).
     const dimmed = dimOf(ctx, channel);
     const rule = ruleOf(line, descriptor);
-    const kept = keptField(ctx, line, row, descriptor, rule, set, alwaysNamed);
+    const kept =
+        linkBulk && rule !== "field" && rule !== "R15"
+            ? undefined
+            : keptField(ctx, line, row, descriptor, rule, set, alwaysNamed);
     if (kept !== undefined || rule === "field" || rule === "R15") {
         return kept === undefined ? null : (
             <div className="ws-dim" data-dimmed={dimmed === undefined ? undefined : ""} title={dimmed}>

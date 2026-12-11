@@ -21,6 +21,7 @@ import { dragFileOver, dropFileOn } from "../../../test/real-pointer";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { openCustom, openShapes, written } from "../../style/__tests__/modelHarness";
+import { clickOption } from "../../style/__tests__/v2Harness";
 import { Workspace } from "../../Workspace";
 
 /** Where the bad files are, from this package's folder. */
@@ -96,7 +97,7 @@ function fieldRefuses(scope: HTMLElement | null): boolean {
 }
 
 /**
- * The Picture pop-over, from Fill's "+" > Picture on a sphere layer.
+ * The Picture pop-over, from Fill's "+" > Image on a sphere layer.
  * @returns the surface.
  */
 async function openPicture(): Promise<Opened> {
@@ -104,7 +105,7 @@ async function openPicture(): Promise<Opened> {
     const popover = (): HTMLElement | null => screen.queryByRole("dialog", { name: "Picture" });
     const reopen = async (): Promise<void> => {
         if (popover() === null) {
-            await userEvent.click(page.elementLocator(tab).getByLabelText(/^Node picture, /));
+            await userEvent.click(page.elementLocator(tab).getByLabelText(/^Node image, /));
         }
         await screen.findByRole("dialog", { name: "Picture" });
     };
@@ -121,7 +122,7 @@ async function openPicture(): Promise<Opened> {
             screen.queryByRole("button", { name: /^Use .* as model$/ }) !== null,
         reopen,
         applied: async () => {
-            await within(tab).findByLabelText("Node picture, colormap");
+            await within(tab).findByLabelText("Node image, colormap");
         },
     };
 }
@@ -172,7 +173,7 @@ async function mount(inspected: "graph" | undefined, nodes: readonly Record<stri
 }
 
 /**
- * The background's Image row's Picture pop-over, from Graph settings' Background "+" > Image, then its Sky picture
+ * The background's Sky picture pop-over, from Graph settings' Background settings > Switch to Sky, then its Sky picture
  * field.
  * @returns the surface.
  */
@@ -180,16 +181,18 @@ async function openBackground(): Promise<Opened> {
     const { session } = await mount("graph", [{ id: "a" }, { id: "b" }]);
     // The graph opens on its Values tab; the settings are on Style.
     await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
-    await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
-    await userEvent.click(page.getByRole("menuitem", { name: /^Image/ }));
     const popover = (): HTMLElement | null => screen.queryByRole("dialog", { name: "Picture" });
     const reopen = async (): Promise<void> => {
         if (popover() === null) {
-            await userEvent.click(
-                page
-                    .elementLocator(screen.getByRole("complementary", { name: "Inspector" }))
-                    .getByLabelText(/^Sky picture, /),
-            );
+            // A sky drawn shows its Sky picture field in the row; else Switch to Sky waits for one.
+            if (screen.queryAllByLabelText(/^Sky picture/).length === 0) {
+                if (screen.queryByRole("dialog", { name: "Background" }) === null) {
+                    await userEvent.click(page.getByRole("button", { name: "Background settings", exact: true }));
+                }
+                await clickOption(await screen.findByRole("dialog", { name: "Background" }), "Sky");
+                await screen.findByRole("dialog", { name: "Sky" });
+            }
+            await userEvent.click(page.getByLabelText(/^Sky picture/).first());
         }
         await screen.findByRole("dialog", { name: "Picture" });
     };
@@ -297,7 +300,7 @@ const SURFACES: readonly Surface[] = [
     },
     // Both take image/*: every picture the element reads.
     {
-        name: "the background's Image row",
+        name: "the background's Sky picture",
         accepts: PICTURES,
         choose: "Choose picture",
         address: "Picture address",

@@ -31,7 +31,7 @@ import { WordNumber } from "../style/v2/dataLines";
 import { V2_LABELS } from "../style/v2/rubric";
 import { AngleLine, LineFrame, LinePair, SegmentsLine } from "../style/v2/RubricLine";
 import { RowSettings } from "../style/v2/ThingLine";
-import { colorPalettes, failureWords, scrubLetter } from "../style/words";
+import { colorName, colorPalettes, failureWords, scrubLetter } from "../style/words";
 import { BackgroundImage } from "./BackgroundImage";
 import { LIGHTING_OPTIONS, pickLighting, useLabelSettings, useNotInEffect } from "./graphSettingReads";
 import { SHOWN_SETTINGS_V2 } from "./settingsInEffect";
@@ -148,6 +148,7 @@ function BackgroundRow({ session }: Readonly<{ session: GraphSession }>): React.
                 palettes={colorPalettes(session)}
                 label="Background color"
                 hideLabel
+                valueText={colorName((background.color ?? DEFAULT_BACKGROUND_COLOR).slice(0, 7))}
                 color={background.color}
                 defaultColor={DEFAULT_BACKGROUND_COLOR}
                 showOpacity={false}

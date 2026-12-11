@@ -426,7 +426,13 @@ export function LabelRow({
             // ponytail: dropped channels on another layer, or several rows, go in a second undo step.
             done = writeIn(ctx, kind.style, { value: next }).then(() => unsetIn(ctx, held));
         }
-        done.catch((error: unknown) => {
+        // A typed number is said once it is written, as every row's typed value is: "Node label size now 23".
+        const said = Object.entries(patch).find(([, value]) => typeof value === "number");
+        done.then(() => {
+            if (said !== undefined && ctx.many === undefined) {
+                store.set({ announcement: `${title} ${said[0].toLowerCase()} now ${String(said[1])}` });
+            }
+        }).catch((error: unknown) => {
             store.set({ notice: { message: failureWords(title, "changed", error), error: true } });
         });
     };

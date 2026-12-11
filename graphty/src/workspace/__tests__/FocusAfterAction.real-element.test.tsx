@@ -153,7 +153,7 @@ describe("focus after a command that moves the reader", () => {
         });
         await session.styles.settled();
         await openRow("Picked");
-        const remove = await screen.findByRole("button", { name: "Remove node color" });
+        const remove = await screen.findByRole("button", { name: "Remove node fill" });
         const section = remove.closest<HTMLElement>("[data-section]")?.dataset.section;
         assert.isDefined(section);
         remove.focus();
@@ -312,7 +312,10 @@ describe("focus after a command that moves the reader", () => {
         await waitFor(() => {
             const line = document.activeElement?.closest<HTMLElement>("[data-line]");
             assert.isDefined(line ?? undefined, focused());
-            const label = line?.querySelector(".ws-field-label, label")?.textContent?.trim().toLowerCase() ?? "";
+            // The line's control is named by what it sets, after its kind ("Node color, indigo").
+            const label = (document.activeElement?.getAttribute("aria-label") ?? "")
+                .replace(/^(node|edge) /i, "")
+                .toLowerCase();
             assert.isTrue(label.startsWith(first), `focus is on ${label}, the link names ${first} first`);
         });
     });

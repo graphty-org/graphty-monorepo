@@ -183,9 +183,11 @@ describe("the selection modal with colored group cards", () => {
         await userEvent.click(page.elementLocator(verb).getByText("Except", { exact: true }));
         await waitFor(() => {
             assert.lengthOf(cards()[0].querySelectorAll(".sel-card-step [data-step-pane]"), 2);
+            // A layer nothing was selected for holds all its nodes (owner, 2026-11-23), so its card starts at All
+            // and the first step keeps from them.
             assert.deepEqual(
                 unionOf(session, layer.id)?.branches[0]?.steps.map((step) => step.op),
-                ["add", "except"],
+                ["keep", "except"],
             );
         });
 
@@ -715,12 +717,12 @@ describe("a style layer's scope at the top of its panel (the owner, 2026-11-04)"
             ["Edge", "edges"],
         ]) {
             await userEvent.click(page.elementLocator(tab).getByRole("tab", { name: new RegExp(`^${side}`) }));
-            const edit = await within(tab).findByRole("button", { name: `Select ${word}...` });
+            // Its name goes on to say what it holds ("Select nodes... all 77 nodes").
+            const name = new RegExp(String.raw`^Select ${word}\.\.\.`);
+            const edit = await within(tab).findByRole("button", { name });
             assert.strictEqual(getComputedStyle(edit).opacity, "1", `Select ${word}... is drawn at rest`);
             assert.isAbove(edit.getBoundingClientRect().width, 0);
-            await userEvent.click(
-                page.elementLocator(tab).getByRole("button", { name: `Select ${word}...`, exact: true }),
-            );
+            await userEvent.click(page.elementLocator(tab).getByRole("button", { name }));
             const modal = await screen.findByRole("dialog", { name: new RegExp(`Which ${word}`) });
             await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Cancel/ }));
             await waitFor(() => {

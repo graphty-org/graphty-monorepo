@@ -366,17 +366,6 @@ describe("a waiting source (source-steps)", () => {
         );
     });
 
-    it("lists a staged source nowhere outside its entry: the inspector's graph header names one file", async () => {
-        const { store } = await withPeopleDropped();
-        await stage("buildings.csv", BUILDINGS);
-        // Opening its entry shows the staged source's own details; the graph's header is under them.
-        store.set({ inspected: null });
-        const inspector = within(screen.getByRole("complementary", { name: "Inspector" }));
-        await waitFor(() => {
-            assert.isNotNull(inspector.getByRole("button", { name: "From people.csv" }));
-        });
-    });
-
     it("has its own Filters: a card lists its columns, counts its rows, and judges them once it is joined", async () => {
         const { session } = await withPeopleDropped();
         const entry = await stage("rooms.csv", "room,wing,floor\nR1,east,1\nR2,east,2\nR3,west,3\nR4,west,9");

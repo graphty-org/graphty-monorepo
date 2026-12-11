@@ -559,6 +559,18 @@ describe("Export from a camera or a tour", () => {
         assert.equal(picture?.blob.type, "image/png");
     });
 
+    it("copies a camera's image and says so", async () => {
+        await page.viewport(1440, 900);
+        await openScoredGraph();
+        const dialog = await exportFrom("Top", /^Export image/, "Export image");
+        await within(dialog).findByRole("img", {});
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Copy", exact: true }));
+        await screen.findByText("Copied the image", TOAST);
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Export image" }));
+        });
+    });
+
     it("keeps Transparent when For documentation follows a JPEG preset", async () => {
         await page.viewport(1440, 900);
         await openScoredGraph();

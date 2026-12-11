@@ -62,8 +62,8 @@ describe("a committed change is said", () => {
     it("says a color committed with Enter, with how many nodes it paints", async () => {
         await openPaint();
         await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
-        // Fill lists its paints, so its "+" opens a menu: Solid is the color.
-        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
+        // Fill lists its things, so its "+" opens a menu: Fill is the color.
+        await userEvent.click(page.getByRole("menuitem", { name: "Fill", exact: true }));
         const box = await waitFor(() => {
             const found = document.querySelector<HTMLInputElement>(
                 '[data-testid="style-tab"] .ws-row[data-line="node.color"] [data-testid="compact-color-input-hex"]',

@@ -171,12 +171,15 @@ async function everything(u) {
 }
 
 /**
- * A "by attribute" link beside a style line ("Node size by attribute"), then the column.
+ * A thing's settings ("Node size settings"), the "by attribute" link in them ("Node size by attribute"), then
+ * the column.
  * @param u the user's hands (README.md)
+ * @param settings the settings button's accessible name
  * @param link the link's accessible name
  * @param column the column, as the attribute list names it
  */
-async function byAttribute(u, link, column) {
+async function byAttribute(u, settings, link, column) {
+    await u.click(settings);
     await u.click(link);
     await u.page.getByRole("option", { name: new RegExp(`^${column}(,|$)`) }).click();
 }
@@ -205,16 +208,24 @@ async function edgeCondition(u, column) {
 }
 
 /**
- * Line "+" ("Add to edge line"), one of its choices, then a value typed and Enter.
+ * Line "+" ("Add to edge line") and Line from its menu, a color typed into the new line's color box and Enter, then
+ * the line's settings, its width typed and Enter, and Escape.
  * @param u the user's hands (README.md)
- * @param choice the choice, as the menu names it
- * @param value what to type
+ * @param width the width, as typed
+ * @param color a color word or hex, as a user types it
  */
-async function line(u, choice, value) {
+async function line(u, width, color) {
     await u.click("Add to edge line");
-    await u.page.getByRole("menuitem", { name: choice, exact: true }).click();
-    await u.type(value);
+    await u.page.getByRole("menuitem", { name: "Line", exact: true }).click();
+    await u.page.getByRole("textbox", { name: /^Edge color/ }).click();
+    await u.type(color);
     await u.key("Enter");
+    await u.click("Edge line settings");
+    await u.page.getByRole("spinbutton", { name: "Edge width", exact: true }).last().click();
+    await u.key("ControlOrMeta+a");
+    await u.type(width);
+    await u.key("Enter");
+    await u.key("Escape");
 }
 
 /**
@@ -562,7 +573,7 @@ export const routes = [
         async walk(u) {
             await openFile(u, "volunteers.graphml");
             await everything(u);
-            await byAttribute(u, "Node size by attribute", "hours");
+            await byAttribute(u, "Node size settings", "Node size by attribute", "hours");
         },
         checks: { "a volunteer with more hours is never drawn smaller": (g) => followsNumber(g, "node.size", "hours") },
     },
@@ -573,7 +584,7 @@ export const routes = [
         async walk(u) {
             await openFile(u, "sources.graphml");
             await everything(u);
-            await byAttribute(u, "Node size by attribute", "donations");
+            await byAttribute(u, "Node size settings", "Node size by attribute", "donations");
         },
         checks: {
             "a source with more donations is never drawn smaller": (g) => followsNumber(g, "node.size", "donations"),
@@ -588,6 +599,7 @@ export const routes = [
             await everything(u);
             await u.click("Add to node text");
             await u.page.getByRole("menuitem", { name: "Label", exact: true }).click();
+            await u.click("Node label by data");
             await u.page.getByRole("option", { name: /^name(,|$)/ }).click();
         },
         checks: {
@@ -606,6 +618,7 @@ export const routes = [
             await everything(u);
             await u.click("Add to node text");
             await u.page.getByRole("menuitem", { name: "Label", exact: true }).click();
+            await u.click("Node label by data");
             await u.page.getByRole("option", { name: /^name(,|$)/ }).click();
         },
         checks: {
@@ -691,7 +704,7 @@ export const routes = [
         async walk(u) {
             await openFile(u, "volunteers.graphml");
             await everything(u);
-            await byAttribute(u, "Node color by attribute", "role");
+            await byAttribute(u, "Node fill settings", "Node color by attribute", "role");
         },
         checks: { "each role has its own color": (g) => colorPerValue(g, "role", ["volunteer", "staff", "board"]) },
     },
@@ -702,7 +715,7 @@ export const routes = [
         async walk(u) {
             await openFile(u, "sources.graphml");
             await everything(u);
-            await byAttribute(u, "Node color by attribute", "kind");
+            await byAttribute(u, "Node fill settings", "Node color by attribute", "kind");
         },
         checks: { "each kind has its own color": (g) => colorPerValue(g, "kind", ["person", "company", "agency"]) },
     },
@@ -716,8 +729,7 @@ export const routes = [
             await edgeCondition(u, "kind");
             await u.page.getByRole("checkbox", { name: /^family/ }).click();
             await u.click("Done");
-            await line(u, "Width", "24");
-            await line(u, "Color", "red");
+            await line(u, "24", "red");
         },
         checks: {
             "neighbors.csv opens with 16 nodes and 30 edges": sizeIs(16, 30),
@@ -736,8 +748,7 @@ export const routes = [
             await u.type("5");
             await u.key("Tab");
             await u.click("Done");
-            await line(u, "Width", "24");
-            await line(u, "Color", "blue");
+            await line(u, "24", "blue");
         },
         checks: {
             "exactly the 51 ties with 5 or more shared chapters are thick and blue": (g) =>

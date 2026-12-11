@@ -1088,8 +1088,8 @@ export const FootballConference: Story = {
         await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
         const colorLine = (): HTMLElement | null =>
             (page().getByTestId("style-tab") as HTMLElement).querySelector('.ws-row[data-line="node.color"]');
-        // Fill's "+" lists its paints in a menu: Solid is the color.
-        await userEvent.click(await page().findByRole("menuitem", { name: "Solid" }));
+        // Fill's "+" lists its things in a menu: Fill is the color.
+        await userEvent.click(await page().findByRole("menuitem", { name: "Fill" }));
         const box: HTMLElement = await waitFor(() => {
             const found = colorLine();
             expect(found).not.toBeNull();

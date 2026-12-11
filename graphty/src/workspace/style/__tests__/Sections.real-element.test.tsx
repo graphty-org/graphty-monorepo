@@ -610,8 +610,8 @@ describe("the Style tab's sections", () => {
         await userEvent.click(
             page.elementLocator(section("node", "fill")).getByRole("button", { name: "Add to node fill", exact: true }),
         );
-        // Fill lists its paints in a menu: Solid is the color.
-        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
+        // Fill lists its things in a menu: Fill is the color.
+        await userEvent.click(page.getByRole("menuitem", { name: "Fill", exact: true }));
         await waitFor(() => {
             assert.isNotNull(section("node", "fill").querySelector('[data-line="node.color"]'));
         });

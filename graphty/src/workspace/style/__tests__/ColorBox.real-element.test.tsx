@@ -50,8 +50,8 @@ async function openColorLine(): Promise<{ session: GraphSession; line: HTMLEleme
     await screen.findByTestId("style-tab");
     await showKind("node");
     await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
-    // Fill lists its paints, so its "+" opens a menu: Solid is the color.
-    await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
+    // Fill lists its things, so its "+" opens a menu: Fill is the color.
+    await userEvent.click(page.getByRole("menuitem", { name: "Fill", exact: true }));
     const line = await waitFor(() => {
         const found = document.querySelector<HTMLElement>('[data-testid="style-tab"] .ws-row[data-line="node.color"]');
         assert.isNotNull(found);

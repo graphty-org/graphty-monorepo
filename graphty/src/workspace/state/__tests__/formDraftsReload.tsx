@@ -97,18 +97,19 @@ async function shaderCode(): Promise<HTMLElement> {
 }
 
 /**
- * Opens a tab's Shaders gallery from its "+" and picks New shader....
+ * Opens a tab's shader gallery from its Effects section's "+" > Shader and picks New shader....
  * @param side - the tab.
  */
 async function newShaderFromList(side: "node"): Promise<void> {
-    const shaders = await waitFor(() => {
-        const found = document.querySelector<HTMLElement>(`[data-section="${side}-shaders"]`);
-        assert.isNotNull(found, "the Shaders section is drawn");
+    const effects = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(`[data-section="${side}-effects"]`);
+        assert.isNotNull(found, "the Effects section is drawn");
         return found;
     });
     await userEvent.click(
-        page.elementLocator(shaders).getByRole("button", { name: `Add to ${side} shaders`, exact: true }),
+        page.elementLocator(effects).getByRole("button", { name: new RegExp(`^Add to ${side} effects`) }),
     );
+    await userEvent.click(page.getByRole("menuitem", { name: "Shader", exact: true }));
     await screen.findByTestId("shader-gallery", {});
     await userEvent.click(
         page.getByTestId("shader-gallery").getByRole("button", { name: "New shader...", exact: true }),

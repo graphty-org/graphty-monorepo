@@ -52,15 +52,13 @@ afterEach(() => {
  * A session holding some nodes, each a second after the last.
  * @param count - How many nodes.
  * @param row - What each node carries; by default `t`, seconds since {@link T0}.
- * @param features - The features it switches on; by default the page's.
  * @returns The session.
  */
 async function nodesSession(
     count: number,
     row: (at: number) => Record<string, unknown> = (at) => ({ t: T0 + at, u: at }),
-    features?: string[],
 ): Promise<GraphSession> {
-    const session = createGraphSession(features === undefined ? {} : { features });
+    const session = createGraphSession();
     sessions.push(session);
     await session.data.addNodes(Array.from({ length: count }, (_, at) => ({ id: `n${String(at)}`, ...row(at) })));
     return session;
@@ -835,7 +833,7 @@ describe("a streaming load", () => {
     it.each(["none", "file"] as const)(
         "a setField during it waits, and reads the column once (styles %s)",
         async (styles) => {
-            const session = await nodesSession(10, undefined, styles === "file" ? ["file-styles"] : undefined);
+            const session = await nodesSession(10);
             const { load, open } = await heldLoad(session, undefined, styles);
             const { parsed: before } = timeIndexCounters;
 

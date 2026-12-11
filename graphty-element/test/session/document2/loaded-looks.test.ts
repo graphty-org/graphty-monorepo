@@ -17,7 +17,7 @@ import type {
     WriteContext,
 } from "../../../src/session/document2/types";
 
-const ON = { features: ["save-files-v2", "file-styles"] };
+const ON = { features: ["save-files-v2"] };
 const URL_OF_RING = "https://example.org/ring.gexf";
 
 /** Six nodes in a ring, each with its own color and size. */

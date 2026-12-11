@@ -7,7 +7,6 @@ import { hideLegend } from "../r2-5b-and-more/more.js";
 export default {
     id: "intro-lift",
     ...BANK_CLIP,
-    featuresOff: ["file-styles"],
     caption: "One click turns it 3D",
     async setup(h) {
         const { page } = h;

@@ -111,7 +111,7 @@ describe("a version 2 save of a source's parse options", () => {
             elements: [{ data: { id: "a" } }, { data: { id: "b" } }, { data: { id: "ab", source: "a", target: "b" } }],
             style: [{ selector: "node", style: { width: 20, height: 20 } }],
         });
-        const session = createGraphSession({ features: [...ON.features, "file-styles"] });
+        const session = createGraphSession(ON);
         await session.data.import(
             { type: "json", config: { data: doc } },
             { styles: "file", styleOptions: { lengths: "file", framing: "file", labelLayers: 2 } },

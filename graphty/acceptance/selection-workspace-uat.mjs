@@ -16,7 +16,7 @@
  *     --out <dir>          where a failed scenario's screenshot goes (default tmp/selection-workspace-uat)
  *     --list               print the matrix and run nothing
  *     --features <a,b>     open the app with these experiments on (?features=...), e.g.
- *                          file-styles
+ *                          source-steps
  *     --report <file>      also write every scenario's result as JSON (compare-reports.mjs diffs two)
  *
  * What a selection should hold is worked out here from the graph and the runs' results, not read from

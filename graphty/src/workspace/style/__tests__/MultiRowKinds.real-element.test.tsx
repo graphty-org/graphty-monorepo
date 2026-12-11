@@ -125,6 +125,21 @@ describe("several layers' kinds and an edge color", () => {
         // The switch for a kind that is every layer's only one is #9685's (RowKinds.real-element.test.tsx).
     });
 
+    it("turns edges on for the one layer without them, counting only that one", async () => {
+        const { session, store, rows } = await openScene("node", { "node.size": 2 });
+        await session.styles.writeRow(rows[0], { target: "both" });
+        await session.styles.settled();
+        await clickRow("Pair");
+
+        await showTab("Edge");
+        // Mixed, its name says how many layers style edges.
+        await userEvent.click(page.getByRole("checkbox", { name: "Style edges, on in 1 of 2 layers", exact: true }));
+        await waitFor(() => {
+            assert.deepEqual(styles(session, rows, "edge"), [true, true]);
+        });
+        assert.equal(store.get().announcement, "1 layer now style edges", "the layer that had edges is not counted");
+    });
+
     it("writes a typed edge color to the one layer that sets it, then Also set those reaches the other", async () => {
         const { session, rows } = await openScene("edge", { "edge.width": 2 });
         const [first, second] = rows.map((id) => session.styles.parts(id)?.edge ?? id);

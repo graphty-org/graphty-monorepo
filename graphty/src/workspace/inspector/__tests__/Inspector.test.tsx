@@ -798,21 +798,12 @@ describe("the inspector", () => {
         assert.deepEqual(store.get().inspected, source, "a Replace lists the load again under the same row");
     });
 
-    it("speaks the graph's size in its heading, and its From link opens the Data place", async () => {
-        const { session: on, store } = await renderInspector();
+    it("speaks the graph's size in its heading", async () => {
+        // Its From link went with Style panel v2: the sidebar holds controls only (#8739).
+        await renderInspector();
         const heading = screen.getByRole("heading", { level: 2 });
         assert.equal(heading.textContent, "Graph");
         assert.equal(heading.getAttribute("aria-label"), "Graph, Two rings: 12 nodes, 13 edges");
-        // Written by hand, the graph has no source: no From line.
-        assert.isNull(screen.queryByRole("button", { name: /^From / }));
-
-        await act(async () => {
-            await on.data.import({ config: { file: new File(["from,to\nx,y\n"], "extra.csv") } });
-            // The Inspector redraws after the frame that shows the change.
-            await on.afterFrame();
-        });
-        await userEvent.click(page.getByRole("button", { name: "From extra.csv", exact: true }));
-        assert.deepInclude(store.get(), { page: "panels", place: "data" });
     });
 
     it("heads a Sources row with its file and its kind, and its Values with the load", async () => {

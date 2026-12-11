@@ -3,7 +3,7 @@
  * after Enter, the next color typed replaces the value; a click into the focused box selects its
  * value, so typing replaces it; Control+Z right after Enter undoes the change in the drawing; the
  * box is read with a color word; a refused entry draws nothing (Figma reverts it silently), with the
- * name still beside the box.
+ * row's buttons still beside the box.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -131,7 +131,7 @@ describe("a style line's color box", () => {
         });
     });
 
-    it("reverts a refused entry and draws nothing for it, the name and the vary button beside the box", async () => {
+    it("reverts a refused entry and draws nothing for it, the row's buttons beside the box", async () => {
         const { session, line, box } = await openColorLine();
         const before = painted(session);
         await userEvent.keyboard("bluex{Enter}");
@@ -140,35 +140,20 @@ describe("a style line's color box", () => {
         });
         assert.deepEqual(painted(session), before, "nothing was written");
         assert.isNull(within(line).queryByRole("alert"), "no sentence is drawn under the row");
-        const name = line.querySelector<HTMLElement>(".ws-field-name");
-        const vary = line.querySelector<HTMLElement>(".ws-vary button");
-        assert.isNotNull(name);
-        assert.isNotNull(vary);
+        // the row's settings and minus, beside the box (the swatch is part of the box)
+        const buttons = [...line.querySelectorAll<HTMLElement>("button")].filter(
+            (each) => each.dataset.testid !== "compact-color-input-swatch",
+        );
+        assert.isAtLeast(buttons.length, 1, "the row has its buttons");
         const field = box.getBoundingClientRect();
         const middle = (rect: DOMRect): number => rect.top + rect.height / 2;
-        assert.closeTo(middle(name?.getBoundingClientRect() ?? field), middle(field), 2, "the name is beside the box");
-        assert.closeTo(middle(vary?.getBoundingClientRect() ?? field), middle(field), 2, "so is the vary button");
-    });
-
-    it("Fill's color carries no opacity: its picker has none, and Fill's \"+\" offers Opacity as a line of its own", async () => {
-        const { session } = await openColorLine();
-        await userEvent.keyboard("blue{Enter}");
-        await waitFor(() => {
-            assert.include(painted(session), "#0000FF");
-        });
-        // Opacity inherits apart from the color (owner, 2026-11-28), so the color's picker holds no opacity.
-        const line = document.querySelector<HTMLElement>('[data-testid="style-tab"] .ws-row[data-line="node.color"]');
-        if (line === null) {
-            throw new Error("no Color line");
+        for (const each of buttons) {
+            assert.closeTo(
+                middle(each.getBoundingClientRect()),
+                middle(field),
+                2,
+                `${each.ariaLabel ?? "a button"} is beside the box`,
+            );
         }
-        assert.isNull(line.querySelector(".cm-paint-opacity"), "no opacity box beside the hex");
-        await userEvent.click(page.elementLocator(line).getByTestId("compact-color-input-swatch"));
-        await screen.findByTestId("color-picker-panel");
-        assert.isNull(document.querySelector('[data-testid="color-picker-opacity"]'), "no opacity in the picker");
-        await userEvent.keyboard("{Escape}");
-        await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
-        const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent.trim());
-        assert.include(items, "Opacity", "Opacity is a line of its own");
-        await userEvent.keyboard("{Escape}");
     });
 });

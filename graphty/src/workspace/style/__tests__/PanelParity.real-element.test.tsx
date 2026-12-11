@@ -137,8 +137,8 @@ function enabled(control: Element): boolean {
 }
 
 /**
- * The name a reader hears for a control, without what it holds: a menu item's reason, and the
- * counts and conditions the Which row reads out after its name.
+ * The name a reader hears for a control, without what it holds: a menu item's reason, the count the
+ * selection's open line reads out, and the counts and conditions the Which row reads out after its name.
  * @param control - the control.
  * @returns the name.
  */
@@ -149,6 +149,11 @@ function spokenName(control: Element): string {
     }
     const labelled = (control as HTMLInputElement).labels?.[0]?.textContent;
     const name = control.getAttribute("aria-label") ?? labelled ?? control.textContent;
+    // The line that opens a layer's selection says how many it holds after its words ("all 3 nodes", "2 of 3
+    // nodes"): a count, not the control.
+    if (control.closest(".sel-open-line") !== null) {
+        return name.replace(/\.\.\. .*$/, "...");
+    }
     // The Which row of a selection the workspace edits says Edit first: the same control.
     return control.closest(WHICH) === null ? name : name.split(",")[0].replace(/^Edit /, "");
 }

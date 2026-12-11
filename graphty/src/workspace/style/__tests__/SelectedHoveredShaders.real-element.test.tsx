@@ -19,6 +19,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
+import { openShaderList } from "./v2Harness";
 
 type Element = HTMLElementTagNameMap["graphty-element"];
 
@@ -85,26 +86,11 @@ async function openStyle(name: string): Promise<HTMLElement> {
 }
 
 /**
- * A section of the open Style tab's node tab.
- * @param id - the section's id.
- * @returns the section.
- */
-function section(id: string): HTMLElement {
-    const found = screen.getByTestId("style-tab").querySelector<HTMLElement>(`[data-section="node-${id}"]`);
-    if (found === null) {
-        throw new Error(`no node ${id} section`);
-    }
-    return found;
-}
-
-/**
- * Opens the open row's Shaders gallery from its "+".
+ * Opens the open row's shader gallery from its Effects "+" > Shader.
  * @returns the gallery.
  */
 async function openGallery(): Promise<HTMLElement> {
-    await userEvent.click(
-        page.elementLocator(section("shaders")).getByRole("button", { name: "Add to node shaders", exact: true }),
-    );
+    await openShaderList(screen.getByTestId("style-tab"), "node");
     return screen.findByTestId("shader-gallery", {});
 }
 

@@ -1,8 +1,7 @@
 /**
- * The Style tab's one-line property rows on the REAL graphty-element, driven by real input: every
- * row starts at one left edge; the element's base layers are never named; a row a layer above
- * covers says by whom and on how many; a bound pill keeps its width and Stop varying keeps focus
- * on the field; several rows show every kind they paint.
+ * The Style tab's property rows on the REAL graphty-element, driven by real input: the element's
+ * base layers are never named; a bound pill keeps its width, and its link dialog's Stop varying
+ * keeps focus on the field and says so; several rows show every kind they paint.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -117,40 +116,6 @@ function field(tab: HTMLElement, channel: string): HTMLElement {
 }
 
 describe("one line per property", () => {
-    it("starts every field of the tab at one left edge, its name in one column, 16 px in", async () => {
-        await openScene();
-        const tab = await openStyle("Key people");
-        // A control drawn with `display: contents` (a color box, so its refusal can run under the
-        // row) has no box of its own: its first child draws where it starts.
-        const drawn = (el: Element): Element => {
-            let at = el;
-            while (getComputedStyle(at).display === "contents" && at.firstElementChild !== null) {
-                at = at.firstElementChild;
-            }
-            return at;
-        };
-        const lefts = (selector: string): number[] => [
-            ...new Set(
-                [...tab.querySelectorAll<HTMLElement>(selector)]
-                    .map(drawn)
-                    .filter((el) => el.checkVisibility())
-                    .map((el) => Math.round(el.getBoundingClientRect().left)),
-            ),
-        ];
-        const fields = lefts(".ws-field[data-named] > .ws-field-control");
-        assert.lengthOf(fields, 1, `every field starts at one x: ${fields.join(", ")}`);
-        const names = lefts(".ws-field[data-named] > .ws-field-label");
-        assert.lengthOf(names, 1, `every name starts at one x: ${names.join(", ")}`);
-        const panel = tab.getBoundingClientRect().left;
-        assert.equal(names[0] - Math.round(panel), 16, "the names sit on the 16 px gutter");
-        const which = within(tab).getByTestId("which-picker").querySelector(".ws-which-head")?.getBoundingClientRect();
-        assert.equal(Math.round((which?.left ?? 0) - panel), 16, "the Which picker sits on the same gutter");
-        // One line each: no field is taller than its control's line.
-        for (const line of tab.querySelectorAll<HTMLElement>(".ws-row > .ws-field")) {
-            assert.isAtMost(line.getBoundingClientRect().height, 30, `${String(line.dataset.line)} is one line`);
-        }
-    });
-
     it("never names the element's base layers", async () => {
         await openScene();
         await openStyle("Everything");
@@ -160,7 +125,7 @@ describe("one line per property", () => {
         assert.notInclude(`${document.body.textContent} ${words}`, "Node defaults");
     });
 
-    it("keeps a bound pill's width with its popover open, shows its colors, and Stop varying keeps focus", async () => {
+    it("keeps a bound pill's width with its dialog open, shows its colors, and the dialog's Stop varying keeps focus", async () => {
         const { store, rows } = await openScene();
         const tab = await openStyle(rows.degree);
         const line = field(tab, "node.color");
@@ -173,11 +138,9 @@ describe("one line per property", () => {
         await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Node color: / }));
         await screen.findByRole("dialog", { name: /^Color by / });
         assert.equal(pill?.getBoundingClientRect().width, before, "open, the pill keeps its width");
-        await userEvent.keyboard("{Escape}");
 
-        await userEvent.click(
-            page.elementLocator(line).getByRole("button", { name: "Stop varying node color by data", exact: true }),
-        );
+        // The link dialog's unlink icon is the way back to one value.
+        await userEvent.click(page.getByRole("button", { name: "Stop varying node color by data", exact: true }));
         await waitFor(() => {
             const fixed = field(screen.getByTestId("style-tab"), "node.color");
             assert.isFalse(fixed.hasAttribute("data-bound"), "one value now");
@@ -201,7 +164,7 @@ describe("one line per property", () => {
         );
         await user.keyboard("{/Control}");
         const tab = await screen.findByTestId("style-tab");
-        await within(tab).findByRole("button", { name: "Add to node shaders" });
+        await within(tab).findByRole("button", { name: "Add to node effects" });
         await showKind("edge");
         await waitFor(() => {
             assert.isNotNull(tab.querySelector('[data-group="edge"]'), "an Edges section");

@@ -366,7 +366,7 @@ describe("the binding popover on the real element", () => {
         });
 
         await userEvent.click(
-            page.elementLocator(popover).getByRole("switch", { name: "Clamp outliers", exact: true }),
+            page.elementLocator(popover).getByRole("checkbox", { name: "Clamp outliers", exact: true }),
         );
         await waitFor(() => {
             const binding = session.styles.get(layer.id)?.encode?.["node.color"];

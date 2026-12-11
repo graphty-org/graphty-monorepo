@@ -16,6 +16,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
+import { clickLineLink } from "./v2Harness";
 
 /**
  * What the status lines hold now.
@@ -87,7 +88,7 @@ describe("a committed change is said", () => {
         const tab = await screen.findByTestId("style-tab", {});
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
         await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
-        await userEvent.click(page.getByRole("button", { name: "Node size by attribute", exact: true }));
+        await clickLineLink("node.size", "Node size by attribute", "Node size");
         await userEvent.keyboard("Degree");
         await userEvent.click(page.getByRole("option", { name: /^Degree(,|$)/ }));
         await waitFor(() => {

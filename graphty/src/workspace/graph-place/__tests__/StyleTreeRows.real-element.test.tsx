@@ -342,7 +342,7 @@ describe("the style tree's rows, menu and Graph settings door on the real elemen
             const settings = await within(inspector).findByRole("tabpanel");
             // Flat titles, as the Style tab's: headings, not buttons that fold.
             // Background is a section of its own: Color, Image and Shader stack under its "+".
-            for (const title of ["Canvas", "Background", "Labels"]) {
+            for (const title of ["Background", "View", "Framing", "Marks", "Labels"]) {
                 within(settings).getByRole("heading", { name: title });
             }
             assert.isEmpty(settings.querySelectorAll('[data-collapsible="true"]'), "no section folds");

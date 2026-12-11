@@ -16,6 +16,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { act, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
+import { clickLineLink } from "../../style/__tests__/v2Harness";
 import { Workspace } from "../../Workspace";
 
 /** Two rings of six joined by one bridge; each node labeled. */
@@ -58,8 +59,8 @@ async function openRings(): Promise<{ session: GraphSession; store: WorkspaceSto
 }
 
 /**
- * Fills the Everything layer's Fill: it sets Color already, and a picture and an opacity here (opacity is a line
- * of its own that "+" offers, no longer carried in the color's box), so Fill's "+" has nothing left to add.
+ * Fills the Everything layer's Fill: it sets Color already, and here a picture, stripes, a pie and a chart, so
+ * Fill's "+" has nothing left to add.
  * @param session - the element's session.
  */
 async function borderEverything(session: GraphSession): Promise<void> {
@@ -68,7 +69,13 @@ async function borderEverything(session: GraphSession): Promise<void> {
         throw new Error("no Everything layer");
     }
     await session.styles.update(everything.id, {
-        set: { ...everything.set, "node.texture": "asset:not-held", "node.opacity": 1 },
+        set: {
+            ...everything.set,
+            "node.texture": "asset:not-held",
+            "node.stripeColors": "#E8590C,#1C7ED6",
+            "node.pieColors": "#E8590C,#1C7ED6",
+            "node.chartKind": "bar",
+        },
     });
 }
 
@@ -221,8 +228,12 @@ describe("focus and Tab order in the workspace, on the real element", () => {
         await userEvent.click(await treeRow("Everything"));
         await userEvent.click(await inspector().findByRole("tab", { name: "Style" }));
         await userEvent.click(await inspector().findByRole("tab", { name: /^Node/ }));
-        const vary = await inspector().findByRole("button", { name: "Node size by attribute" });
-        await userEvent.click(vary);
+        await clickLineLink("node.size", "Node size by attribute", "Node size");
+        const vary = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>('[aria-label="Node size by attribute"]');
+            assert.isNotNull(found);
+            return found;
+        });
         const find = await screen.findByRole("combobox", { name: /^Find an? / });
         await waitFor(() => {
             assert.strictEqual(document.activeElement, find);
@@ -234,24 +245,27 @@ describe("focus and Tab order in the workspace, on the real element", () => {
         // The list closes as a select's does, focus back on what opened it.
         assert.strictEqual(document.activeElement, vary);
         await userEvent.keyboard("{Tab}");
-        assert.strictEqual(
-            document.activeElement,
-            inspector().getByRole("button", { name: "Remove node size" }),
+        // ...and the next Tab moves on to the next control of the Size settings, never to the page.
+        assert.notStrictEqual(document.activeElement, vary, "Tab moved on");
+        assert.isNotNull(
+            document.activeElement?.closest("[data-thing-popover]") ?? null,
             document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "",
         );
     });
 
-    it("a section's + with nothing left to add is no Tab stop and says why", async () => {
+    it("a section's + with nothing left to add is not drawn, so it is no Tab stop", async () => {
         const { session } = await openRings();
         await borderEverything(session);
         await userEvent.click(await treeRow("Everything"));
         await userEvent.click(await inspector().findByRole("tab", { name: "Style" }));
         await userEvent.click(await inspector().findByRole("tab", { name: /^Node/ }));
-        // Fill holds Color, Opacity and Picture, which Everything sets (Shape's "+" still offers a sprite).
-        const add = await inspector().findByRole("button", { name: "Add to node fill" });
-        assert.strictEqual(add.getAttribute("aria-disabled"), "true");
-        assert.strictEqual(add.tabIndex, -1, "a + that adds nothing is a dead stop");
-        assert.strictEqual(add.getAttribute("aria-description"), "Everything in node border is set");
+        // Fill holds Fill, Image, Stripes, Pie and Chart, which Everything sets: its "+" is not drawn, so it is no
+        // Tab stop, while Shape's "+", with more to add, is.
+        await inspector().findByRole("button", { name: "Add to node shape" });
+        await waitFor(() => {
+            assert.isNotNull(inspector().queryByText("Chart"), "the Chart line is drawn");
+        });
+        assert.isNull(inspector().queryByRole("button", { name: "Add to node fill" }), "a + that adds nothing is gone");
     });
 
     it("disabled Undo and Redo stay Tab stops; the canvas toolbar is entered at Analyze", async () => {

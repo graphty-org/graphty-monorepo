@@ -134,6 +134,11 @@ export async function drawn(session: GraphSession): Promise<void> {
  * @returns the field.
  */
 export function shapeField(tab: HTMLElement): HTMLElement {
+    // The Shape row's value list (Style panel v2), else the Shape field.
+    const list = tab.querySelector<HTMLElement>('[data-value-listbox="node.shape"]');
+    if (list !== null) {
+        return list;
+    }
     const name = /^Node shape(,|$)/;
     return within(tab).queryByRole("button", { name }) ?? within(tab).getByRole("combobox", { name });
 }
@@ -154,12 +159,15 @@ export async function shapeChoices(tab: HTMLElement): Promise<string[]> {
 }
 
 /**
- * Opens the Models pop-over by a click on the Shape list's last choice, Model....
+ * Opens the Models pop-over by a click on Model..., in the Shape list's Models section.
  * @param tab - the Style tab.
  * @returns the pop-over.
  */
 export async function openModels(tab: HTMLElement): Promise<HTMLElement> {
     await userEvent.click(shapeField(tab));
+    // The list shows one section at a time: Model... is under Models.
+    await userEvent.click(page.getByRole("combobox", { name: "Node shape section", exact: true }));
+    await userEvent.click(page.getByRole("option", { name: "Models", exact: true }));
     await userEvent.click(await screen.findByRole("option", { name: "Model..." }));
     return screen.findByRole("dialog", { name: "Models" });
 }

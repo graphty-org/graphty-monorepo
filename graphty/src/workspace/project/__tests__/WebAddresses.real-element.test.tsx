@@ -234,14 +234,14 @@ describe("web addresses in the Style tab, with node models", () => {
     it("draws a picture pasted by URL in the Picture pop-over from Fill", async () => {
         const { session, tab } = await openShapes();
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node fill", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Picture", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Image", exact: true }));
         const picture = await screen.findByRole("dialog", { name: "Picture" });
         await userEvent.type(
             page.elementLocator(picture).getByRole("textbox", { name: "Picture address", exact: true }),
             `${PICTURE}{Enter}`,
         );
         await reaches(session, PICTURE, "drawn");
-        assert.equal(written(session, "node.texture"), PICTURE);
+        assert.equal(written(session, "node.image"), PICTURE);
     });
 
     it("asks how to keep a model from the web on Save, keeps only its address on Use URL, and asks once", async () => {

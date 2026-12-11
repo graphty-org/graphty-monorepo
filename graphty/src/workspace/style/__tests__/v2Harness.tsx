@@ -580,3 +580,46 @@ export async function addIdLabel(tab: HTMLElement, title = "Node label"): Promis
     const list = await addLinkedLabel(tab, "node", title);
     await userEvent.click(await within(list).findByRole("option", { name: /^Node id(,|$)/ }));
 }
+
+/**
+ * Clicks a line's "by attribute" link as a reader reaches it: on the open Style tab's line when it is drawn there,
+ * else in the line's "..." settings pop-over. Each is hovered first, as a link shows on a hovered line.
+ * @param channel - the line's channel ("node.size").
+ * @param name - the link's name ("Node size by attribute").
+ * @param title - the row's name with its kind, for its settings button ("Node size").
+ */
+export async function clickLineLink(channel: string, name: string, title: string): Promise<void> {
+    const tab = await screen.findByTestId("style-tab");
+    const line = await waitFor(() => {
+        const found = tab.querySelector<HTMLElement>(`.ws-row[data-line="${channel}"]`);
+        assert.isNotNull(found, `the ${channel} line`);
+        return found;
+    });
+    await userEvent.hover(page.getByCss(`[data-testid="style-tab"] .ws-row[data-line="${channel}"]`).first());
+    if (line.querySelector(`[aria-label="${name}"]`) !== null) {
+        await userEvent.click(page.elementLocator(line).getByRole("button", { name, exact: true }));
+        return;
+    }
+    await userEvent.click(page.elementLocator(line).getByRole("button", { name: settingsName(title) }));
+    const pop = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>("[data-thing-popover]");
+        assert.isNotNull(found, `${title}'s settings`);
+        return found;
+    });
+    await userEvent.hover(page.getByCss(`[data-thing-popover] .ws-row[data-line="${channel}"]`).first());
+    await userEvent.click(page.elementLocator(pop).getByRole("button", { name, exact: true }));
+}
+
+/**
+ * Presses one of a line's grouped buttons (a segmented choice) by its name, as a reader clicks its face: the radio
+ * under it is hidden.
+ * @param scope - where the line is (a pop-over).
+ * @param name - the choice's name ("One value").
+ */
+export async function pressSegment(scope: HTMLElement, name: string): Promise<void> {
+    const radio = await within(scope).findByRole<HTMLInputElement>("radio", { name });
+    // A locator by the radio's value, not its id or the element: a pick can redraw the line with new ids.
+    const where = scope.getAttribute("aria-label");
+    const inScope = where === null ? "" : `[aria-label="${where}"] `;
+    await userEvent.click(page.getByCss(`${inScope}input[type="radio"][value="${radio.value}"] + label`).first());
+}

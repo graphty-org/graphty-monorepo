@@ -992,7 +992,7 @@ export const Picture: Story = nodeModelsStory(
         const tab = await openStyle("Key people");
         // Key people sets its color: Fill's "+" offers what is left, Opacity and Picture, in a menu.
         await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
-        await userEvent.click(await page().findByRole("menuitem", { name: "Picture" }));
+        await userEvent.click(await page().findByRole("menuitem", { name: "Image" }));
         const picture: HTMLElement = await page().findByRole("dialog", { name: "Picture" });
         const colormap = new Uint8Array(await (await fetch(colormapUrl)).arrayBuffer());
         dropFiles(within(picture).getByRole("button", { name: "Choose picture" }), [

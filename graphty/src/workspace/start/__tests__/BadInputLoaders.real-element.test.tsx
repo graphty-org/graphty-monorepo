@@ -109,7 +109,7 @@ async function openPicture(): Promise<Opened> {
         await screen.findByRole("dialog", { name: "Picture" });
     };
     await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node fill", exact: true }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Picture", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Image", exact: true }));
     await reopen();
     return {
         session,
@@ -117,6 +117,7 @@ async function openPicture(): Promise<Opened> {
         answered: () =>
             fieldRefuses(popover()) ||
             written(session, "node.texture") !== undefined ||
+            written(session, "node.image") !== undefined ||
             screen.queryByRole("button", { name: /^Use .* as model$/ }) !== null,
         reopen,
         applied: async () => {

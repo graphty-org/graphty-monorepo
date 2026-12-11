@@ -1,6 +1,6 @@
 /**
  * A number binding's popover on the REAL graphty-element, driven by real clicks and keys: a stepped
- * ramp's step count and its reset, a step's Select these and New layer for, the clamp's percentiles,
+ * ramp's step count, a step's Select these and New layer for, the clamp's percentiles,
  * One color per value and Use a ramp back; and on a size, its range, No value and how it meets the
  * layers beneath.
  */
@@ -16,6 +16,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import type { DataBinding } from "../row";
+import { pressSegment } from "./v2Harness";
 
 /** Twenty nodes scored 1 to 20, in a ring. */
 const NODES = Array.from({ length: 20 }, (_, i) => ({ id: `n${String(i)}`, score: i + 1 }));
@@ -88,7 +89,9 @@ function bindingOf(session: GraphSession, layer: Layer, channel: string): DataBi
  * @param option - the option's name.
  */
 async function pick(popover: HTMLElement, label: RegExp, option: RegExp): Promise<void> {
-    await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: label, exact: true }));
+    // By the popover's name: a pick redraws it, so the element passed in may be gone by now.
+    const group = page.getByRole("group", { name: popover.getAttribute("aria-label") ?? "", exact: true });
+    await userEvent.click(group.getByRole("combobox", { name: label, exact: true }));
     await userEvent.click(page.getByRole("option", { name: option, exact: true }));
 }
 
@@ -103,7 +106,7 @@ async function typeInto(box: HTMLElement, text: string): Promise<void> {
 }
 
 describe("a number binding's popover on the real element", () => {
-    it("a stepped ramp: Steps and its reset, a step's Select these and New layer for", async () => {
+    it("a stepped ramp: Steps, a step's Select these and New layer for", async () => {
         const { session, store, layer } = await open("node.color");
         const popover = await openBinding(store, layer, "Color");
         await pick(popover, /^Scale/, /^Equal bins/);
@@ -117,16 +120,6 @@ describe("a number binding's popover on the real element", () => {
         await waitFor(() => {
             assert.equal(bindingOf(session, layer, "node.color").bins, 4, "Steps writes the bins");
             assert.lengthOf(within(within(popover).getByRole("list", { name: "Steps" })).getAllByRole("listitem"), 4);
-        });
-        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: /^Reset Steps/ }));
-        await waitFor(() => {
-            assert.isUndefined(bindingOf(session, layer, "node.color").bins, "the reset clears the bins");
-            // The list redraws after the frame that shows the reset: its rows are read only then.
-            assert.notEqual(
-                within(within(popover).getByRole("list", { name: "Steps" })).getAllByRole("listitem").length,
-                4,
-                "the list no longer shows the four steps",
-            );
         });
 
         // Select these: the step's nodes become the selection.
@@ -164,7 +157,7 @@ describe("a number binding's popover on the real element", () => {
         const { session, store, layer } = await open("node.color");
         const popover = await openBinding(store, layer, "Color");
         await userEvent.click(
-            page.elementLocator(popover).getByRole("switch", { name: "Clamp outliers", exact: true }),
+            page.elementLocator(popover).getByRole("checkbox", { name: "Clamp outliers", exact: true }),
         );
         // The popover redraws after the frame that shows each change (`afterFrame`), so each step
         // waits for the popover to show it, not only for the element to hold it: a box typed into
@@ -185,10 +178,8 @@ describe("a number binding's popover on the real element", () => {
             assert.equal(percentile("Lowest percentile").getAttribute("aria-valuemax"), "90", "the bottom ends at 90");
         });
 
-        // Twenty distinct scores can take a color each.
-        await userEvent.click(
-            page.elementLocator(popover).getByRole("button", { name: "One color per value", exact: true }),
-        );
+        // Twenty distinct scores can take a color each: one more way the Scale reads them.
+        await pick(popover, /^Scale/, /^One color per value/);
         await waitFor(() => {
             const binding = bindingOf(session, layer, "node.color");
             assert.equal(binding.scale, "ordinal");
@@ -198,7 +189,7 @@ describe("a number binding's popover on the real element", () => {
         await waitFor(() => {
             assert.isUndefined(bindingOf(session, layer, "node.color").scale, "back on the ramp");
         });
-        await within(popover).findByRole("switch", { name: "Clamp outliers" });
+        await within(popover).findByRole("checkbox", { name: "Clamp outliers" });
     });
 
     it("a size shows its histogram and a ramp that grows between the sizes typed for it", async () => {
@@ -227,7 +218,7 @@ describe("a number binding's popover on the real element", () => {
         });
     });
 
-    it("a size: its range, No value, and how it meets the layers beneath", async () => {
+    it("a size: its range, No value, and its Operation on the layers beneath", async () => {
         const { session, store, layer } = await open("node.size");
         const popover = await openBinding(store, layer, "Size");
         await typeInto(within(popover).getByLabelText("Size from"), "2");
@@ -236,21 +227,22 @@ describe("a number binding's popover on the real element", () => {
             assert.deepEqual(bindingOf(session, layer, "node.size").range, [2, 6], "both ends written together");
         });
 
-        await pick(popover, /^No value/, /^Use one value/);
+        // No value's two choices are grouped buttons.
+        await pressSegment(popover, "One value");
         await waitFor(() => {
             const { missing } = bindingOf(session, layer, "node.size");
             assert.isObject(missing, "No value gives one value");
         });
-        await pick(popover, /^No value/, /^Leave as is/);
+        await pressSegment(popover, "Leave as is");
         await waitFor(() => {
             assert.equal(bindingOf(session, layer, "node.size").missing, "skip");
         });
 
-        await pick(popover, /^How size meets the layers beneath/, /^Multiply/);
+        await pick(popover, /^Operation/, /^Multiply/);
         await waitFor(() => {
             assert.equal(bindingOf(session, layer, "node.size").combine, "multiply");
         });
-        await pick(popover, /^How size meets the layers beneath/, /^Set/);
+        await pick(popover, /^Operation/, /^Set/);
         await waitFor(() => {
             assert.isUndefined(bindingOf(session, layer, "node.size").combine);
         });

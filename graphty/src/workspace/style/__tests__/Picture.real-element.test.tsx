@@ -44,7 +44,7 @@ function colormap(): Promise<File> {
  */
 async function addPicture(tab: HTMLElement): Promise<HTMLElement> {
     await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node fill", exact: true }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Picture", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Image", exact: true }));
     return screen.findByRole("dialog", { name: "Picture" });
 }
 

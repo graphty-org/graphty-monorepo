@@ -1722,15 +1722,26 @@ export function VarySlot({
         if (!proposal.ok) {
             return;
         }
-        writeIn(ctx, to, { binding: proposal.binding }).catch((error: unknown) => {
-            if (onFail !== undefined) {
-                onFail(error);
-                return;
-            }
-            store.set({
-                notice: { message: failureWords(channelWord(descriptor.channel), "changed", error), error: true },
+        const name = label?.replace(/ by attribute$/, "") ?? fieldName(descriptor.channel);
+        const { binding } = proposal;
+        writeIn(ctx, to, { binding })
+            .then(async (id) => {
+                // Said once the change is on the screen, as a typed value is (fieldWrite).
+                if (ctx.many === undefined) {
+                    await ctx.session.afterFrame();
+                    const words = `${name} varies by ${sourceName(ctx.session, binding) ?? binding.by}`;
+                    store.set({ announcement: reachWords(ctx.session, id, descriptor.channel, ctx.side, words) });
+                }
+            })
+            .catch((error: unknown) => {
+                if (onFail !== undefined) {
+                    onFail(error);
+                    return;
+                }
+                store.set({
+                    notice: { message: failureWords(channelWord(descriptor.channel), "changed", error), error: true },
+                });
             });
-        });
     };
     return (
         <span className="ws-slot ws-vary">
@@ -2004,6 +2015,7 @@ export function BoundValue({
     source,
 }: Readonly<{ ctx: RowContext; descriptor: ChannelDescriptor; source: BoundSource }>): React.JSX.Element {
     const { session } = ctx;
+    const { store } = useWorkspace();
     // The binding pop-out is open, and for several layers the edits it holds until it closes, when
     // they are written to every layer: kept in the workspace store so a reload opens it again.
     const [kept, keep] = useKeptEntry(
@@ -2131,9 +2143,13 @@ export function BoundValue({
                         icon: <GLYPHS.unlink size={14} aria-hidden />,
                         onClick: () => {
                             setOpen(false);
-                            write({
-                                value: binding.otherwise ?? startingValue(descriptor, session, layer.selector),
+                            const value = binding.otherwise ?? startingValue(descriptor, session, layer.selector);
+                            // Focus goes to the property's field, now holding the one value, and the change is said.
+                            focusLineNext(session, channel, "fixed");
+                            store.set({
+                                announcement: `${fieldName(channel)} no longer varies by data, now ${valueWords(descriptor, value)}`,
                             });
+                            write({ value });
                         },
                     },
                 ]}

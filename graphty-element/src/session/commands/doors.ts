@@ -186,7 +186,10 @@ function removes(kind: "remove-nodes" | "remove-edges", ids: readonly string[]):
 /** The command emptying the graph. */
 const CLEAR: SessionCommand = { op: "data.apply", mutation: { kind: "clear" } };
 
-/** What merging merge-b into merge-a, with one edge between them, dispatches inside its batch. */
+/**
+ * What merging merge-b into merge-a, with one edge between them, dispatches inside its batch: the
+ * moved edge keeps its id.
+ */
 const MERGE_STEPS: readonly SessionCommand[] = [
     updateRow("node", "merge-a", { weight: 3 }),
     removes("remove-nodes", ["merge-b"]),
@@ -197,6 +200,7 @@ const MERGE_STEPS: readonly SessionCommand[] = [
             records: [{ source: "merge-a", target: "merge-a" }],
             source: "source",
             target: "target",
+            ids: ["0"],
         },
     },
 ];
@@ -1933,6 +1937,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             renderPath: MACHINE,
             batchedAboveNodes: MACHINE,
             antialias: MACHINE,
+            frameMultisampled: READ,
             atRestAboveEdges: MACHINE,
             preserveDrawingBuffer: MACHINE,
             limits: MACHINE,
@@ -2101,6 +2106,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             batchedAboveNodes: READ,
             setBatchedAboveNodes: MACHINE,
             antialias: READ,
+            frameMultisampled: READ,
             atRestAboveEdges: READ,
             setAtRestAboveEdges: MACHINE,
             setAntialias: MACHINE,
@@ -2624,6 +2630,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             init: LIFECYCLE,
             dispose: LIFECYCLE,
             isCurrent: READ,
+            replacedFor: READ,
             building: READ,
             preStepsInFlight: READ,
             loadArrangement: DERIVED,
@@ -2915,6 +2922,13 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
     {
         name: "RichTextLabel",
         file: "src/meshes/RichTextLabel.ts",
+        half: "renderer",
+        whole: RENDER,
+    },
+    {
+        // A label's plane: where its label is drawn, how big, and whether it is shown; nothing a project saves.
+        name: "LabelPlane",
+        file: "src/meshes/LabelPlane.ts",
         half: "renderer",
         whole: RENDER,
     },
@@ -4418,6 +4432,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             pinnedStyle: READ,
             hoveredStyle: READ,
             startingRows: READ,
+            hideUnpainted: READ,
             editableBase: READ,
             timelineHiddenLook: READ,
             timelineHiddenAdded: READ,
@@ -4496,6 +4511,9 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             readOwed: READ,
             owedWrites: READ,
             owedRowsRead: READ,
+            // Every row of an owed publish, read ahead without writing it (the pick scan, issue #11867).
+            aheadView: READ,
+            rowsReadAhead: READ,
             keeps: READ,
             unsettledView: READ,
             // The rows written since a count of changes, so a reader places only those; reads, writes nothing.
@@ -4856,6 +4874,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
             fencedFrames: READ,
             gpuFinishedFrame: READ,
             smoothFrameOwed: READ,
+            fastFrameShown: READ,
             setPixelRatio: RENDER,
             resize: RENDER,
             drawHeld: RENDER,

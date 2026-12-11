@@ -247,6 +247,34 @@ describe("settled facts in place of the program", () => {
         );
     });
 
+    it("spaces a vis-network file out as far as its own forces settle two linked nodes", async () => {
+        const vis = (physics: unknown, nodes = [{ id: 1 }, { id: 2 }]): string =>
+            JSON.stringify({ nodes, edges: [{ from: 1, to: 2 }], options: { physics } });
+        const spacing = async (doc: string): Promise<number | undefined> =>
+            (await load(doc, "json")).styles.styles.lengths?.spacing;
+        // forceAtlas2Based: k (d - L) = g / d; its defaults L 100, k 0.08, g 50
+        const fa2 = (l: number, k: number, g: number): number => (l + Math.sqrt(l * l + (4 * g) / k)) / 2;
+        const lesmis = { solver: "forceAtlas2Based", forceAtlas2Based: { springLength: 230, springConstant: 0.18 } };
+        expect(
+            await spacing(
+                vis({ ...lesmis, forceAtlas2Based: { ...lesmis.forceAtlas2Based, gravitationalConstant: -26 } }),
+            ),
+        ).toBeCloseTo((87 * fa2(230, 0.18, 26)) / fa2(100, 0.08, 50), 9);
+        // barnesHut: k (d - L) = g / d^2; its defaults (L 95, k 0.04, g 2000) settle at 100, a longer spring further
+        const longer = await spacing(vis({ barnesHut: { springLength: 190 } }));
+        expect(longer).toBeGreaterThan(87 * 1.9);
+        expect(longer).toBeLessThan(87 * 1.95);
+        expect(await spacing(vis({ barnesHut: { gravitationalConstant: -30000 } }))).toBeGreaterThan(87);
+        // physics at its defaults, physics off, or every node placed keeps the default spacing
+        expect(await spacing(vis({ stabilization: { iterations: 100 } }))).toBe(87);
+        expect(await spacing(vis({ ...lesmis, enabled: false }))).toBe(87);
+        const placed = [
+            { id: 1, x: 0, y: 0 },
+            { id: 2, x: 50, y: 0 },
+        ];
+        expect(await spacing(vis(lesmis, placed))).toBe(87);
+    });
+
     it("gives a file graphty drew in scene units, keeping its border color a border", async () => {
         const result = await registry.importGraph(DOT, { format: "dot" });
         const read = readFileStyles(registry.importer("dot"), result.snapshot, result.report) as ExtractedStyles;

@@ -17,16 +17,11 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { cardFields } from "../cards";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** The rule of the layer most tests open: names holding "Mlle" (3 of 77). */
 const POSTER: Selector = {
@@ -58,7 +53,7 @@ async function openLayer(
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     if (run !== undefined) {
         await session.runs.start(run, undefined, { style: false, seed: 1 });
     }

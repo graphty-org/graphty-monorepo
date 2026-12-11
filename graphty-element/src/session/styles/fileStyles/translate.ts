@@ -85,7 +85,6 @@ export const LAYER_SPEC_EXT = "@graphty/graphty-element";
 
 /**
  * How a file's styles are turned into layers: choices another consumer may make differently.
- * @experimental file-styles
  */
 export interface FileStyleOptions {
     /**
@@ -161,7 +160,6 @@ export function pictureUrl(src: string, base: string | undefined): string {
 
 /**
  * One note of a translation: a code and the facts it is about.
- * @experimental file-styles
  */
 export interface FileStyleNote {
     /** What happened. */
@@ -930,6 +928,7 @@ function channelPlans(
             ["labelShiftY", [label("labelShiftY")]],
             ["labelShiftOf", [label("labelShiftOf")]],
             ["labelGapOf", [label("labelGapOf")]],
+            ["labelTurnFirst", [label("labelTurnFirst")]],
             ["labelFit", [id("node.labelFit")]],
             ["labelPaddingX", [length("node.labelPaddingX")]],
             ["labelPaddingY", [length("node.labelPaddingY")]],
@@ -1050,6 +1049,9 @@ function channelPlans(
         ["bends", [id("edge.bends")]],
         // Drawn in the scene's units, in proportion to the nodes it spaces the edges by.
         ["fanSpacing", [length("edge.fanSpacing", factors.node * SCENE_PER_UNIT.node)]],
+        // in fan spacings: no unit to convert
+        ["fanSlot", [id("edge.fanSlot")]],
+        ["fanFrom", [table("edge.fanFrom", FAN_FROM)]],
         ["fanned", [id("edge.fanned")]],
         ["bendCurve", [table("edge.bendCurve", BEND_CURVES)]],
         // a multiple of the distance between the nodes: no unit to convert
@@ -1179,6 +1181,12 @@ const BEND_CURVES: ReadonlyMap<string, string> = new Map([
     ["midpoints-headroom", "midpoints-headroom"],
     ["bezier", "bezier"],
     ["arc", "arc"],
+]);
+
+/** Where the element measures a fan's bow from, for each neutral one. */
+const FAN_FROM: ReadonlyMap<string, string> = new Map([
+    ["centers", "centers"],
+    ["outlines", "outlines"],
 ]);
 
 /** The element's support force law for each neutral one. */
@@ -3819,8 +3827,8 @@ function layerNameOf(rule: StyleRule): string {
 
 /**
  * The kind of layer a rule makes: a mapping or a group is an encoding, and its defaults and
- * per-element copies are custom. A file's defaults are never kind `base`, which only the element's
- * own base layers are: they are the file's styling, drawn like any other layer (issue #7495).
+ * per-element copies are custom. A file's defaults are the file's styling, drawn like any other
+ * layer (issue #7495).
  * @param rule - The rule.
  * @returns The kind.
  */

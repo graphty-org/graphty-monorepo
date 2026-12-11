@@ -174,7 +174,7 @@ describe("waitForStableFrame waits for the frame that draws", () => {
 
         let tooltipDrawn = false;
         afterEachFrame(element, () => {
-            const mesh = element.graph.getNode("a")?.tooltip?.labelMesh;
+            const mesh = element.graph.getNode("a")?.tooltip?.labelMesh?.drawn;
             tooltipDrawn =
                 mesh !== undefined && mesh !== null && element.graph.getScene().getActiveMeshes().data.includes(mesh);
         });
@@ -205,7 +205,7 @@ describe("waitForStableFrame waits for the frame that draws", () => {
 
         let tooltipDrawn = false;
         afterEachFrame(element, () => {
-            const mesh = element.graph.getNode("a")?.tooltip?.labelMesh;
+            const mesh = element.graph.getNode("a")?.tooltip?.labelMesh?.drawn;
             tooltipDrawn =
                 mesh !== undefined && mesh !== null && element.graph.getScene().getActiveMeshes().data.includes(mesh);
         });

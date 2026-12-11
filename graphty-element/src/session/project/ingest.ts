@@ -72,8 +72,8 @@ import { ISSUES_VALUE, type IssueState, loadFactsOf, withLoadFacts } from "../is
 import { DEFAULT_LIMITS, type DefaultableLimits, tooLargeError } from "../limits";
 import type { ProgressChange } from "../shared";
 import { SOURCE_ATTR, sourceLoadsOf } from "../sources/ids";
-import { type Provenance, PROVENANCE_VALUE, provenanceIndex, withSupplied } from "../sources/provenance";
-import { HELD_READERS, type ImportOutcome } from "../styles/fileStyles/apply";
+import { edgeRowsOnly, type Provenance, PROVENANCE_VALUE, provenanceIndex, withSupplied } from "../sources/provenance";
+import { asksFileStyles, HELD_READERS, type ImportOutcome } from "../styles/fileStyles/apply";
 import type { DataSourceDescriptor, EdgeEnd, LeftOutEdge, LoadedSource, LoadedSourceKind } from "../types";
 import { frozenRecord } from "./draft";
 import { isRowsView } from "./recordMap";
@@ -769,7 +769,11 @@ function tableFacts(
     return {
         ...(command.joinedOnto === undefined ? {} : { joinedOnto: command.joinedOnto }),
         ...(command.join === undefined ? {} : { join: command.join }),
-        ...(command.choices === undefined ? {} : { choices: command.choices }),
+        // The unmatched choice resolved, the default included: a load (or an older saved one) that
+        // named none was read with the default, and its record says so.
+        ...(command.choices === undefined
+            ? {}
+            : { choices: Object.freeze({ ...command.choices, unmatched: command.choices.unmatched ?? "add" }) }),
         ...(command.mapping === undefined ? {} : { mapping: command.mapping }),
         ...inputOf(command),
         ...drawnOf(command),
@@ -1230,7 +1234,7 @@ export class Ingest<K extends KnownEdge> {
             const outcome = await this.addDataFromSource(
                 type,
                 // The reader leaves style values out of its records when the load draws the file's styles.
-                command.styles === undefined ? config : { ...config, styles: command.styles },
+                { ...config, styles: asksFileStyles(command) ? "file" : "none" },
                 writer,
                 signal,
                 command.mode !== "merge",
@@ -1378,8 +1382,12 @@ export class Ingest<K extends KnownEdge> {
         // The nodes only its edges named, in this run and the runs it adds to (design 3.1). A CSV
         // edge table with no node table names every node by its ends, though its reader hands
         // the ends over as node records.
+        // A load that read only edge tables, as one from a mapping draft records (issue #11691),
+        // names its ends too, though it keeps no `readBy`.
         // ponytail: a CSV pair read without a draft counts the ends its node file lacks as rows.
-        const endsOnly = readBy !== undefined && "source" in readBy && command.held?.nodeLines === undefined;
+        const endsOnly =
+            edgeRowsOnly(command.tableRows) ||
+            (readBy !== undefined && "source" in readBy && command.held?.nodeLines === undefined);
         const rows = endsOnly ? new Set<NodeId>() : supplied.rows;
         const hadNamed = new Set(had?.named ?? []);
         const hadRows = new Set((had?.nodes ?? []).filter((id) => !hadNamed.has(id)));

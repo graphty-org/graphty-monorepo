@@ -48,6 +48,7 @@ import { COLUMNS_VALUE, type ColumnSettings } from "./commands/data";
 import { shaderIdsIn } from "./commands/shaderCopies";
 import { type CameraService } from "./commands/view";
 import type { SessionData } from "./data";
+import { dispatcherOf } from "./dispatchers";
 // The rest of document2/ is imported on demand from
 // document2/onDemand.ts where a version 2 file is saved or opened, so it stays out of the main entry.
 import { newDocumentId } from "./document2/basics";
@@ -367,6 +368,7 @@ export interface ProjectSaveReport {
 export interface SavedProject {
     /** The file's text: a graphty document, to be saved as `<name>.graphty.json`. */
     readonly text: string;
+    /** What the save wrote and what it could not write. */
     readonly report: ProjectSaveReport;
 }
 
@@ -391,7 +393,12 @@ export interface ProjectOpenOptions {
      * roles from the values too. Default: as `prepare` with no options.
      * @since 3.34.0
      */
-    readonly draft?: { readonly onto?: "graph"; readonly guess?: "names" | "values" };
+    readonly draft?: {
+        /** `"graph"` reads the file as a table to join onto the graph. */
+        readonly onto?: "graph";
+        /** How the draft guesses each table's roles: from the header alone (`"names"`) or also from the values. */
+        readonly guess?: "names" | "values";
+    };
     /**
      * For a data file whose format sets every column's role (a graph format such as GraphML, GEXF
      * or GML; never a table such as CSV): load it at once with these choices, as `draft.load()`
@@ -409,6 +416,7 @@ export interface ProjectOpenOptions {
      * fetches, so every network load it records waits for `session.data.runPendingSourceLoad`.
      */
     readonly ownWork?: boolean;
+    /** Caps on what the open reads; a file over a cap is refused. */
     readonly limits?: {
         /** The largest file to read, in bytes. Default 256 MiB. */
         readonly fileBytes?: number;
@@ -549,7 +557,9 @@ export interface ProjectOpenReport {
  * element as `graphty-project-status`. Nothing is published at startup.
  */
 export interface ProjectStatus {
+    /** The project's name, or null when it has none. */
     readonly name: string | null;
+    /** Whether anything the file saves has changed since the last save or open. */
     readonly dirty: boolean;
 }
 
@@ -1020,8 +1030,12 @@ export function dataMember(
     const nodeRows: Record<string, unknown>[] = nodes.map((node) =>
         placeholder(node, { id: node.id }, leaveOut?.nodes.get(node.id), heldFor(session.data.sourcesOf(node.id))),
     );
+    // A record read from the session carries the element's edge id under `id`; the file's own
+    // `id` (an edge id column named so) is read beside it, or the save would drop it (#11739).
+    const identity = dispatcherOf(session).services.edgeIdentity;
     const links: Record<string, unknown>[] = edges.map(({ id, ...rest }) => {
-        const edge: Record<string, unknown> = rest;
+        const own = identity?.ownId(id);
+        const edge: Record<string, unknown> = own === undefined ? rest : { id: own, ...rest };
         return placeholder(
             edge,
             { source: edge.source, target: edge.target },
@@ -2107,7 +2121,7 @@ function runsNotRunAsVersion1(
 }
 
 /**
- * Delete every row of the style tree, folders with their layers; the element's own layers stay.
+ * Delete every row of the style tree, folders with their layers.
  * @param tx - The transaction.
  */
 export async function clearStyleRows(tx: TransactionScope): Promise<void> {

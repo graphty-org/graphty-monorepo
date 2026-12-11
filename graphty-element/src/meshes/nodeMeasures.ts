@@ -7,6 +7,8 @@
 import isEqual from "lodash/isEqual.js";
 
 import type { NodeStyleConfig } from "../config";
+import { surfaceReach } from "./edgeRoute";
+import { type Point2, rayReach } from "./shapeOutlines";
 
 /** A bounding sphere: its center, as a vector, and its radius. */
 interface Sphere {
@@ -163,4 +165,69 @@ export function repaintEffect(
     }
 
     return (before.opacity ?? 1) < 1 !== (after.opacity ?? 1) < 1 ? "edgeEnds" : "none";
+}
+
+/** What {@link borderReachAlong} reads of a node or a row drawn with no `Node`. */
+export interface BorderReachFacts {
+    /** How far its border reaches past its fill (`borderReach`). */
+    readonly reach: number;
+    /** How far its fill is drawn in from its outline by a border drawn inside or centered. */
+    readonly inset: number;
+    /** Its reach outline (`reachOutline`), or null. */
+    readonly outline: readonly Point2[] | null;
+    /** Its own outline and its drawn-in fill's, in its mesh's units, or null when neither is needed. */
+    readonly drawn: { readonly outline: readonly Point2[]; readonly fill: readonly Point2[] } | null;
+    /** Its own scale. */
+    readonly scaling: Xyz;
+    /** Its shape. */
+    readonly shapeType: string | undefined;
+    /** Its outline's half-extents (`outlineHalfExtents`). */
+    readonly outlineHalf: () => Xyz;
+    /** Its drawn surface's half-extents (`drawnHalfExtents`). */
+    readonly drawnHalf: () => Xyz;
+}
+
+/**
+ * How far past where a line leaving a node in a direction crosses its drawn fill the line stops: to the outer edge of
+ * its border. Its border's whole reach for most nodes; but a polygon under a border drawn in from its outline
+ * (inside, or centered) has its fill drawn in by the inset on each side of its box, so at a slanted side the fill lies
+ * less than the inset inside the outline along the line, and the line stops on the outline plus what of the border
+ * reaches past it, never more than the whole reach. A 27-wide triangle with an inside border of 6 left at its middle
+ * 3 beyond the outline before; Cytoscape desktop ends it on the outline (issue #7566). A `Node` and a row drawn with
+ * no `Node` both measure by it, so an edge ends in the same place on both render paths (issue #11706).
+ * @param dir - The unit direction the line leaves in, in the units the node's position is laid out in.
+ * @param facts - What it reads of the node.
+ * @returns The distance.
+ */
+export function borderReachAlong(dir: Xyz, facts: BorderReachFacts): number {
+    const { reach, inset, outline, drawn, scaling } = facts;
+    if (reach <= 0 || inset <= 0) {
+        return reach;
+    }
+
+    // the fill as drawn is the outline drawn in by the inset on every side, not the box shrunk by it: the line
+    // runs from where it leaves that fill to where it crosses the shape's own outline. An ellipse's too: drawn in,
+    // it is not the ellipse in the shrunk box but further in toward the ends of a flat one, and a line run the
+    // border's width from where it left the fill stopped short of where it stops on the ellipse in the shrunk box
+    // (cx-radiation-bibliography 359 -> 110, issue #10648)
+    const [x, y] = [dir.x / Math.abs(scaling.x), dir.y / Math.abs(scaling.y)];
+    const fromFill = drawn === null ? 0 : rayReach(drawn.fill, x, y);
+    if (drawn !== null && fromFill > 0) {
+        const box = facts.outlineHalf();
+        // never further than the border's width past the shape drawn in to its box shrunk by the inset, as below
+        const flat = outline ?? facts.shapeType === "ellipse";
+        const shrunk = surfaceReach(dir, { x: box.x - inset, y: box.y - inset, z: box.z }, null, flat);
+        const past = rayReach(drawn.outline, x, y) - fromFill + reach - inset;
+        return Math.max(0, Math.min(shrunk + reach - fromFill, past));
+    }
+    if (outline === null) {
+        return reach;
+    }
+
+    const toOutline =
+        surfaceReach(dir, facts.outlineHalf(), null, outline) - surfaceReach(dir, facts.drawnHalf(), null, outline);
+    // never further out than the border's width along the line: across a side the line meets at a shallow
+    // angle the outline lies far along it, and Cytoscape desktop's line stops inside it there
+    // (cx-radiation-bibliography, a hexagon and two round rectangles met nearly edge on)
+    return Math.min(reach, Math.max(0, toOutline + reach - inset));
 }

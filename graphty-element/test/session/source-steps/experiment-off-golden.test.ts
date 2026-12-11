@@ -51,7 +51,7 @@ describe("source-steps off: nothing changes", () => {
         assert.notInclude(saved, "join.add");
         assert.notInclude(saved, '"joins"', "no sources and steps in the sources member");
         const digest = createHash("sha256").update(JSON.stringify({ sources, events, saved })).digest("hex");
-        assert.strictEqual(digest, "79e500c1976195ca15216745da71d196532b1717704564fbdd3168bd140408b5");
+        assert.strictEqual(digest, "31191782f3279a897b754760fe622f1c4bd04bf58616a2d07e66fbd2667d9f06");
         session.dispose();
     });
 

@@ -6,6 +6,7 @@ import { isGraphtyError } from "../../src/errors";
 import { createRunResult } from "../../src/session/results";
 import { createLocalRunQueue, type RunExecutionContext, type RunOutcome, type RunQueue } from "../../src/session/runs";
 import type { StyleChange } from "../../src/session/styles";
+import { channelDescriptor } from "../../src/session/styles/channels";
 import type { ElementSession, SessionRunsOptions } from "../../src/session/types";
 import { edgeBetween, type Harness, makeSession } from "./helpers";
 
@@ -173,73 +174,72 @@ function degreeRunner(): Runner {
     return runner;
 }
 
-describe("the element's own layers", () => {
-    it("sit at the bottom of every stack, one for nodes and one for edges", () => {
+describe("a new project's default look", () => {
+    it("is one ordinary row at the bottom of the stack, a part for nodes and one for edges", () => {
         const harness = harnessOf();
 
         const stack = harness.session.styles.list();
 
-        // The look, then, with the timeline on, what hides what lies outside a time window.
         assert.strictEqual(stack.length, 2, "a layer paints nodes or edges, never both");
         assert.deepStrictEqual(
             stack.map((layer) => layer.target),
-            ["node", "edge"],
+            ["edge", "node"],
         );
-        assert.isTrue(stack.every((layer) => layer.kind === "base"));
-        harness.session.dispose();
-    });
-
-    it("are marked as the element's, which is what a consumer tests instead of the name", () => {
-        const harness = harnessOf();
-
-        const stack = harness.session.styles.list();
-
+        assert.lengthOf(harness.session.styles.tree(), 1, "one row");
         for (const layer of stack) {
-            assert.strictEqual(layer.source.by, "element");
-            assert.include(["default", "time"], layer.source.by === "element" ? layer.source.reason : "");
-            assert.isTrue(layer.locked, "an element-owned layer is locked by construction");
+            assert.deepStrictEqual(layer.source, { by: "user" });
         }
 
         harness.session.dispose();
     });
 
-    it("paint the element's own defaults rather than a second copy of them", () => {
+    it("paints the element's own defaults rather than a second copy of them", () => {
         const harness = harnessOf();
 
-        const [nodes, edges] = harness.session.styles.list();
+        const [edges, nodes] = harness.session.styles.list();
 
         assert.strictEqual(nodes?.set?.["node.color"], literal(defaultNodeStyle.texture?.color));
         assert.strictEqual(nodes?.set?.["node.size"], literal(defaultNodeStyle.shape?.size));
-        assert.strictEqual(nodes?.set?.["node.shape"], literal(defaultNodeStyle.shape?.type));
         assert.strictEqual(edges?.set?.["edge.color"], literal(defaultEdgeStyle.line?.color));
         assert.strictEqual(edges?.set?.["edge.width"], literal(defaultEdgeStyle.line?.width));
-        assert.strictEqual(edges?.set?.["edge.style"], literal(defaultEdgeStyle.line?.type));
         harness.session.dispose();
     });
 
-    it("cannot be removed, edited or moved by a consumer", async () => {
+    it("names no built-in shape or line pattern: unset, those channels draw the same default", () => {
         const harness = harnessOf();
+
+        const [edges, nodes] = harness.session.styles.list();
+
+        assert.notProperty(nodes?.set ?? {}, "node.shape");
+        assert.notProperty(edges?.set ?? {}, "edge.style");
+        assert.strictEqual(channelDescriptor("node.shape")?.default, literal(defaultNodeStyle.shape?.type));
+        assert.strictEqual(channelDescriptor("edge.style")?.default, literal(defaultEdgeStyle.line?.type));
+        harness.session.dispose();
+    });
+
+    it("writes no channel the element draws nothing for", () => {
+        const harness = harnessOf();
+
+        const [, nodes] = harness.session.styles.list();
+
+        assert.notProperty(nodes?.set ?? {}, "node.marker");
+        harness.session.dispose();
+    });
+
+    it("is removed, edited and moved like any layer", async () => {
+        const harness = harnessOf();
+        const added = await harness.session.styles.add(hostLayer());
         const [base] = harness.session.styles.list();
         assert.isDefined(base);
 
-        assert.strictEqual(await codeOf(() => harness.session.styles.remove(base.id)), "E_PROTECTED");
-        assert.strictEqual(
-            await codeOf(() => harness.session.styles.update(base.id, { name: "Mine now" })),
-            "E_PROTECTED",
-        );
-        assert.strictEqual(await codeOf(() => harness.session.styles.move(base.id, null)), "E_PROTECTED");
-        assert.strictEqual(harness.session.styles.list().length, 2, "a refusal changes nothing");
-        harness.session.dispose();
-    });
-
-    it("cannot be counterfeited: only the element mints an element-owned layer", async () => {
-        const harness = harnessOf();
-
-        const code = await codeOf(() =>
-            harness.session.styles.add({ ...hostLayer(), source: { by: "element", reason: "default" } }),
-        );
-
-        assert.strictEqual(code, "E_PROTECTED");
+        await harness.session.styles.update(base.id, { name: "Mine now" });
+        await harness.session.styles.move(base.id, null);
+        const ids = (): string[] => harness.session.styles.list().map((layer) => layer.id);
+        assert.isAbove(ids().indexOf(base.id), ids().indexOf(added.id), "moved above the layer added after it");
+        assert.strictEqual(harness.session.styles.get(base.id)?.name, "Mine now");
+        await harness.session.styles.remove(base.id);
+        assert.notInclude(ids(), base.id);
+        assert.include(ids(), added.id);
         harness.session.dispose();
     });
 });
@@ -255,7 +255,6 @@ describe("session.styles", () => {
         assert.strictEqual(stack.at(-1)?.id, added.id, "list() is BOTTOM first, so the newest is last");
         assert.strictEqual(harness.session.styles.get(added.id)?.name, "Hosts in orange");
         assert.deepStrictEqual(added.source, { by: "user" });
-        assert.isFalse(added.locked);
         harness.session.dispose();
     });
 

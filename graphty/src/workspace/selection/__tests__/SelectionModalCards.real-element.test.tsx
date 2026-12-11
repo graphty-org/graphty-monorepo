@@ -73,7 +73,7 @@ async function openLayer(
         throw new Error("the element never came up");
     }
     await session.data.import({ type: graph.type, name: graph.name, config: { data: graph.data } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const layer = await session.styles.add({
         name: layerName,
         target: "node",

@@ -43,7 +43,7 @@ async function openLayer(): Promise<{ session: GraphSession; layer: Layer; set: 
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const set = session.sets.create(
         { kind: "fixed", nodes: ["Valjean", "Myriel"], reading: "induced" },
         { name: "Friends" },

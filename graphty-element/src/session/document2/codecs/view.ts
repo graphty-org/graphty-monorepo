@@ -19,6 +19,7 @@ import { isGraphtyError } from "../../../errors/GraphtyError";
 import { dispatcherOf, sessionRunsOf } from "../../dispatchers";
 import { expandedGraph, type GroupValue, type SavedCollapse } from "../../groups";
 import type { Run } from "../../runs/types";
+import { floorLayerIds } from "../../styles/defaultLook";
 import type { Layer } from "../../styles/Layer";
 import type { StyleRow } from "../../styles/tree";
 import type { GraphSession, SavedView, SavedViewInput, ScoreTerm, TransactionScope } from "../../types";
@@ -348,7 +349,7 @@ function layerSourceJson(w: Writer, source: LayerSpec["source"]): JsonObject {
 function layersJson(w: Writer): JsonObject[] {
     return w.session.styles
         .list()
-        .filter((layer) => !layer.locked && inView(layer, w.session))
+        .filter((layer) => inView(layer, w.session))
         .map((layer) => {
             const { source } = layer;
             return {
@@ -641,10 +642,7 @@ function freshBody(w: Writer): JsonObject {
         viewRotation,
         framing,
         hiddenColumns: session.data.hiddenColumns().map(({ kind, name }) => ({ kind, name })),
-        order: session.styles
-            .list()
-            .filter((layer) => !layer.locked)
-            .map((layer) => fileLayerId(session, layer.id)),
+        order: session.styles.list().map((layer) => fileLayerId(session, layer.id)),
         layers,
         runs: runsJson(w),
         layout: layoutJson(session),
@@ -1883,9 +1881,14 @@ async function readPlaces(r: Reader, layers: readonly unknown[]): Promise<void> 
  */
 async function readOrder(r: Reader, order: readonly unknown[], own: readonly string[]): Promise<void> {
     const { tx, session } = r.context;
-    const movable = tx.styles
-        .list()
-        .filter((layer) => !layer.locked && (r.context.other("style") !== undefined || own.includes(layer.id)))
+    // The project's floor (its base look, the bottom row that selects everything) stays at the
+    // bottom unless the order names it.
+    const listed = tx.styles.list();
+    const floor = floorLayerIds(listed);
+    const ordered = new Set(order.filter((id) => typeof id === "string"));
+    const movable = listed
+        .filter((layer) => r.context.other("style") !== undefined || own.includes(layer.id))
+        .filter((layer) => !floor.has(layer.id) || ordered.has(fileLayerId(session, layer.id)))
         .map((layer) => layer.id);
     const byFileId = new Map(movable.map((id) => [fileLayerId(session, id), id]));
     const named = order.flatMap((id) => {

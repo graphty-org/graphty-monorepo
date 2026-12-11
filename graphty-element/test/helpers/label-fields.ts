@@ -123,6 +123,8 @@ export const FIELD_CASES: Readonly<Record<keyof LabelStyle, FieldCase>> = {
     // the box is the words and their margins: margins make the two differ
     shiftOf: { value: "words", base: { shiftX: 0.3, marginLeft: 40, marginRight: 40 } },
     gapOf: { value: "words", base: { location: "top" } },
+    // a label turned a quarter beside its node is placed by its turned box: it stands clear of the node
+    turnFirst: { value: true, base: { location: "top-right", attachOffset: 0, rotation: 90 } },
     // a node's box against its node's side, an edge text's six of its line heights: short words show it
     box: {
         value: "target-width",

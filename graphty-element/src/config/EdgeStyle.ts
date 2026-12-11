@@ -185,7 +185,6 @@ export const EdgeLineTypes = z.enum([
 
 /**
  * The patterns an edge's outline band (`line.outline.type`) can be drawn in.
- * @experimental file-styles
  */
 export const EdgeOutlineTypes = z.enum(["solid", "dash", "dot", "dash-dot"]);
 
@@ -250,7 +249,6 @@ const LineStyle = z.strictObject({
      * `dashGap`, the length of each dot in a program's pattern: the dot is still drawn round, one width across, and
      * the dots repeat every `dashLength + dashGap` widths, as the program's do; a dot shorter than 1 is drawn as a
      * square-ended dash that long, as a disc that short would not show. Unset there, 1.
-     * @experimental file-styles
      */
     dashLength: z.number().nonnegative().optional(),
     /**
@@ -258,7 +256,6 @@ const LineStyle = z.strictObject({
      * Set, the pattern repeats from the line's start, as a dash pattern does, and the last dash is cut where the line
      * ends (unless `patternCount` is set). Unset, the first and last element touch the line's ends and the rest
      * spread between them at least half an element apart.
-     * @experimental file-styles
      */
     dashGap: z.number().nonnegative().optional(),
     /**
@@ -267,7 +264,6 @@ const LineStyle = z.strictObject({
      * 1, then repeats). An odd count is repeated once, as an SVG dash array is; up to 8 numbers are drawn. Set on a
      * "dash", "dot" or "dash-dot" line, the line is drawn as these square-ended dashes in place of its own elements,
      * `dashLength`, `dashGap` and `patternCount`; unset, or on any other line type, it changes nothing.
-     * @experimental file-styles
      */
     dashArray: z.string().optional(),
     /** The line's color, any CSS color. Default "darkgrey". */
@@ -373,7 +369,6 @@ const LineStyle = z.strictObject({
      * one before; `spacing` is how far apart the strands' middles are, in the line's own width units (unset, 1:
      * strands that touch). Each strand is as wide as the line. Fewer than two colors draw the line as it is. Drawn
      * on solid lines; in 3D the strands are laid apart in the layout's plane.
-     * @experimental file-styles
      */
     strands: z
         .strictObject({
@@ -415,6 +410,22 @@ const LineStyle = z.strictObject({
      * nodes are close. A file's fanning distance (Cytoscape's) arrives here through its style layer.
      */
     fanSpacing: z.number().min(0).optional(),
+    /**
+     * Where a fanned curved edge sits in its bundle of edges between the same two nodes: this many
+     * fan spacings (`fanSpacing`) to the left of its own direction, source to target, at its middle
+     * (negative: to the right). Unset, the bundle spreads its curved edges to alternate sides of its
+     * first edge's direction. A file's fan (Cytoscape desktop's, which picks each edge's side by the
+     * order it created the nodes in) arrives here through its style layer.
+     */
+    fanSlot: z.number().optional(),
+    /**
+     * Where a fanned curved edge's bow is measured from: unset or "centers", a curve between the two
+     * node centers whose middle is the fan's offset off the line; "outlines", a curve through an
+     * anchor twice that offset off the middle of the line, from where the lines to the anchor leave
+     * the two nodes, so close or wide nodes bow it further (as Cytoscape desktop draws its fans). A
+     * file's rule arrives here through its style layer.
+     */
+    fanFrom: z.enum(["centers", "outlines"]).optional(),
     /**
      * Whether a curved edge is spread apart from the other curved edges joining the same two nodes
      * (unset or true, as Cytoscape fans a bundle), or drawn as its own curve, bowing to the left of

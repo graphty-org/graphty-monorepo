@@ -190,9 +190,7 @@ export function drawnBeneath(ctx: RowContext, id: string): boolean {
 function ownLayer(ctx: RowContext): Layer | undefined {
     const everything = ctx.fresh?.selector.match === "everything";
     const home = JSON.stringify(ctx.fresh?.selector);
-    return [...ctx.layers]
-        .reverse()
-        .find((layer) => !layer.locked && (!everything || JSON.stringify(layer.selector) === home));
+    return [...ctx.layers].reverse().find((layer) => !everything || JSON.stringify(layer.selector) === home);
 }
 
 /**
@@ -275,7 +273,7 @@ async function writeRowNow(
  */
 function targetsOf(ctx: RowContext): Layer[] {
     if (ctx.many !== undefined) {
-        return ctx.layers.filter((layer) => !layer.locked);
+        return [...ctx.layers];
     }
     const own = ownLayer(ctx);
     return own === undefined ? [] : [own];

@@ -798,10 +798,7 @@ function layer(name: string, color: string): LayerSpec {
  * @returns Their ids.
  */
 function editable(real: Real): string[] {
-    return real.session.styles
-        .list()
-        .filter((each) => !each.locked)
-        .map((each) => each.id);
+    return real.session.styles.list().map((each) => each.id);
 }
 
 /**

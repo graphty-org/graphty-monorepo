@@ -159,8 +159,9 @@ export function generateHistogram(values: number[], binCount = 5): AttributeHist
         return [];
     }
 
-    const min = Math.min(...values);
-    const max = Math.max(...values);
+    // A fold, not Math.min(...values): a call holds only about 120,000 arguments (issue #11315).
+    const min = values.reduce((low, value) => Math.min(low, value), Infinity);
+    const max = values.reduce((high, value) => Math.max(high, value), -Infinity);
 
     // Handle case where all values are the same
     if (min === max) {

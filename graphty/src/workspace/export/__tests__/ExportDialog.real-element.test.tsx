@@ -559,6 +559,59 @@ describe("Export from a camera or a tour", () => {
         assert.equal(picture?.blob.type, "image/png");
     });
 
+    it("copies a camera's image and says so", async () => {
+        await page.viewport(1440, 900);
+        await openScoredGraph();
+        const dialog = await exportFrom("Top", /^Export image/, "Export image");
+        await within(dialog).findByRole("img", {});
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Copy", exact: true }));
+        await screen.findByText("Copied the image", TOAST);
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Export image" }));
+        });
+    });
+
+    it("says the browser refused a copy, and keeps the dialog open", async () => {
+        await page.viewport(1440, 900);
+        await openScoredGraph();
+        // The reader denied the page the clipboard.
+        vi.spyOn(navigator.clipboard, "write").mockRejectedValue(new DOMException("denied", "NotAllowedError"));
+        const dialog = await exportFrom("Top", /^Export image/, "Export image");
+        await within(dialog).findByRole("img", {});
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Copy", exact: true }));
+        await within(dialog).findByText("Copy refused by the browser");
+        assert.isNotNull(screen.queryByRole("dialog", { name: "Export image" }));
+    });
+
+    it("grays out a size the browser cannot make on a large canvas, and says why", async () => {
+        await page.viewport(2600, 2000);
+        await openScoredGraph();
+        const dialog = await exportFrom("Top", /^Export image/, "Export image");
+        await within(dialog).findByText(/^4x: this browser cannot make an image this size$/);
+        assert.isTrue(within(dialog).getByRole<HTMLInputElement>("radio", { name: /^4x / }).disabled);
+        assert.isFalse(within(dialog).getByRole<HTMLInputElement>("radio", { name: /^1x / }).disabled);
+    });
+
+    it("says the image was not saved when the canvas outgrew the chosen size", async () => {
+        await page.viewport(1440, 900);
+        await openScoredGraph();
+        const dialog = await exportFrom("Top", /^Export image/, "Export image");
+        const four = await within(dialog).findByRole<HTMLInputElement>("radio", { name: /^4x / });
+        await userEvent.click(page.elementLocator(dialog).getByText(/^4x /));
+        await waitFor(() => {
+            assert.isTrue(four.checked);
+        });
+        // The window grows under the open dialog, so 4x of the canvas is past the browser's limit.
+        await page.viewport(2600, 2000);
+        await waitFor(() => {
+            const [width = 0, height = 0] =
+                (four.labels?.[0]?.textContent ?? "").match(/\d+/g)?.slice(1).map(Number) ?? [];
+            assert.isAbove(width * height, 33_177_600, "past the browser's 8K limit");
+        });
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Export", exact: true }));
+        await within(dialog).findByText("The image was not saved");
+    });
+
     it("keeps Transparent when For documentation follows a JPEG preset", async () => {
         await page.viewport(1440, 900);
         await openScoredGraph();

@@ -38,6 +38,7 @@ import type { ExportDraft } from "../export/choices";
 import type { JoinHow } from "../join/commands";
 import type { NoteView } from "../notes/NotesPlace";
 import type { Verb } from "../selection/model";
+import type { ServerFormState } from "../server/commands";
 import {
     layoutOf,
     MAP_DEPTH_INDEPENDENT_SIZE,
@@ -587,7 +588,22 @@ export interface WorkspaceState {
      * field (`field:<channel>:<field name>`). And the table column being renamed (`dock:rename`,
      * its id as `typing`) with the name typed so far (`dock:rename:words`). And the timeline's Time
      * window pop-over, open (`time:window`, as `settings`), with the From and To typed in it
-     * (`time:window:from`, `time:window:to`), each for the range it opened on (as `typing`).
+     * (`time:window:from`, `time:window:to`), each for the range it opened on (as `typing`). And
+     * the saved report picked in the Export dialog's Report (`export:report:saved`, its name as
+     * `typing`). And the Views place's unfolded camera and tour (`views:cameras:open`,
+     * `views:tours:open`, its name as `typing`), and a tour's folded stops
+     * (`views:tours:<tour>:folded`, their places in the tour as `words`, space separated). And the
+     * Map layout form's custom map picked before its address is written (`layout:map`, Tiles or
+     * Image as `typing`), with a credit typed before that address (as `words`). And in the Style
+     * tab, by side and layer rows: a label card's row words typed and not yet written
+     * (`node:<row ids>:label:card:<place>`, as `words`), Find a setting's words (`node:<row ids>:find`,
+     * as `words`), and a part's settings page, open (`node:<row ids>:page:<part>[:<item>]`, as
+     * `settings`), with the page an item shows (`...:shown:<item>`, its name as `typing`). And a
+     * label setting's words typed and not yet written (`node:<row ids>:<kind>:field:<key>`, as
+     * `words`), the Shaders gallery, open (`node:<row ids>:shaders:gallery`, as `settings`), with
+     * its search (`...:gallery:search`, as `words`, the origin picked as `typing`), and in the
+     * shader editor a parameter's name typed and not yet written
+     * (`shader-editor:param:<place>:name`, as `words`).
      */
     readonly textDrafts: Readonly<
         Record<string, { readonly typing?: string; readonly words?: string; readonly settings?: true }>
@@ -633,10 +649,31 @@ export interface WorkspaceState {
      */
     readonly matchesWork: Readonly<Record<string, { readonly words?: string; readonly sort?: DataTableSort }>>;
     /**
+     * The choices the reader has picked on a question the Assistant waits on, not yet answered, by
+     * the question's request id.
+     */
+    readonly questionPicks: Readonly<Record<string, { readonly picked?: readonly string[] }>>;
+    /**
      * The toolbar's Layout popover as the reader left it (`popover`): the layout row whose form is
      * open beside the list (null: the list alone).
      */
     readonly layoutWork: Readonly<Record<string, { readonly picked: string | null }>>;
+    /**
+     * The toolbar's Analyze popover as the reader left it (`popover`): the filter typed, the
+     * algorithm whose row is chosen (by key; null: none) with the settings changed for it, and
+     * whether the Shortest path pop-over is open beside the list.
+     */
+    readonly analyzeWork: Readonly<
+        Record<
+            string,
+            {
+                readonly filter: string;
+                readonly chosen: string | null;
+                readonly values: Readonly<Record<string, unknown>>;
+                readonly path: boolean;
+            }
+        >
+    >;
     /**
      * What the reader edited in each layout form and has not applied, by layout row
      * (`<layout id>/<engine>`), with the values the form opened on: a form closed without Apply
@@ -667,6 +704,20 @@ export interface WorkspaceState {
     readonly serverKind: string | null;
     /** The network source the server form edits (its key); null when the form adds a new one. */
     readonly serverEdit: SourceKey | null;
+    /**
+     * The network data form as the reader left it, by the source it opened on (`form:<serverEdit or
+     * serverKind>`), less the password and API key, which are never kept; and the node Expand rows'
+     * settings (`expand`).
+     */
+    readonly serverWork: Readonly<
+        Record<
+            string,
+            {
+                readonly form?: Omit<ServerFormState, "secret" | "apiKey">;
+                readonly expandWith?: ServerFormState["expandWith"];
+            }
+        >
+    >;
     /** Single-key shortcuts on (WCAG 2.1.4); Settings > Accessibility writes it. */
     readonly singleKeyShortcuts: boolean;
     readonly notice: Notice | null;
@@ -730,7 +781,7 @@ export interface WorkspaceState {
  * graphty-element id, which must still name something after a restore); "this tab: <why>" puts it back after a reload
  * of this tab only; "fresh: <kind>: <why>" starts it from its default, and is allowed only for
  * the kinds of state in fresh-kinds.json (requests, work in flight, notices, readings, derived
- * state, pointer state); "gap #<issue>: <why>" is state the reader made that should come back but
+ * state, pointer state, secrets); "gap #<issue>: <why>" is state the reader made that should come back but
  * does not yet, tracked by that issue (onReload.test.ts lets the number of gaps only go down).
  * Every field is listed once, so a new field does not compile until someone decides. The graph
  * itself, and a filter draft open in it, are graphty-element's and come back through its autosave.
@@ -841,12 +892,15 @@ export const ON_RELOAD = {
     bulkFields: "kept",
     groupLists: "kept",
     matchesWork: "kept",
+    questionPicks: "kept",
     layoutWork: "kept",
+    analyzeWork: "kept",
     layoutDrafts: "kept",
     customModelDraft: "kept",
     customModelOn: "kept",
     shaderEditorOn: "kept",
     serverEdit: "kept",
+    serverWork: "kept",
     singleKeyShortcuts: "fresh: read: read from this browser's settings at start",
     mapDepthIndependentSize: "fresh: read: read from this browser's settings at start",
     notice: "fresh: notice: a notice",
@@ -1042,12 +1096,15 @@ const INITIAL: WorkspaceState = {
     bulkFields: {},
     groupLists: {},
     matchesWork: {},
+    questionPicks: {},
     layoutWork: {},
+    analyzeWork: {},
     layoutDrafts: {},
     customModelDraft: null,
     customModelOn: null,
     shaderEditorOn: null,
     serverEdit: null,
+    serverWork: {},
     singleKeyShortcuts: true,
     notice: null,
     noteDraft: null,
@@ -1234,6 +1291,7 @@ export function createWorkspaceStore(initial: Partial<WorkspaceState> = {}): Wor
  * @returns the value.
  */
 export function useStoreValue<T>(store: WorkspaceStore, select: (state: WorkspaceState) => T): T {
+    // on reload: fresh: derived: a store value; the field itself comes back as ON_RELOAD says
     return useSyncExternalStore(store.subscribe, () => select(store.get()));
 }
 

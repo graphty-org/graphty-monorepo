@@ -124,7 +124,6 @@ export type {
     DraftRing,
     DraftView,
     DrawnValue,
-    ElementLayerSpec,
     HighlightSpec,
     LayerPatch,
     LayerReach,

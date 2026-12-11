@@ -707,7 +707,12 @@ export function settleFor(
     const lengths: StyleLengths = graphty
         ? { units: "scene" }
         : {
-              ...lengthsOf(defaults, snapshot.nodeCount, () => medianHalfDiagonal(extracted, snapshot, work)),
+              ...lengthsOf(
+                  defaults,
+                  snapshot.nodeCount,
+                  () => medianHalfDiagonal(extracted, snapshot, work),
+                  extracted.styles.source.spacingScale ?? 1,
+              ),
               ...(maxZoom === undefined ? {} : { maxZoom }),
           };
     const notes = [...extracted.styles.notes, ...nearestNotes(work)];
@@ -942,14 +947,21 @@ function labelGrid(
  * @param defaults - the program's defaults, or null
  * @param nodes - how many nodes the file has
  * @param halfDiagonal - the file's median node half-diagonal, read only when the program needs it
+ * @param scale - how many times its stated spacing the file's own layout settings give (`source.spacingScale`)
  * @returns the lengths
  */
-function lengthsOf(defaults: ToolDefaults | null, nodes: number, halfDiagonal: () => number | null): StyleLengths {
+function lengthsOf(
+    defaults: ToolDefaults | null,
+    nodes: number,
+    halfDiagonal: () => number | null,
+    scale: number,
+): StyleLengths {
     const side = defaults?.layoutScatterSide?.value;
     const gap = defaults?.layoutNodeGap?.value;
     const radius = gap === undefined ? null : halfDiagonal();
+    const stated = defaults?.layoutSpacing?.value;
     const spacing =
-        defaults?.layoutSpacing?.value ??
+        (stated === undefined ? undefined : stated * scale) ??
         (side === undefined || nodes < 2 ? undefined : side * Math.sqrt(Math.LN2 / (Math.PI * nodes))) ??
         (gap === undefined || radius === null ? undefined : gap + 2 * radius);
     if (spacing === undefined || spacing <= 0) {

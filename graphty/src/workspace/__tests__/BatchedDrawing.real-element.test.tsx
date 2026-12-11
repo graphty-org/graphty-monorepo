@@ -1,7 +1,7 @@
 /**
  * The app's batched drawing (issue #3247), on the real element: the workspace draws every graph with
- * the batched render path and raised limits, and a reader adds Blending from Line's "+" and turns it
- * off, which the layer then holds.
+ * the batched render path and raised limits, and a reader adds Blending from Line's settings page and
+ * turns it off, which the layer then holds.
  */
 
 import "@graphty/graphty-element";
@@ -11,7 +11,6 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../test/features";
 import { render, screen, waitFor, within } from "../../test/test-utils";
 import { createWorkspaceStore } from "../state/store";
 import { showKind } from "../style/__tests__/kindTab";
@@ -34,7 +33,7 @@ async function openEdgeStyle(): Promise<GraphSession> {
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     await session.styles.addRow({ name: "Both", target: "both", selector: { match: "everything" } });
     await session.styles.settled();
     const tree = await screen.findByRole("tree", { name: "Style layers" });
@@ -62,16 +61,6 @@ function line(): HTMLElement {
 }
 
 /**
- * Opens Line's "+" menu and reads what it offers.
- * @returns the menu items' names.
- */
-async function lineMenu(): Promise<string[]> {
-    await userEvent.click(page.elementLocator(line()).getByRole("button", { name: "Add to edge line", exact: true }));
-    const items = await screen.findAllByRole("menuitem");
-    return items.map((item) => item.textContent);
-}
-
-/**
  * The workspace's element.
  * @returns it.
  */
@@ -83,21 +72,25 @@ function element(): HTMLElementTagNameMap["graphty-element"] {
     return found;
 }
 
-// The file-styles experiment draws the edge tab by part, where blending is on Line's settings page.
-withoutFeatures(["file-styles"]);
+// The edge tab is drawn by part, where blending is on Line's settings page.
 
 describe("the app's batched drawing", () => {
-    it("draws batched, and a reader turns blending off from Line's '+'", async () => {
+    it("draws batched, and a reader turns blending off from Line's settings page", async () => {
         const session = await openEdgeStyle();
         await waitFor(() => {
             assert.strictEqual(element().renderPath, "batched");
         });
-        const offered = await lineMenu();
-        assert.include(offered, "Fade end");
-        assert.include(offered, "Blending");
-        await userEvent.click(page.getByRole("menuitem", { name: "Blending", exact: true }));
+        // Fades and blending are Line's settings, on its settings page, never offered by its "+".
+        await userEvent.click(
+            page.elementLocator(line()).getByRole("button", { name: "Edge line settings", exact: true }),
+        );
+        const settings = await screen.findByRole("dialog", { name: "Edge line" });
+        assert.isNotNull(settings.querySelector('[data-unset-line="edge.fadeEnd"]'));
+        await userEvent.click(
+            page.elementLocator(settings).getByRole("button", { name: "Add edge blending", exact: true }),
+        );
         const row = await waitFor(() => {
-            const found = line().querySelector<HTMLElement>('.ws-row[data-line="edge.blending"]');
+            const found = settings.querySelector<HTMLElement>('.ws-row[data-line="edge.blending"]');
             assert.isNotNull(found);
             return found;
         });

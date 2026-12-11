@@ -1012,7 +1012,7 @@ export class ArrowCapBatch {
                 continue;
             }
 
-            const runs = this.runs[kind].take(this.uploads.on);
+            const runs = this.runs[kind].take();
             if (kind === "matrix") {
                 sendThinInstanceMatrices(this.mesh, runs);
             } else {

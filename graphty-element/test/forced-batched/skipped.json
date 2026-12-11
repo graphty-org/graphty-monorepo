@@ -20,6 +20,10 @@
         "reason": "Reads a node object's label mesh to find the label's rectangle on the canvas"
     },
     {
+        "file": "test/browser/label-turned-beside.test.ts",
+        "reason": "Measures a node object's turned label mesh against its node mesh in the world"
+    },
+    {
         "file": "test/browser/label-size-under-view-scale.test.ts",
         "reason": "Measures a node object's label mesh in the world"
     },
@@ -201,5 +205,9 @@
     {
         "file": "test/browser/edge-ends-one-rule.test.ts",
         "reason": "Sets renderPath itself and compares each Edge object's ends on the objects path with the same edge's ends on the batched path"
+    },
+    {
+        "file": "test/browser/node-press-and-xr-placement.test.ts",
+        "reason": "Tests a Node object's own pointer handler and the XR placement it takes, which a batched row has not got"
     }
 ]

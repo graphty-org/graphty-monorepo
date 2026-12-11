@@ -596,10 +596,12 @@ A file writes `true` and `false` as JSON booleans.
 
 <!-- registry: labelBackgroundShapes -->
 
-| Name        | Definition                                                   |
-| ----------- | ------------------------------------------------------------ |
-| `rectangle` | The panel is a rectangle around the words.                   |
-| `circle`    | The panel is a disc as wide as the rectangle's shorter side. |
+| Name        | Definition                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `rectangle` | The panel is a rectangle around the words.                                                    |
+| `circle`    | The panel is a disc as wide as the rectangle's shorter side.                                  |
+| `pill`      | The panel has half circles at its ends, reaching past the words by half its height each side. |
+| `hexagon`   | The panel's ends come to a point, reaching past the words by half its height each side.       |
 
 ### Label measures (`node.labelShiftOf`, `node.labelGapOf` and the edge label's)
 
@@ -692,6 +694,15 @@ A file writes `true` and `false` as JSON booleans.
 | `bundled`      | Through the points force-directed edge bundling gives it among every other edge drawn bundled, so edges running the same way gather; bundles are worked out in the x-y plane. |
 
 A self-loop ignores its route.
+
+### Edge fan origins (`edge.fanFrom`)
+
+<!-- registry: edgeFanFroms -->
+
+| Name       | Definition                                                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `centers`  | A curve between the two node centers whose middle is the fan's offset off the line (drawn when unset; informative).                                                         |
+| `outlines` | A curve through an anchor twice the fan's offset off the middle of the line, from where the lines to the anchor leave the two nodes, so close or wide nodes bow it further. |
 
 ### Arrow sides (`edge.arrowHeadSide` and every other arrow side)
 

@@ -752,6 +752,8 @@ export class RenderManager implements Manager {
     private contextLost = false;
     /** What ends each {@link frameDrawn} still waiting. */
     private readonly frameWaits = new Set<() => void>();
+    /** The observers of a {@link frameDrawn} that waits without asking for a frame: never a reason to draw. */
+    private readonly quietObservers = new WeakSet();
     /**
      * A fence after each frame drawn that the GPU has not finished yet, oldest first, at most
      * {@link WEBGL_FRAMES_IN_FLIGHT}; see {@link gpuBehind}.
@@ -833,6 +835,8 @@ export class RenderManager implements Manager {
     private readonly antialiasAtRest: () => boolean;
     /** Whether the canvas shows the multisampled frame `"at-rest"` rests on. */
     private smoothShown = false;
+    /** Whether the frame on the canvas was drawn through {@link fastPass}, with no multisampling. */
+    private fastShown = false;
     /** How many {@link holdSmooth} holds are open: while any is, every frame is multisampled. */
     private smoothHolds = 0;
     /**
@@ -888,9 +892,15 @@ export class RenderManager implements Manager {
         width: -1,
         height: -1,
         clear: new Float32Array(4),
-        observers: [] as readonly unknown[],
+        observers: [] as readonly (object | undefined)[],
         contents: [] as unknown[],
     };
+    /**
+     * Every frame observer that was the newest of its observable when a frame was drawn: that
+     * frame served it. One that is newest again only because a newer one-shot callback removed
+     * itself waits for nothing, and drawing for it drew each change one frame more (#11698).
+     */
+    private readonly servedObservers = new WeakSet();
     /** The hemispheric fill light; see {@link applyLighting}. */
     private readonly hemi: HemisphericLight;
     /** The key (or head) light, a directional light that turns with the camera. */
@@ -1424,6 +1434,7 @@ export class RenderManager implements Manager {
         const atRest = this.antialiasAtRest();
         const smooth = atRest && (still || this.smoothHolds > 0);
         this.drawFast(atRest && !smooth);
+        this.fastShown = this.fastCamera !== null;
         if (this.config.smoothsAfterDrawing === true) {
             this.smoothAfterDrawing();
         }
@@ -1505,6 +1516,16 @@ export class RenderManager implements Manager {
         );
         camera.attachPostProcess(this.smoothPass);
         this.smoothCamera = camera;
+    }
+
+    /**
+     * Whether the frame on the canvas was drawn fast, with no multisampling: under `"at-rest"`, a
+     * frame drawn while the scene moves. Never under any other setting.
+     * @returns True while the canvas shows a fast frame.
+     * @internal
+     */
+    get fastFrameShown(): boolean {
+        return this.fastShown;
     }
 
     /**
@@ -1998,12 +2019,21 @@ export class RenderManager implements Manager {
      * when a one-shot callback removed in the meantime leaves the count unchanged.
      * @returns The last observer of each, in a fixed order.
      */
-    private newestFrameObservers(): readonly unknown[] {
+    private newestFrameObservers(): readonly (object | undefined)[] {
+        const newest = (observers: readonly object[]): object | undefined => {
+            for (let i = observers.length - 1; i >= 0; i--) {
+                if (!this.quietObservers.has(observers[i])) {
+                    return observers[i];
+                }
+            }
+
+            return undefined;
+        };
         return [
-            this.scene.onBeforeRenderObservable.observers.at(-1),
-            this.scene.onAfterRenderObservable.observers.at(-1),
-            this.engine.onBeginFrameObservable.observers.at(-1),
-            this.engine.onEndFrameObservable.observers.at(-1),
+            newest(this.scene.onBeforeRenderObservable.observers),
+            newest(this.scene.onAfterRenderObservable.observers),
+            newest(this.engine.onBeginFrameObservable.observers),
+            newest(this.engine.onEndFrameObservable.observers),
         ];
     }
 
@@ -2029,7 +2059,12 @@ export class RenderManager implements Manager {
             Math.fround(clearColor.g) === from.clear[1] &&
             Math.fround(clearColor.b) === from.clear[2] &&
             Math.fround(clearColor.a) === from.clear[3] &&
-            observers.every((observer, i) => observer === from.observers[i]) &&
+            // None, or one a drawn frame already served, is nobody waiting: a one-shot newer one
+            // removed itself.
+            observers.every(
+                (observer, i) =>
+                    observer === from.observers[i] || observer === undefined || this.servedObservers.has(observer),
+            ) &&
             (anyCamera ||
                 (RenderManager.sameMatrix(camera.getViewMatrix().m, from.view) &&
                     RenderManager.sameMatrix(camera.getProjectionMatrix().m, from.projection)))
@@ -2112,6 +2147,11 @@ export class RenderManager implements Manager {
         from.clear[2] = clearColor.b;
         from.clear[3] = clearColor.a;
         from.observers = this.newestFrameObservers();
+        for (const observer of from.observers) {
+            if (observer !== undefined) {
+                this.servedObservers.add(observer);
+            }
+        }
     }
 
     /**
@@ -2174,10 +2214,14 @@ export class RenderManager implements Manager {
      * @param throughHold - Wait out a draw the data holds until its paint is applied (`drawHeld`)
      *     instead of settling at once: the next tick's update applies that paint and then draws, so
      *     a frame is coming. For a wait on that very paint.
+     * @param orRest - Ask for no frame: a loop resting on a finished picture stays at rest, and the
+     *     wait settles at the first tick that rests on it, since that picture is already on screen.
+     *     For a wait that only must not run ahead of a frame still to come (after-frame listeners),
+     *     so it costs the page no frame of its own (#10812).
      * @returns Settles as above; never rejects.
      * @internal
      */
-    frameDrawn(throughHold = false): Promise<void> {
+    frameDrawn(throughHold = false, orRest = false): Promise<void> {
         if (!this.frameComing(throughHold)) {
             return Promise.resolve();
         }
@@ -2192,12 +2236,18 @@ export class RenderManager implements Manager {
                 this.frameWaits.delete(end);
                 resolve();
             };
+            const { rested } = this.ticks;
             const drawn = scene.onAfterRenderObservable.add(end);
             const ticked = engine.onEndFrameObservable.add(() => {
-                if (!this.frameComing(throughHold)) {
+                if (!this.frameComing(throughHold) || (orRest && this.ticks.rested !== rested)) {
                     end();
                 }
             });
+            if (orRest) {
+                this.quietObservers.add(drawn);
+                this.quietObservers.add(ticked);
+            }
+
             document.addEventListener("visibilitychange", end);
             this.frameWaits.add(end);
         });

@@ -349,9 +349,11 @@ export interface LabelStyle {
     borderStyle?: "solid" | "double";
     /**
      * The shape of the panel and its border: "rectangle" (rounded by `cornerRadius`), or "circle", a disc whose
-     * diameter is the panel's shorter side, centered on it. Unset, "rectangle".
+     * diameter is the panel's shorter side, centered on it; "pill", half circles at its ends; "hexagon", ends that
+     * come to a point. A pill's or a hexagon's ends reach past the words by half the panel's height on each side.
+     * Unset, "rectangle".
      */
-    backgroundShape?: "rectangle" | "circle";
+    backgroundShape?: "rectangle" | "circle" | "pill" | "hexagon";
     /**
      * The URL of a picture drawn in the label beside or behind its words, as yEd draws a label's icon. Its middle is
      * the words' middle moved by `imageOffsetX` and `imageOffsetY`; the label's canvas grows to hold it, the panel
@@ -469,6 +471,13 @@ export interface LabelStyle {
      * box, so the bottom of a top label's words sits on the node's outline, as Cytoscape.js draws it. Unset, `"box"`.
      */
     gapOf?: "box" | "words";
+    /**
+     * Whether a turned label outside its node (`rotation` with `location` `top`, `bottom`, `left`, `right` or a
+     * corner) is turned first and placed against the node by the box it is drawn in, as yEd places one: a label at a
+     * node's top right turned 90 degrees stands above the corner. Unset or false, it is placed unturned and then
+     * turned about the point its shift pins, as Cytoscape and Pajek turn one.
+     */
+    turnFirst?: boolean;
     /**
      * What the label's box is sized to, and what becomes of a box larger than its target. `"words"`: the box is round
      * its words, and an `inside-*` label too large for its target is centered on that axis. `"words-at-side"`: the box
@@ -683,6 +692,7 @@ export const LABEL_STYLE_FIELDS: readonly (keyof LabelStyle)[] = Object.keys({
     shiftY: 0,
     shiftOf: 0,
     gapOf: 0,
+    turnFirst: 0,
     box: 0,
     keepInView: 0,
     marginTop: 0,
@@ -793,6 +803,7 @@ export const RICH_TEXT_KEYS = {
     shiftY: "shiftY",
     shiftOf: "shiftOf",
     gapOf: "gapOf",
+    turnFirst: "turnFirst",
     box: "box",
     keepInView: "keepInView",
     marginTop: "marginTop",
@@ -1131,7 +1142,7 @@ const FIELD_ROWS = {
     lineBox: choice("Line Box", ["font", "size", "glyphs"]),
     borderAlign: choice("Border Align", ["outside", "center"]),
     borderStyle: choice("Border Style", ["solid", "double"]),
-    backgroundShape: choice("Background Shape", ["rectangle", "circle"]),
+    backgroundShape: choice("Background Shape", ["rectangle", "circle", "pill", "hexagon"]),
     image: text("Image"),
     imageWidth: num("Image Width", { min: 0 }),
     imageHeight: num("Image Height", { min: 0 }),
@@ -1185,6 +1196,7 @@ const FIELD_ROWS = {
     shiftY: num("Shift Y"),
     shiftOf: choice("Shift Of", BOX_OR_WORDS),
     gapOf: choice("Gap Of", BOX_OR_WORDS),
+    turnFirst: flag("Turn First"),
     box: choice("Box", ["words", "words-at-side", "target-width", "words-in-target"]),
     keepInView: flag("Keep In View"),
     marginTop: num("Margin Top"),

@@ -1,6 +1,7 @@
-// The latency suite's color finder: how many pixels of a canvas readback are drawn in a look's color. Kept apart from
-// interaction-latency.mjs so its tests can import it; the suite puts these functions into every page beside its probe,
-// so each must stand alone (no imports, nothing from module scope but the other).
+// The latency suite's page helpers: the color finder (how many pixels of a canvas readback are drawn in a look's
+// color) and the edge-target merge. Kept apart from interaction-latency.mjs so its tests can import them; the suite
+// puts these functions into every page beside its probe, so each must stand alone (no imports, nothing from module
+// scope but the others).
 
 /**
  * Hue (degrees), saturation and value (0 to 1) of an RGB color.
@@ -42,4 +43,19 @@ export function near(a, [r0, g0, b0]) {
         } else if (Math.hypot(a[i] - r0, a[i + 1] - g0, a[i + 2] - b0) < 70) n++;
     }
     return n;
+}
+
+/**
+ * Two lists taken in turn (a[0], b[0], a[1], b[1], ...), then what is left of the longer one. Built with concat, never
+ * push(...rest): a 100k-node graph seen from the side leaves over 100k points beside its edges, too many arguments for
+ * one call (RangeError: Maximum call stack size exceeded, issue #11315).
+ * @template T
+ * @param {T[]} a - The first list.
+ * @param {T[]} b - The second list.
+ * @returns {T[]} the merged list
+ */
+export function interleave(a, b) {
+    const out = [];
+    for (let i = 0; i < Math.min(a.length, b.length); i++) out.push(a[i], b[i]);
+    return out.concat(a.slice(b.length), b.slice(a.length));
 }

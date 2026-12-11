@@ -358,7 +358,7 @@ export async function writeLine(
     const home = scope ?? fresh?.selector;
     const own = [...layers]
         .reverse()
-        .find((layer) => !layer.locked && (!everything || home === undefined || sameSelector(layer.selector, home)));
+        .find((layer) => !everything || home === undefined || sameSelector(layer.selector, home));
     // A literal that combines with what lies beneath is an encoding of the value; a plain one is set.
     // An address (a list's item, a shader's parameter) holds a literal only as an encoding of the value.
     const combined =
@@ -418,10 +418,7 @@ function encodeOf(write: LineWrite, channel: EncodeKey, combined: boolean): Laye
  */
 function othersWriting(layers: readonly Layer[], own: Layer | undefined, channel: EncodeKey): Layer[] {
     return layers.filter(
-        (layer) =>
-            !layer.locked &&
-            layer !== own &&
-            (setOf(layer, channel) !== undefined || layer.encode?.[channel] !== undefined),
+        (layer) => layer !== own && (setOf(layer, channel) !== undefined || layer.encode?.[channel] !== undefined),
     );
 }
 
@@ -821,7 +818,7 @@ interface RowShares {
 function rowShares(session: GraphSession, row: string): (channel: Channel) => RowShares | undefined {
     let agreement: ReturnType<GraphSession["styles"]["agreement"]>;
     try {
-        agreement = session.styles.agreement("graph", undefined, { over: row });
+        agreement = session.styles.agreement("graph", undefined, { over: row, compare: "layer" });
     } catch (error) {
         logUnexpected("styles.agreement", error, ["E_UNKNOWN_LAYER"]);
         return () => undefined;
@@ -848,7 +845,8 @@ function rowShares(session: GraphSession, row: string): (channel: Channel) => Ro
  * Which of a row's fields its own shader hides: a shader one of the row's own layers draws in place
  * of the channel (a sprite in place of the shape), while no layer above paints over it. Read from
  * graphty-element's answer over the row's own elements with the whole stack (`styles.agreement`
- * with `over`) and the row's counts (`styles.counts(...).covers`).
+ * with `over`, comparing deciding layers alone: only who decides each channel is read, never
+ * the values) and the row's counts (`styles.counts(...).covers`).
  * @param session - the element's session.
  * @param row - the tree row.
  * @param ids - the row's layers.
@@ -1026,7 +1024,7 @@ export function startForOrNone(
             return beneath;
         }
     }
-    const selector = ctx.layers.find((layer) => !layer.locked)?.selector ?? ctx.fresh?.selector;
+    const selector = ctx.layers[0]?.selector ?? ctx.fresh?.selector;
     return startingValueOrNone(descriptor, ctx.session, selector);
 }
 

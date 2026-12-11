@@ -17,16 +17,11 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-import { SECTIONS } from "../words";
+import { PARTS } from "../parts/parts";
 import { showKind } from "./kindTab";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** The scene: the session, the chrome store, and the Degree run's row name when it ran. */
 interface Scene {
@@ -55,7 +50,7 @@ async function openScene({ degree = false }: { degree?: boolean } = {}): Promise
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const idOf = (name: string): string => String(session.data.nodes().find((n) => n.name === name)?.id);
     await session.styles.add({
         name: "Key people",
@@ -169,13 +164,14 @@ describe("the Style tab's sections", () => {
         let tab = await openStyle("Key people");
         const fill = section("node", "fill");
         assert.isNotNull(fill.querySelector('.ws-row[data-line="node.color"]'), "Fill lists Color");
-        for (const spec of SECTIONS.node.filter((each) => each.id !== "fill")) {
+        for (const spec of PARTS.node.filter((each) => each.id !== "fill")) {
             assert.isTrue(isEmpty(section("node", spec.id)), `${spec.title} is its dimmed title and "+"`);
             within(section("node", spec.id)).getByRole("button", { name: `Add to node ${spec.title.toLowerCase()}` });
         }
         assert.isNull(tab.querySelector('[data-group="edge"]'), "a layer on nodes has no Edges group");
+        // Find a setting is a search box, not a control that could show a value.
         const placeholders = [...tab.querySelectorAll<HTMLInputElement>("input")].filter(
-            (input) => input.placeholder !== "",
+            (input) => input.placeholder !== "" && input.getAttribute("aria-label") !== "Find a setting",
         );
         assert.deepEqual(
             placeholders.map((input) => input.placeholder),
@@ -191,8 +187,8 @@ describe("the Style tab's sections", () => {
         );
 
         tab = await openStyle("Hovered");
-        assert.isNull(tab.querySelector(".ws-row"), "Hovered sets nothing");
-        for (const spec of SECTIONS.node) {
+        assert.isNull(tab.querySelector(".ws-row:not(.ws-find-setting)"), "Hovered sets nothing");
+        for (const spec of PARTS.node) {
             assert.isTrue(isEmpty(section("node", spec.id)), `Hovered: ${spec.title} is dimmed`);
         }
 
@@ -206,10 +202,15 @@ describe("the Style tab's sections", () => {
     it.each(
         (["node", "edge"] as const).flatMap((kind) =>
             // Shaders' "+" opens the gallery: its add and remove are ShaderRows.real-element.test.tsx's.
-            SECTIONS[kind]
-                // Les Miserables is undirected, so Arrowheads add nothing there (tested on its own).
+            // A list (Fill, Effects) adds a whole item, whose heading's minus takes back only what is written.
+            PARTS[kind]
+                // Les Miserables is undirected, so Ends add nothing there (tested on its own).
                 .filter(
-                    (spec) => spec.id !== "text" && spec.shaders !== true && !(kind === "edge" && spec.id === "ends"),
+                    (spec) =>
+                        spec.id !== "text" &&
+                        spec.id !== "shaders" &&
+                        spec.list !== true &&
+                        !(kind === "edge" && spec.id === "ends"),
                 )
                 .map((spec) => [kind, spec.id, spec.title] as const),
         ),
@@ -384,7 +385,7 @@ describe("the Style tab's sections", () => {
         await showKind("edge");
         // Said by the disabled '+', never as a line in the sidebar (#8739).
         assert.isNull(within(section("edge", "ends")).queryByText("Not available: undirected graph"));
-        const plus = within(section("edge", "ends")).getByRole("button", { name: "Add to edge arrowheads" });
+        const plus = within(section("edge", "ends")).getByRole("button", { name: "Add to edge ends" });
         assert.equal(plus.getAttribute("aria-disabled"), "true");
         assert.equal(plus.getAttribute("aria-description"), "Not available: undirected graph");
         assert.strictEqual(plus.getAttribute("tabindex"), "-1", "a disabled '+' is no Tab stop");
@@ -425,16 +426,23 @@ describe("the Style tab's sections", () => {
             throw new Error("no Everything edge layer");
         }
         await session.styles.update(everything.id, { set: { ...everything.set, "edge.style": "dash" } });
-        // The count is the only setting the pattern has: its row's "+" adds it at once.
+        // Everything sets no pattern of its own, so its Pattern line arrives with this write: wait for
+        // it before locating the section, whose locator is built from the text it holds now.
+        await waitFor(() => {
+            assert.isNotNull(section("edge", "line").querySelector('[data-line="edge.style"]'));
+        });
+        // The count is a setting of Line's settings page: its "+" adds it, waiting for a value.
         await userEvent.click(
             page
                 .elementLocator(section("edge", "line"))
-                .getByRole("button", { name: "Add to edge pattern", exact: true }),
+                .getByRole("button", { name: "Edge line settings", exact: true }),
+        );
+        const settings = await screen.findByRole("dialog", { name: "Edge line" });
+        await userEvent.click(
+            page.elementLocator(settings).getByRole("button", { name: "Add edge pattern count", exact: true }),
         );
         await waitFor(() => {
-            const box = section("edge", "line").querySelector<HTMLInputElement>(
-                '[data-line="edge.patternCount"] input',
-            );
+            const box = settings.querySelector<HTMLInputElement>('[data-line="edge.patternCount"] input');
             assert.strictEqual(box?.value, "10");
         });
         assert.isUndefined(written(session, "Everything", "edge.patternCount"), "nothing written before a value");
@@ -443,9 +451,9 @@ describe("the Style tab's sections", () => {
     it("lists styles, not their settings, in '+': Glow's settings are added from its own row", async () => {
         const { session } = await openScene();
         await openStyle("Key people");
-        const shape = (): HTMLElement => section("node", "shape");
+        const effects = (): HTMLElement => section("node", "effects");
         await userEvent.click(
-            page.elementLocator(shape()).getByRole("button", { name: "Add to node shape", exact: true }),
+            page.elementLocator(effects()).getByRole("button", { name: "Add to node effects", exact: true }),
         );
         const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
         assert.include(items, "Glow", "one entry per style");
@@ -572,7 +580,8 @@ describe("the Style tab's sections", () => {
     it("shows an added property at the one value beneath, or the element's start over values that vary, writing nothing", async () => {
         const { session, degree } = await openScene({ degree: true });
         assert.isDefined(degree);
-        // Shape over Everything's one shape: the same shape, so nothing changes on the canvas.
+        // Shape over the one shape beneath (Everything sets none, so the element's default): the same
+        // shape, so nothing changes on the canvas.
         await openStyle("Key people");
         await userEvent.click(
             page
@@ -580,11 +589,12 @@ describe("the Style tab's sections", () => {
                 .getByRole("button", { name: "Add to node shape", exact: true }),
         );
         await userEvent.click(page.getByRole("menuitem", { name: "Shape", exact: true }));
-        const beneath = String(written(session, "Everything", "node.shape"));
+        const beneath = (written(session, "Everything", "node.shape") ??
+            session.styles.defaultValue("node.shape")) as string;
         await waitFor(() => {
             const line = section("node", "shape").querySelector<HTMLElement>('[data-line="node.shape"]');
             assert.isNotNull(line);
-            within(line).getByRole("combobox", { name: new RegExp(`, default ${beneath}$`, "i") });
+            within(line).getByRole("button", { name: new RegExp(`^Node shape, default ${beneath}$`, "i") });
         });
         assert.isUndefined(written(session, "Key people", "node.shape"), "nothing written before a pick");
 
@@ -600,8 +610,8 @@ describe("the Style tab's sections", () => {
         await userEvent.click(
             page.elementLocator(section("node", "fill")).getByRole("button", { name: "Add to node fill", exact: true }),
         );
-        // Fill offers Color and Picture in a menu.
-        await userEvent.click(page.getByRole("menuitem", { name: "Color", exact: true }));
+        // Fill lists its paints in a menu: Solid is the color.
+        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
         await waitFor(() => {
             assert.isNotNull(section("node", "fill").querySelector('[data-line="node.color"]'));
         });

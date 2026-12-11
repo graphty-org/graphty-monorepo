@@ -17,15 +17,11 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { dragFileOver, dropFileOn } from "../../../test/real-pointer";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { openCustom, openShapes, written } from "../../style/__tests__/modelHarness";
 import { Workspace } from "../../Workspace";
-
-// The Style panel the app shows with file styles off, as the Picture tests drive it.
-withoutFeatures(["file-styles"]);
 
 /** Where the bad files are, from this package's folder. */
 const FIXTURES = "src/test/fixtures/bad-input";

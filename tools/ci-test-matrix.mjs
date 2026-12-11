@@ -106,7 +106,7 @@ const ELEMENT_REPORTERS =
     "--reporter=default ${CI:+--reporter=junit} ${VITEST_BUDGET_CHECK:+--reporter=../tools/vitest-time-budget.mjs} ${GRAPHTY_RESULTS_INVOCATION:+--reporter=../tools/results/reporter.mjs} ${GRAPHTY_RUNNING_TESTS:+--reporter=../tools/running-tests.mjs}";
 
 /** How many CI parts the `large-graph` project splits into: one per LargeGraph.*.real-element.test.tsx file. */
-export const LARGE_GRAPH_PARTS = 6;
+export const LARGE_GRAPH_PARTS = 7;
 
 // graphty's projects the graphty parts run: all but the stories and large-graph, which have shards of their own.
 const GRAPHTY_PROJECTS = "--project=browser --project=real-element --project=eslint-rules --project=node";
@@ -791,6 +791,19 @@ const NO_COVERAGE = new Set([
     "graph-io-browser",
     ...FEATURES_ON_SHARDS.map((s) => s.shard),
 ]);
+/**
+ * Whether a shard writes an lcov report: its command runs coverage and NO_COVERAGE does not exclude it.
+ * @param shard a SHARDS entry
+ * @returns true when the shard's coverage is uploaded and merged
+ */
+const writesCoverage = (shard) =>
+    !NO_COVERAGE.has(shard.shard) && /(--coverage|:coverage)\b/.test(shard["test-command"]);
+
+// The shards a full run uploads coverage for, by name: tools/merge-coverage.sh --ci fails naming any whose
+// coverage-<shard> report is missing, so a shard cut before it wrote its report never lowers the merged total
+// silently (#11949).
+export const COVERAGE_SHARDS = SHARDS.filter((s) => writesCoverage(s)).map((s) => s.shard);
+
 // Packages whose coverage ci.yml uploads in steps of their own.
 const OWN_UPLOAD = new Set(["graphty-element", "webgpu-graph-algorithms"]);
 
@@ -826,7 +839,7 @@ export function groupEntry(name, members) {
             .filter(Boolean)
             .join(","),
         coverage: members
-            .filter((m) => !NO_COVERAGE.has(m.shard))
+            .filter((m) => writesCoverage(m))
             .map((m) => `${m.shard}=${coverageFile(m)}`)
             .join(" "),
     };
@@ -874,7 +887,7 @@ export function plan(affected, only, light, pullRequest = false, shards = SHARDS
         .filter((s) => !grouped.has(s.shard) && wanted(s))
         .map((s) => {
             const e = { ...s, "test-command": ciCommand(s) };
-            return OWN_UPLOAD.has(s.package) || NO_COVERAGE.has(s.shard)
+            return OWN_UPLOAD.has(s.package) || !writesCoverage(s)
                 ? e
                 : { ...e, coverage: `${s.shard}=${coverageFile(s)}` };
         });

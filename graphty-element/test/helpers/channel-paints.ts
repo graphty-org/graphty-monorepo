@@ -56,6 +56,7 @@ import { assert } from "vitest";
 
 import type { LabelStyle } from "../../src/catalog/types";
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { labelPlanesOf } from "../../src/meshes/RichTextLabel";
 import type { GraphSession } from "../../src/session";
 import type { ChannelDescriptor } from "../../src/session/styles/channels";
 import CLIP_MODEL_URL from "../../stories/fixtures/models/spinning-cube.glb?url";
@@ -114,6 +115,8 @@ const SUPPORTED = { "edge.curvature": true, "edge.supportModel": "barnesHut", "e
 export const PREREQUISITES: Readonly<Partial<Record<string, Record<string, unknown>>>> = {
     "edge.fanSpacing": { "edge.curvature": true },
     "edge.fanned": { "edge.curvature": true },
+    "edge.fanSlot": { "edge.curvature": true },
+    "edge.fanFrom": { "edge.curvature": true },
     // An arc radius bends only a curved edge that does not fan out of its bundle, and a bend curve only a
     // curved edge that has a bend to curve through: the table's own caveats say each ignores a straight edge.
     "edge.arcRadius": { "edge.curvature": true, "edge.fanned": false },
@@ -620,6 +623,22 @@ export async function readScene(graph: Graph, settle = true): Promise<Reading> {
     graph.scene.render();
     const { scene, engine } = graph;
     const meshes = [...scene.meshes].map((mesh) => describeMesh(mesh as unknown as Record<string, unknown>)).sort();
+    // A label the label atlas draws has a plane that is a scene node, not a mesh (issue #11745): read its
+    // name, size and switches as a mesh's are read.
+    const planes = [...(labelPlanesOf(scene) ?? [])]
+        .map((plane) =>
+            [
+                plane.name,
+                String(plane.isEnabled()),
+                String(plane.isVisible),
+                String(plane.visibility),
+                String(plane.renderingGroupId),
+                String(plane.scaling),
+                String(plane.width),
+                String(plane.height),
+            ].join("|"),
+        )
+        .sort();
     const layers = scene.effectLayers
         .map((layer) => `${layer.name}:${String((layer as unknown as { intensity?: number }).intensity)}`)
         .sort();
@@ -635,7 +654,7 @@ export async function readScene(graph: Graph, settle = true): Promise<Reading> {
         histogram[bucket]++;
     }
 
-    return { structure: [...meshes, `effects:${layers.join(",")}`].join("\n"), histogram, pixels };
+    return { structure: [...meshes, ...planes, `effects:${layers.join(",")}`].join("\n"), histogram, pixels };
 }
 
 /** What writing one value did. */

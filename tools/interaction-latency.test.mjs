@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { near } from "../benchmarks/compare/look-color.mjs";
-import { zoomUntilFound } from "../benchmarks/compare/zoom-until.mjs";
+import { interleave, near } from "../benchmarks/compare/look-color.mjs";
+import { emptyAt, emptyOrZoomOut, nodeAt, nodePair, zoomUntilFound } from "../benchmarks/compare/zoom-until.mjs";
 
 import {
     band,
@@ -306,6 +306,22 @@ describe("interaction-latency", () => {
     });
 });
 
+describe("edge-target merge", () => {
+    it("takes the two lists in turn, then the rest of the longer", () => {
+        assert.deepEqual(interleave([1, 2], ["a", "b", "c", "d"]), [1, "a", 2, "b", "c", "d"]);
+        assert.deepEqual(interleave([1, 2, 3], ["a"]), [1, "a", 2, 3]);
+    });
+
+    // Issue #11315: a 100k-node graph seen from the side leaves over 100k points beside its edges, and spreading them
+    // into one push() overflowed the stack on every later set-up of the page.
+    it("merges more points than one call can take as arguments", () => {
+        const beside = Array.from({ length: 300000 }, (_, i) => i);
+        const merged = interleave([-1], beside);
+        assert.equal(merged.length, 300001);
+        assert.deepEqual(merged.slice(0, 3), [-1, 0, 1]);
+    });
+});
+
 describe("health dashboard rows", () => {
     it("gives each input its slowest measured cell's 95th percentile, named by tier and input", () => {
         const line = (cell, p95Ms, medianMs = p95Ms) => ({ tier: "full", method: 2, cell, p95Ms, medianMs });
@@ -403,6 +419,57 @@ describe("zoomUntilFound", () => {
             { found: [], ticks: 5 },
         );
         assert.equal(zooms, 5);
+    });
+});
+
+describe("emptyOrZoomOut", () => {
+    // A 100,000-node drawing can cover the canvas, and a point found missing at one camera was kept as missing for
+    // every later case (issue #11711): the search runs again, then the camera zooms out until canvas comes clear.
+    it("looks again at the current camera before zooming", async () => {
+        let zooms = 0;
+        const r = await emptyOrZoomOut(
+            async () => ({ x: 5, y: 6 }),
+            async () => zooms++,
+            40,
+        );
+        assert.deepEqual(r, { point: { x: 5, y: 6 }, ticks: 0 });
+        assert.equal(zooms, 0);
+    });
+
+    it("zooms out until a point is clear, and gives up with null after the last tick", async () => {
+        let zooms = 0;
+        const clearAfter = (k) => async () => (zooms >= k ? { x: 1, y: 2 } : null);
+        assert.deepEqual(await emptyOrZoomOut(clearAfter(4), async () => zooms++, 40), {
+            point: { x: 1, y: 2 },
+            ticks: 4,
+        });
+        zooms = 0;
+        assert.deepEqual(await emptyOrZoomOut(clearAfter(99), async () => zooms++, 3), { point: null, ticks: 3 });
+        assert.equal(zooms, 3);
+    });
+});
+
+describe("nodeAt, nodePair and emptyAt", () => {
+    // A camera that showed too little of the graph left fewer than two node targets, and cases reading ctx.nodes[i]
+    // or ctx.empty.x failed with TypeErrors instead of naming the target they lacked (issue #11756).
+    const a = { id: "a", x: 1, y: 2 };
+    const b = { id: "b", x: 3, y: 4 };
+
+    it("gives the targets found", () => {
+        const ctx = { nodes: [a, b], empty: { x: 9, y: 9 } };
+        assert.equal(nodeAt(ctx, 1), b);
+        assert.deepEqual(nodePair(ctx), [a, b]);
+        assert.deepEqual(nodePair(ctx, 1, true), [b, a]);
+        assert.deepEqual(nodePair(ctx, 2, true), [a, b]);
+        assert.deepEqual(emptyAt(ctx), { x: 9, y: 9 });
+    });
+
+    it("names the missing target as a set-up error", () => {
+        const ctx = { nodes: [a], empty: null };
+        assert.throws(() => nodeAt(ctx, 1), /^Error: set-up: no node target 1 at this camera \(1 pickable/);
+        assert.throws(() => nodePair(ctx), /set-up: no node target 1/);
+        assert.throws(() => nodeAt({ nodes: [] }, 0), /set-up: no node target 0 .*\(0 pickable/);
+        assert.throws(() => emptyAt(ctx), /^Error: set-up: no point of empty canvas at this camera$/);
     });
 });
 

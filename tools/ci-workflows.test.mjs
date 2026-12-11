@@ -683,6 +683,20 @@ describe("every workflow", () => {
                     assert.ok(need in jobs, `${file}: job ${name} needs ${need}, which is not a job in the file`);
         }
     });
+
+    // An unquoted ` #` starts a YAML comment, even inside `${{ }}`: bisect.yml's run-name
+    // `format('Restart check for #{0} ...')` lost its closing `}}` and GitHub ran it with 0 jobs (#11760).
+    it("closes every ${{ expression it opens", () => {
+        const dir = new URL("../.github/workflows/", import.meta.url);
+        const strings = (v) =>
+            typeof v === "string" ? [v] : v && typeof v === "object" ? Object.entries(v).flat().flatMap(strings) : [];
+        for (const file of readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)))
+            for (const s of strings(parseYaml(readFileSync(new URL(file, dir), "utf8"))))
+                assert.ok(
+                    !s.replace(/\$\{\{[\s\S]*?\}\}/gu, "").includes("${{"),
+                    `${file}: unclosed expression in ${s}`,
+                );
+    });
 });
 
 describe("ci.yml", () => {
@@ -3691,12 +3705,11 @@ describe("gpu.yml", () => {
         assert.equal(images.size, 1, `every T4 job pins the same image, so they share one .deb set: ${[...images]}`);
     });
 
-    it("builds nx's project graph from graphty-element, where the T4's element step runs nx", () => {
+    it("builds nx's project graph from graphty-element as well as from the root", () => {
         // nx names a project that only @nx/eslint infers by reading <root>/package.json relative to the
         // process's cwd, so from a package directory it failed "have no name provided" (release run
         // 40119894804, issue #3318) while graph-io/test/fidelity/oracles/tools/web was a project of its
         // own. That directory is now part of graph-io; this keeps any such directory from coming back.
-        assert.match(job(gpu, "test-gpu"), /working-directory: graphty-element\n.*\n {14}run: pnpm exec nx run-many/);
         const r = spawnSync("pnpm", ["exec", "nx", "show", "projects", "--json"], {
             cwd: new URL("../graphty-element/", import.meta.url),
             encoding: "utf8",
@@ -3704,6 +3717,22 @@ describe("gpu.yml", () => {
         });
         assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
         assert.ok(JSON.parse(r.stdout).includes("graph-io"));
+    });
+
+    it("runs every nx build in the T4 job from the root under ulimit -c unlimited, with a backtrace after the last", () => {
+        // nx was killed by SIGSEGV in two of these steps (issue #6728); a crash must leave ./core* for the
+        // backtrace step, and that step's condition must name every nx step (run 47646827837 crashed in one it
+        // did not name, and left nothing)
+        const t4 = job(gpu, "test-gpu");
+        const ids = [
+            ...t4.matchAll(/id: (nx-build[\w-]*)\n(?:.*\n)*? {14}run: \|\n {18}ulimit -c unlimited\n.*pnpm exec nx /g),
+        ].map((m) => m[1]);
+        assert.deepEqual(ids, ["nx-build", "nx-build-element", "nx-build-storybook"]);
+        assert.equal(t4.match(/pnpm exec nx /g)?.length, ids.length, "an nx run outside the captured steps");
+        const backtrace = t4.slice(t4.indexOf("- name: Backtrace of a crashed nx build"));
+        for (const id of ids)
+            assert.match(backtrace.split("\n")[2], new RegExp(`steps\\.${id}\\.outcome == 'failure'`), id);
+        assert.ok(t4.indexOf("- name: Backtrace of a crashed nx build") > t4.indexOf("id: nx-build-storybook"));
     });
 
     it("leaves no pull request or master push able to start a paid T4 anywhere", () => {

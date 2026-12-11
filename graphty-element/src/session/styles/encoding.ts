@@ -100,7 +100,6 @@ import {
     prototypeFreeMap,
     type ShaderParamTarget,
     toColorValue,
-    withoutFileStyleValues,
 } from "./channels";
 import type { PreparedData } from "./dataLists";
 import { parseTemplate, prepareTemplate, TEMPLATE_CHANNELS } from "./labelTemplate";
@@ -311,12 +310,6 @@ export interface PrepareBindingOptions {
      * afresh.
      */
     readonly order?: Map<string, number>;
-    /**
-     * Whether the session switched the file styles experiment on; absent reads on. Off, a binding
-     * that spreads over a channel's values (a number onto a shape, groups onto line patterns)
-     * spreads over the values the channel had without it.
-     */
-    readonly fileStyles?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -505,7 +498,7 @@ interface ColumnFacts {
     /** How many of them the scale's domain cannot read at all. */
     readonly unreadable: number;
     /** Every finite number, ascending, for the percentiles and the cut points. */
-    readonly sorted: readonly number[];
+    readonly sorted: Float64Array;
     /** How many numbers are at or below zero, which is what a logarithm has no place for. */
     readonly nonPositive: number;
     /** How often each category appeared. */
@@ -564,9 +557,11 @@ function walkColumn(column: Iterable<unknown> | undefined, numeric: boolean): Co
         categoryCounts.set(name, (count ?? 0) + 1);
     }
 
-    numbers.sort((left, right) => left - right);
+    // Sorted as a typed array: its sort is numeric without a comparator call per comparison, about
+    // a fifth of the cost over the 100,000 values a run publishes (issue #11868).
+    const sorted = Float64Array.from(numbers).sort();
 
-    return { seen, unreadable, sorted: numbers, nonPositive, categoryCounts, categoryValues };
+    return { seen, unreadable, sorted, nonPositive, categoryCounts, categoryValues };
 }
 
 /**
@@ -575,7 +570,7 @@ function walkColumn(column: Iterable<unknown> | undefined, numeric: boolean): Co
  * @param percentile - Where to cut, from 0 to 100.
  * @returns The value there, interpolated between its neighbors, or NaN for an empty column.
  */
-function percentileValue(sorted: readonly number[], percentile: number): number {
+function percentileValue(sorted: ArrayLike<number>, percentile: number): number {
     if (sorted.length === 0) {
         return Number.NaN;
     }
@@ -592,7 +587,7 @@ function percentileValue(sorted: readonly number[], percentile: number): number 
  * @param sorted - The finite values, ascending.
  * @returns That value, or null when every value is at or below zero.
  */
-function smallestPositive(sorted: readonly number[]): number | null {
+function smallestPositive(sorted: Iterable<number>): number | null {
     for (const value of sorted) {
         if (value > 0) {
             return value;
@@ -1420,11 +1415,6 @@ interface AssemblyParts {
     readonly numeric: boolean;
     /** How many elements in scope the run measured nothing for. */
     readonly unmeasured: number;
-    /**
-     * The channel whose values a slot or a group lands on, when that is not the channel as
-     * declared: without the file styles experiment's values while it is off.
-     */
-    readonly slots?: ChannelDescriptor;
 }
 
 /** What either painter hands back. */
@@ -1698,8 +1688,6 @@ function withChoices(descriptor: ChannelDescriptor, choices: readonly string[] |
  */
 function valuePainter(declared: ChannelDescriptor, binding: RuleBinding, parts: AssemblyParts): Painter {
     const descriptor = withChoices(declared, binding.choices);
-    // A value the binding names itself is checked against every value; slots land on the offered ones.
-    const slots = binding.choices === undefined ? (parts.slots ?? descriptor) : descriptor;
     if (binding.overflow === "shape" && descriptor.channel === "node.shape") {
         return cyclePainter(binding, parts, OVERFLOW_SHAPES);
     }
@@ -1707,9 +1695,9 @@ function valuePainter(declared: ChannelDescriptor, binding: RuleBinding, parts: 
         return cyclePainter(binding, parts, OVERFLOW_PATTERNS);
     }
 
-    const convert = converterFor(slots, binding.format);
+    const convert = converterFor(descriptor, binding.format);
     const groups = groupCount(parts.scale, parts.context);
-    const context = rangeFor(slots, binding, parts, groups);
+    const context = rangeFor(descriptor, binding, parts, groups);
     const absent = missingValue(descriptor, binding);
     const overrides = valueOverrides(binding, parts.categories.lumped, descriptor);
     const otherwise =
@@ -2073,8 +2061,11 @@ function prepareRule(
     }
 
     const facts = walkColumn(options.column, numeric);
-    const slots = options.fileStyles === false ? withoutFileStyleValues(descriptor) : descriptor;
-    const categories = settleCategories(facts, binding.other, overflowKeep(slots, binding, numeric, options.scales));
+    const categories = settleCategories(
+        facts,
+        binding.other,
+        overflowKeep(descriptor, binding, numeric, options.scales),
+    );
     const order = scale === "index" ? (options.order ?? new Map<string, number>()) : undefined;
     if (order !== undefined) {
         // First seen in element order, before any element is painted, so which value gets which
@@ -2109,7 +2100,6 @@ function prepareRule(
         context: { ...base, domain: settled.domain },
         numeric,
         unmeasured: options.unmeasured ?? 0,
-        ...(slots === descriptor ? {} : { slots }),
     });
 }
 
@@ -2525,8 +2515,6 @@ export interface PreviewBindingOptions {
      * {@link BindingPreview.defaulted} is read against. `binding` when absent.
      */
     readonly asWritten?: RuleBinding;
-    /** Whether the file styles experiment is on; see {@link PrepareBindingOptions.fileStyles}. */
-    readonly fileStyles?: boolean;
 }
 
 /**
@@ -2655,7 +2643,6 @@ export function previewBinding(options: PreviewBindingOptions): BindingPreview {
         binding,
         column,
         scales,
-        ...(options.fileStyles === undefined ? {} : { fileStyles: options.fileStyles }),
     });
     const tally = options.counted ?? column;
     const ends = previewEnds(column, prepared.domain);
@@ -2969,8 +2956,6 @@ export interface SequenceOptions {
     readonly count: number;
     /** The session's scales. */
     readonly scales: ScaleRegistry;
-    /** Whether the file styles experiment is on; see {@link PrepareBindingOptions.fileStyles}. */
-    readonly fileStyles?: boolean;
 }
 
 /**
@@ -3005,7 +2990,6 @@ export function sequenceOf(options: SequenceOptions): StyleSequence {
             binding: rule,
             column,
             scales,
-            ...(options.fileStyles === undefined ? {} : { fileStyles: options.fileStyles }),
         });
     const main = prepare(descriptor.channel, binding);
     const half = overflowHalf(descriptor.channel, binding);

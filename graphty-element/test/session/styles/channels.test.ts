@@ -83,6 +83,7 @@ const DECLARED = [
     "node.labelShiftY",
     "node.labelShiftOf",
     "node.labelGapOf",
+    "node.labelTurnFirst",
     "node.labelBox",
     "node.labelDeclutter",
     "node.labelMinNodeScreenSize",
@@ -276,6 +277,8 @@ const DECLARED = [
     "edge.curvature",
     "edge.bends",
     "edge.fanSpacing",
+    "edge.fanSlot",
+    "edge.fanFrom",
     "edge.fanned",
     "edge.bendCurve",
     "edge.arcRadius",
@@ -427,6 +430,7 @@ const DECLARED = [
     "edge.labelShiftY",
     "edge.labelShiftOf",
     "edge.labelGapOf",
+    "edge.labelTurnFirst",
     "edge.labelBox",
     "node.shaders",
     "edge.shaders",
@@ -477,9 +481,9 @@ describe("the channel set", () => {
         }
     });
 
-    it("splits into two hundred and thirty node channels and one hundred and ninety-two edge channels", () => {
-        assert.strictEqual(channelsFor("node").length, 230);
-        assert.strictEqual(channelsFor("edge").length, 192);
+    it("splits into two hundred and thirty-three node channels and one hundred and ninety-seven edge channels", () => {
+        assert.strictEqual(channelsFor("node").length, 233);
+        assert.strictEqual(channelsFor("edge").length, 197);
         assert.deepEqual(
             channelsFor("edge").map((descriptor) => descriptor.channel),
             DECLARED.filter((channel) => channel.startsWith("edge.")),
@@ -823,6 +827,8 @@ describe("what a style editor needs to draw a row", () => {
         "edge.bends",
         // Unset, a bundle's curved edges are two node radii apart.
         "edge.fanSpacing",
+        // Unset, a bundle's curved edges spread to alternate sides of its first edge.
+        "edge.fanSlot",
         // Unset, a bundle's curved edges fan apart.
         "edge.fanned",
         // Unset, a curved edge keeps the element's own bow.
@@ -919,6 +925,10 @@ describe("what a style editor needs to draw a row", () => {
         "node.labelOffsetY",
         "node.labelShiftX",
         "node.labelShiftY",
+        "node.labelShiftOf",
+        "node.labelGapOf",
+        "node.labelTurnFirst",
+        "node.labelBox",
         "edge.labelLetterSize",
         "edge.labelWrapWidth",
         "edge.labelWrapTrailingSpace",
@@ -952,6 +962,10 @@ describe("what a style editor needs to draw a row", () => {
         "edge.labelOffsetY",
         "edge.labelShiftX",
         "edge.labelShiftY",
+        "edge.labelShiftOf",
+        "edge.labelGapOf",
+        "edge.labelTurnFirst",
+        "edge.labelBox",
     ]);
 
     /** The JavaScript type a default must have, per value kind. */

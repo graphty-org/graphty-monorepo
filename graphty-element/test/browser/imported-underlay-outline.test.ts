@@ -11,9 +11,6 @@ import { afterEach, assert, describe, test } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { Projector } from "../fidelity/drawn-scene";
-import { fileStylesOn } from "../helpers/file-styles-on";
-
-fileStylesOn();
 
 /** Two nodes far apart, one gray line between them with a green underlay 12px either side of its middle. */
 const DOC = JSON.stringify({

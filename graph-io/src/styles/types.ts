@@ -598,6 +598,11 @@ export interface NodeStyleValues {
     readonly labelOnTop: boolean;
     /** How far the label is turned, in degrees clockwise on screen, 0 up to 360. */
     readonly labelRotation: number;
+    /**
+     * Whether a turned label outside its node is turned first and placed against the node by the box it is drawn in,
+     * as yEd places one; unset or false, it is placed unturned and then turned about its pivot (Cytoscape, Pajek).
+     */
+    readonly labelTurnFirst: boolean;
     /** The color of a box drawn behind the label's text (vis-network `font.background`). */
     readonly labelBackground: StyleColor;
     /** The opacity of that box, 0..1. */
@@ -645,7 +650,9 @@ export interface NodeStyleValues {
     /**
      * The shape of the box behind the label's words and its line: `rectangle` (rounded by `labelCornerRadius`), or
      * `circle`, a disc whose diameter is the box's shorter side, centered on it (Cytoscape.js
-     * `text-background-shape: circle`). Unset, `rectangle`.
+     * `text-background-shape: circle`); `pill`, half circles at its ends, or `hexagon`, ends that come to a point,
+     * either reaching past the words by half the box's height on each side (yFiles' PILL and HEXAGON label shapes).
+     * Unset, `rectangle`.
      */
     readonly labelBackgroundShape: string;
     /**
@@ -1081,6 +1088,18 @@ export interface EdgeStyleValues {
      */
     readonly fanSpacing: number;
     /**
+     * Where a fanned curved edge sits among the curved edges between the same two nodes: this many `fanSpacing`s to
+     * the left of its own direction (source to target, y up) at its middle, negative to the right. Unset, they spread
+     * to alternate sides of the first one's direction. Cytoscape desktop's fan, when the file has no node positions.
+     */
+    readonly fanSlot: number;
+    /**
+     * Where a fanned curved edge's bow is measured from: `"centers"`, a curve between the two node centers whose
+     * middle is the fan's offset off the line, or `"outlines"`, a curve through an anchor twice that offset off the
+     * middle of the line, from where the lines to it leave the two nodes (Cytoscape desktop).
+     */
+    readonly fanFrom: string;
+    /**
      * Whether a curved edge is spread apart from the other curved edges between the same two nodes (true), or drawn
      * as its own curve, bowing to the left of its direction whatever its siblings are (false, as Gephi draws them).
      */
@@ -1250,7 +1269,9 @@ export interface EdgeStyleValues {
     /**
      * The shape of the box behind the label's words and its line: `rectangle` (rounded by `labelCornerRadius`), or
      * `circle`, a disc whose diameter is the box's shorter side, centered on it (Cytoscape.js
-     * `text-background-shape: circle`). Unset, `rectangle`.
+     * `text-background-shape: circle`); `pill`, half circles at its ends, or `hexagon`, ends that come to a point,
+     * either reaching past the words by half the box's height on each side (yFiles' PILL and HEXAGON label shapes).
+     * Unset, `rectangle`.
      */
     readonly labelBackgroundShape: string;
     /**
@@ -1473,6 +1494,8 @@ export type StyleTool =
     | "cytoscape-fallbacks"
     /** Cytoscape.js 3.x. */
     | "cytoscape-js"
+    /** Cytoscape Web (web.cytoscape.org), which draws a CX2 file with Cytoscape.js. */
+    | "cytoscape-web"
     /** Graphviz. */
     | "graphviz"
     /** yEd and yFiles for Java 2.x. */
@@ -1782,6 +1805,12 @@ export interface FileStyles {
          * defaults alone.
          */
         readonly settingsGiven?: boolean;
+        /**
+         * How many times farther apart than the program's default the file's own layout settings lay out the nodes of
+         * a file that stores no positions (vis-network's `springLength` over its default), when the file changes it;
+         * settled into `lengths.spacing`.
+         */
+        readonly spacingScale?: number;
     };
     /** The unit of every length: pixels, or the writing tool's relative size factor. */
     readonly units: {
@@ -1991,6 +2020,11 @@ export type ImporterStyles =
           readonly tool?: StyleTool | null;
           /** Whether the import was given program settings that differ from the program's defaults (see `FileStyles`). */
           readonly settingsGiven?: boolean;
+          /**
+           * How many times farther apart than the program's default the file's own layout settings lay out its nodes
+           * when it stores no positions (vis-network's `springLength` over its default). Unset, 1.
+           */
+          readonly spacingScale?: number;
           /** The unit of every length. */
           readonly units?: "px" | "relative";
           /** Node output. */

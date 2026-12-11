@@ -77,6 +77,82 @@ const byId = (
 ): Record<string, unknown> =>
     Object.fromEntries(resolveStyles(ex, "node", p, snapshot).map((v, i) => [String(snapshot.ids.idOf(i)), v]));
 
+describe('reading CX2 styles as Cytoscape Web draws them (`program: "cytoscape-web"`)', () => {
+    // one hexagon with a 5 px border under an opaque fill, two edges joining the same nodes, and the edge style
+    // NDEx writes: a color over `shared interaction`, which the file does not hold, and EDGE_CURVED with arrow sizes
+    const file = JSON.stringify([
+        { CXVersion: "2.0", hasFragments: false },
+        { attributeDeclarations: [{ edges: { interaction: { d: "string" } } }] },
+        { nodes: [{ id: 1 }, { id: 2 }] },
+        {
+            edges: [
+                { id: 0, s: 1, t: 2, v: { interaction: "x" } },
+                { id: 1, s: 1, t: 2, v: { interaction: "x" } },
+            ],
+        },
+        {
+            visualProperties: [
+                {
+                    default: {
+                        node: { NODE_SHAPE: "hexagon", NODE_WIDTH: 40, NODE_HEIGHT: 40, NODE_BORDER_WIDTH: 5 },
+                        edge: {
+                            EDGE_LINE_COLOR: "#CCCCCC",
+                            EDGE_CURVED: true,
+                            EDGE_TARGET_ARROW_SHAPE: "triangle",
+                            EDGE_TARGET_ARROW_SIZE: 12,
+                        },
+                    },
+                    nodeMapping: {},
+                    edgeMapping: {
+                        EDGE_LINE_COLOR: {
+                            type: "DISCRETE",
+                            definition: { attribute: "shared interaction", map: [{ v: "x", vp: "#FF0000" }] },
+                        },
+                    },
+                },
+            ],
+        },
+        { status: [{ error: "", success: true }] },
+    ]);
+    const read = (program?: "cytoscape" | "cytoscape-web"): ReturnType<typeof registry.importGraph> =>
+        registry.importGraph(new TextEncoder().encode(file), {
+            format: "cx2",
+            styles: true,
+            ...(program === undefined ? {} : { program }),
+        });
+
+    it("draws the whole border centered, the hexagon its box, and the edges' own color, size and fan", async () => {
+        const { snapshot, styles } = await read("cytoscape-web");
+        const ex = styles as ExtractedStyles;
+        expect(ex.styles.source).toEqual({ format: "cx2", dialect: "cytoscape", tool: "cytoscape-web" });
+        expect(resolveStyles(ex, "node", "borderWidth", snapshot)).toEqual([5, 5]);
+        expect(resolveStyles(ex, "node", "borderPosition", snapshot)).toEqual(["center", "center"]);
+        expect(resolveStyles(ex, "node", "height", snapshot)).toEqual([40, 40]);
+        expect(resolveStyles(ex, "edge", "color", snapshot)).toEqual(["#cccccc", "#cccccc"]);
+        expect(resolveStyles(ex, "edge", "arrowSize", snapshot)).toEqual([1, 1]);
+        expect(resolveStyles(ex, "edge", "curved", snapshot)).toEqual([true, true]);
+        expect(resolveStyles(ex, "edge", "fanned", snapshot)).toEqual([true, true]);
+    });
+
+    it("reads the same file as Cytoscape desktop draws it by default", async () => {
+        const { snapshot, styles } = await read();
+        const ex = styles as ExtractedStyles;
+        expect(ex.styles.source.tool).toBe("cytoscape");
+        expect(resolveStyles(ex, "node", "borderWidth", snapshot)).toEqual([2.5, 2.5]);
+        expect(resolveStyles(ex, "edge", "color", snapshot)).toEqual(["#ff0000", "#ff0000"]);
+        expect(resolveStyles(ex, "edge", "arrowSize", snapshot)).toEqual([2, 2]);
+    });
+
+    it("refuses a program it does not know", async () => {
+        await expect(
+            registry.importGraph(new TextEncoder().encode(file), {
+                format: "cx2",
+                program: "gephi",
+            }),
+        ).rejects.toMatchObject({ code: "E_UNSUPPORTED" });
+    });
+});
+
 describe("reading CX2 styles", () => {
     it("reads defaults, mappings, bypasses and the background, Cytoscape's default style beneath", async () => {
         const { snapshot, styles, report } = await load(STYLED);
@@ -458,7 +534,7 @@ describe("CX2 parallel edges fanned by Cytoscape desktop", () => {
         ]);
         const { snapshot, styles } = await load(text);
         return resolveStyles(styles as ExtractedStyles, "edge", "bends", snapshot).map((b) =>
-            typeof b === "string" ? Math.sign(Number(b.split(",")[1])) : null,
+            typeof b === "string" ? Math.sign(Number(b.split(" ")[0].split(",")[1])) : null,
         );
     }
 

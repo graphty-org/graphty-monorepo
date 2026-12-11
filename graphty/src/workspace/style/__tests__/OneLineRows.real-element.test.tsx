@@ -51,7 +51,7 @@ async function openScene(width = 1440, height = 900): Promise<Scene> {
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     const idOf = (name: string): string => String(session.data.nodes().find((n) => n.name === name)?.id);
     await session.styles.add({
         name: "Key people",

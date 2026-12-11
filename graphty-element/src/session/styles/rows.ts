@@ -350,7 +350,7 @@ const STARTING_PEEK_LOOK = {
  * @param look.selection.edgeColor - The selected edge's outline color.
  * @param look.selection.edgeScale - The selected edge's casing width, as a multiple of twice the line's width
  *   (see {@link outlineScaleOfBand}).
- * @param look.everything - The values Everything holds (the base look while `editableBase` is on).
+ * @param look.everything - The values Everything holds (the base look).
  * @param look.pinned - The pinned settings' halo, which Pinned draws as a ring outside the node's
  *   border the same way; no Pinned row when absent.
  * @param look.pinned.color - The halo's color.

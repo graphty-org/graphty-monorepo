@@ -44,7 +44,7 @@ async function openTree(): Promise<{ session: GraphSession; key: string; degree:
         { source: 2, target: 3 },
         { source: 3, target: 4 },
     ]);
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     const key = await session.styles.add({
         name: "Key people",
         target: "node",
@@ -86,10 +86,7 @@ async function row(name: string): Promise<HTMLElement> {
  * @returns their names.
  */
 function paintOrder(session: GraphSession): string[] {
-    return session.styles
-        .list()
-        .filter((layer) => !layer.locked)
-        .map((layer) => layer.name);
+    return session.styles.list().map((layer) => layer.name);
 }
 
 describe("the style tree on the real element", () => {

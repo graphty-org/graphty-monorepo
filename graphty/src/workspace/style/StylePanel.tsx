@@ -7,7 +7,6 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { Box, Checkbox, Stack, Tabs, Tooltip, VisuallyHidden } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
-import { fileStylesOn, stylePanelV2On } from "../features";
 import { findTreeRow, isLocked, rowLayers as treeRowLayers } from "../graph-place/rows";
 import { errorWords } from "../project/words";
 import { RenderCount } from "../renderCount";
@@ -17,8 +16,6 @@ import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { type CardField, isBlankRow, writeKind } from "./cards";
 import { ControlLabel } from "./ControlLabel";
 import { GroupDetail } from "./Groups";
-import { LabelSection } from "./LabelSection";
-import { PartsPanel } from "./parts/PartsPanel";
 import { ruleLine } from "./parts/ruleLine";
 import type { RowContext } from "./PropertyRow";
 import {
@@ -34,7 +31,6 @@ import {
     type Target,
     wholeGraphRow,
 } from "./row";
-import { Section } from "./Section";
 import { useFocusLine } from "./useFocusLine";
 import { useLabelColumn } from "./useLabelColumn";
 import { useDataVersion, useStyleVersion } from "./useStyleVersion";
@@ -44,7 +40,6 @@ import { WhichPicker } from "./WhichPicker";
 
 /** A kind the row does not style yet: its Select line counts none. */
 const NO_COUNT = { short: "None", full: "none" } as const;
-import { sectionsFor } from "./words";
 
 /**
  * The row the Style tab edits when the caller names none, read from `inspected` as the inspector
@@ -186,8 +181,8 @@ function rowKinds(session: GraphSession, store: WorkspaceStore, rowId: string): 
                 rows={[rowId]}
                 side={side}
                 autoOpen={justOn || isBlankRow(session, rowId)}
-                openWorkspace={justOn && stylePanelV2On(session)}
-                {...(fileStylesOn(session) ? { summary: ruleLine } : {})}
+                openWorkspace={justOn}
+                summary={ruleLine}
                 {...elsewhere}
             />
         ),
@@ -409,6 +404,7 @@ export function RowStyle({
     const sides = offered.filter((t) => fresh !== undefined || rowLayers(session, row, t).length > 0);
     const tabs: readonly Target[] = kinds === undefined ? sides : ["node", "edge"];
     const styled = (side: Target): boolean => (kinds === undefined ? sides.includes(side) : kinds.state(side).on > 0);
+    // on reload: fresh: derived: starts on the kept styleSide, which every pick writes
     const [tab, setTab] = useState<Target>(() => {
         // A new layer (nothing set, nothing picked) opens on its first kind, whichever tab was last open.
         if (below !== undefined && isBlankRow(session, below) && styled("node")) {
@@ -416,8 +412,10 @@ export function RowStyle({
         }
         return styled(stored) || !tabs.some(styled) ? stored : (tabs.find(styled) ?? "node");
     });
+    // on reload: fresh: pointer: the kind just turned on, whose list opens to pick from
     const [justOn, setJustOn] = useState<Target | null>(null);
     // A field of the other kind the reader asked for from this kind's Add a condition.
+    // on reload: fresh: request: the card that kind's picker opens once, cleared by a tab change
     const [adding, setAdding] = useState<{ readonly side: Target; readonly path: string } | null>(null);
     useEffect(() => {
         if (tab !== stored) {
@@ -481,8 +479,6 @@ export function RowStyle({
                           ? null
                           : sampleFacts(ctx, channel, null),
                   ),
-                  fileStylesOn(session),
-                  stylePanelV2On(session),
               ])
             : null;
     const drawn = new Map(
@@ -612,26 +608,11 @@ export function RowStyle({
  */
 const SideSections = React.memo(
     function SideSections({ ctx }: Readonly<{ ctx: RowContext; signature: string | null }>): React.JSX.Element {
-        // Style panel v2 (with file styles) draws its own sections; file styles alone, by part of the drawing.
-        let sections: React.JSX.Element;
-        if (stylePanelV2On(ctx.session)) {
-            sections = <StylePanelV2 ctx={ctx} />;
-        } else if (fileStylesOn(ctx.session)) {
-            sections = <PartsPanel ctx={ctx} />;
-        } else {
-            sections = (
-                <section className="ws-style-group" data-group={ctx.side}>
-                    {sectionsFor(ctx.side).map((spec) =>
-                        spec.id === "text" ? (
-                            <LabelSection key={spec.id} ctx={ctx} />
-                        ) : (
-                            <Section key={spec.id} ctx={ctx} spec={spec} />
-                        ),
-                    )}
-                </section>
-            );
-        }
-        return <RenderCount id={`style-sections-${ctx.side}`}>{sections}</RenderCount>;
+        return (
+            <RenderCount id={`style-sections-${ctx.side}`}>
+                <StylePanelV2 ctx={ctx} />
+            </RenderCount>
+        );
     },
     (before, after) => before.signature !== null && before.signature === after.signature,
 );

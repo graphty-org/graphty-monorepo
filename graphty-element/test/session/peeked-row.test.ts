@@ -55,7 +55,6 @@ describe("the Peeked row", () => {
             );
         assert.isDefined(peeked, "a layer on the state peeked");
         assert.isUndefined(ring(session, "a").hex, "nothing peeked yet");
-        assert.notStrictEqual(peeked.locked, true, "a layer like any other");
 
         await session.selection.peek({ ids: ["a"] });
         await session.styles.settled();

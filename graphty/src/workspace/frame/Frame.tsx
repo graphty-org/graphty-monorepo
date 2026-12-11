@@ -189,6 +189,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                         edge="end"
                         label="Resize left panel"
                         value={left.width}
+                        // on reload: fresh: derived: the double-click reset width; the width is the store's leftWidth
                         defaultValue={left.defaultWidth}
                         min={PANEL_MIN}
                         max={left.max}
@@ -237,6 +238,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                                     edge="top"
                                     label="Resize table"
                                     value={dockHeight}
+                                    // on reload: fresh: derived: the double-click reset height; the height is the store's dockHeight
                                     defaultValue={DOCK_DEFAULT}
                                     min={DOCK_MIN}
                                     max={DOCK_MAX}
@@ -265,6 +267,7 @@ export function Frame({ onElementReady }: Readonly<FrameProps>): React.JSX.Eleme
                                 edge="start"
                                 label="Resize inspector"
                                 value={rightWidth}
+                                // on reload: fresh: derived: the double-click reset width; the width is the store's rightWidth
                                 defaultValue={PANEL_MIN}
                                 min={PANEL_MIN}
                                 max={PANEL_MAX}

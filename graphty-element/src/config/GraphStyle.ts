@@ -104,8 +104,7 @@ export type GraphBackgroundConfig = z.infer<typeof GraphBackground>;
  * beside the background.
  *
  * In 1.x this was `SelectionManager.setSelectionStyleLayer`. 2.0 drew a gold halo from three
- * constants and published no way to change it -- and because the element's own layers answer
- * `E_PROTECTED`, a consumer could not reach it by adding a layer either. This is the door.
+ * constants and published no way to change it. This is the door.
  */
 const GraphSelectionStyle = z.strictObject({
     /**

@@ -2,6 +2,7 @@ import { CHANNEL_DESCRIPTORS, type ChannelDescriptor } from "@graphty/graphty-el
 import { createGraphSession, type GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, describe, it } from "vitest";
 
+import { rowLayers as treeRowLayers } from "../../graph-place/rows";
 import { CHANNEL_HOMES } from "../coverage";
 import {
     addLabelLine,
@@ -11,6 +12,7 @@ import {
     sourceName,
     startingValue,
     textBinding,
+    wholeGraphRow,
     writeLine,
 } from "../row";
 
@@ -138,13 +140,16 @@ describe("a label line the app adds", () => {
         if (!proposal.ok) {
             throw new Error("the element refused to label by name");
         }
+        // A new project's default look is the tree row that paints the whole graph: its Text "+".
+        const whole = wholeGraphRow(plus);
+        assert.isDefined(whole, "the default look is a row of the tree");
         await writeLine(
             plus,
-            [],
+            treeRowLayers(plus, whole ?? ""),
             "node",
             "node.label",
             { binding: textBinding(plus, proposal.binding) },
-            EVERYTHING_LAYER,
+            undefined,
         );
         const byPlus = row(plus);
         plus.dispose();

@@ -84,6 +84,8 @@ const LINE_SHAPE_CHANNELS: ReadonlySet<Channel> = new Set<Channel>([
     "edge.arcHeight",
     "edge.fanSpacing",
     "edge.fanned",
+    "edge.fanSlot",
+    "edge.fanFrom",
     "edge.nodeGap",
     "edge.sourceNodeGap",
     "edge.targetNodeGap",

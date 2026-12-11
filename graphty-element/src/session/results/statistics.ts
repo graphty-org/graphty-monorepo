@@ -483,45 +483,146 @@ export function rankOrder(
     valueAt: (position: number) => number,
     idAt: (position: number) => NodeId,
 ): Uint32Array {
-    const positions: number[] = [];
+    // Each value read once into a typed array, and an id printed only for an element whose value
+    // another shares: over 100,000 elements a comparison through the readers, and a printed id
+    // per element, cost most of the sort (issue #11868).
+    const values = new Float64Array(length);
+    const positions = new Uint32Array(length);
+    let ranked = 0;
     for (let position = 0; position < length; position++) {
-        if (Number.isFinite(valueAt(position))) {
-            positions.push(position);
+        const value = valueAt(position);
+        if (Number.isFinite(value)) {
+            values[position] = value;
+            positions[ranked] = position;
+            ranked++;
         }
     }
 
-    // Printed once per element rather than once per comparison.
-    const labels: string[] = [];
-    for (const position of positions) {
-        labels[position] = String(idAt(position));
-    }
+    const labels: (string | undefined)[] = [];
+    const labelOf = (position: number): string => (labels[position] ??= String(idAt(position)));
 
-    positions.sort((left, right) => {
-        const a = valueAt(left);
-        const b = valueAt(right);
+    // Trimmed rather than a subarray, so a ranking of a few keeps no buffer the size of the graph.
+    return (ranked === length ? positions : positions.slice(0, ranked)).sort((left, right) => {
+        const a = values[left];
+        const b = values[right];
         if (a !== b) {
             return b - a;
         }
 
-        const leftLabel = labels[left];
-        const rightLabel = labels[right];
+        const leftLabel = labelOf(left);
+        const rightLabel = labelOf(right);
         if (leftLabel === rightLabel) {
             return 0;
         }
 
         return leftLabel < rightLabel ? -1 : 1;
     });
+}
 
-    return Uint32Array.from(positions);
+/**
+ * The head of {@link rankOrder}'s order: every element at least as good as the `count`th best,
+ * so a tie at the cut is held whole, ordered as the whole ranking orders them, and the rest left
+ * unsorted. A run's summary shows its top ten, and ranking all 100,000 nodes of a PageRank for
+ * them was most of building it (issue #11868).
+ * @param length - How many positions there are.
+ * @param count - How many of the best the head must hold.
+ * @param valueAt - The value at a position.
+ * @param idAt - The id at a position.
+ * @returns The head, best first, and how many elements the whole ranking ranks.
+ */
+export function rankOrderHead(
+    length: number,
+    count: number,
+    valueAt: (position: number) => number,
+    idAt: (position: number) => NodeId,
+): { readonly order: Uint32Array; readonly measured: number } {
+    // The `count` best values met so far, best first: a value past the last of them is passed by.
+    const best: number[] = [];
+    let measured = 0;
+    for (let position = 0; position < length; position++) {
+        const value = valueAt(position);
+        if (!Number.isFinite(value)) {
+            continue;
+        }
+        measured++;
+        if (best.length < count || value > (best[count - 1] ?? Number.NEGATIVE_INFINITY)) {
+            let at = Math.min(best.length, count - 1);
+            while (at > 0 && (best[at - 1] ?? Number.NEGATIVE_INFINITY) < value) {
+                best[at] = best[at - 1] ?? value;
+                at--;
+            }
+            best[at] = value;
+        }
+    }
+    const cut = best.at(-1) ?? Number.NEGATIVE_INFINITY;
+    const held: number[] = [];
+    for (let position = 0; position < length; position++) {
+        if (valueAt(position) >= cut) {
+            held.push(position);
+        }
+    }
+    const order = rankOrder(
+        held.length,
+        (at) => valueAt(held[at] ?? 0),
+        (at) => idAt(held[at] ?? 0),
+    ).map((at) => held[at] ?? 0);
+    return { order, measured };
+}
+
+/**
+ * The ranks of every ranked element, as the whole ranking places them, without ordering the
+ * elements: a rank is one more than how many values beat the element's, read from the values
+ * sorted as numbers (issue #11868: a run's rank column at 100,000 nodes sorted the elements by
+ * comparison, ties broken by printed id, only to number them).
+ * @param length - How many positions there are.
+ * @param valueAt - The value at a position.
+ * @returns Each position's rank, 0 for an element not ranked, and how many are ranked.
+ */
+export function ranksOf(
+    length: number,
+    valueAt: (position: number) => number,
+): { readonly ranks: Uint32Array; readonly measured: number } {
+    const values = new Float64Array(length);
+    const sorted = new Float64Array(length);
+    let measured = 0;
+    for (let position = 0; position < length; position++) {
+        const value = valueAt(position);
+        values[position] = value;
+        if (Number.isFinite(value)) {
+            sorted[measured++] = value;
+        }
+    }
+    const ascending = sorted.subarray(0, measured).sort();
+    const ranks = new Uint32Array(length);
+    for (let position = 0; position < length; position++) {
+        const value = values[position] ?? Number.NaN;
+        if (!Number.isFinite(value)) {
+            continue;
+        }
+        // The first place past every copy of the value: what lies beyond it beats it.
+        let low = 0;
+        let high = measured;
+        while (low < high) {
+            const middle = (low + high) >>> 1;
+            if ((ascending[middle] ?? 0) <= value) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        ranks[position] = measured - low + 1;
+    }
+    return { ranks, measured };
 }
 
 /**
  * The first entries of a ranking, built from its order. Ties share a rank: the next distinct
  * value takes the rank its place implies, so ranks run 1, 2, 2, 4.
- * @param order - The ranked positions, from {@link rankOrder}.
+ * @param order - The ranked positions, from {@link rankOrder}, or its head ({@link rankOrderHead}).
  * @param count - How many entries to build, at most `order.length`.
  * @param valueAt - The value at a position.
  * @param idAt - The id at a position.
+ * @param measured - How many elements the whole ranking ranks; absent, all of `order`.
  * @returns The entries, best first, frozen.
  */
 export function rankedPrefix(
@@ -529,13 +630,13 @@ export function rankedPrefix(
     count: number,
     valueAt: (position: number) => number,
     idAt: (position: number) => NodeId,
+    measured = order.length,
 ): readonly RankingEntry[] {
-    const measured = order.length;
     const result: RankingEntry[] = [];
     let rank = 0;
     let previous = Number.NaN;
 
-    for (let index = 0; index < Math.min(count, measured); index++) {
+    for (let index = 0; index < Math.min(count, order.length); index++) {
         const value = valueAt(order[index]);
         if (value !== previous) {
             rank = index + 1;

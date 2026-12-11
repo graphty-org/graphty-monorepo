@@ -274,6 +274,8 @@ export interface LayoutEnvelope {
  * @param scalingFactor - The scene-unit radius the arrangement is to be published at, or null to
  * publish it at the simulation's own size (scale 1, only re-centered).
  * @param held - Answers true for a row the caller will not publish, or null to measure them all.
+ * @param floor - With `scalingFactor` null, the scene-unit radius an arrangement is published at least as wide as
+ * (see {@link packedRadius}); 0 for none.
  * @returns The center to publish about, the multiplier to publish with, and how many rows were
  * measured.
  */
@@ -282,6 +284,7 @@ export function measureEnvelope(
     nodeCount: number,
     scalingFactor: number | null,
     held: ((row: number) => boolean) | null = null,
+    floor = 0,
 ): LayoutEnvelope {
     // ONE LOOP PER FUNCTION, ITS SUMS KEPT IN A TYPED ARRAY. This runs once a publish, so V8 optimizes
     // it on the stack mid-loop (OSR), and code after a loop that had not yet run when it was compiled
@@ -298,7 +301,7 @@ export function measureEnvelope(
     const cz = ENVELOPE_SUMS[3] / placed;
     const radius = Math.sqrt(furthestSquared(positions, nodeCount, held, cx, cy, cz));
     return {
-        scale: fitScale(scalingFactor, radius),
+        scale: fitScale(scalingFactor, radius, floor),
         centre: [cx, cy, cz],
         placed,
         box: Array.from(ENVELOPE_SUMS.subarray(4)),
@@ -307,12 +310,27 @@ export function measureEnvelope(
 
 /**
  * What a simulation unit is multiplied by to publish an arrangement of this radius.
+ *
+ * AT ITS OWN SIZE, NEVER NARROWER THAN ITS NODES PACK INTO. A seeded start places every row in a box of a few
+ * simulation units whatever the node count, so 10,000 nodes published at their own size started stacked thousands
+ * deep inside one node's width: one frame of that rasterized about a billion fragments (issue #10226). Widened to
+ * `floor` until the layout has spread past it, only the first frames' scale changes; a settled arrangement wider
+ * than its nodes' packed disc publishes exactly as before.
  * @param scalingFactor - The scene-unit radius to fit to, or null for the simulation's own size.
  * @param radius - The arrangement's measured radius, in simulation units.
+ * @param floor - With `scalingFactor` null, the least scene-unit radius to publish at; 0 for none.
  * @returns The multiplier: 1 with no radius to fit to, or for an arrangement that measures as a point.
  */
-function fitScale(scalingFactor: number | null, radius: number): number {
-    return scalingFactor !== null && radius > POINT_RADIUS ? scalingFactor / radius : 1;
+function fitScale(scalingFactor: number | null, radius: number, floor = 0): number {
+    if (radius <= POINT_RADIUS) {
+        return 1;
+    }
+
+    if (scalingFactor !== null) {
+        return scalingFactor / radius;
+    }
+
+    return floor > radius ? floor / radius : 1;
 }
 
 /** What {@link sumPlaced} writes: placed; the x, y, z sums; the min x, y, z; the max x, y, z. */
@@ -519,10 +537,12 @@ export interface SimulationEngineInit {
      */
     readonly builtNodes?: () => Iterable<Node>;
     /**
-     * The spacing radius (`Node.spacingRadius`) of a row with no `Node`, read from how it is drawn, for `nodeGap`;
-     * null for a row it cannot answer. Omitted, such a row is kept apart by nothing.
+     * What reads the spacing radius (`Node.spacingRadius`) of a row with no `Node`, from how it is drawn, for
+     * `nodeGap`: asked once per measure of every row, so what holds for all of them (the render path, the row table)
+     * is looked up once and not once a row (issue #11867). The reader answers null for a row it cannot; no reader, or
+     * this omitted, and such a row is kept apart by nothing.
      */
-    readonly rowSpacingRadius?: (row: number, flat: boolean) => number | null;
+    readonly rowSpacingRadius?: () => ((row: number, flat: boolean) => number | null) | null;
     /**
      * Start the first load from the seed rather than from the arrangement the element holds: the
      * rebuild a seeded layout makes when new data arrives, so the frames that stepped the graph
@@ -703,7 +723,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
     readonly #dataManager: DataManager;
     readonly #builtEdges: () => Iterable<Edge>;
     readonly #builtNodes: () => Iterable<Node>;
-    readonly #rowSpacingRadius: ((row: number, flat: boolean) => number | null) | undefined;
+    readonly #rowSpacingRadius: SimulationEngineInit["rowSpacingRadius"];
     readonly #weightMeaning: () => "strength" | "distance" | null;
     readonly #drawnTarget: () => DrawnTarget | null;
     /** The simulation filling the row table on the card, or null on the upload path. */
@@ -962,6 +982,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
         landed: number;
         simWrites: number;
         radius: number | null;
+        floor: number;
         simPositions: F32;
         simulation: LayoutSimulation | null;
     } | null = null;
@@ -2298,6 +2319,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
             landed: this.#landed,
             simWrites: this.#simWrites,
             radius,
+            floor: this.#fitFloor(),
             simPositions,
             simulation: this.#simulation,
         };
@@ -2342,6 +2364,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * @returns The envelope to reuse, or null to measure.
      */
     #unchangedFit(whole: boolean, radius: number | null, simPositions: F32): LayoutEnvelope | null {
+        const floor = this.#fitFloor();
         const last = this.#lastFit;
         const unchanged =
             whole &&
@@ -2350,6 +2373,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
             last.landed === this.#landed &&
             last.simWrites === this.#simWrites &&
             last.radius === radius &&
+            last.floor === floor &&
             last.simPositions === simPositions &&
             last.simulation === this.#simulation;
         return unchanged ? last.envelope : null;
@@ -2363,6 +2387,15 @@ export class SimulationLayoutEngine extends LayoutEngine {
     #fitRadius(): number | null {
         const { scalingFactor } = this.#options;
         return scalingFactor === null ? null : Math.max(scalingFactor, this.#packedRadius);
+    }
+
+    /**
+     * The least scene-unit radius an arrangement published at its own size is drawn at: the disc or ball its nodes
+     * pack into (see `fitScale`); 0 when a publish fits to `scalingFactor` instead.
+     * @returns The radius.
+     */
+    #fitFloor(): number {
+        return this.#options.scalingFactor === null ? this.#packedRadius : 0;
     }
 
     /**
@@ -2392,7 +2425,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
         }
 
         return {
-            scale: fitScale(scalingFactor, Math.sqrt(furthestSquared)),
+            scale: fitScale(scalingFactor, Math.sqrt(furthestSquared), this.#fitFloor()),
             centre: [sum[0] / placed, sum[1] / placed, sum[2] / placed],
             placed,
             box: [...box],
@@ -2434,21 +2467,29 @@ export class SimulationLayoutEngine extends LayoutEngine {
         held: ((row: number) => boolean) | null,
     ): LayoutEnvelope {
         this.envelopeRowsWalked += nodeCount;
-        return measureEnvelope(simPositions, nodeCount, scalingFactor, held);
+        return measureEnvelope(simPositions, nodeCount, scalingFactor, held, this.#fitFloor());
     }
 
     /**
      * One radius per row: the node's reach plus half of `nodeGap`, so two of them add up to what a pair keeps.
      * A group following its members encloses them and is kept apart from nothing.
+     * Measured without `nodeGap` too, as 0, for the {@link packedRadius} an arrangement published at its own size is
+     * drawn no narrower than (`#fitFloor`).
      * @param nodeCount - The loaded snapshot's node count.
      * @returns The radii, or null when `nodeGap` is unset.
      */
     #collisionRadii(nodeCount: number): F32 | null {
-        const gap = this.#options.nodeGap ?? null;
-        if (gap === null) {
-            return null;
-        }
+        const radii = this.#spacingRadii(nodeCount);
+        return (this.#options.nodeGap ?? null) === null ? null : radii;
+    }
 
+    /**
+     * The radii `#collisionRadii` reads, measured once per load and per size change.
+     * @param nodeCount - The loaded snapshot's node count.
+     * @returns The radii.
+     */
+    #spacingRadii(nodeCount: number): F32 {
+        const gap = this.#options.nodeGap ?? 0;
         if (this.#radii?.length === nodeCount && !this.#radiiStale) {
             return this.#radii;
         }
@@ -2483,8 +2524,8 @@ export class SimulationLayoutEngine extends LayoutEngine {
      * @param gap - The `nodeGap`.
      */
     #rowRadii(radii: F32, byNode: NodeMask, flat: boolean, gap: number): void {
-        const ofRow = this.#rowSpacingRadius;
-        if (ofRow === undefined) {
+        const ofRow = this.#rowSpacingRadius?.() ?? null;
+        if (ofRow === null) {
             return;
         }
 
@@ -2740,7 +2781,7 @@ export class SimulationLayoutEngine extends LayoutEngine {
         const simPositions = this.#simPositions;
         if (radii !== null && simPositions !== null) {
             const radius = this.#fitRadius();
-            const { placed, scale } = measureEnvelope(simPositions, nodeCount, radius);
+            const { placed, scale } = measureEnvelope(simPositions, nodeCount, radius, null, this.#fitFloor());
             this.#setCollision(radii, placed > 0 ? scale : this.#envelopeScale);
         }
     }

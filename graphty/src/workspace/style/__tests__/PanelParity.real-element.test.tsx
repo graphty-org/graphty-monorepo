@@ -72,7 +72,7 @@ async function openProject(): Promise<GraphSession> {
     ]);
     await session.config.set({
         startingRows: true,
-        editableBase: true,
+        hideUnpainted: true,
         pinnedStyle: { color: "#868e96", scale: 1.12, opacity: 1 },
     });
     await session.time.setField({ nodes: { start: "step" }, edges: { start: "step" } });

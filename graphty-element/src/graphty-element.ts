@@ -47,7 +47,7 @@ import {
     type NodeEventDetail,
     nodeEventDetail,
 } from "./events";
-import { type EnabledFeatures, featureOff, resolveFeatures } from "./features/resolve";
+import type { EnabledFeatures } from "./features/resolve";
 import {
     featuresFrom,
     type FileLoadOptions,
@@ -481,7 +481,7 @@ export class Graphty extends LitElement {
         params: Readonly<Record<string, unknown>>,
         options: SourceLoadOptions = {},
     ): Promise<{
-        /** The load's key in `session.data.loads()`. */
+        /** The load's key, as `session.data.loads()` lists it. */
         key: string;
     }> {
         const { data } = this.session;
@@ -1652,7 +1652,7 @@ export class Graphty extends LitElement {
     #featuresValue: readonly string[] | undefined;
 
     /**
-     * The experiments to switch on, space separated (`features="file-styles source-steps"`); `all`
+     * The experiments to switch on, space separated (`features="source-steps cosmograph"`); `all`
      * switches on every one this build declares. Absent takes the page default
      * (`setDefaultFeatures`). Read once, when the element first renders; see `enabledFeatures`.
      * Features marked `@experimental` may change or disappear in a minor release.
@@ -2532,33 +2532,6 @@ export class Graphty extends LitElement {
         });
     }
 
-    /**
-     * A source's options as the element loads them: with the file styles experiment off, a
-     * `styles: "file"` is refused (recorded in {@link Graphty.refusedFeatures} under `styles`) and
-     * the data loads without the file's styles.
-     * @param config - The options.
-     * @returns The options, without `styles` and `styleOptions` when they were refused.
-     */
-    #withoutRefusedStyles(config: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-        if (config?.styles !== "file") {
-            return config;
-        }
-
-        // Before the first update the session is not settled, so `features` as set now decides.
-        const enabled = this.#settingUp ? resolveFeatures(this.#featuresValue).enabled : this.session.features.enabled;
-        if (enabled.includes("file-styles")) {
-            return config;
-        }
-
-        this.#refusedFeatures.set("styles", {
-            code: "E_FEATURE_OFF",
-            params: { feature: "file-styles", key: "styles" },
-        });
-        elementLogger.error("dataSourceConfig.styles was refused.", asError(featureOff("file-styles", "styles")));
-        const { styles: _styles, styleOptions: _styleOptions, ...rest } = config;
-        return rest;
-    }
-
     /** How many pair loads {@link #runImport} started that have not settled. */
     #pairLoads = 0;
 
@@ -2581,8 +2554,7 @@ export class Graphty extends LitElement {
      * @returns Settles once the load ran or failed.
      */
     #startImport(source: ImportSource, setup: boolean): Promise<void> {
-        const { type } = source;
-        const config = this.#withoutRefusedStyles(source.config);
+        const { type, config } = source;
         if (type !== undefined && config !== undefined) {
             const pair = { type, config };
             this.#loadedPair = pair;
@@ -5315,7 +5287,7 @@ export class Graphty extends LitElement {
         string,
         | import("./screenshot/types.js").CameraState
         | {
-              /** True: the name is a camera view, recomputed against what is on screen. */
+              /** True: a built-in preset, whose camera state is computed when it is applied. */
               builtin: true;
           }
     > {
@@ -5643,7 +5615,7 @@ export class Graphty extends LitElement {
         opts?: object,
         options?: { replace?: boolean; signal?: AbortSignal },
     ): Promise<{
-        /** The load's id, which every event about the load carries. */
+        /** The load's id, which every load event about it carries as `loadId`. */
         loadId: number;
     }> {
         const held = this.#afterRestore();
@@ -5669,7 +5641,7 @@ export class Graphty extends LitElement {
         url: string,
         options?: FileLoadOptions,
     ): Promise<{
-        /** The load's id, which every event about the load carries. */
+        /** The load's id, which every load event about it carries as `loadId`. */
         loadId: number;
     }> {
         const held = this.#afterRestore();
@@ -5697,7 +5669,7 @@ export class Graphty extends LitElement {
         file: File,
         options?: FileLoadOptions,
     ): Promise<{
-        /** The load's id, which every event about the load carries. */
+        /** The load's id, which every load event about it carries as `loadId`. */
         loadId: number;
     }> {
         const held = this.#afterRestore();
@@ -6553,9 +6525,9 @@ export class Graphty extends LitElement {
      * ```
      */
     worldToScreen(worldPos: { x: number; y: number; z: number }): {
-        /** The screen x coordinate, in pixels. */
+        /** CSS pixels from the element's left edge. */
         x: number;
-        /** The screen y coordinate, in pixels. */
+        /** CSS pixels from the element's top edge. */
         y: number;
     } {
         return this.#graph.worldToScreen(worldPos);
@@ -6646,11 +6618,11 @@ export class Graphty extends LitElement {
      * ```
      */
     screenToWorld(screenPos: { x: number; y: number }): {
-        /** The world x coordinate. */
+        /** X coordinate in world space. */
         x: number;
-        /** The world y coordinate. */
+        /** Y coordinate in world space. */
         y: number;
-        /** The world z coordinate. */
+        /** Z coordinate in world space. */
         z: number;
     } | null {
         return this.#graph.screenToWorld(screenPos);
@@ -7735,6 +7707,19 @@ export class Graphty extends LitElement {
         }
 
         this.requestUpdate("antialias", oldValue);
+    }
+
+    /**
+     * Whether the frame on the canvas now was drawn multisampled. Under `antialias` `"at-rest"` it
+     * is true only for the frame a still scene rests on (and frames drawn while a screenshot is
+     * taken), and false for the frames drawn while anything moves; under `true`, every frame is;
+     * under `false` or `"shader"`, none is. Read it beside the canvas's pixels to compare two
+     * frames drawn the same way: under `"at-rest"` the switch from the multisampled frame to a
+     * moving one changes the edges of every line, whatever else changed.
+     * @returns Whether the shown frame is multisampled; false before the engine is built.
+     */
+    get frameMultisampled(): boolean {
+        return this.#builtGraph?.frameMultisampled ?? false;
     }
 
     /**

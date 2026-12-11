@@ -202,7 +202,9 @@ function backgroundOf({ color, image, shader, projection }: BackgroundParts): Gr
 function BackgroundSection({ session }: Readonly<{ session: GraphSession }>): React.JSX.Element {
     const { store } = useWorkspace();
     // A Shader row waiting for its pick comes back while its shader editor is open (the store's
-    // shaderEditorOn), so a reload reopens the editor in it.
+    // shaderEditorOn), so a reload reopens the editor in it. An Image row waiting holds nothing
+    // until its address is written; "+" adds it again.
+    // on reload: fresh: derived: a Shader row from the kept shader editor; an empty Image row is gone
     const [waiting, setWaiting] = useState<readonly BackgroundKind[]>(() =>
         store.get().shaderEditorOn?.list === "background" ? ["shader"] : [],
     );

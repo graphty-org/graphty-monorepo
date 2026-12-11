@@ -5,6 +5,7 @@ import { Menu, Text, Tooltip, VisuallyHidden } from "@mantine/core";
 import React, { useId, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { roveTiles } from "./tileRoving";
 import { shaderHidden } from "./v2/drawn";
 import { IconAction } from "./v2/IconAction";
@@ -176,6 +177,8 @@ interface ShaderGalleryProps {
     readonly bare?: boolean;
     /** The places it lists, when not every one (Style panel v2's "+": Around, Material, Along). */
     readonly places?: readonly ShaderPlace[];
+    /** Where the search is kept; absent: under the list's own name. */
+    readonly keptAs?: string;
 }
 
 /**
@@ -199,6 +202,7 @@ interface ShaderGalleryProps {
  * @param props.exclude - a place it leaves out
  * @param props.bare - tiles of a picture and a name only
  * @param props.places - the places it lists, when not every one
+ * @param props.keptAs - where the search is kept
  * @returns The gallery
  */
 export function ShaderGallery({
@@ -213,10 +217,17 @@ export function ShaderGallery({
     exclude,
     bare = false,
     places,
+    keptAs = `${tab}:gallery:search`,
 }: Readonly<ShaderGalleryProps>): React.JSX.Element {
-    const [query, setQuery] = useState("");
+    // The search typed, kept in the workspace store while the gallery is open, so a reload opens it on it.
+    const [kept, keep] = useKeptEntry("textDrafts", keptAs);
+    const query = kept?.words ?? "";
+    const setQuery = (words: string): void => {
+        keep(words === "" ? undefined : { words });
+    };
     const root = useRef<HTMLDivElement>(null);
     // The tile that is the gallery's one Tab stop: the last one focused, else the first.
+    // on reload: fresh: pointer: the tile Tab reaches, moved by focus
     const [stop, setStop] = useState<string | null>(null);
     const shaders = session.catalog.shaders().filter(
         (descriptor) =>

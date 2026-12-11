@@ -330,6 +330,7 @@ function useNotDrawn(ctx: RowContext, entry: ShaderEntry): string | undefined {
     const { session } = ctx;
     const id = entry.use.shader;
     const known = entry.descriptor !== undefined && entry.use.off !== true;
+    // on reload: fresh: read: read again from graphty-element's shader status
     const [why, setWhy] = useState(() => notDrawnWords(session, id, known));
     useEffect(() => {
         const update = (): void => {

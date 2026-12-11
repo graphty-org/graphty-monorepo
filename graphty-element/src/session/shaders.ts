@@ -147,7 +147,10 @@ export interface ShaderAddOptions {
      * layer's shader list, in the same undoable step. A layer that paints the other target (a node
      * shader on an edge layer) is refused with `shader.apply-target`.
      */
-    readonly apply?: { readonly layer: LayerId };
+    readonly apply?: {
+        /** The id of the style layer the shader is written to. */
+        readonly layer: LayerId;
+    };
     /**
      * This text joins the project as a new shader, even when its id or body matches a known one:
      * `sameAs` is absent and nothing is decided against a known shader. A preset's bare id reads as
@@ -160,24 +163,45 @@ export interface ShaderAddOptions {
 /** What adding or checking shader text found. @since 3.36.0 */
 export type ShaderAddResult =
     | {
+          /** True: the text passed the checks. */
           readonly ok: true;
           /** The shader as the catalog lists it. */
           readonly descriptor: ShaderDescriptor;
           /** The body equals a known shader's body: that id, and the defaults the text differs by. */
-          readonly sameAs?: { readonly id: string; readonly params: ShaderParams };
+          readonly sameAs?: {
+              /** The id of the known shader with the same body. */
+              readonly id: string;
+              /** The parameter defaults this text sets differently from that shader. */
+              readonly params: ShaderParams;
+          };
           /**
            * `check` with `picture: true`: the text's still picture, drawn as `thumbnail` draws a
            * project shader, before anything is added. Absent with no canvas.
            */
           readonly picture?: Blob;
       }
-    | { readonly ok: false; readonly problems: readonly ShaderProblem[] };
+    | {
+          /** False: the text was refused. */
+          readonly ok: false;
+          /** Every reason the text was refused. */
+          readonly problems: readonly ShaderProblem[];
+      };
 
 /**
  * Whether a shader can draw in this view and on this device.
  * @since 3.36.0
  */
-export type ShaderAvailability = { readonly ok: true } | { readonly ok: false; readonly problem: ShaderProblem };
+export type ShaderAvailability =
+    | {
+          /** True: the shader can draw here. */
+          readonly ok: true;
+      }
+    | {
+          /** False: the shader cannot draw here. */
+          readonly ok: false;
+          /** Why it cannot draw. */
+          readonly problem: ShaderProblem;
+      };
 
 /**
  * The shaders of the open project: pasted, or arrived in a file.

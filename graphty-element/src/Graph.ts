@@ -16,6 +16,7 @@ import { Engine } from "@babylonjs/core/Engines/engine.js";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 import { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine.js";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
+import type { Effect } from "@babylonjs/core/Materials/effect.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
@@ -40,6 +41,7 @@ import { GraphtyLogger, type Logger } from "./logging";
 import { BasemapManager, mapCorners } from "./managers/BasemapManager";
 import { CAMERA_LOG_INTERVAL_MS, frameFacts, throttle, viewLog } from "./managers/viewLog";
 import type { GraphSceneMetadata } from "./types/sceneMetadata";
+import { pushAll } from "./utils/pushAll";
 
 const graphLogger: Logger = GraphtyLogger.getLogger(["graphty", "graph"]);
 
@@ -114,6 +116,15 @@ const ZOOM_STEP_FACTOR = 1.25;
 const MAP_CLEARANCE = 1e-4;
 /** The most frames an after-frame listener waits for a repaint spread over several to finish. */
 const PAINT_DRAWN_FRAMES = 8;
+
+/**
+ * From this many nodes and edges together, a 2D/3D switch or a change of layout is announced as
+ * long work (`progress:changed` with task `"dimension"` or `"layout"`) and the page presents one
+ * frame before it runs. Measured at 50,000 nodes and 100,000 edges, a 2D/3D switch took about
+ * 0.55 s (batched) and 1.2 s (objects); a graph under this floor switches in well under a second,
+ * and the frame the announcement costs is not spent on it.
+ */
+const LONG_WORK_ELEMENTS = 50_000;
 
 /**
  * The gap a held draft preview keeps between a node the draft adds and any other node, as a share of the two
@@ -392,7 +403,7 @@ import { bootstrapEdgePaint, bootstrapNodePaint } from "./managers/StylePainter"
 import { columnBoxes, type ColumnFraming, columnRowBox } from "./managers/UpdateManager";
 import { AnnotationMeshes } from "./meshes/AnnotationMeshes";
 import { arrowCapMeshes, pulledCapHosts } from "./meshes/ArrowCapBatch";
-import { edgeDrawPlace } from "./meshes/EdgeLineBatch";
+import { edgeDrawPlace, edgeMeshMadeAt } from "./meshes/EdgeLineBatch";
 import { EdgeRowLines, pulledLineSortsWith } from "./meshes/EdgeRowLines";
 import { payLabelAnimations } from "./meshes/labelAnimationDebt";
 import { closeRectOnScreen, hasCloseLabels, inRect, isCloseLabel } from "./meshes/labelClose";
@@ -1105,6 +1116,9 @@ export class Graph implements GraphContext {
      */
     #initialCameraStateOwed = false;
 
+    /** The shaders {@link Graph.keepCompiledEffects} holds compiled. */
+    readonly #keptEffects = new Set<Effect>();
+
     /**
      * Whether the camera was placed -- by the reader's own zoom, turn or pan, or explicitly
      * (`setCameraState` and every route through it) -- since the element last asked to frame the
@@ -1226,6 +1240,9 @@ export class Graph implements GraphContext {
      * asked for replaces the default before it is built. See {@link Graph.openingSignalFor}.
      */
     #openingSignal: AbortSignal | undefined;
+    /** The build of a value of the `layout` slice under way, which a second call for it joins. */
+    #applying: { readonly choice: LayoutChoice; readonly begun: Promise<void>; readonly done: Promise<void> } | null =
+        null;
     #enableDetailedProfiling?: boolean;
 
     /**
@@ -1551,6 +1568,18 @@ export class Graph implements GraphContext {
         return this.#antialias === true && above !== undefined && this.dataManager.edges.size > above
             ? "at-rest"
             : this.#antialias;
+    }
+
+    /**
+     * Whether the frame on the canvas now was drawn multisampled. Under `antialias` `"at-rest"`,
+     * true only for the frame a still scene rests on (and frames drawn while a screenshot is
+     * taken), false for the frames drawn while anything moves; under `true`, every frame; under
+     * `false` or `"shader"`, none. A reader that compares two frames' pixels compares two frames
+     * drawn the same way.
+     * @returns Whether the shown frame is multisampled.
+     */
+    get frameMultisampled(): boolean {
+        return this.#multisampled && !this.renderManager.fastFrameShown;
     }
 
     /** See {@link Graph.atRestAboveEdges}. */
@@ -1920,6 +1949,7 @@ export class Graph implements GraphContext {
             holdDrawn: (ids) => {
                 layoutManagerInternals.holdDrawn(this.layoutManager, ids);
             },
+            replacedFor: (choice) => this.layoutManager.replacedFor(choice),
             pin: (id, pinned) => {
                 const node = this.getNode(id);
                 const engine = this.layoutManager.layoutEngine;
@@ -2691,6 +2721,11 @@ export class Graph implements GraphContext {
         // First, so a repaint queued behind a load or a run -- or one already painting -- stops
         // rather than running against the store and session this is about to dispose.
         this.#teardown.abort(new DOMException("The graph was disposed.", "AbortError"));
+        for (const effect of this.#keptEffects) {
+            effect.dispose();
+        }
+
+        this.#keptEffects.clear();
 
         // A tour's holds and an untimed recording count drawn frames, which stop now: end both.
         this.#endTour("canceled");
@@ -3230,8 +3265,9 @@ export class Graph implements GraphContext {
             nodes: () => dataManagerInternals.builtNodes(this.dataManager),
             root: () => this.renderManager.graphRoot,
             positions: () => {
+                // a landing the lane owes read ahead, written for no row (issue #11867)
                 const lane = this.dataManager[WRITABLE_LANE];
-                return lane.view(lane.count);
+                return lane.aheadView() ?? lane.view(lane.count);
             },
             nodeAt: (row) => dataManagerInternals.builtNodeAtRow(this.dataManager, row),
             idAt: (row) => this.dataManager.nodeIdAtRow(row),
@@ -4086,7 +4122,7 @@ export class Graph implements GraphContext {
         }
 
         const drawn = mesh.isEnabled() && mesh.isVisible;
-        const closeRect = drawn ? closeRectOnScreen(mesh) : undefined;
+        const closeRect = drawn && mesh.drawn !== null ? closeRectOnScreen(mesh.drawn) : undefined;
         return {
             text: label.textRuns.map((line) => line.map((run) => run.text).join("")).join("\n"),
             drawn,
@@ -5286,7 +5322,7 @@ export class Graph implements GraphContext {
         // could be selected: a run of removals stays linear either way.
         if (doomed.size > 0 && !this.session.selection.edgeRemovalChangesNothing()) {
             for (const id of doomed) {
-                doomedEdges.push(...dataManagerInternals.incidentEdgeIds(this.dataManager, id));
+                pushAll(doomedEdges, dataManagerInternals.incidentEdgeIds(this.dataManager, id));
             }
         }
 
@@ -5663,12 +5699,19 @@ export class Graph implements GraphContext {
      * @internal
      */
     private async paintDrawn(): Promise<void> {
+        // Every paint queued so far is on the canvas already: waiting for one more frame drew each
+        // change twice, once for the change and once for its after-frame listeners (#11698).
+        if (!this.getStylePainter().hasPending && !this.#paintUndrawn) {
+            return;
+        }
+
         // ponytail: at most this many frames, so a paint rewritten every frame (an animation)
         // cannot starve the listeners; a longer repaint is heard after its first frames.
         for (let frame = 0; frame < PAINT_DRAWN_FRAMES; frame++) {
             const before = this.renderManager.scene.getRenderId();
-            // Through the draw a paint still to apply holds: the next tick applies it, then draws.
-            await this.renderManager.frameDrawn(true);
+            // Through the draw a paint still to apply holds: the next tick applies it, then draws. A
+            // loop at rest stays at rest: its picture is final, so nothing is left to draw (#10812).
+            await this.renderManager.frameDrawn(true, true);
             if (!this.getStylePainter().hasPending || this.renderManager.scene.getRenderId() === before) {
                 return;
             }
@@ -6338,10 +6381,20 @@ export class Graph implements GraphContext {
     openRowTable(): RowTable {
         if (this.#rowTable === null) {
             this.#rowTable = new RowTable(this.scene, () => this.dataManager[WRITABLE_LANE]);
-            this.#rowTable.replaced(null, dataManagerInternals.builtNodes(this.dataManager));
+            const table = this.#rowTable;
+            table.replaced(null, dataManagerInternals.builtNodes(this.dataManager));
             openRowScan(
                 this.scene,
-                this.#rowTable,
+                // the scan reads a landing the lane owes ahead, and writes it for no row (issue #11867)
+                {
+                    get rows() {
+                        return table.rows;
+                    },
+                    get rowBounds() {
+                        return table.scanBounds;
+                    },
+                    centerOf: (row) => table.centerOf(row),
+                },
                 (row) => this.dataManager.nodeAtRow(row),
                 this.renderManager.graphRoot,
                 (row) => this.#nodeBatches?.columnRowOf(row) ?? this.dataManager.nodeAtRow(row),
@@ -7435,7 +7488,10 @@ export class Graph implements GraphContext {
                 return Number(pa !== ma) - Number(pb !== mb);
             }
 
-            return pa.material && pb.material ? pa.material.uniqueId - pb.material.uniqueId : pa.uniqueId - pb.uniqueId;
+            // as made; an edge mesh a hidden edge made, as made when first shown, as the batched path makes it (#11165)
+            return pa.material && pb.material
+                ? edgeMeshMadeAt(pa, pa.material) - edgeMeshMadeAt(pb, pb.material)
+                : pa.uniqueId - pb.uniqueId;
         };
         const opaque = byRank(painter);
         this.scene.setRenderingOrder(
@@ -7909,6 +7965,55 @@ export class Graph implements GraphContext {
         choice: LayoutChoice,
         how: { readonly restoring: boolean; readonly signal?: AbortSignal; readonly explicitScope?: boolean },
     ): Promise<void> {
+        // A build of this value already under way is not started again: a long one waits a frame
+        // before its work (`beginLongWork`), and the pass after the command that started it finds
+        // the scene not yet switched in that frame. That pass waits only until the build has begun,
+        // as it would have found it without the frame, not until it ends: a pass still running when
+        // the switch settles makes the switch frame every node itself, which the pass's own framing
+        // then repeats (about 200 ms at 100,000 nodes, issue #10226).
+        // A build that fails before it begins fails its joiner too.
+        if (this.#applying?.choice === choice) {
+            await Promise.race([this.#applying.begun, this.#applying.done]);
+            return;
+        }
+
+        // A build of another value still waiting out its frame finishes first: two builds never
+        // tear the scene down and rebuild it at once. Its failure is its own caller's.
+        const prior = this.#applying?.done.catch(() => undefined);
+        let begin: () => void = () => undefined;
+        const begun = new Promise<void>((resolve) => {
+            begin = resolve;
+        });
+        const done =
+            prior === undefined
+                ? this.applyLayoutNow(choice, how, begin)
+                : prior.then(() => this.applyLayoutNow(choice, how, begin));
+        this.#applying = { choice, begun, done };
+        try {
+            await done;
+        } finally {
+            begin();
+            if (this.#applying?.done === done) {
+                this.#applying = null;
+            }
+        }
+    }
+
+    /**
+     * {@link Graph.applyLayout}'s work, for a value no build is under way for.
+     * @param choice - The value.
+     * @param how - As `applyLayout`'s.
+     * @param how.restoring - Whether this is a restore.
+     * @param how.signal - The asking command's signal.
+     * @param how.explicitScope - Whether the command named the scope.
+     * @param begin - Called as the build's work starts, after a long one's frame.
+     * @returns Settles once the engine is built and its pre-steps have landed.
+     */
+    private async applyLayoutNow(
+        choice: LayoutChoice,
+        how: { readonly restoring: boolean; readonly signal?: AbortSignal; readonly explicitScope?: boolean },
+        begin: () => void,
+    ): Promise<void> {
         // The default nobody chose is built only until a layout the consumer asked for replaces
         // it, and a build of it already under way stops when that happens. See `openingSignalFor`.
         const opening = how.restoring ? undefined : this.openingSignalFor(choice);
@@ -7924,6 +8029,52 @@ export class Graph implements GraphContext {
         }
 
         const switching = !this.sceneDrawn(choice);
+        const build = (): Promise<boolean> => {
+            begin();
+            return this.buildLayoutValue(choice, how, opening, switching);
+        };
+        const task = this.longWorkOf(choice, switching);
+        if (task === null) {
+            await build();
+            return;
+        }
+
+        await this.beginLongWork(task);
+        if (superseded() || how.signal?.aborted === true) {
+            this.endLongWork(task, "canceled");
+            return;
+        }
+
+        let outcome: "succeeded" | "failed" | "canceled" = "failed";
+        try {
+            outcome = (await build()) ? "succeeded" : "canceled";
+        } catch (error) {
+            outcome = isAbort(error) ? "canceled" : "failed";
+            throw error;
+        } finally {
+            this.endLongWork(task, outcome);
+        }
+    }
+
+    /**
+     * The body of {@link Graph.applyLayout}: rebuild the scene for a new dimension when it
+     * changes, build the engine, and put the nodes where the new dimension draws them.
+     * @param choice - The value.
+     * @param how - As `applyLayout`'s.
+     * @param how.restoring - Whether this is a restore.
+     * @param how.signal - The asking command's signal.
+     * @param how.explicitScope - Whether the command named the scope.
+     * @param opening - The signal the default nobody chose stops on; see `openingSignalFor`.
+     * @param switching - Whether the scene changes dimension.
+     * @returns False when a layout the consumer chose replaced this one part way.
+     */
+    private async buildLayoutValue(
+        choice: LayoutChoice,
+        how: { readonly restoring: boolean; readonly signal?: AbortSignal; readonly explicitScope?: boolean },
+        opening: AbortSignal | undefined,
+        switching: boolean,
+    ): Promise<boolean> {
+        const twoD = choice.dimension === "2d";
         if (switching) {
             this.enterDimension(twoD);
         }
@@ -7938,8 +8089,8 @@ export class Graph implements GraphContext {
                 ...(signal === undefined ? {} : { signal }),
             });
         } catch (error) {
-            if (superseded() && isAbort(error)) {
-                return;
+            if (opening?.aborted === true && isAbort(error)) {
+                return false;
             }
 
             throw error;
@@ -7948,6 +8099,90 @@ export class Graph implements GraphContext {
         if (switching) {
             this.settleDimension(twoD, !how.restoring);
         }
+
+        return true;
+    }
+
+    /**
+     * Which long piece of work building a value of the `layout` slice is, when it is one: a 2D/3D
+     * switch rebuilds every node and edge (`"dimension"`), and a change of layout engine places
+     * every node again in one pass (`"layout"`). Null for a graph under {@link LONG_WORK_ELEMENTS},
+     * and for the first layout a graph gets (its load reports its own progress).
+     * @param choice - The value being built.
+     * @param switching - Whether the scene changes dimension.
+     * @returns The task, or null.
+     */
+    private longWorkOf(choice: LayoutChoice, switching: boolean): "dimension" | "layout" | null {
+        if (this.dataManager.nodes.size + this.dataManager.edges.size < LONG_WORK_ELEMENTS) {
+            return null;
+        }
+
+        if (switching) {
+            return "dimension";
+        }
+
+        const current = this.layoutManager.layoutType;
+        return current !== undefined && current !== choice.engine ? "layout" : null;
+    }
+
+    /**
+     * Announce a long piece of work as `progress:changed`, then let the page present one frame
+     * before it starts, so whatever the page shows for it (a progress bar) is on screen while the
+     * work keeps the main thread. The canvas draws nothing in that frame: the old picture stays.
+     * @param task - What is starting.
+     * @returns Settles once the page has presented a frame, or at once on a hidden page.
+     */
+    private async beginLongWork(task: "dimension" | "layout"): Promise<void> {
+        dispatcherOf(this.session).services.progress?.({
+            task,
+            phase: "progress",
+            completed: 0,
+            total: null,
+            fraction: null,
+        });
+        if (document.hidden) {
+            return;
+        }
+
+        const release = this.renderManager.holdFrames();
+        try {
+            await new Promise<void>((resolve) => {
+                const done = (): void => {
+                    document.removeEventListener("visibilitychange", done);
+                    resolve();
+                };
+                document.addEventListener("visibilitychange", done);
+                // The task after the frame's callbacks runs once that frame has been painted.
+                requestAnimationFrame(() => setTimeout(done, 0));
+            });
+        } finally {
+            release();
+        }
+    }
+
+    /**
+     * Announce that a long piece of work stopped, once the frame showing its result is drawn (or
+     * at once when no frame is coming), so a progress bar leaves the page with the old picture.
+     * @param task - What stopped.
+     * @param outcome - How it stopped.
+     */
+    private endLongWork(task: "dimension" | "layout", outcome: "succeeded" | "failed" | "canceled"): void {
+        const publish = (): void => {
+            dispatcherOf(this.session).services.progress?.({
+                task,
+                phase: "end",
+                completed: 0,
+                total: null,
+                fraction: null,
+                outcome,
+            });
+        };
+        if (outcome !== "succeeded") {
+            publish();
+            return;
+        }
+
+        void this.renderManager.frameDrawn(true).then(publish);
     }
 
     /**
@@ -7980,6 +8215,11 @@ export class Graph implements GraphContext {
      * @param twoD - Whether the scene becomes 2D.
      */
     private enterDimension(twoD: boolean): void {
+        // The shaders of everything this switch disposes stay compiled: the next switch back draws the
+        // same looks with them. Released here, every switch compiled and linked each look's shaders
+        // again, in both directions (issue #10226).
+        this.keepCompiledEffects();
+
         // The meshes of nodes just removed go first: the cache disposes the source meshes they
         // are instances of.
         dataManagerInternals.flushReleasing(this.dataManager);
@@ -8022,6 +8262,7 @@ export class Graph implements GraphContext {
             },
             kept,
         );
+
         this.writeSceneDimension(twoD);
 
         // Activate camera BEFORE mesh recreation so that is2DMode() checks
@@ -8040,13 +8281,13 @@ export class Graph implements GraphContext {
             edge.updateStyle();
         }
 
-        // The cache took every row's source with it: each row drawn with no `Node` is painted
-        // again onto the new dimension's source at the next frame.
+        // The cache took every row's source with it: each row drawn with no `Node` is drawn again
+        // here, onto the new dimension's source, with the paint it is drawn with: the switch changed
+        // its source, not its style (issue #11867). A plain row, and one no batch draws now, is
+        // queued to be painted the long way, which also offers a plain row's label to label sampling.
         const painter = this.getStylePainter();
-        const unbuilt = dataManagerInternals.unbuiltRows(this.dataManager);
-        for (const row of unbuilt) {
-            painter.queue("node", row);
-        }
+        this.#nodeBatches?.redrawOnNewSources();
+        const queuedRows = painter.pendingNodeCount > 0;
 
         for (const row of lineRows) {
             painter.queue("edge", row);
@@ -8055,11 +8296,38 @@ export class Graph implements GraphContext {
         // No frame draws until every row queued here is drawn on its new source: a frame drawn part
         // way, when the repaint is split across frames, showed every edge and a few nodes (#9866).
         // Only the batched path has such rows; every `Node` and `Edge` was drawn again above.
-        if (unbuilt.length > 0 || lineRows.length > 0) {
+        if (queuedRows || lineRows.length > 0) {
             this.dataManager.notePaintQueued();
         }
 
         this.updateManager.meshesAdded();
+    }
+
+    /**
+     * Hold every shader the scene draws with now, so a teardown that disposes its materials does not release it: a
+     * look drawn again later (the other dimension's, after a switch back) finds it compiled. Each shader is held
+     * once, until the graph shuts down; what is held is the looks drawn at a switch, both dimensions' worth.
+     */
+    private keepCompiledEffects(): void {
+        const keep = (effect: Effect | null | undefined): void => {
+            if (effect && !this.#keptEffects.has(effect)) {
+                effect._refCount++;
+                this.#keptEffects.add(effect);
+            }
+        };
+        for (const material of this.scene.materials) {
+            keep(material.getEffect());
+        }
+
+        for (const mesh of this.scene.meshes) {
+            for (const subMesh of mesh.subMeshes ?? []) {
+                keep(subMesh.effect);
+                // and the shader of every other pass that draws it (the fast pass's own target)
+                for (const wrapper of subMesh._drawWrappers) {
+                    keep(wrapper?.effect);
+                }
+            }
+        }
     }
 
     /**
@@ -8788,8 +9056,8 @@ export class Graph implements GraphContext {
             forEachShown: (visit, only) => {
                 lines.forEachShown(visit, only);
             },
-            forEachShownCurve: (visit, only) => {
-                lines.forEachShownCurve(visit, only);
+            forEachShownCurve: (visit, only, near) => {
+                lines.forEachShownCurve(visit, only, near);
             },
             idOf: (row) => dataManagerInternals.unbuiltEdgeId(this.dataManager, row),
         };
@@ -11618,6 +11886,11 @@ export class Graph implements GraphContext {
             throw new Error("No active camera");
         }
 
+        // The canvas's box first: the element's ResizeObserver delivers it only after the page's animation frames, so
+        // a view asked for right after the element joined the page (`zoomToNodes` after `waitForSettled`) was framed
+        // for the canvas's default 300 by 150 pixels, and the 400 by 400 canvas it then took drew the graph at half the
+        // size, whichever came first deciding the picture (issue #11889).
+        this.renderManager.resize();
         const engine = camera.getEngine();
         const width = engine.getRenderWidth() * engine.getHardwareScalingLevel();
         const height = engine.getRenderHeight() * engine.getHardwareScalingLevel();

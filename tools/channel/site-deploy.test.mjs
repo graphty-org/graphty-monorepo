@@ -188,10 +188,10 @@ describe("site-deploy.yml", () => {
 describe("graphty/sites/nightly.json", () => {
     const config = JSON.parse(readFileSync(new URL("../../graphty/sites/nightly.json", import.meta.url), "utf8"));
 
-    it("names the nightly site, its own datasets, the shared PostHog project, styles from files and the Style panel v2", () => {
+    it("names the nightly site, its own datasets and the shared PostHog project, with no experiment on", () => {
         assert.deepEqual(config, {
             site: "nightly",
-            features: ["file-styles", "style-panel-v2"],
+            features: [],
             datasets: "https://nightly.graphty.app/data/graph-samples/v1/",
             sentryEnvironment: "nightly",
             analytics: {

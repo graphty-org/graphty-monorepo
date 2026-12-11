@@ -951,7 +951,6 @@ export type {
     DraftRing,
     DraftView,
     DrawnValue,
-    ElementLayerSpec,
     EncodingOptions,
     EncodingProposal,
     EncodingRefusalCode,

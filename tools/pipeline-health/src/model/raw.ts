@@ -95,13 +95,15 @@ const timesOf = (r: RawItem): [string, number][] =>
  * @param opts.merge - keep the live-collector-only fields of the stored copy when the new record leaves them out
  * @param opts.markSince - mark no bucket older than this dirty (the all-issues backfill: rollups older than the
  *   refold window are never rebuilt from raw items, and marking them would cost a recompute each)
+ * @param opts.unstored - the items the caller knows were never stored (an observation whose id holds this cycle's
+ *   time): their old copy is not read, which costs a read unit for nothing (#11723)
  * @returns the number of items written
  */
 export async function putRaw(
     store: Store,
     items: RawItem[],
     nowMs: number,
-    opts: { merge?: boolean; markSince?: number } = {},
+    opts: { merge?: boolean; markSince?: number; unstored?: (r: RawItem) => boolean } = {},
 ): Promise<number> {
     const ops: BatchOp[] = [];
     const homes: BatchOp[] = [];
@@ -110,7 +112,9 @@ export async function putRaw(
     // The old copies are read 25 at a time: one by one, a 500-row post outlived the 10 s Lambda.
     const olds: ((Item & RawItem) | undefined)[] = [];
     for (let i = 0; i < items.length; i += 25) {
-        const chunk = items.slice(i, i + 25).map((r) => store.get(homeKey(r)));
+        const chunk = items
+            .slice(i, i + 25)
+            .map((r) => (opts.unstored?.(r) ? Promise.resolve(undefined) : store.get(homeKey(r))));
         olds.push(...((await Promise.all(chunk)) as ((Item & RawItem) | undefined)[]));
     }
     // One write per test: a post can hold one id twice (identical test.each titles), and as in batch() the last wins.

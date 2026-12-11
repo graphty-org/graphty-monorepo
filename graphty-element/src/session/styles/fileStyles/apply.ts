@@ -34,6 +34,7 @@ import type { UndoableContext } from "../../project/Dispatcher";
 import type { TimeField } from "../../time/TimeApi";
 import type { GraphFraming } from "../../types";
 import { channelDescriptor } from "../channels";
+import { floorLayerIds } from "../defaultLook";
 import type { CompiledLayer, LayerProblem } from "../Layer";
 import { quotePath } from "../predicate";
 import { FILE_STYLE_TRANSLATION_ISSUE } from "./codes";
@@ -123,7 +124,6 @@ export interface ImportOutcome {
 
 /**
  * What a load says about the styles it applied.
- * @experimental file-styles
  */
 export interface LoadStyleReport {
     /** The layers the file's styles made, bottom first. */
@@ -158,22 +158,24 @@ function choiceOf(command: DataImportCommand): {
 }
 
 /**
- * Whether an import asks to draw the file's styles, by its own `styles` or its source's.
+ * Whether an import draws the file's styles, by its own `styles` or its source's: it does unless
+ * one of them is `"none"`.
  * @param command - The import, or its parts.
  * @param command.styles - Its own choice.
  * @param command.source - Its source, whose options may carry the choice.
  * @param command.source.config - The source's options.
- * @returns True when it draws them.
+ * @returns True when it draws them, as it does by default.
  */
 export function asksFileStyles(command: {
     readonly styles?: "file" | "none";
     readonly source: { readonly config?: Readonly<Record<string, unknown>> };
 }): boolean {
-    return (command.styles ?? (command.source.config?.styles === "file" ? "file" : "none")) === "file";
+    return (command.styles ?? (command.source.config?.styles === "none" ? "none" : "file")) === "file";
 }
 
 /**
- * What the element paints every node and edge with before any loaded layer: its own default layers, per kind.
+ * What every node and edge is painted with before any loaded layer: the floor (the bottom row that
+ * selects everything), per kind.
  * @param stack - The layer stack.
  * @returns The default values.
  */
@@ -181,8 +183,9 @@ function elementDefaultsOf(
     stack: readonly CompiledLayer[],
 ): Record<"node" | "edge", Partial<Record<Channel, unknown>>> {
     const out: Record<"node" | "edge", Partial<Record<Channel, unknown>>> = { node: {}, edge: {} };
+    const floor = floorLayerIds(stack.map((entry) => entry.layer));
     for (const { layer } of stack) {
-        if (layer.source.by === "element" && layer.source.reason === "default" && layer.target !== undefined) {
+        if (floor.has(layer.id) && layer.enabled && layer.target !== undefined) {
             Object.assign(out[layer.target], layer.set ?? {});
         }
     }

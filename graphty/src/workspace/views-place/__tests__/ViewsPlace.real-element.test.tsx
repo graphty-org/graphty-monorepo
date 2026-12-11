@@ -32,9 +32,12 @@ let fresh = { canUndo: true, dirty: true };
 /**
  * The workspace on a small ring, its element up and its picture settled, the Views place opened
  * before the graph was added.
+ * @param withGraph - false leaves the graph empty: nothing is drawn.
  * @returns the element, its session and the store.
  */
-async function openRing(): Promise<{ element: GraphElement; session: GraphSession; store: WorkspaceStore }> {
+async function openRing(
+    withGraph = true,
+): Promise<{ element: GraphElement; session: GraphSession; store: WorkspaceStore }> {
     // A desktop window; the left panel opens at its 240px.
     await page.viewport(1440, 900);
     const store = createWorkspaceStore({ project: { name: "Views", id: 1 } });
@@ -56,6 +59,9 @@ async function openRing(): Promise<{ element: GraphElement; session: GraphSessio
         page.getByRole("toolbar", { name: "Places", exact: true }).getByRole("button", { name: "Views", exact: true }),
     );
     await screen.findByRole("region", { name: "Views place" });
+    if (!withGraph) {
+        return { element: found, session: found.session, store };
+    }
     await found.session.layout.set("circular");
     await found.session.data.addNodes(IDS.map((id) => ({ id })));
     await found.session.data.addEdges(EDGES);
@@ -884,5 +890,170 @@ describe("the Views place", () => {
         await waitFor(() => {
             assert.deepEqual(listedCameras(), ["Hub", "Rim", ...STARTING]);
         });
+    });
+
+    it("opens a camera that takes a deleted unfolded camera's name folded (#11811)", async () => {
+        const { session } = await openRing();
+        await userEvent.click(page.elementLocator(place()).getByRole("button", { name: "Expand Front", exact: true }));
+        await userEvent.click(
+            page.elementLocator(cameraCard("Front")).getByRole("button", { name: "More for Front", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: /^Delete/ }));
+        await waitFor(() => {
+            assert.isFalse(session.views.has("Front"));
+        });
+
+        // Top renamed Front: it is not the card the reader unfolded, so it stays folded.
+        await userEvent.click(
+            page.elementLocator(cameraCard("Top")).getByRole("button", { name: "Rename Top", exact: true }),
+        );
+        const rename = page.elementLocator(place()).getByRole("textbox", { name: "Rename Top", exact: true });
+        await userEvent.clear(rename);
+        await userEvent.type(rename, "Front{Enter}");
+        await waitFor(() => {
+            assert.isTrue(session.views.has("Front"));
+            assert.isNotNull(within(place()).queryByRole("button", { name: "Expand Front" }));
+        });
+        assert.isNull(within(place()).queryByRole("button", { name: "Collapse Front" }));
+    });
+
+    it("inspects a camera saved in 2D as Zoom, Pan and Turn, and moves Top below it past the hidden cameras", async () => {
+        const { session } = await openRing();
+        await session.layout.setDimension("2d");
+        await waitFor(() => {
+            assert.deepEqual(listedCameras(), ["Top"]);
+        });
+        await userEvent.click(document.body);
+        await userEvent.keyboard("v");
+        await userEvent.type(
+            page.elementLocator(place()).getByRole("textbox", { name: "Rename Camera 1", exact: true }),
+            "{Escape}",
+        );
+        const card = cameraCard("Camera 1");
+        for (const label of ["Kind", "Mode", "Zoom", "Pan", "Turn"]) {
+            assert.isNotNull(within(card).getByRole("group", { name: label }), label);
+        }
+        assert.isNull(within(card).queryByRole("group", { name: "Position" }), "a 2D camera has no position");
+        assert.match(within(card).getByRole("group", { name: "Pan" }).textContent ?? "", /^Pan-?[\d.]+, -?[\d.]+$/);
+        assert.match(within(card).getByRole("group", { name: "Turn" }).textContent ?? "", /-?\d+ deg/);
+
+        // Among the two cards shown, Top goes below Camera 1: after it in the whole list, too.
+        within(cameraCard("Top")).getByRole("button", { name: "Move Top" }).focus();
+        await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+        await waitFor(() => {
+            assert.deepEqual(listedCameras(), ["Camera 1", "Top"]);
+        });
+        assert.deepEqual([...session.views.keys()], ["Bottom", "Front", "Side", "Isometric", "Camera 1", "Top"]);
+    });
+
+    it("clears a key with None, and marks a key written outside the camera digits", async () => {
+        const { session } = await openRing();
+        await userEvent.click(page.elementLocator(cameraCard("Top")).getByRole("button", { name: /^Expand Top/ }));
+        await userEvent.click(
+            page.elementLocator(cameraCard("Top")).getByRole("combobox", { name: "Key", exact: true }),
+        );
+        await userEvent.click(page.getByRole("option", { name: "None", exact: true }));
+        await waitFor(() => {
+            assert.isUndefined(session.views.get("Top")?.key);
+            assert.isNull(within(cameraCard("Top")).queryByLabelText(/^Key /));
+        });
+
+        // A key the place never offers, written by another program through the element.
+        await session.views.setKey("Side", "x");
+        await userEvent.click(page.elementLocator(cameraCard("Side")).getByRole("button", { name: /^Expand Side/ }));
+        await waitFor(() => {
+            assert.isNotNull(within(cameraCard("Side")).getByText("Not a camera key"));
+        });
+        const go = within(cameraCard("Side")).getByRole("button", { name: "Go to Side" });
+        assert.isNull(go.getAttribute("aria-keyshortcuts"), "a key the place cannot press is not announced");
+        await userEvent.click(
+            page.elementLocator(cameraCard("Side")).getByRole("combobox", { name: "Key", exact: true }),
+        );
+        assert.isNotNull(await screen.findByRole("option", { name: "x" }));
+        await userEvent.keyboard("{Escape}");
+    });
+
+    it("keeps the mark on the camera last gone to through a rename, and duplicates a fixed camera's pose", async () => {
+        const { session, store } = await openRing();
+        const goButton = (name: string): HTMLElement =>
+            within(cameraCard(name)).getByRole("button", { name: `Go to ${name}` });
+        await userEvent.click(
+            page.elementLocator(cameraCard("Top")).getByRole("button", { name: "Go to Top", exact: true }),
+        );
+        await waitFor(() => {
+            assert.equal(goButton("Top").getAttribute("aria-current"), "true");
+        });
+        await userEvent.click(
+            page.elementLocator(cameraCard("Top")).getByRole("button", { name: "Rename Top", exact: true }),
+        );
+        const rename = page.elementLocator(place()).getByRole("textbox", { name: "Rename Top", exact: true });
+        await userEvent.clear(rename);
+        await userEvent.type(rename, "High{Enter}");
+        await waitFor(() => {
+            assert.equal(goButton("High").getAttribute("aria-current"), "true");
+        });
+        assert.equal(store.get().lastView, "High");
+
+        await userEvent.click(document.body);
+        await userEvent.keyboard("v");
+        await userEvent.type(
+            page.elementLocator(place()).getByRole("textbox", { name: "Rename Camera 1", exact: true }),
+            "{Escape}",
+        );
+        await userEvent.click(
+            page.elementLocator(cameraCard("Camera 1")).getByRole("button", { name: "More for Camera 1", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: /^Duplicate/ }));
+        await waitFor(() => {
+            assert.isTrue(session.views.has("Camera 1 2"));
+        });
+        const camera = session.views.get("Camera 1")?.camera;
+        assert.isDefined(camera);
+        assert.deepEqual(session.views.get("Camera 1 2"), { camera }, "the same pose, fixed, no key");
+    });
+
+    it("inspects fixed cameras written with a position alone and with a zoom alone", async () => {
+        const { session } = await openRing();
+        await session.views.save([{ name: "Bare", camera: { position: { x: 1, y: 2.25, z: -3 } } }]);
+        await userEvent.click(page.elementLocator(place()).getByRole("button", { name: /^Expand Bare/ }));
+        const card = cameraCard("Bare");
+        assert.include(within(card).getByRole("group", { name: "Kind" }).textContent, "Fixed");
+        assert.include(within(card).getByRole("group", { name: "Mode" }).textContent, "2D and 3D");
+        assert.include(within(card).getByRole("group", { name: "Position" }).textContent, "1, 2.3, -3");
+        for (const label of ["Target", "Distance", "Field of view"]) {
+            assert.isNull(within(card).queryByRole("group", { name: label }), label);
+        }
+
+        // A 2D pose written with a zoom alone, in 2D: no Pan, and no turn.
+        await session.views.save([{ name: "Zoomed", camera: { zoom: 2 } }]);
+        await session.layout.setDimension("2d");
+        await waitFor(() => {
+            assert.include(listedCameras(), "Zoomed");
+        });
+        await userEvent.click(page.elementLocator(place()).getByRole("button", { name: /^Expand Zoomed/ }));
+        const zoomed = cameraCard("Zoomed");
+        assert.include(within(zoomed).getByRole("group", { name: "Zoom" }).textContent, "2");
+        assert.include(within(zoomed).getByRole("group", { name: "Turn" }).textContent, "0 deg");
+        assert.isNull(within(zoomed).queryByRole("group", { name: "Pan" }));
+    });
+
+    it("leaves Go and Update to current camera doing nothing while nothing is drawn", async () => {
+        const { session, store } = await openRing(false);
+        const go = within(cameraCard("Top")).getByRole("button", { name: "Go to Top" });
+        assert.equal(go.getAttribute("aria-disabled"), "true");
+        // With no graph the canvas covers nothing to point at: the keyboard presses each control.
+        go.focus();
+        await userEvent.keyboard("{Enter}");
+        within(cameraCard("Top"))
+            .getByRole("button", { name: /^Expand Top/ })
+            .focus();
+        await userEvent.keyboard("{Enter}");
+        const update = await within(cameraCard("Top")).findByRole("button", { name: "Update to current camera" });
+        assert.equal(update.getAttribute("aria-disabled"), "true");
+        update.focus();
+        await userEvent.keyboard("{Enter}");
+        assert.isNull(store.get().lastView, "Go went nowhere");
+        assert.deepEqual(session.views.get("Top"), { follows: "topView", key: "7" }, "Update changed nothing");
+        assert.isFalse(session.canUndo);
     });
 });

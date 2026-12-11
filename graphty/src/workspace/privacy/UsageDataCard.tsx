@@ -37,17 +37,23 @@ export function UsageDataCard({
     const answer = useUsageAnswer();
     const analytics = useAnalyticsSends();
     const words = analytics ? ANALYTICS_ANSWER_WORDS : ANSWER_WORDS;
+    // on reload: fresh: notice: the answer line is said only after an answer given on this page
     const [answeredNow, setAnsweredNow] = useState(false);
+    // on reload: fresh: notice: the answer line closed
     const [closed, setClosed] = useState(false);
     // The button pressed goes with the question: when it held focus, the answer line's close takes it.
+    // on reload: fresh: pointer: where focus goes with the answer line
     const [focusClose, setFocusClose] = useState(false);
     const card = useRef<HTMLDivElement>(null);
     // An answer given now that no longer holds: a Share clicked before site.json loaded, which reads as
     // unanswered once it switches PostHog on (usageData.ts). The question is asked again, focus that
     // was on the answer line moves to it, and the status line says so. Read before the answer line
     // leaves the page, while focus is still on it.
+    // on reload: fresh: read: the answer is read again from the browser's storage
     const [shownAnswer, setShownAnswer] = useState(answer);
+    // on reload: fresh: pointer: where focus goes with the question asked again
     const [focusQuestion, setFocusQuestion] = useState(false);
+    // on reload: fresh: notice: the status line saying the question is asked again
     const [askedAgain, setAskedAgain] = useState(false);
     if (shownAnswer !== answer) {
         setShownAnswer(answer);

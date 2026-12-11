@@ -180,7 +180,8 @@ export class PendingWork {
     /**
      * Enter state kept elsewhere that says whether work is still on its way.
      * @param kind - The kind of work.
-     * @param reason - What is unfinished while it says so.
+     * @param reason - What is unfinished while it says so; a function is asked each time the reason is read, so the
+     *     message of a wait that gave up names what was unfinished then.
      * @param pending - Asked live, every time completion is asked; must be cheap and must not throw.
      * @param scope - What it holds back; the picture by default.
      * @param settled - For `wait` work that ends without a frame (a queue draining, a style pass):
@@ -190,12 +191,20 @@ export class PendingWork {
      */
     watch(
         kind: string,
-        reason: string,
+        reason: string | (() => string),
         pending: () => boolean,
         scope: PendingScope = "picture",
         settled?: () => Promise<unknown>,
     ): () => void {
-        const entry: Watch = { kind, reason, pending, scope, settled };
+        const entry: Watch = {
+            kind,
+            get reason() {
+                return typeof reason === "string" ? reason : reason();
+            },
+            pending,
+            scope,
+            settled,
+        };
         this.#watches.add(entry);
         return () => {
             if (this.#watches.delete(entry)) {

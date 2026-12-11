@@ -86,7 +86,7 @@ async function openScene(canvasElement: HTMLElement): Promise<BareScene> {
         expect(session.config.name).toBe("Les Miserables");
     });
     expect(session.config.startingRows).toBe(true);
-    expect(session.config.editableBase).toBe(true);
+    expect(session.config.hideUnpainted).toBe(true);
     await session.layout.setDimension("2d");
     await session.layout.set("circular");
     // A layout change frames the camera on later frames: wait for the framing to land.
@@ -678,7 +678,7 @@ async function openModels(): Promise<{ tab: HTMLElement; models: HTMLElement }> 
     const tab = await openStyle("Key people");
     await userEvent.click(within(tab).getByRole("button", { name: "Add to node shape" }));
     await userEvent.click(await page().findByRole("menuitem", { name: "Shape" }));
-    await userEvent.click(await within(tab).findByRole("combobox", { name: /^Node shape/ }));
+    await userEvent.click(await within(tab).findByRole("button", { name: /^Node shape(,|$)/ }));
     await userEvent.click(await page().findByRole("option", { name: "Model..." }));
     return { tab, models: await page().findByRole("dialog", { name: "Models" }) };
 }
@@ -1093,8 +1093,8 @@ export const FootballConference: Story = {
         await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
         const colorLine = (): HTMLElement | null =>
             (page().getByTestId("style-tab") as HTMLElement).querySelector('.ws-row[data-line="node.color"]');
-        // Fill's "+" offers Color and Picture in a menu.
-        await userEvent.click(await page().findByRole("menuitem", { name: "Color" }));
+        // Fill's "+" lists its paints in a menu: Solid is the color.
+        await userEvent.click(await page().findByRole("menuitem", { name: "Solid" }));
         const box: HTMLElement = await waitFor(() => {
             const found = colorLine();
             expect(found).not.toBeNull();

@@ -87,6 +87,7 @@ import {
     type LocationListing,
     readPlaceSource,
     resolveLocation,
+    unplacedRows,
 } from "../layout/locationMap/source";
 import { eachAdjacentArc } from "./adjacency";
 import { describeAttributes, describeShownFigures } from "./attributes";
@@ -160,6 +161,7 @@ import {
     ISSUES_VALUE,
     type IssueState,
     NO_ISSUE_STATE,
+    type PlaceRows,
 } from "./issues";
 import {
     frozen,
@@ -183,7 +185,7 @@ import { RecordMap, recordsSource, rowsView } from "./project/recordMap";
 import type { GraphRecord, GraphSlice, RunEntry, VisibilityState } from "./project/state";
 import type { SearchAnswer, SearchRequest } from "./query";
 import { readableValues } from "./readable";
-import { pairKey, planReplace, rejoined } from "./replace";
+import { pairKey, planReplace, rejoined, type ReplacePlan } from "./replace";
 import {
     primaryResultColumn,
     type ResolvedResult,
@@ -228,6 +230,7 @@ import {
 import { pendingSourceLoads, targetOf } from "./sources/pending";
 import {
     heldCounts,
+    nodeMakers,
     type Provenance,
     PROVENANCE_VALUE,
     provenanceIndex,
@@ -325,7 +328,6 @@ import {
     renameDataSpecKeys,
     renameDataSpecNodePaths,
 } from "./styles/dataLists";
-import { asksFileStyles } from "./styles/fileStyles/apply";
 import type { CompiledLayer } from "./styles/Layer";
 import { expressionPaths, quotePath } from "./styles/predicate";
 import { STRUCTURE_VALUES, structureValuesOf } from "./styles/sources";
@@ -639,11 +641,6 @@ interface PageSources {
      * @returns the candidates
      */
     timeCandidates?(): readonly { readonly kind: "node" | "edge"; readonly column: string }[];
-    /**
-     * Whether the file styles experiment is on; absent reads on.
-     * @returns true when it is
-     */
-    fileStyles?(): boolean;
     /**
      * Whether the source-steps experiment is on; absent reads off.
      * @returns true when it is
@@ -1154,9 +1151,9 @@ interface VisibleMasks {
 const STRUCTURAL_EDGE_ROLES: ReadonlySet<ColumnRole> = new Set(["source", "target", "edgeId"]);
 
 /**
- * The node location column of place names and the rows the gazetteer could not place, once the
- * location map has loaded the layers it needs; null before then, or when the location is not
- * place names.
+ * The node location columns and their rows with no place on the map: coordinates that are blank,
+ * unreadable or out of range, and, once the location map has loaded the layers it needs, place
+ * names the gazetteer could not place. Null when no node carries a location.
  * @param columns - The attributes.
  * @param nodes - The node records.
  * @param known - `data.knownFields`.
@@ -1166,12 +1163,8 @@ function placeRows(
     columns: readonly AttributeDescriptor[],
     nodes: readonly NodeRecord[],
     known: Parameters<typeof chosenLocation>[1],
-): { column: string; unmatched: readonly number[]; ambiguous: readonly number[] } | null {
+): PlaceRows | null {
     const places = cachedGazetteer();
-    if (Object.keys(places).length === 0) {
-        return null;
-    }
-
     const values = columns.flatMap((c) =>
         c.kind === "node" ? [{ name: c.name, values: nodes.map((row) => row[c.name]) }] : [],
     );
@@ -1181,14 +1174,20 @@ function placeRows(
         (name) => values.find((c) => c.name === name)?.values ?? null,
         places,
     );
-    if (isLocationRefusal(answer) || answer.source.kind !== "place") {
+    if (isLocationRefusal(answer)) {
         return null;
     }
 
-    const reading = readPlaceSource(answer.source, places);
+    const { source } = answer;
+    if (source.kind !== "place") {
+        const named = source.kind === "location" ? [source.column] : [source.latitude, source.longitude];
+        return { columns: named, unmatched: [], ambiguous: [], unplaced: unplacedRows(source) };
+    }
+
+    const reading = readPlaceSource(source, places);
     return reading === null
         ? null
-        : { column: answer.source.column, unmatched: reading.unmatched, ambiguous: reading.ambiguous };
+        : { columns: [source.column], unmatched: reading.unmatched, ambiguous: reading.ambiguous, unplaced: [] };
 }
 
 /** The `data.knownFields` key each role of each kind is written to. */
@@ -1329,6 +1328,12 @@ export class SessionData implements SessionDataApi {
     private derived: Derived | null = null;
     /** The statistics of each working graph view read, kept while the view is. */
     private readonly viewStatistics = new WeakMap<WorkingView, GraphStatistics>();
+    /**
+     * The last `readableValues()` list, and everything it was built from (issue #11770): the
+     * graphty app reads it several times a render.
+     */
+    private readableHeld: { readonly from: readonly unknown[]; readonly values: readonly ReadableValue[] } | null =
+        null;
     /** `distances()` answers, by the graph searched and then by how many sources it searched from. */
     private readonly heldDistances = new WeakMap<GraphSnapshot, Map<number, GraphDistances>>();
     /** The columns' figures over what one view shows, and the whole graph's columns they were laid on. */
@@ -1685,8 +1690,8 @@ export class SessionData implements SessionDataApi {
         }
 
         const kept = snapshot.ids.idOf(keptRow);
-        const { merged, moved, endpoints } = this.mergeMoves(new Map([...rows].map((row) => [row, kept])));
-        return mergeNodesCommand(kept, options.values, merged, moved, endpoints);
+        const moves = this.mergeMoves(new Map([...rows].map((row) => [row, kept])));
+        return mergeNodesCommand(kept, options.values, moves.merged, moves.moved, moves.endpoints, moves.ids);
     }
 
     /**
@@ -1718,8 +1723,8 @@ export class SessionData implements SessionDataApi {
             return [];
         }
 
-        const { merged, moved, endpoints } = this.mergeMoves(rows);
-        const { steps } = mergeNodesCommand(merged[0], undefined, merged, moved, endpoints);
+        const { merged, moved, endpoints, ids } = this.mergeMoves(rows);
+        const { steps } = mergeNodesCommand(merged[0], undefined, merged, moved, endpoints, ids);
         if (made.size === 0) {
             return steps;
         }
@@ -1733,20 +1738,27 @@ export class SessionData implements SessionDataApi {
     /**
      * What merging nodes moves: each merged node's edges, re-ended on the node it merges into.
      * @param into - each merged row, to the id of the node it merges into
-     * @returns the merged ids, the moved edges' records and the keys they name their ends by
+     * @returns the merged ids, the moved edges' records, the keys they name their ends by, and
+     * each moved edge's id, which it keeps: what is keyed by an edge id (the loads that supplied
+     * it, which a filter condition's `source` reads, and a run's edge values) still finds it
+     * (issue #11680)
      */
     private mergeMoves(into: ReadonlyMap<number, NodeId>): {
         merged: NodeId[];
         moved: Record<string, unknown>[];
         endpoints: { source: string; target: string };
+        ids: EdgeId[];
     } {
         const snapshot = this.current();
+        const space = edgeSpaceOf(snapshot);
         const endOf = (row: number): NodeId => into.get(row) ?? snapshot.ids.idOf(row);
+        const ids: EdgeId[] = [];
         const touching: { attributes: Readonly<Record<string, unknown>>; source: NodeId; target: NodeId }[] = [];
         for (let edge = 0; edge < snapshot.edgeCount; edge++) {
             const from = snapshot.edgeSource(edge);
             const to = snapshot.edgeTarget(edge);
             if (into.has(from) || into.has(to)) {
+                ids.push(space.idOf(edge));
                 touching.push({
                     attributes: this.records?.edgeAttributes(edge) ?? {},
                     source: endOf(from),
@@ -1769,7 +1781,7 @@ export class SessionData implements SessionDataApi {
             [endpoints.source]: each.source,
             [endpoints.target]: each.target,
         }));
-        return { merged: [...into.keys()].map((row) => snapshot.ids.idOf(row)), moved, endpoints };
+        return { merged: [...into.keys()].map((row) => snapshot.ids.idOf(row)), moved, endpoints, ids };
     }
 
     /**
@@ -1859,11 +1871,6 @@ export class SessionData implements SessionDataApi {
      */
     async import(source: DataSourceInput, options: LoadChoices & SourceLoadOptions = {}): Promise<void> {
         this.requireLive("import");
-
-        // Refused before anything is read, a network source's fetch included.
-        if (asksFileStyles({ ...options, source }) && this.pages.fileStyles?.() === false) {
-            throw featureOff("file-styles", "styles");
-        }
 
         // An abort stops the load wherever it is -- waiting for its turn, reading the file or the
         // URL, or between two chunks -- and the import rejects with the caller's own reason; the
@@ -2793,6 +2800,7 @@ export class SessionData implements SessionDataApi {
             ceilings: () => writes.ceilings?.overrides,
             loads: () => this.loads(),
             sourceKeyOf: (load) => this.listed().find((each) => each.loadKey === load)?.key,
+            nodeMakers: () => this.nodeMakers(this.provenance()),
             ...(this.stepsOn()
                 ? {
                       refreshSteps: (load: string, command: DataImportSourceCommand) =>
@@ -2984,8 +2992,7 @@ export class SessionData implements SessionDataApi {
         options: { readonly signal?: AbortSignal; readonly onto?: "graph"; readonly guess?: "names" | "values" } = {},
     ): Promise<Draft> {
         this.heldDraft?.dispose();
-        // With the file styles experiment off a draft does not say what styles the file carries.
-        const styles = this.pages.fileStyles?.() === false ? null : await draftStyles(read, options.signal);
+        const styles = await draftStyles(read, options.signal);
         const draft = new Draft(
             read,
             {
@@ -6240,6 +6247,23 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
+     * The loads that would make each node on a fresh read of them (see {@link nodeMakers}): what
+     * replacing or refreshing a load counts as another load sharing a node.
+     * @param provenance - the value, or undefined when no load recorded one
+     * @returns the loads by node id, oldest first
+     */
+    private nodeMakers(provenance: Provenance | undefined): Map<NodeId, SourceKey[]> {
+        return nodeMakers(
+            provenance,
+            new Map(
+                this.listed()
+                    .filter((each) => each.choices?.unmatched === "leave-out")
+                    .map((each) => [each.key, each.tableRows]),
+            ),
+        );
+    }
+
+    /**
      * replaceSource, once the loads asked for before it have landed.
      * @param key - as replaceSource takes it
      * @param source - as replaceSource takes it
@@ -6306,6 +6330,7 @@ export class SessionData implements SessionDataApi {
         const index = provenanceIndex(provenance);
         const supplied = provenance?.[key] ?? { nodes: [], edges: [] };
         const others = (keys: readonly SourceKey[] | undefined): boolean => keys?.some((k) => k !== key) === true;
+        const makers = this.nodeMakers(provenance);
         // A join's ends the graph held before it stay, as removing the join keeps them.
         const added = new Set(nodesJoinAdded(entry, provenance).map(String));
         const nodes = supplied.nodes
@@ -6323,9 +6348,11 @@ export class SessionData implements SessionDataApi {
             nodes,
             edges,
             shared: {
+                // Only another load that would make a node shares it: an edge table read with its
+                // unmatched ends left out, which only named it, leaves it to this load (issue #11691).
                 nodes: new Set(
                     nodes
-                        .filter((each) => others(index.nodes.get(each.id)) || !added.has(String(each.id)))
+                        .filter((each) => others(makers.get(each.id)) || !added.has(String(each.id)))
                         .map((each) => each.id),
                 ),
                 edges: new Set(edges.filter((each) => others(index.edges.get(each.id))).map((each) => each.id)),
@@ -6344,30 +6371,23 @@ export class SessionData implements SessionDataApi {
             repeated: known.repeatedEdges,
             ...(captured.unmatched === undefined ? {} : { unmatched: captured.unmatched }),
         });
-        const unbound = this.unboundBy(key, nodes, edges, held);
-        const update = <Id extends NodeId | EdgeId>(
-            target: "node" | "edge",
-            rows: readonly RowUpdate<Id>[],
-        ): SessionCommand[] =>
-            rows.length === 0 ? [] : [{ op: "data.apply", mutation: { kind: "update-rows", target, rows: [...rows] } }];
+        // The columns the load's own copy read: only those come off the kept rows, never a value
+        // written later or a join's. A copy read from an address may have changed since, so it
+        // is not read again and nothing comes off.
+        const was = this.sourceInput(key);
+        const own =
+            was === undefined || hasAddress(was)
+                ? undefined
+                : // Read as the load was, never with the caller's choices for the newer copy; a copy
+                  // that cannot be read so takes nothing off.
+                  (await this.captureLoad(was, withReadRoles(entry)).catch(() => undefined))?.held;
+        const { unbound, strip } = this.unboundBy(key, nodes, edges, held, plan, own);
         await send({
             op: "batch",
             label: `Replaced ${entry.name ?? key}`,
-            fact: {
-                code: "data.replace-source",
-                params: {
-                    key,
-                    name: describeSource(captured.source).name ?? null,
-                    added: plan.nodes.added + plan.edges.added,
-                    removed: plan.nodes.removed + plan.edges.removed,
-                    changed: plan.nodes.changed + plan.edges.changed,
-                },
-            },
+            fact: replaceFact(key, describeSource(captured.source).name ?? null, plan),
             steps: [
-                { op: "data.apply", mutation: { kind: "remove-edges", ids: [...plan.removeEdges] } },
-                { op: "data.apply", mutation: { kind: "remove-nodes", ids: [...plan.removeNodes] } },
-                ...update("edge", plan.edgeRows),
-                ...update("node", plan.nodeRows),
+                ...replaceRowSteps(plan, strip),
                 // The load leaves the list, so the merge below lists it again, last, under the same key
                 // with what the copy supplied. ponytail: the merge runs after every other step of
                 // the batch, so the load cannot be put back in its old place in the list.
@@ -6450,6 +6470,7 @@ export class SessionData implements SessionDataApi {
         const provenance = this.provenance();
         const index = provenanceIndex(provenance);
         const supplied = provenance?.[key] ?? { nodes: [], edges: [] };
+        const makers = this.nodeMakers(provenance);
         const isOld = (load: string): boolean => load === old || load.startsWith(`${old ?? ""}/`);
         const others = (keys: readonly SourceKey[] | undefined): boolean => keys?.some((k) => k !== key) === true;
         // A load's own rows: those it supplied and those its expansions brought, which carry no provenance.
@@ -6489,7 +6510,8 @@ export class SessionData implements SessionDataApi {
             nodes,
             edges,
             shared: {
-                nodes: new Set(nodes.filter((each) => others(index.nodes.get(each.id))).map((each) => each.id)),
+                // Only another load that would make a node shares it, as replaceSourceNow decides (issue #11968).
+                nodes: new Set(nodes.filter((each) => others(makers.get(each.id))).map((each) => each.id)),
                 edges: new Set(edges.filter((each) => others(index.edges.get(each.id))).map((each) => each.id)),
             },
             graphPairs: new Set(this.edges().map((each) => pairKey(each.source, each.target, snapshot.directed))),
@@ -6499,7 +6521,10 @@ export class SessionData implements SessionDataApi {
             paths: { nodeId: "id", source: "source", target: "target" },
             repeated: this.readConfig().knownFields.repeatedEdges,
         });
-        const unbound = this.unboundBy(key, nodes, edges, draft.held);
+        // ponytail: the network read before this one is not kept, so a column it read cannot be told
+        // from a value written later and nothing comes off the kept rows; keep each load's columns
+        // if a network replace must drop them.
+        const { unbound, strip } = this.unboundBy(key, nodes, edges, draft.held, plan, undefined);
         const readIds = new Set(draft.held.nodes.map((row) => String(row.id)));
         const pair = (from: unknown, to: unknown): string => pairKey(String(from), String(to), snapshot.directed);
         const readPairs = new Set(draft.held.edges.map((row) => pair(row.source, row.target)));
@@ -6522,32 +6547,15 @@ export class SessionData implements SessionDataApi {
                 id: each.id,
                 values: { [SOURCE_ATTR.loads]: loadsAfter(each.data, readPairs.has(pair(each.source, each.target))) },
             }));
-        const update = <Id extends NodeId | EdgeId>(
-            target: "node" | "edge",
-            rows: readonly RowUpdate<Id>[],
-        ): SessionCommand[] =>
-            rows.length === 0 ? [] : [{ op: "data.apply", mutation: { kind: "update-rows", target, rows: [...rows] } }];
         try {
             await send({
                 op: "batch",
                 label: `Replaced ${entry.name ?? key}`,
-                fact: {
-                    code: "data.replace-source",
-                    params: {
-                        key,
-                        name: entry.name ?? null,
-                        added: plan.nodes.added + plan.edges.added,
-                        removed: plan.nodes.removed + plan.edges.removed,
-                        changed: plan.nodes.changed + plan.edges.changed,
-                    },
-                },
+                fact: replaceFact(key, entry.name ?? null, plan),
                 steps: [
-                    { op: "data.apply", mutation: { kind: "remove-edges", ids: [...plan.removeEdges] } },
-                    { op: "data.apply", mutation: { kind: "remove-nodes", ids: [...plan.removeNodes] } },
-                    ...update("edge", plan.edgeRows),
-                    ...update("node", plan.nodeRows),
-                    ...update("edge", stampEdges),
-                    ...update("node", stampNodes),
+                    ...replaceRowSteps(plan, strip),
+                    ...updateRows("edge", stampEdges),
+                    ...updateRows("node", stampNodes),
                     {
                         op: "data.setSource",
                         source: this.source() ?? describeLoaded(entry),
@@ -6571,20 +6579,27 @@ export class SessionData implements SessionDataApi {
     }
 
     /**
-     * What a replacement leaves matching nothing: style layers, the filter and joins that read a
-     * column the load's rows carried and the copy's rows do not, and no other load's rows carry.
+     * What a replacement takes away: the columns the load's rows carried and the copy's rows do
+     * not, and no other load's rows carry. Each node and edge the load keeps loses them (the steps
+     * that write its record whole without them, issue #11685), and the style layers, the filter
+     * and joins that read one match nothing any more.
      * @param key - the load
      * @param nodes - the load's nodes now
      * @param edges - the load's edges now
      * @param held - the copy's rows
-     * @returns the facts
+     * @param plan - the replacement's plan, for the rows it removes
+     * @param own - the rows the load's own copy read, whose columns alone come off the kept rows;
+     *   undefined when they cannot be read again, and then nothing comes off
+     * @returns the facts, and the steps that take the columns off the kept rows
      */
     private unboundBy(
         key: SourceKey,
-        nodes: readonly { readonly data: Readonly<Record<string, unknown>> }[],
-        edges: readonly { readonly data: Readonly<Record<string, unknown>> }[],
+        nodes: readonly { readonly id: NodeId; readonly data: Readonly<Record<string, unknown>> }[],
+        edges: readonly { readonly id: EdgeId; readonly data: Readonly<Record<string, unknown>> }[],
         held: HeldRows,
-    ): readonly CodedFact<ReplaceUnboundCode>[] {
+        plan: Pick<ReplacePlan, "removeNodes" | "removeEdges">,
+        own: Pick<HeldRows, "nodes" | "edges"> | undefined,
+    ): { readonly unbound: readonly CodedFact<ReplaceUnboundCode>[]; readonly strip: readonly SessionCommand[] } {
         const gone = this.goneColumns(key, nodes, edges, held);
         const facts: CodedFact<ReplaceUnboundCode>[] = [];
         const { styles, visibility } = this.writes.readers();
@@ -6592,12 +6607,36 @@ export class SessionData implements SessionDataApi {
             unboundFactsOf(kind, name, { styles, visibility, joins: this.joins() }, facts);
         }
 
-        return Object.freeze(facts);
+        const strip: SessionCommand[] = [];
+        for (const [kind, rows, removed] of [
+            ["node", nodes, plan.removeNodes],
+            ["edge", edges, plan.removeEdges],
+        ] as const) {
+            const read = new Set((kind === "node" ? own?.nodes : own?.edges)?.flatMap((row) => Object.keys(row)));
+            const names = new Set(
+                gone.filter((each) => each.kind === kind && read.has(each.name)).map((each) => each.name),
+            );
+            const leaving = new Set<NodeId | EdgeId>(removed);
+            const kept = rows
+                .filter((row) => !leaving.has(row.id) && Object.keys(row.data).some((name) => names.has(name)))
+                .map((row) => ({
+                    id: row.id,
+                    values: Object.fromEntries(Object.entries(row.data).filter(([name]) => !names.has(name))),
+                }));
+            if (kept.length > 0) {
+                strip.push({
+                    op: "data.apply",
+                    mutation: { kind: "update-rows", target: kind, rows: kept, replace: true },
+                });
+            }
+        }
+
+        return { unbound: Object.freeze(facts), strip };
     }
 
     /**
      * The columns a replacement takes away: those the load's rows carried and the copy's rows do
-     * not, and no other load's rows carry.
+     * not, and no other load that read rows of that kind carries.
      * @param key - the load
      * @param nodes - the load's nodes now
      * @param edges - the load's edges now
@@ -6613,6 +6652,13 @@ export class SessionData implements SessionDataApi {
         const keysOf = (rows: readonly Readonly<Record<string, unknown>>[]): Set<string> =>
             new Set(rows.flatMap((row) => Object.keys(row)));
         const elsewhere = this.columnSources(this.columns());
+        // A load that read no rows of a kind supplied those elements by naming them only (an edge
+        // table's ends), so the columns their records carry are not its own.
+        const read = new Map(this.listed().map((each) => [each.key, each.tableRows]));
+        const carries = (other: SourceKey, kind: "node" | "edge"): boolean => {
+            const rows = read.get(other);
+            return other !== key && (rows === undefined || rows.includes(`${kind}s`));
+        };
         const gone: { kind: "node" | "edge"; name: string }[] = [];
         for (const [kind, before, after] of [
             ["node", keysOf(nodes.map((each) => each.data)), keysOf(held.nodes)],
@@ -6620,7 +6666,7 @@ export class SessionData implements SessionDataApi {
         ] as const) {
             for (const name of before) {
                 const carriers = elsewhere.get(declarationKey({ kind, name })) ?? [];
-                if (!after.has(name) && carriers.every((each) => each === key)) {
+                if (!after.has(name) && !carriers.some((each) => carries(each, kind))) {
                     gone.push({ kind, name });
                 }
             }
@@ -8294,23 +8340,44 @@ export class SessionData implements SessionDataApi {
                 runs.push(run);
             }
         }
-
-        return readableValues({
+        const directed = ["directed", "mixed"].includes(this.statistics({ scope: "all" }).directedness);
+        const attributes = this.columns();
+        const element = this.describedColumns().readable;
+        const { styles } = this.writes.readers();
+        // Kept while every input is the same object: the columns and the readable paths are each
+        // kept per revision, and a run's result, the declarations and the style stack are replaced,
+        // never edited, when they change.
+        const from = [
             snapshot,
-            directed: ["directed", "mixed"].includes(this.statistics({ scope: "all" }).directedness),
-            attributes: this.columns(),
-            element: this.describedColumns().readable,
+            directed,
+            attributes,
+            element,
+            declarations,
+            styles,
+            ...runs.flatMap((run) => [run.id, run.result]),
+        ];
+        const held = this.readableHeld;
+        if (held?.from.length === from.length && held.from.every((each, at) => each === from[at])) {
+            return held.values;
+        }
+
+        const values = readableValues({
+            snapshot,
+            directed,
+            attributes,
+            element,
             declarationOf: (column) => declarations.get(declarationKey(column)),
             runs,
             layersReading: (path, on) =>
-                this.writes
-                    .readers()
-                    .styles.filter(
+                styles
+                    .filter(
                         ({ layer, reads }) =>
                             layer.target === on && reads.some((read) => read === path || read.startsWith(`${path}.`)),
                     )
                     .map(({ layer }) => ({ kind: "layer" as const, id: layer.id })),
         });
+        this.readableHeld = { from, values };
+        return values;
     }
 
     /**
@@ -10259,6 +10326,56 @@ interface ColumnRename {
 }
 
 /**
+ * A replacement's fact: its load, the copy's name and what it counted.
+ * @param key - the load's key
+ * @param name - the copy's name, or null
+ * @param plan - the replacement's plan
+ * @returns the fact
+ */
+function replaceFact(key: SourceKey, name: string | null, plan: ReplacePlan): CodedFact<"data.replace-source"> {
+    return {
+        code: "data.replace-source",
+        params: {
+            key,
+            name,
+            added: plan.nodes.added + plan.edges.added,
+            removed: plan.nodes.removed + plan.edges.removed,
+            changed: plan.nodes.changed + plan.edges.changed,
+        },
+    };
+}
+
+/**
+ * Patch rows' values, or nothing for no rows.
+ * @param target - nodes or edges
+ * @param rows - the rows
+ * @returns the step, or none
+ */
+function updateRows<Id extends NodeId | EdgeId>(
+    target: "node" | "edge",
+    rows: readonly RowUpdate<Id>[],
+): SessionCommand[] {
+    return rows.length === 0 ? [] : [{ op: "data.apply", mutation: { kind: "update-rows", target, rows: [...rows] } }];
+}
+
+/**
+ * A replacement's row steps: the rows it removes go, the kept rows lose the columns the copy
+ * took away, and the changed rows take the copy's values.
+ * @param plan - the replacement's plan
+ * @param strip - the steps that take the columns off the kept rows
+ * @returns the steps
+ */
+function replaceRowSteps(plan: ReplacePlan, strip: readonly SessionCommand[]): SessionCommand[] {
+    return [
+        { op: "data.apply", mutation: { kind: "remove-edges", ids: [...plan.removeEdges] } },
+        { op: "data.apply", mutation: { kind: "remove-nodes", ids: [...plan.removeNodes] } },
+        ...strip,
+        ...updateRows("edge", plan.edgeRows),
+        ...updateRows("node", plan.nodeRows),
+    ];
+}
+
+/**
  * Each record that carries a column, whole, with the key renamed in place.
  * @param rows - The records.
  * @param from - The column's name.
@@ -10294,12 +10411,7 @@ function renamedRows(
 function pushLayerRenames(steps: SessionCommand[], styles: readonly CompiledLayer[], rename: ColumnRename): void {
     const { kind, from, name } = rename;
     for (const { layer } of styles) {
-        if (layer.locked) {
-            continue;
-        }
-
         if (layer.target !== kind) {
-            pushEdgeRenameInNodeLayer(steps, layer, rename);
             continue;
         }
 
@@ -10436,7 +10548,7 @@ function movesRows(
  * @returns The choices.
  */
 function withReadRoles(entry: LoadedSource): LoadChoices {
-    const choices = entry.choices ?? {};
+    const choices: LoadChoices = entry.choices ?? {};
     const tables = Object.values(entry.mapping?.tables ?? {});
     const [read] = tables;
     if (choices.mapping !== undefined || read === undefined || tables.length !== 1) {
@@ -10611,7 +10723,7 @@ function hasRows(tables: CopyTables | undefined): tables is CopyTables {
  * @param options - The load's choices.
  * @returns The ones the compile reads.
  */
-function stepsChoices(options: ImportOptions): LoadedChoices {
+function stepsChoices(options: ImportOptions): Partial<LoadedChoices> {
     return Object.freeze(
         Object.fromEntries(
             (["key", "type", "space", "edges", "overlap"] as const)

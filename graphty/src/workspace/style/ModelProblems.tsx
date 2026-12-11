@@ -63,6 +63,7 @@ export function ModelProblems({
 }: Readonly<ModelProblemsProps>): React.JSX.Element | null {
     const { session, store } = useWorkspace();
     const states = useModelStates(session);
+    // on reload: fresh: pointer: a pop-over opened for a change; each part is handed to graphty-element as it is given
     const [open, setOpen] = useState(false);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const change = states.find((s) => s.ref === modelRef);

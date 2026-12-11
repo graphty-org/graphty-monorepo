@@ -208,6 +208,7 @@ function SupplyPart({
                 placeholder={CUSTOM_MODEL.partAddressOrDrop(label)}
                 urlLabel={CUSTOM_MODEL.partAddress(label)}
                 dropLabel={CUSTOM_MODEL.dropPart(label)}
+                // on reload: fresh: derived: the address graphty-element names for the part, or the one an error suggested
                 defaultValue={url}
                 onDiscard={onDiscard}
                 onFiles={([file]) => {
@@ -312,9 +313,13 @@ function PartErrors({
 export function PartRow({ part, first, supply, onDiscard, unused = [] }: Readonly<PartRowProps>): React.JSX.Element {
     // A part the model names by an address graphty-element did not fetch (another site the reader
     // declined, or local files) comes with it filled in, so loading it from there is one click.
+    // on reload: fresh: derived: the address graphty-element names for the part, or the one an error suggested
     const [url, setUrl] = useState(typeof part.params.url === "string" ? part.params.url : "");
+    // on reload: fresh: in flight: a part being handed to graphty-element, which a reload ends
     const [busy, setBusy] = useState(false);
+    // on reload: fresh: notice: why the last part given was refused
     const [errors, setErrors] = useState<readonly CodedFact[]>([]);
+    // on reload: fresh: in flight: the last part given, for Retry beside its refusal
     const [last, setLast] = useState<PartAnswer | null>(null);
     const main = part.code === "E_MODEL_AMBIGUOUS";
     const name = main ? "Model" : String(part.params.name);
@@ -396,8 +401,10 @@ export function PartsPopover({
     onClose,
 }: Readonly<PartsPopoverProps>): React.JSX.Element | null {
     const { session, store } = useWorkspace();
+    // on reload: fresh: notice: the files dropped that no part takes
     const [unused, setUnused] = useState<readonly CodedFact[]>([]);
     // Its content mounts only while open, in a portal: the drop target is the element itself.
+    // on reload: fresh: read: the pop-over's own box, handed up as it mounts
     const [node, setNode] = useState<HTMLDivElement | null>(null);
     const target = useMemo(() => ({ current: node }), [node]);
     useNewParts(parts, opened);

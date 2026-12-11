@@ -14,12 +14,9 @@
  * legible, but nothing reads meaning back out of it: renaming a layer does not change its id, and
  * two layers with the same name get different ids. Parsing an id is a bug.
  *
- * EVERY LAYER NAMES ITS SOURCE, and that is what makes an element-owned layer safe. The base and
- * selection layers carry `{ by: "element" }` and are {@link Layer.locked}; a consumer may not
- * remove, edit or reorder one. The consumer that exists today identifies them BY NAME instead,
- * and its own comment admits that a reader who calls their layer "default" loses the suppression.
- * A source field is what ends that, so `source` is REQUIRED on a layer even though it is optional
- * on the spec that authored one -- an unstated source means `{ by: "user" }` and nothing else.
+ * EVERY LAYER NAMES ITS SOURCE, and no source makes a layer special: any layer may be changed,
+ * moved or removed. `source` is REQUIRED on a layer even though it is optional on the spec that
+ * authored one -- an unstated source means `{ by: "user" }` and nothing else.
  *
  * A LAYER IS CHECKED BEFORE IT IS ACCEPTED, AND THE CHECK WRITES NOTHING. {@link checkLayerSpec}
  * is the one door: it parses the selector, resolves every channel against the table the renderer
@@ -131,16 +128,9 @@ export interface Layer {
      * Who put the layer in the stack.
      *
      * REQUIRED, unlike on the spec that authored it: a layer whose origin is unknown is a layer
-     * nothing can sweep up, protect or explain. An unstated source on a spec means `{by:"user"}`.
+     * nothing can sweep up or explain. An unstated source on a spec means `{by:"user"}`.
      */
     readonly source: LayerSource;
-    /**
-     * Whether the layer belongs to the element rather than to the consumer.
-     *
-     * Exactly `source.by === "element"`, never set on its own. A locked layer cannot be removed,
-     * edited or moved by a consumer; the way past one is to add a layer above it.
-     */
-    readonly locked: boolean;
     /** Whether the layer paints at all. A disabled layer keeps its place in the stack. */
     readonly enabled: boolean;
     /** Whether the layer paints nodes or edges. One layer never paints both. */
@@ -599,15 +589,6 @@ export function mintLayerId(name: string, taken: ReadonlySet<LayerId>): LayerId 
  */
 export function sourceOf(spec: LayerSpec): LayerSource {
     return spec.source ?? USER_SOURCE;
-}
-
-/**
- * Whether a source is the element's own, which is what makes a layer locked.
- * @param source - The source to test.
- * @returns True when the element owns the layer.
- */
-export function isElementSource(source: LayerSource): boolean {
-    return source.by === "element";
 }
 
 /**
@@ -1450,12 +1431,12 @@ function checkShape(spec: LayerSpec, log: ProblemLog): void {
         });
     }
 
-    if (spec.kind !== undefined && !["base", "encoding", "highlight", "custom"].includes(spec.kind)) {
+    if (spec.kind !== undefined && !["encoding", "highlight", "custom"].includes(spec.kind)) {
         report(log, {
             code: "E_BAD_LAYER",
             message: `"${spec.kind}" is not a layer kind.`,
             path: "kind",
-            candidates: ["base", "encoding", "highlight", "custom"],
+            candidates: ["encoding", "highlight", "custom"],
         });
     }
 
@@ -2156,7 +2137,6 @@ function buildLayer(
         name: spec.name,
         kind: spec.kind ?? "custom",
         source: frozen(source),
-        locked: isElementSource(source),
         enabled: spec.enabled ?? true,
         target,
         selector: frozen(spec.selector as Selector),

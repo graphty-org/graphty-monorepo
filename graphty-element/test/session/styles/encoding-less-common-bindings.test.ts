@@ -261,6 +261,7 @@ describe("a written color layer whose overflow cycles node shapes", () => {
         const hidden = session.styles.explain({ node: "n1" as NodeId }).merged;
         assert.strictEqual(hexOf(shown["node.color"]), "#ff0000");
         assert.notInclude(["#ff0000", "#0000ff"], hexOf(hidden["node.color"]));
-        assert.strictEqual(hidden["node.shape"], "icosphere");
+        // The hidden value cycles no shape: it is drawn with the default, which no row writes.
+        assert.strictEqual(hidden["node.shape"] ?? session.styles.defaultValue("node.shape"), "icosphere");
     });
 });

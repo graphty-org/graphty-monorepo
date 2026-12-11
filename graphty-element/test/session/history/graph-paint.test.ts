@@ -227,8 +227,8 @@ describe("the headless graph hook", () => {
         await session.data.addEdges([{ src: "a", dst: "b" }]);
         const run = session.runs.start("degree", {}, { as: "deg" });
         await run;
-        for (const layer of session.styles.list().filter((entry) => entry.source.by !== "element")) {
-            await session.styles.remove(layer.id);
+        for (const row of session.styles.tree()) {
+            await session.styles.deleteRow(row.id);
         }
 
         await session.styles.add({

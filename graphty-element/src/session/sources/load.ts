@@ -1016,6 +1016,11 @@ export async function refreshSource(
     const own = (row: Readonly<Record<string, unknown>> | undefined): boolean => sourceLoadsOf(row).includes(loadKey);
     const elsewhere = (row: Readonly<Record<string, unknown>> | undefined): boolean =>
         sourceLoadsOf(row).some((k) => k !== loadKey);
+    // A node another load would make stays, as replaceSource keeps it (issue #11968): an edge table
+    // that adds its unmatched ends makes the nodes it links, though it stamps none of them.
+    const sourceKey = host.sourceKeyOf(loadKey);
+    const makers = host.nodeMakers();
+    const madeElsewhere = (id: NodeId): boolean => makers.get(id)?.some((k) => k !== sourceKey) === true;
     const nodes = host.nodeIds().flatMap((id) => {
         const row = host.node(id);
         return row !== undefined && own(row) ? [{ id, data: row }] : [];
@@ -1029,7 +1034,9 @@ export async function refreshSource(
         nodes,
         edges,
         shared: {
-            nodes: new Set(nodes.filter((each) => elsewhere(each.data)).map((each) => each.id)),
+            nodes: new Set(
+                nodes.filter((each) => elsewhere(each.data) || madeElsewhere(each.id)).map((each) => each.id),
+            ),
             edges: new Set(edges.filter((each) => elsewhere(each.data)).map((each) => each.id)),
         },
         graphPairs,

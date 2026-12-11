@@ -26,11 +26,7 @@ import { channelWord, failureWords, fieldName, PICTURE_WORD, type SectionSpec, s
  */
 function isSet(ctx: RowContext, descriptor: ChannelDescriptor): boolean {
     const line = lineIn(ctx, descriptor.channel);
-    return (
-        (line !== undefined && !line.layer.locked) ||
-        partlySet(ctx, descriptor.channel) !== undefined ||
-        modelSet(ctx, descriptor.channel)
-    );
+    return line !== undefined || partlySet(ctx, descriptor.channel) !== undefined || modelSet(ctx, descriptor.channel);
 }
 
 /**
@@ -44,7 +40,7 @@ function modelSet(ctx: RowContext, channel: Channel): boolean {
         return false;
     }
     const model = lineIn(ctx, "node.model");
-    return model !== undefined && !model.layer.locked;
+    return model !== undefined;
 }
 
 /**
@@ -138,6 +134,7 @@ function PropertySection({ ctx, spec, actions, itemActions }: Readonly<SectionPr
     const { store } = useWorkspace();
     // The properties "+" added that the row does not set yet, waiting for a value, so adding one
     // writes nothing until the reader picks one.
+    // on reload: fresh: pointer: a line added by "+" waiting for a value; nothing is written until a pick
     const [waiting, setWaiting] = useState<readonly string[]>([]);
     // What the element offers, and a property the row already sets even when it is not offered,
     // so the reader can see it and take it out.
@@ -411,7 +408,7 @@ function ItemHead({
             const held = item.channels.filter(
                 (channel) => layer.set?.[channel] !== undefined || layer.encode?.[channel] !== undefined,
             );
-            if (held.length > 0 && !layer.locked) {
+            if (held.length > 0) {
                 await removeLine(ctx.session, layer, ...held);
             }
         }

@@ -44,7 +44,7 @@ import {
 } from "./managers/StylePainter";
 import { readLabelTable } from "./meshes/channelTexts";
 import { convexRayHit } from "./meshes/convexHit";
-import { surfaceReach, type Xyz } from "./meshes/edgeRoute";
+import type { Xyz } from "./meshes/edgeRoute";
 import { disposeAtNextFrame, disposeLater } from "./meshes/handOverTogether";
 import { drawInRowOrder } from "./meshes/instanceRowOrder";
 import { oweLabelAnimations } from "./meshes/labelAnimationDebt";
@@ -62,6 +62,7 @@ import {
 import { NodeEffects } from "./meshes/NodeEffects";
 import {
     batchLookOf,
+    borderReachAlong,
     boundingRadiusOf,
     halfExtentsOf,
     repaintEffect,
@@ -86,7 +87,6 @@ import {
     isPatternedBorder,
     PATTERN_UNIT_FLOOR_PX,
     type Point2,
-    rayReach,
     shapeTexts,
 } from "./meshes/shapeOutlines";
 import type { TemplateAnimation } from "./models/animateTemplate";
@@ -709,6 +709,35 @@ export function releaseNodeMesh(node: Node): void {
     } else {
         anchor.dispose();
     }
+}
+
+/**
+ * A label block without its words, which a node compares apart ({@link Node.drawnLabelText}): what its label looks like.
+ * @param block - The block, or undefined.
+ * @returns A shallow copy without `text`, or undefined.
+ */
+function lookOf(block: NodeStyleConfig["label"]): NodeStyleConfig["label"] {
+    return block === undefined ? undefined : { ...block, text: undefined };
+}
+
+/** The label look a node last kept, shared by the nodes whose labels look the same; see {@link keptLook}. */
+let lastKeptLook: NodeStyleConfig["label"];
+
+/**
+ * A copy of a label's look for a node to compare its next paint with, shared with the node that kept the same look
+ * before it: labeling a graph in one look kept a deep copy of the label block on every node, about 400 bytes a label
+ * (issue #11648). Nothing writes to it; it is only compared.
+ * @param look - The look, from {@link lookOf}.
+ * @returns The kept copy, or undefined.
+ */
+function keptLook(look: NodeStyleConfig["label"]): NodeStyleConfig["label"] {
+    if (look === undefined) {
+        return undefined;
+    }
+    if (!isEqual(look, lastKeptLook)) {
+        lastKeptLook = cloneDeep(look);
+    }
+    return lastKeptLook;
 }
 
 /** Reads the mesh a node keeps through a 2D/3D switch, or null. */
@@ -1497,12 +1526,7 @@ export class Node implements ModelUser {
 
     /**
      * How far past where a line leaving this node in a direction crosses its drawn fill the line stops: to the outer
-     * edge of its border. {@link Node.borderReach} for most nodes; but a polygon under a border drawn in from its
-     * outline (inside, or centered) has its fill drawn in by the inset on each side of its box, so at a slanted side
-     * the fill lies less than the inset inside the outline along the line, and the line stops on the outline plus
-     * what of the border reaches past it, never more than {@link Node.borderReach}. A 27-wide triangle with an inside
-     * border of 6 left at its middle 3 beyond the outline before; Cytoscape desktop ends it on the outline (issue
-     * #7566).
+     * edge of its border, measured as a row drawn with no `Node` measures it (`borderReachAlong` in nodeMeasures.ts).
      * @param dir - The unit direction the line leaves in, in the units the node's position is laid out in.
      * @returns The distance.
      * @internal
@@ -1514,34 +1538,16 @@ export class Node implements ModelUser {
             return reach;
         }
         const { value: outline, drawn } = this.builtReachOutline();
-
-        // the fill as drawn is the outline drawn in by the inset on every side, not the box shrunk by it: the line
-        // runs from where it leaves that fill to where it crosses the shape's own outline. An ellipse's too: drawn in,
-        // it is not the ellipse in the shrunk box but further in toward the ends of a flat one, and a line run the
-        // border's width from where it left the fill stopped short of where it stops on the ellipse in the shrunk box
-        // (cx-radiation-bibliography 359 -> 110, issue #10648)
-        const own = this.#anchor.scaling;
-        const [x, y] = [dir.x / Math.abs(own.x), dir.y / Math.abs(own.y)];
-        const fromFill = drawn === null ? 0 : rayReach(drawn.fill, x, y);
-        if (drawn !== null && fromFill > 0) {
-            const box = this.outlineHalfExtents;
-            // never further than the border's width past the shape drawn in to its box shrunk by the inset, as below
-            const flat = outline ?? this.shapeType === "ellipse";
-            const shrunk = surfaceReach(dir, { x: box.x - inset, y: box.y - inset, z: box.z }, null, flat);
-            const past = rayReach(drawn.outline, x, y) - fromFill + reach - inset;
-            return Math.max(0, Math.min(shrunk + reach - fromFill, past));
-        }
-        if (outline === null) {
-            return reach;
-        }
-
-        const toOutline =
-            surfaceReach(dir, this.outlineHalfExtents, null, outline) -
-            surfaceReach(dir, this.drawnHalfExtents, null, outline);
-        // never further out than the border's width along the line: across a side the line meets at a shallow
-        // angle the outline lies far along it, and Cytoscape desktop's line stops inside it there
-        // (cx-radiation-bibliography, a hexagon and two round rectangles met nearly edge on)
-        return Math.min(reach, Math.max(0, toOutline + reach - inset));
+        return borderReachAlong(dir, {
+            reach,
+            inset,
+            outline,
+            drawn,
+            scaling: this.#anchor.scaling,
+            shapeType: this.shapeType,
+            outlineHalf: () => this.outlineHalfExtents,
+            drawnHalf: () => this.drawnHalfExtents,
+        });
     }
 
     /**
@@ -2846,6 +2852,7 @@ export class Node implements ModelUser {
      */
     private forgetMeasuredMesh(): void {
         this.roundRadiusMesh = null;
+        this.drawnRadiusMesh = null;
         this.halfExtentsMesh = null;
         // a scale nothing equals, so the next unbatched read measures again
         this.halfExtentsScale.x = Number.NaN;
@@ -4176,7 +4183,6 @@ export class Node implements ModelUser {
         this.setDrawn(null, image);
         if (kept !== null && !kept.isDisposed()) {
             this.forgetMeasuredMesh();
-            this.drawnRadiusMesh = null;
             return NodeMesh.reuse(
                 kept,
                 this.context.getMeshCache(),
@@ -5702,7 +5708,7 @@ export class Node implements ModelUser {
             !rebuild &&
             text === this.drawnLabelText &&
             textIsNode === this.drawnTextIsNode &&
-            isEqual(wanted, this.drawnLabelStyle)
+            isEqual(lookOf(wanted), this.drawnLabelStyle)
         ) {
             return;
         }
@@ -5715,8 +5721,9 @@ export class Node implements ModelUser {
         // CLONED rather than held. The block belongs to a `NodePaint` that
         // `StylePainter.nodePaint` builds fresh on every call, and a comparison against a
         // reference somebody else can still write to is a comparison that silently starts
-        // passing. Paid only when the label actually changes.
-        this.drawnLabelStyle = wanted === undefined ? undefined : cloneDeep(wanted);
+        // passing. Paid only when the label actually changes, and kept once for every node whose
+        // label has the same look (keptLook).
+        this.drawnLabelStyle = keptLook(lookOf(wanted));
     }
 
     /**
@@ -5981,6 +5988,8 @@ export class Node implements ModelUser {
         Node.moveOnto(held, anchor);
         held.dispose();
         this.#anchor = anchor;
+        // The caches still name the old anchor, and would keep it alive (issue #11648).
+        this.forgetMeasuredMesh();
         notePickRow(this);
         return anchor;
     }

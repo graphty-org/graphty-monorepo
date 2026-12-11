@@ -1,6 +1,6 @@
 /**
- * Wireframe as a Shape option on the REAL graphty-element, driven by real input (decisions-v2,
- * section 7): Shape's settings page's "+" on Wireframe writes `node.wireframe` true with `node.meshDetail` "low"
+ * Wireframe as an Effects option on the REAL graphty-element, driven by real input (Style panel v2
+ * design, section 2): Effects' "+" > Wireframe writes `node.wireframe` true with `node.meshDetail` "low"
  * as one step, and one Undo takes both back; Off writes it off and drops the detail; the minus
  * takes both away. Every assertion reads what the element's layer holds and its history.
  */
@@ -8,7 +8,7 @@
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { screen, waitFor } from "../../../test/test-utils";
+import { screen, waitFor, within } from "../../../test/test-utils";
 import {
     addNodeLayer,
     mountElement,
@@ -21,12 +21,28 @@ import {
 
 afterEach(removeElement);
 
-describe("Wireframe in Shape", () => {
+/**
+ * The Effects section's Wireframe row, if it is drawn.
+ * @returns the row, or null.
+ */
+function wireframeRow(): HTMLElement | null {
+    return section("node", "effects").querySelector<HTMLElement>('[data-thing="wireframe"]');
+}
+
+/** Adds Wireframe from Effects' "+", as a reader does. */
+async function addWireframe(): Promise<void> {
+    await userEvent.click(
+        page.elementLocator(section("node", "effects")).getByRole("button", { name: /^Add to node effects/ }),
+    );
+    await userEvent.click(page.getByRole("menuitem", { name: "Wireframe", exact: true }));
+}
+
+describe("Wireframe in Effects", () => {
     beforeAll(async () => {
         await page.viewport(1024, 768);
     });
 
-    it("Shape's settings page '+' on Wireframe writes wireframe and low detail in one step; one Undo removes both", async () => {
+    it("Effects' '+' > Wireframe writes wireframe and low detail in one step; one Undo removes both", async () => {
         const mounted = await mountElement();
         const { session } = mounted;
         const layer = await addNodeLayer(session);
@@ -34,20 +50,12 @@ describe("Wireframe in Shape", () => {
         const set = (): Record<string, unknown> => ({ ...session.styles.get(layer)?.set });
         const steps = session.history.position;
 
-        await userEvent.click(
-            page
-                .elementLocator(section("node", "shape"))
-                .getByRole("button", { name: "Node shape settings", exact: true }),
-        );
-        const settings = await screen.findByRole("dialog", { name: "Node shape" });
-        await userEvent.click(
-            page.elementLocator(settings).getByRole("button", { name: "Add node wireframe", exact: true }),
-        );
+        await addWireframe();
         await waitFor(() => {
             assert.strictEqual(set()["node.wireframe"], true);
             assert.strictEqual(set()["node.meshDetail"], "low");
             // The layer holds the write a render before the panel draws its row.
-            assert.isNotNull(section("node", "shape").querySelector('.ws-row[data-line="node.wireframe"]'));
+            assert.isNotNull(wireframeRow());
         });
         assert.strictEqual(session.history.position, steps + 1, "one step");
 
@@ -58,7 +66,7 @@ describe("Wireframe in Shape", () => {
         });
     });
 
-    it("on two layers edited together, '+' on Wireframe writes wireframe and low detail on each", async () => {
+    it("on two layers edited together, Effects' '+' > Wireframe writes wireframe and low detail on each", async () => {
         const session = await mountWorkspace();
         const alpha = await addNodeLayer(session, undefined, "Alpha");
         const beta = await addNodeLayer(session, undefined, "Beta");
@@ -68,15 +76,7 @@ describe("Wireframe in Shape", () => {
         await userEvent.click(await treeRow("Beta"));
         await userEvent.click(await treeRow("Alpha"), { modifiers: ["Control"] });
         await screen.findByRole("heading", { name: "2 layers" });
-        await userEvent.click(
-            page
-                .elementLocator(section("node", "shape"))
-                .getByRole("button", { name: "Node shape settings", exact: true }),
-        );
-        const settings = await screen.findByRole("dialog", { name: "Node shape" });
-        await userEvent.click(
-            page.elementLocator(settings).getByRole("button", { name: "Add node wireframe", exact: true }),
-        );
+        await addWireframe();
         await waitFor(() => {
             for (const id of [alpha, beta]) {
                 assert.strictEqual(set(id)["node.wireframe"], true);
@@ -92,19 +92,22 @@ describe("Wireframe in Shape", () => {
         renderPanel(mounted, [layer]);
         const set = (): Record<string, unknown> => ({ ...session.styles.get(layer)?.set });
         const row = await waitFor(() => {
-            const found = section("node", "shape").querySelector<HTMLElement>('.ws-row[data-line="node.wireframe"]');
+            const found = wireframeRow();
             assert.isNotNull(found);
             return found;
         });
 
-        await userEvent.click(page.elementLocator(row).getByLabelText(/^Node wireframe/));
-        await userEvent.click(page.getByRole("option", { name: "Off", exact: true }));
+        // A segment is picked by its label, as a reader clicks it.
+        const off = within(row).getByRole("radio", { name: "Off" });
+        await userEvent.click(page.elementLocator(row).getByCss(`label[for="${CSS.escape(off.id)}"]`));
         await waitFor(() => {
             assert.strictEqual(set()["node.wireframe"], false);
             assert.notProperty(set(), "node.meshDetail");
         });
 
-        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Remove wireframe", exact: true }));
+        await userEvent.click(
+            page.elementLocator(row).getByRole("button", { name: "Remove node wireframe", exact: true }),
+        );
         await waitFor(() => {
             assert.notProperty(set(), "node.wireframe");
         });

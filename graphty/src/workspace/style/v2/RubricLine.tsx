@@ -28,6 +28,7 @@ import { Field, FieldLine, type RowContext, VarySlot, type VaryTarget } from "..
 import { lineIn, needsFor, writeIn } from "../row";
 import { InHalfLine, useInTabStrip, useSegmentsFit } from "../segmentGlyphs";
 import { segmentLabels } from "../segmentTips";
+import { writeWireframe } from "../shaderSlots";
 import { ValueField } from "../ValueField";
 import { channelWord, failureWords, fieldName, scrubLetter, takesBinding } from "../words";
 import { BesidePopover } from "./dataLines";
@@ -1371,8 +1372,16 @@ function OneLine({
         store.set({ notice: { message: failureWords(channelWord(channel), "changed", error), error: true } });
     };
     const write = (to: Channel, value: ChannelValue | undefined): void => {
-        // With what graphty-element says the value needs to draw (a wireframe's low mesh detail).
-        const done = value === undefined ? unsetIn(ctx, [to]) : writeIn(ctx, to, { value }, needsFor(ctx, to, value));
+        // With what graphty-element says the value needs to draw (a wireframe's low mesh detail); a wireframe
+        // switched off drops the detail it wrote, as one step.
+        let done: Promise<unknown>;
+        if (value === undefined) {
+            done = unsetIn(ctx, [to]);
+        } else if (to === "node.wireframe" && typeof value === "boolean") {
+            done = writeWireframe(ctx, value);
+        } else {
+            done = writeIn(ctx, to, { value }, needsFor(ctx, to, value));
+        }
         done.catch(fail);
     };
     if (rule === "R17") {

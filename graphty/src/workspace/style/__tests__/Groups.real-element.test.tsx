@@ -656,8 +656,9 @@ describe("per-group settings", () => {
         const { session, store } = await openSample("College football", 115);
         const { layer, path } = await runGroups(session, "leiden");
         const popover = await openBinding(store, layer);
-        // More values than colors is grouped buttons, each named short, its long words its tooltip.
-        await pressSegment(popover, "Shape");
+        // More values than colors names its choices short ("Shape" repeats the colors in other shapes).
+        await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: /^More values than colors/ }));
+        await userEvent.click(page.getByRole("option", { name: "Shape", exact: true }));
         await waitFor(() => {
             const binding = session.styles.get(layer.id)?.encode?.["node.color"];
             assert.isTrue(binding !== undefined && "by" in binding && binding.overflow === "shape");

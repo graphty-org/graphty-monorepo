@@ -1723,9 +1723,39 @@ export function VarySlot({
     const chosen = which?.[picked];
     const descriptor = chosen?.descriptor ?? first;
     const to = chosen?.to ?? (chosen === undefined ? firstTo : descriptor.channel);
+    // Several layers: a plain channel's link opens the same binding popover its row's field does (the row's Field
+    // draws it from this kept entry), from a value of the data or from each layer's own value.
+    const [, keepBulk] = useKeptEntry(
+        "bulkBindings",
+        `${useContext(DraftScope)}|${ctx.side}:${ctx.row.join(",")}:${to}`,
+    );
+    const reached = ctx.many !== undefined && to === descriptor.channel ? (ctx.many.inOrder?.(to) ?? []) : [];
+    const bulk =
+        reached.length === 0
+            ? undefined
+            : (start: DataChoice | "layer"): void => {
+                  setOpen(false);
+                  if (start !== "layer") {
+                      keepBulkField(store, ctx, start);
+                  }
+                  const { spread } = fieldLines(ctx, descriptor.channel, false);
+                  keepBulk(
+                      bulkOpened(
+                          ctx.session,
+                          descriptor,
+                          reached.length,
+                          start,
+                          start === "layer" ? spread : undefined,
+                      ),
+                  );
+              };
     const bind = (choice: DataChoice): void => {
         const proposal = propose(ctx.session, choice, to);
         if (!proposal.ok) {
+            return;
+        }
+        if (bulk !== undefined) {
+            bulk(choice);
             return;
         }
         const name = label?.replace(/ by attribute$/, "") ?? fieldName(descriptor.channel);
@@ -1760,6 +1790,14 @@ export function VarySlot({
                     // in its list ("Node shape by attribute", even after the model was bound from it).
                     label={label ?? (which === undefined ? undefined : bindLabel(first))}
                     onPick={bind}
+                    onLayer={
+                        bulk === undefined || reached.length < 2
+                            ? undefined
+                            : () => {
+                                  bulk("layer");
+                              }
+                    }
+                    remembers={bulk !== undefined}
                     open={open}
                     onOpenChange={setOpen}
                     which={

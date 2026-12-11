@@ -173,6 +173,8 @@ export const LABEL_RUBRIC: LabelRubric = {
                 { field: "shiftX", name: "Shift", pair: "shiftY", letters: XY },
                 { field: "shiftOf", name: "Shift of", rule: "R8" },
                 { field: "gapOf", name: "Gap of", rule: "R8" },
+                // A turned label placed turned (a yEd file's), or turned about the point its shift pins.
+                { field: "turnFirst", name: "Turn first" },
             ],
         },
         {
@@ -259,7 +261,8 @@ export const LABEL_RUBRIC: LabelRubric = {
                     fullName: "Gradient direction",
                     rule: "R8f",
                 },
-                { field: "backgroundShape", name: "Shape", rule: "R8" },
+                // Four shapes: a drop-down, as grouped buttons would not fit the line.
+                { field: "backgroundShape", name: "Shape" },
                 { field: "cornerRadius", name: "Corners" },
             ],
         },
@@ -406,7 +409,6 @@ export const LABEL_OPTION_NAMES: Readonly<Partial<Record<LabelField, Readonly<Re
     },
     shiftOf: { box: { name: "Box" }, words: { name: "Words" } },
     gapOf: { box: { name: "Box" }, words: { name: "Words" } },
-    backgroundShape: { rectangle: { name: "Box" }, circle: { name: "Circle" } },
     borderStyle: { solid: { name: "Solid" }, double: { name: "Double" } },
     // How a number past the largest shown is shortened: "1500" as "2k", or as the largest and its suffix.
     overflowMode: { abbreviate: { name: "1k", tip: "Abbreviate" }, cap: { name: "999+", tip: "Cap" } },

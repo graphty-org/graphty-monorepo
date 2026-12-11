@@ -145,9 +145,13 @@ describe("one name per value, rules in words", () => {
         const edges = await screen.findByRole("button", { name: "Select edges... none" });
         edges.focus();
         await userEvent.keyboard("{Enter}");
+        // The line starts the kind on every edge and opens its selection, saying so.
         await waitFor(() => {
-            assert.equal(store.get().announcement, `${rows.degree} now styles edges`);
+            assert.equal(store.get().announcement, `Editing Which edges, ${rows.degree}`);
         });
+        const row = session.styles.tree().find((each) => each.name === rows.degree);
+        assert.isDefined(row);
+        assert.isDefined(session.styles.parts(row.id)?.edge, "the row now styles edges");
         const names = session.styles.tree().map((row) => row.name);
         assert.include(names, rows.degree, "the row keeps its name");
     });

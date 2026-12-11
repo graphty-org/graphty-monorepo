@@ -117,8 +117,8 @@ describe("the binding popover's other paths on the real element", () => {
             return box.value === "" ? box.placeholder : box.value;
         };
         const before = shown();
-        // More values than colors is grouped buttons, named short ("Extend"), the long words its tooltip.
-        await pressSegment(popover, "Extend");
+        // More values than colors names its choices short ("Extend" the palette).
+        await pick(popover, /^More values than colors/, /^Extend$/);
         await waitFor(() => {
             assert.equal(bindingOf(session, layer, "node.color").overflow, "extend");
             assert.equal(shown(), before, "the same palette, extended");

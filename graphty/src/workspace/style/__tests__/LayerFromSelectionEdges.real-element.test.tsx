@@ -81,9 +81,10 @@ function readerLayers(session: GraphSession): Layer[] {
 async function assertStylesEdges(): Promise<void> {
     const tab = await screen.findByTestId("style-tab", {});
     await showKind("edge");
-    // The Select edges... line reads what the layer holds, never "none" (v2 has no Style edges checkbox).
-    const select = await within(tab).findByRole("button", { name: /^Select edges\.\.\. / });
-    assert.notMatch(select.getAttribute("aria-label") ?? select.textContent, /\.\.\. none$/, "the layer styles edges");
+    // The edges' selection line (Select edges..., or Which edges when picked by hand) reads what the layer holds,
+    // never "none": there is no Style edges checkbox in v2.
+    const select = await within(tab).findByRole("button", { name: /^(Select edges\.\.\. |Which edges, )/ });
+    assert.notMatch(select.getAttribute("aria-label") ?? select.textContent, /(\.\.\. none|, 0 of)/, "styles edges");
     assert.isDefined(await within(tab).findByRole("button", { name: "Add to edge line" }));
 }
 

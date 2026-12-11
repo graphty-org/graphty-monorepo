@@ -153,6 +153,9 @@ const CONFIG_NOT_LOOKS: readonly string[] = [
     "name",
     // The hovered node's look, as the pinned and selected ones: a new project writes it once (Workspace.tsx).
     "hoveredStyle",
+    // The graphty app writes it on every project, so a node no shown layer paints is hidden (root CLAUDE.md, "no
+    // special layers"); it is the app's rule, never a reader's look, so no line shows it.
+    "hideUnpainted",
     "pinnedStyle",
     "runAlgorithmsOnLoad",
     "runPlacement",

@@ -83,13 +83,13 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             const before = await openAutosaved("Paper citations");
             const gallery = await openGallery(await openBusy());
             await userEvent.click(
-                page.elementLocator(gallery).getByRole("textbox", { name: "Find node shader", exact: true }),
+                page.elementLocator(gallery).getByRole("searchbox", { name: "Find node shader", exact: true }),
             );
             await userEvent.keyboard("glo");
 
             const after = await reload(before, { lostSession });
             const again = await screen.findByTestId("shader-gallery");
-            const search = within(again).getByRole<HTMLInputElement>("textbox", { name: "Find node shader" });
+            const search = within(again).getByRole<HTMLInputElement>("searchbox", { name: "Find node shader" });
             assert.strictEqual(search.value, "glo");
             after.view.unmount();
         });

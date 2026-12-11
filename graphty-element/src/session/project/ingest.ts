@@ -754,6 +754,30 @@ interface Supplied {
     readonly made: Set<NodeId>;
     /** The nodes its node rows named, the rest of `nodes` only its edges named. */
     readonly rows: Set<NodeId>;
+    /** The columns its node rows and its edge rows carried, as {@link LoadedSource.readColumns} keeps them. */
+    readonly columns: { readonly nodes: Set<string>; readonly edges: Set<string> };
+}
+
+/** The reserved attributes a load stamps on its rows: never a column the load read. */
+const STAMPED: ReadonlySet<string> = new Set(Object.values(SOURCE_ATTR));
+
+/**
+ * Note a row's columns, less the reserved ones a load stamps and the ones it read as the edge's
+ * ends, which name the ends and never a value (a reader may hand them over by either spelling).
+ * @param into - The columns so far.
+ * @param row - The row.
+ * @param ends - Where an edge row's ends are read.
+ */
+function noteColumns(
+    into: Set<string>,
+    row: Readonly<Record<string | number, unknown>>,
+    ends?: Pick<ResolvedEndpoints, "source" | "target">,
+): void {
+    for (const name of Object.keys(row)) {
+        if (!STAMPED.has(name) && name !== ends?.source && name !== ends?.target) {
+            into.add(name);
+        }
+    }
 }
 
 /**
@@ -780,6 +804,40 @@ function tableFacts(
         tables: tablesOf(command),
         ...(command.tableRows === undefined ? {} : { tableRows: Object.freeze([...command.tableRows]) }),
     };
+}
+
+/**
+ * The columns a load read, sorted, joined to those of the load it continues.
+ * @param columns - What this run read.
+ * @param columns.nodes - The node rows' columns.
+ * @param columns.edges - The edge rows' columns.
+ * @param prior - What the load it continues read, when it continues one that kept them.
+ * @returns The record.
+ */
+function readColumnsOf(
+    columns: { readonly nodes: ReadonlySet<string>; readonly edges: ReadonlySet<string> },
+    prior?: LoadedSource["readColumns"],
+): NonNullable<LoadedSource["readColumns"]> {
+    const of = (now: ReadonlySet<string>, had: readonly string[] = []): readonly string[] =>
+        Object.freeze([...new Set([...had, ...now])].sort((a, b) => a.localeCompare(b)));
+    return Object.freeze({ nodes: of(columns.nodes, prior?.nodes), edges: of(columns.edges, prior?.edges) });
+}
+
+/**
+ * The columns a load that continues an earlier entry (a next page, a refresh) has read, joined to
+ * the entry's; an entry listed before the record was kept goes on without one, as part of what it
+ * read is unknown.
+ * @param columns - What this run read.
+ * @param columns.nodes - The node rows' columns.
+ * @param columns.edges - The edge rows' columns.
+ * @param prior - The entry it continues.
+ * @returns `readColumns`, or nothing.
+ */
+function continuedColumns(
+    columns: { readonly nodes: ReadonlySet<string>; readonly edges: ReadonlySet<string> },
+    prior: LoadedSource,
+): Pick<LoadedSource, "readColumns"> {
+    return prior.readColumns === undefined ? {} : { readColumns: readColumnsOf(columns, prior.readColumns) };
 }
 
 /**
@@ -1309,6 +1367,7 @@ export class Ingest<K extends KnownEdge> {
             edges: new Set<EdgeId>(),
             made: new Set<NodeId>(),
             rows: new Set<NodeId>(),
+            columns: { nodes: new Set<string>(), edges: new Set<string>() },
         };
         this.supplied = supplied;
         this.sealedTally = null;
@@ -1362,6 +1421,7 @@ export class Ingest<K extends KnownEdge> {
             added,
             ...(leftOut === undefined ? {} : { leftOut }),
             loadedAt: new Date().toISOString(),
+            readColumns: readColumnsOf(supplied.columns),
             // What it supplied that the graph holds; `data.sources()` recounts it as the graph changes.
             counts: Object.freeze({ nodes: supplied.nodes.size, edges: supplied.edges.size }),
         });
@@ -1397,6 +1457,7 @@ export class Ingest<K extends KnownEdge> {
                 ? loaded
                 : Object.freeze({
                       ...prior,
+                      ...continuedColumns(supplied.columns, prior),
                       added: Object.freeze({
                           nodes: prior.added.nodes + added.nodes,
                           edges: prior.added.edges + added.edges,
@@ -1425,13 +1486,22 @@ export class Ingest<K extends KnownEdge> {
      * @param edge - The edge's id.
      * @param source - Its source node id.
      * @param target - Its target node id.
+     * @param row - The edge row, whose columns the load read, and where its ends are read.
+     * @param row.record - The row.
+     * @param row.ends - Where its ends are read.
      */
-    private noteSupplied(edge: EdgeId, source: NodeIdType, target: NodeIdType): void {
+    private noteSupplied(
+        edge: EdgeId,
+        source: NodeIdType,
+        target: NodeIdType,
+        row: { readonly record: Readonly<Record<string | number, unknown>>; readonly ends: ResolvedEndpoints },
+    ): void {
         const { supplied } = this;
         if (supplied === null) {
             return;
         }
 
+        noteColumns(supplied.columns.edges, row.record, row.ends);
         supplied.edges.add(edge);
         supplied.nodes.add(source);
         supplied.nodes.add(target);
@@ -1442,15 +1512,17 @@ export class Ingest<K extends KnownEdge> {
      * draft made it for an edge end (design 3.1).
      * @param id - The node's id.
      * @param ordinal - The record's position among the load's node records, from 1.
+     * @param record - The node record, whose columns a row the load read carries.
      */
-    private noteRow(id: NodeIdType, ordinal: number): void {
-        if (!isStorableId(id)) {
+    private noteRow(id: NodeIdType, ordinal: number, record: Readonly<Record<string | number, unknown>>): void {
+        if (!isStorableId(id) || this.supplied === null) {
             return;
         }
 
-        this.supplied?.nodes.add(id);
+        this.supplied.nodes.add(id);
         if (this.loadNodeRows === null || ordinal <= this.loadNodeRows) {
-            this.supplied?.rows.add(id);
+            this.supplied.rows.add(id);
+            noteColumns(this.supplied.columns.nodes, record);
         }
     }
 
@@ -1664,7 +1736,7 @@ export class Ingest<K extends KnownEdge> {
                 continue;
             }
 
-            this.noteRow(nodeId, ordinal);
+            this.noteRow(nodeId, ordinal, node);
 
             if (this.hasNode(nodeId)) {
                 if (MADE_RECORDS.has(writer.nodeRecord(nodeId) ?? {})) {
@@ -2048,7 +2120,7 @@ export class Ingest<K extends KnownEdge> {
         batch.ownEdges?.add(edgeIndex);
         this.notePair(srcNodeId, dstNodeId, writer.store);
         tally.edgeIds.push(edgeIdOf(edgeId));
-        this.noteSupplied(edgeIdOf(edgeId), srcNodeId, dstNodeId);
+        this.noteSupplied(edgeIdOf(edgeId), srcNodeId, dstNodeId, { record, ends: endpoints });
         this.host.edgeStored({ record, sourceId: srcNodeId, targetId: dstNodeId, edgeIndex, edgeId });
         return legacy;
     }
@@ -2109,7 +2181,10 @@ export class Ingest<K extends KnownEdge> {
             const own = batch.ownEdges?.has(known.edgeIndex) === true;
             if (this.mergeRepeat(known, repeat, own ? batch.ownPolicy : policy, batch, writer)) {
                 // The edge it repeats is one this load supplied too.
-                this.noteSupplied(edgeIdOf(writer.store.edgeIdAt(known.edgeIndex)), repeat.sourceId, repeat.targetId);
+                this.noteSupplied(edgeIdOf(writer.store.edgeIdAt(known.edgeIndex)), repeat.sourceId, repeat.targetId, {
+                    record: repeat.record,
+                    ends: batch.endpoints,
+                });
                 tally.edgeIds.push(null);
                 return true;
             }

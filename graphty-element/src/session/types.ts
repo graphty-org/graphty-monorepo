@@ -3728,6 +3728,18 @@ export interface LoadedSource extends DataSourceDescriptor {
      */
     readonly tableRows?: readonly ("nodes" | "edges")[];
     /**
+     * The columns the load's own node rows and edge rows carried when it read them, sorted:
+     * what a replacement of the load takes off the rows it keeps when the newer copy lacks one,
+     * never a value written later. Absent in a project saved before it was kept.
+     * @since 3.40.0
+     */
+    readonly readColumns?: {
+        /** The node rows' columns. */
+        readonly nodes: readonly string[];
+        /** The edge rows' columns. */
+        readonly edges: readonly string[];
+    };
+    /**
      * How a CSV load's file was split into columns, as {@link DraftTable.delimiter} says while
      * drafting: the separator and whether the element detected it. For a pair of files, the node
      * file's. Absent for any other format and in a project reopened from a save.

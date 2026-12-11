@@ -66,6 +66,7 @@ export type GraphEvent =
     | GraphDataClearedEvent
     | GraphLayoutInitializedEvent
     | CameraStateChangedEvent
+    | CanvasResizedEvent
     | OverviewChangedEvent
     | GraphGenericEvent
     | DataLoadingProgressEvent
@@ -741,6 +742,21 @@ export interface InputBookkeepingEvent {
         | "input-playback-completed";
     /** What the input manager attached to the event; element-internal, so no shape is promised. */
     [key: string]: unknown;
+}
+
+/**
+ * Emitted when the canvas's drawing size changes: the element's box was resized, or the browser's
+ * zoom or the screen's pixel density changed. Anything worked out from `getCanvasSize()` -- an
+ * image size, whether `canCaptureScreenshot` allows it -- is out of date; read it again.
+ * @since 3.66.0
+ */
+export interface CanvasResizedEvent {
+    /** The event's name. */
+    type: "canvas-resized";
+    /** The new width in device pixels. */
+    width: number;
+    /** The new height in device pixels. */
+    height: number;
 }
 
 /**

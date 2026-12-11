@@ -1219,7 +1219,9 @@ function lineDropOf(el: SVGTextElement, size: number, box: DOMRect): number {
  * The style a text's words are drawn in: the text's own, or, where every word sits in `<tspan>`s that agree on
  * their weight, slant, size and fill, theirs. yEd Live 8.5.16 draws a MarkupLabelStyle's `<b>Bold</b>` as
  * `<text font-weight="normal"><tspan style="font-weight: bold;">Bold</tspan></text>`
- * (yed-live-graphml-specimen-labels-p5.svg): every glyph is bold, though the text element says normal.
+ * (yed-live-graphml-specimen-labels-p5.svg): every glyph is bold, though the text element says normal. A truncation
+ * mark ("\u2026" or "...") alone outside the runs does not count as words: it is read in the runs' style, for every
+ * property (weight, slant, size, fill and so family too, since the whole style is returned).
  * @param el - the text
  * @param cs - its computed style
  * @returns the style its words are drawn in
@@ -1228,7 +1230,10 @@ function wordsStyleOf(el: SVGTextElement, cs: CSSStyleDeclaration): CSSStyleDecl
     const spans: CSSStyleDeclaration[] = [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        if ((node.textContent ?? "").trim() === "") {
+        // A blank node, or a bare truncation mark yEd Live writes straight under `<text>` after the runs it cut
+        // (`<tspan style="font-weight: bold;">A long</tspan>\u2026`, p5 v2-markup-wrapping), is not a word.
+        const words = (node.textContent ?? "").trim();
+        if (words === "" || words === "\u2026" || words === "...") {
             continue;
         }
         const parent: Element | null = node.parentElement;

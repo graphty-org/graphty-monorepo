@@ -56506,12 +56506,6 @@
                 "to": 0,
                 "reason": "Markup labels now match yEd Live's text, so the geometric association seeds its frame from 7 label pairs instead of the extent, and that frame misses the 6x6 corner body rect@30,890 for anchor-sw (comparator association, graphty draws the node as before); stray.present 5/7 -> 0/2 is texts becoming paired labels",
                 "date": "2026-11-07"
-            },
-            "label.weight": {
-                "floor": 1,
-                "to": 0.941,
-                "reason": "yEd Live cuts a markup label at its bold run, \"A long\" + an ellipsis drawn unbold, so the label's weight reads mixed; graphty draws the ellipsis bold (#8190)",
-                "date": "2026-11-17"
             }
         },
         "yed-live-graphml-specimen-labels-p5@matched": {
@@ -56520,12 +56514,6 @@
                 "to": 0,
                 "reason": "Markup labels now match yEd Live's text, so the geometric association seeds its frame from 7 label pairs instead of the extent, and that frame misses the 6x6 corner body rect@30,890 for anchor-sw (comparator association, graphty draws the node as before); stray.present 5/7 -> 0/2 is texts becoming paired labels",
                 "date": "2026-11-07"
-            },
-            "label.weight": {
-                "floor": 1,
-                "to": 0.941,
-                "reason": "yEd Live cuts a markup label at its bold run, \"A long\" + an ellipsis drawn unbold, so the label's weight reads mixed; graphty draws the ellipsis bold (#8190)",
-                "date": "2026-11-17"
             }
         }
     }

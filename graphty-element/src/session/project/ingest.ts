@@ -72,7 +72,7 @@ import { ISSUES_VALUE, type IssueState, loadFactsOf, withLoadFacts } from "../is
 import { DEFAULT_LIMITS, type DefaultableLimits, tooLargeError } from "../limits";
 import type { ProgressChange } from "../shared";
 import { SOURCE_ATTR, sourceLoadsOf } from "../sources/ids";
-import { type Provenance, PROVENANCE_VALUE, provenanceIndex, withSupplied } from "../sources/provenance";
+import { edgeRowsOnly, type Provenance, PROVENANCE_VALUE, provenanceIndex, withSupplied } from "../sources/provenance";
 import { asksFileStyles, HELD_READERS, type ImportOutcome } from "../styles/fileStyles/apply";
 import type { DataSourceDescriptor, EdgeEnd, LeftOutEdge, LoadedSource, LoadedSourceKind } from "../types";
 import { frozenRecord } from "./draft";
@@ -1382,8 +1382,12 @@ export class Ingest<K extends KnownEdge> {
         // The nodes only its edges named, in this run and the runs it adds to (design 3.1). A CSV
         // edge table with no node table names every node by its ends, though its reader hands
         // the ends over as node records.
+        // A load that read only edge tables, as one from a mapping draft records (issue #11691),
+        // names its ends too, though it keeps no `readBy`.
         // ponytail: a CSV pair read without a draft counts the ends its node file lacks as rows.
-        const endsOnly = readBy !== undefined && "source" in readBy && command.held?.nodeLines === undefined;
+        const endsOnly =
+            edgeRowsOnly(command.tableRows) ||
+            (readBy !== undefined && "source" in readBy && command.held?.nodeLines === undefined);
         const rows = endsOnly ? new Set<NodeId>() : supplied.rows;
         const hadNamed = new Set(had?.named ?? []);
         const hadRows = new Set((had?.nodes ?? []).filter((id) => !hadNamed.has(id)));

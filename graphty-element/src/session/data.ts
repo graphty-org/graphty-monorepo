@@ -229,7 +229,9 @@ import {
 } from "./sources/member";
 import { pendingSourceLoads, targetOf } from "./sources/pending";
 import {
+    edgeRowsOnly,
     heldCounts,
+    nodeRowLoads,
     type Provenance,
     PROVENANCE_VALUE,
     provenanceIndex,
@@ -6305,6 +6307,14 @@ export class SessionData implements SessionDataApi {
         const index = provenanceIndex(provenance);
         const supplied = provenance?.[key] ?? { nodes: [], edges: [] };
         const others = (keys: readonly SourceKey[] | undefined): boolean => keys?.some((k) => k !== key) === true;
+        const rowLoads = nodeRowLoads(
+            provenance,
+            new Set(
+                this.listed()
+                    .filter((each) => edgeRowsOnly(each.tableRows))
+                    .map((each) => each.key),
+            ),
+        );
         // A join's ends the graph held before it stay, as removing the join keeps them.
         const added = new Set(nodesJoinAdded(entry, provenance).map(String));
         const nodes = supplied.nodes
@@ -6322,9 +6332,11 @@ export class SessionData implements SessionDataApi {
             nodes,
             edges,
             shared: {
+                // Only another load's own row shares a node: an edge table that just named it by its
+                // ends leaves it to this load (issue #11691).
                 nodes: new Set(
                     nodes
-                        .filter((each) => others(index.nodes.get(each.id)) || !added.has(String(each.id)))
+                        .filter((each) => others(rowLoads.get(each.id)) || !added.has(String(each.id)))
                         .map((each) => each.id),
                 ),
                 edges: new Set(edges.filter((each) => others(index.edges.get(each.id))).map((each) => each.id)),

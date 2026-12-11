@@ -93,6 +93,45 @@ export function provenanceIndex(provenance: Provenance | undefined): ProvenanceI
     return index;
 }
 
+/**
+ * Whether a load read only edge tables, so every node it lists is an end its edges named and none
+ * is a row of its own, whatever its `named` list says (a load from a mapping draft recorded before
+ * issue #11691 lists its ends as rows).
+ * @param tableRows - what the rows of each table it read were
+ * @returns true when every table it read held edges
+ */
+export function edgeRowsOnly(tableRows: readonly ("nodes" | "edges")[] | undefined): boolean {
+    return tableRows !== undefined && tableRows.length > 0 && tableRows.every((rows) => rows === "edges");
+}
+
+/**
+ * The loads that supplied each node as a row: a node a load's edges only named is no row of it,
+ * nor is any node of a load that read only edge tables. Built on each call, for a one-off reader.
+ * @param provenance - the value, or undefined when no load recorded one
+ * @param edgesOnly - the loads that read only edge tables (see {@link edgeRowsOnly})
+ * @returns the loads by node id, oldest first
+ */
+export function nodeRowLoads(
+    provenance: Provenance | undefined,
+    edgesOnly: ReadonlySet<SourceKey>,
+): Map<NodeId, SourceKey[]> {
+    const map = new Map<NodeId, SourceKey[]>();
+    for (const [key, supplied] of Object.entries(provenance ?? {})) {
+        if (edgesOnly.has(key)) {
+            continue;
+        }
+
+        const named = new Set(supplied.named ?? []);
+        for (const id of supplied.nodes) {
+            if (!named.has(id)) {
+                map.set(id, [...(map.get(id) ?? []), key]);
+            }
+        }
+    }
+
+    return map;
+}
+
 /** Each load's edge ids as counters, parsed once per frozen list. */
 const countersOf = new WeakMap<readonly EdgeId[], Float64Array>();
 

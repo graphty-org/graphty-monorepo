@@ -131,7 +131,12 @@ describe("accessible names in the workspace", () => {
         const inspector = screen.getByRole("complementary", { name: "Inspector" });
         const styleTab = (): Locator => page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true });
         await userEvent.click(styleTab());
-        const group = await within(inspector).findByRole("group", { name: "Background color" });
+        // Graph settings on the graph's Style tab hold the background color box.
+        const group = await waitFor(() => {
+            const found = inspector.querySelector<HTMLElement>("[data-graph-settings-v2]");
+            assert.isNotNull(found, "Graph settings");
+            return found;
+        });
         // One control per name in the tab: the dry runs heard two "Background color".
         assert.lengthOf(within(inspector).getAllByRole("textbox", { name: /^Background color/ }), 1);
         const box = within(group).getByRole<HTMLInputElement>("textbox", { name: /^Background color/ });
@@ -222,10 +227,10 @@ describe("accessible names in the workspace", () => {
         await session.styles.encode({ column: { kind: "node", name: "kind" }, channel: "node.color", name: "Kinds" });
         await session.styles.settled();
         const tab = await openStyle("Kinds");
-        await tooltipIsName(await within(tab).findByRole("button", { name: "Stop varying node color by data" }));
-        // The color box opens the popover listing each kind.
+        // The color box opens the popover listing each kind, with its Stop varying.
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Node color: kind/ }));
         const grid = await screen.findByRole("grid", { name: /groups$/ });
+        await tooltipIsName(await screen.findByRole("button", { name: "Stop varying node color by data" }));
         const company = within(grid)
             .getAllByRole("row")
             .find((row) => row.querySelector("[data-group-name]")?.textContent.startsWith("company") === true);
@@ -248,13 +253,15 @@ describe("accessible names in the workspace", () => {
             page.elementLocator(nodes).getByRole("button", { name: "Add to node text", exact: true }),
         );
         await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
+        // The new Label's words come from a column by its "by data" link.
+        await userEvent.click(page.getByRole("button", { name: "Node label by data", exact: true }));
         const list = await findValuePicker();
         await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^kind(,|$)/ }));
-        const source = await screen.findByRole("button", { name: "Label source: kind" });
+        const source = await screen.findByRole("button", { name: "Node label source, kind" });
         await tooltipIsName(source);
-        const entry = source.closest<HTMLElement>("[data-line]");
+        const entry = source.closest<HTMLElement>("[data-thing]");
         assert.isNotNull(entry);
-        await tooltipIsName(within(entry).getByRole("button", { name: / settings$/ }));
+        await tooltipIsName(within(entry).getByRole("button", { name: /^Node label settings/ }));
     });
 
     it("tells a reader what the Degree row does, in its description", async () => {

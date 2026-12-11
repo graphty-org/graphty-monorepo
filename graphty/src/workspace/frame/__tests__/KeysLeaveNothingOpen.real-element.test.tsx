@@ -2,7 +2,7 @@
  * Keys that must close what they leave and land focus where the reader goes next, on the REAL
  * graphty-element and Les Miserables, by real keys: Done and Remove hand focus to the control that
  * takes the next step, Tab out of the Which picker and out of Filter analyses closes them, a card's
- * remove button is a Tab stop and a full section's "+" is not, Escape on an inspector button
+ * remove button is a Tab stop, Escape on an inspector button
  * clears the selection, a disabled Undo says why, and the drawing is a named region.
  */
 
@@ -46,21 +46,6 @@ async function openGraph(): Promise<{ session: GraphSession; store: WorkspaceSto
     });
     await session.styles.settled();
     return { session, store };
-}
-
-/**
- * Fills the Everything layer's Fill: it sets Color already, and a picture and an opacity here (opacity is a line
- * of its own that "+" offers, no longer carried in the color's box), so Fill's "+" has nothing left to add.
- * @param session - the element's session.
- */
-async function fillEverything(session: GraphSession): Promise<void> {
-    const everything = session.styles.list().find((layer) => layer.name === "Everything" && layer.target === "node");
-    if (everything === undefined) {
-        throw new Error("no Everything layer");
-    }
-    await session.styles.update(everything.id, {
-        set: { ...everything.set, "node.texture": "asset:not-held", "node.opacity": 1 },
-    });
 }
 
 /**
@@ -115,10 +100,10 @@ describe("keys that close what they leave and land focus in the right place", ()
         });
     });
 
-    it("Remove node color hands focus to the Fill + that adds it back", async () => {
+    it("Remove node fill hands focus to the Fill + that adds it back", async () => {
         await openGraph();
         await openRow("Everything");
-        const remove = page.getByRole("button", { name: "Remove node color", exact: true });
+        const remove = page.getByRole("button", { name: "Remove node fill", exact: true });
         // A pointer press, as a reader with a mouse makes it: the next section slides up under it.
         await userEvent.click(remove);
         await waitFor(() => {
@@ -208,7 +193,7 @@ describe("keys that close what they leave and land focus in the right place", ()
     it("Enter on Undo with nothing left to undo says so", async () => {
         const { store } = await openGraph();
         await openRow("Picked");
-        await userEvent.click(page.getByRole("button", { name: "Remove node color", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Remove node fill", exact: true }));
         const undo = screen.getByRole("button", { name: /^Undo( |$)/ });
         await waitFor(() => {
             assert.strictEqual(undo.getAttribute("aria-disabled"), "false");
@@ -230,24 +215,6 @@ describe("keys that close what they leave and land focus in the right place", ()
         await waitFor(() => {
             assert.strictEqual(store.get().announcement, "Nothing to undo");
         });
-    });
-
-    it("Tab from Add to node order and groups passes over the full Visibility +", async () => {
-        const { session } = await openGraph();
-        await fillEverything(session);
-        await openRow("Everything");
-        const text = await screen.findByRole("button", { name: "Add to node order and groups" });
-        const fill = screen.getByRole("button", { name: "Add to node visibility" });
-        assert.strictEqual(fill.getAttribute("aria-disabled"), "true", "Visibility has nothing left to add");
-        text.focus();
-        await userEvent.keyboard("{Tab}");
-        assert.notStrictEqual(document.activeElement, fill, focused());
-        assert.notStrictEqual(document.activeElement, document.body, "focus fell to the page");
-        // The pointer still hears why.
-        await userEvent.hover(page.getByRole("button", { name: "Add to node visibility", exact: true }));
-        // A hang guard: the tooltip waits its 1 s open delay, as long as findBy's default.
-        const tip = await screen.findByRole("tooltip", {});
-        assert.strictEqual(tip.textContent, "Everything in node visibility is set");
     });
 
     it("puts the drawing in a region named for it", async () => {

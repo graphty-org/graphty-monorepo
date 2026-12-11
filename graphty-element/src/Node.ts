@@ -2143,15 +2143,20 @@ export class Node implements ModelUser {
         const facesCamera = !this.context.is2D() && !isFlatShape(style.shape?.type ?? "");
         // A placed picture named by an image asset id loads from the asset's bytes, as `node.texture`'s does; while
         // the asset is on its way the node draws none and is drawn again once it is held.
+        // A picture named by a web address is gated and fetched as `node.texture`'s is, and drawn from the bytes held.
         const src = style.image?.src ?? "";
-        const address =
-            src === ""
-                ? src
-                : pictureAddress(this.context.getSession?.(), src, () => {
-                      if (!this.disposed) {
-                          this.updateStyle();
-                      }
-                  });
+        const session = this.context.getSession?.();
+        const web = /^https?:/i.test(src) ? TextureCache.forScene(this.context.getScene(), session) : null;
+        let address: string | null = src;
+        if (web !== null) {
+            address = web.addressFor(this, src);
+        } else if (src !== "") {
+            address = pictureAddress(session, src, () => {
+                if (!this.disposed) {
+                    this.updateStyle();
+                }
+            });
+        }
         const pictured: DecoratedStyle =
             address === src
                 ? style

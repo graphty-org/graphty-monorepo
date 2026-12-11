@@ -1,10 +1,11 @@
 /**
  * Style panel v2's value button: a row's main control drawn as what it holds (a list's first item, the shader
  * drawn in the shapes' place, a text's source, a list's swatches), opening where it is edited. One component,
- * so every such control looks and is named alike.
+ * so every such control looks and is named alike. Its tooltip says its name, as every control whose words may be cut
+ * short does.
  */
 
-import { Button } from "@mantine/core";
+import { Button, Tooltip } from "@mantine/core";
 import React from "react";
 
 /**
@@ -45,25 +46,28 @@ export function ValueButton({
     onClick?: () => void;
     ref?: React.Ref<HTMLButtonElement>;
 }>): React.JSX.Element {
+    const name = words === undefined || words === "" ? label : `${label}, ${words}`;
     return (
-        <Button
-            {...rest}
-            variant="default"
-            size="compact-xs"
-            fullWidth
-            justify={right === undefined ? "flex-start" : "space-between"}
-            aria-label={words === undefined || words === "" ? label : `${label}, ${words}`}
-            aria-haspopup={opens}
-            aria-controls={controls}
-            aria-expanded={opens === undefined ? undefined : expanded === true}
-            className={swatches === undefined ? "ws-value-listbox" : "ws-gradient-button"}
-            style={swatches === undefined ? undefined : { background: swatches }}
-            leftSection={left}
-            rightSection={right}
-            styles={{ label: { overflow: "hidden", textOverflow: "ellipsis" } }}
-            onClick={onClick}
-        >
-            {words}
-        </Button>
+        <Tooltip label={name}>
+            <Button
+                {...rest}
+                variant="default"
+                size="compact-xs"
+                fullWidth
+                justify={right === undefined ? "flex-start" : "space-between"}
+                aria-label={name}
+                aria-haspopup={opens}
+                aria-controls={controls}
+                aria-expanded={opens === undefined ? undefined : expanded === true}
+                className={swatches === undefined ? "ws-value-listbox" : "ws-gradient-button"}
+                style={swatches === undefined ? undefined : { background: swatches }}
+                leftSection={left}
+                rightSection={right}
+                styles={{ label: { overflow: "hidden", textOverflow: "ellipsis" } }}
+                onClick={onClick}
+            >
+                {words}
+            </Button>
+        </Tooltip>
     );
 }

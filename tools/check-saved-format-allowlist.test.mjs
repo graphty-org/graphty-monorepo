@@ -44,6 +44,16 @@ describe("shipped shader hashes", () => {
         assert.match(problems({ cwd: r.dir, base: "master" }).join(), /removes the shipped shader hash a/);
     });
 
+    it("lets a branch drop a hash it added itself, which never shipped", () => {
+        const r = repo();
+        r.git("switch", "-q", "-c", "b");
+        r.commit("feat: add b", { [SHIPPED]: '["a","b"]\n' });
+        r.commit("fix: drop b", { [SHIPPED]: '["a"]\n' });
+        assert.deepEqual(problems({ cwd: r.dir, base: "master" }), []);
+        r.commit("fix: drop a", { [SHIPPED]: "[]\n" });
+        assert.match(problems({ cwd: r.dir, base: "master" }).join(), /removes the shipped shader hash a/);
+    });
+
     it("lets an exact revert of a master merge drop the hashes that merge added, and only those", () => {
         const r = repo();
         r.git("switch", "-q", "-c", "preset");

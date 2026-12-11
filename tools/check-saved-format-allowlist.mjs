@@ -15,7 +15,7 @@
 //   - changes the shader-library snapshot (the helpers every carried shader may call).
 // Removing a shipped shader hash, or its archived text, fails with no trailer escape unless the same
 // commit adds that hash to the revoked list: a file carrying that text must stay trusted or be refused
-// on purpose. The one exception is an exact revert of a first-parent merge of the base (what
+// on purpose. A hash the push base does not list never shipped, so the branch that added it may drop it. The other exception is an exact revert of a first-parent merge of the base (what
 // `git revert -m 1 <merge>` makes when master is red): it may drop the hashes that merge added. Free: adding a shipped hash with its text, adding a revoked hash, adding a selfContained
 // kind, removing an exception, and editing an exception's finding or issue.
 //
@@ -129,6 +129,8 @@ export function problems({ cwd, base }) {
         const had = new Set(json(`${merge}^1`, SHIPPED, []));
         return new Set(json(merge, SHIPPED, []).filter((hash) => !had.has(hash)));
     };
+    // A hash the base never listed never shipped: an earlier commit on this branch added it, so a later one may drop it.
+    const shippedAtBase = new Set(json(base, SHIPPED, []));
     const out = [];
     // The pull request that first adds the lists has nothing to ratchet against: its starting list is
     // approved by PR Integrity's code-owner review. Once the lists are in the base, every commit is judged.
@@ -162,7 +164,10 @@ export function problems({ cwd, base }) {
             parent ? state(parent) : { lists: {}, shipped: [], revoked: [] },
             state(sha),
             changes,
-            merge === null ? new Set() : addedBy(merge),
+            new Set([
+                ...(merge === null ? [] : addedBy(merge)),
+                ...(parent ? state(parent).shipped : []).filter((hash) => !shippedAtBase.has(hash)),
+            ]),
         );
         const subject = git(["log", "-1", "--format=%h %s", sha]).trim();
         const approved = git(["log", "-1", `--format=%(trailers:key=${TRAILER},valueonly)`, sha]).trim() !== "";

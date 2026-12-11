@@ -1310,9 +1310,22 @@ async function readPending(host: SourceHost, id: string, options: SourceLoadOpti
             ...sameEntry(host, record.key),
         });
         // The columns the saved load read and the source no longer has come off the rows it keeps,
-        // in the load's own step, as a refresh takes them off (issue #11982). A merge removes no row.
+        // in the load's own step, as a refresh takes them off (issue #11982). A merge removes no row,
+        // so only the rows the newer copy supplies again lose them; a row it no longer returns stays
+        // as saved.
         const { nodes, edges } = ownRows(host, id);
-        const dropped = host.droppedColumns(id, nodes, edges, read.held, { removeNodes: [], removeEdges: [] });
+        const directed = host.directed();
+        const heldIds = new Set(read.held.nodes.map((row) => String(row.id)));
+        const heldPairs = new Set(
+            read.held.edges.map((row) => pairKey(String(row.source), String(row.target), directed)),
+        );
+        const dropped = host.droppedColumns(
+            id,
+            nodes.filter((row) => heldIds.has(String(row.id))),
+            edges.filter((row) => heldPairs.has(pairKey(row.source, row.target, directed))),
+            read.held,
+            { removeNodes: [], removeEdges: [] },
+        );
         await host.dispatch(
             dropped.length === 0
                 ? command

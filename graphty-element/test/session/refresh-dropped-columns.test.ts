@@ -180,4 +180,18 @@ describe("refreshing a load drops the columns its newer copy lacks", () => {
             "undo brings the dropped column back",
         );
     });
+
+    it("the first load after reopening keeps the saved values of a row the source no longer returns", async () => {
+        const saved = session();
+        await saved.data.import({ source: SOURCE, config: { query: "teams" } });
+        const { text } = await saved.project.save();
+        served = { nodes: [{ id: "a", team: "x" }], edges: [] };
+        const graph = session();
+        await graph.project.open(text);
+        await graph.data.runPendingSourceLoad(loadKey(graph));
+
+        const byId = new Map(graph.data.nodes().map((each) => [each.id, each]));
+        assert.notProperty(byId.get("a"), "level", "the row supplied again loses the dropped column");
+        assert.strictEqual(byId.get("b")?.level, 2, "the row the merge keeps without a new copy stays as saved");
+    });
 });

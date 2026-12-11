@@ -11,7 +11,7 @@ import { segmentGlyphs, type SegmentOption } from "./segmentGlyphs";
  * @param tip - its long words.
  * @returns the label.
  */
-export function tippedWord(name: string, tip?: string): React.ReactNode {
+function tippedWord(name: string, tip?: string): React.ReactNode {
     return (
         <Tooltip label={tip ?? name}>
             <span>{name}</span>

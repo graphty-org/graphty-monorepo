@@ -123,7 +123,7 @@ export const MODEL_CHANNELS: readonly Channel[] = [
  * value can vary (size, text color, background). A label, a node's tooltip and an edge's two end
  * captions are the same entry, each on its own channels (tier3 design, section 2.3).
  */
-export interface TextKindSpec {
+interface TextKindSpec {
     /** Stable id. */
     readonly id: string;
     /** Its name in the "+" menu and on its entry's controls ("Label", "Tooltip"). */
@@ -157,7 +157,7 @@ function textKind(id: string, name: string, base: Channel): TextKindSpec {
 }
 
 /** The kinds of text each group's Text list adds, in its "+" menu's order. */
-export const TEXT_KINDS: Readonly<Record<Kind, readonly TextKindSpec[]>> = {
+const TEXT_KINDS: Readonly<Record<Kind, readonly TextKindSpec[]>> = {
     node: [textKind("label", "Label", "node.label"), textKind("tooltip", "Tooltip", "node.tooltip")],
     edge: [
         textKind("label", "Label", "edge.label"),
@@ -1659,13 +1659,6 @@ export const OPTION_TILE_WORDS: Readonly<Record<"node" | "edge", string>> = {
     edge: "Line option",
 };
 
-/**
- * What a tile from the tab's own style options says it is, by the section it is added in.
- * @param section - the section's title, such as "Effects".
- * @returns the words: "Effects option".
- */
-export const optionTileWord = (section: string): string => `${section} option`;
-
 /** The shader editor's words, each as a reader sees it. */
 export const EDITOR_WORDS = {
     newTitle: "New shader",
@@ -1985,9 +1978,6 @@ export function pasteProblemsWord(count: number): string {
 export function layersWord(count: number): string {
     return count === 1 ? "1 layer" : `${String(count)} layers`;
 }
-
-/** The Background row's paint types, as Figma's fill. */
-export const BACKGROUND_WORDS = { color: "Color", image: "Image", shader: "Shader" } as const;
 
 /**
  * The Background section's words: its "+" (Color, Image and Shader, one of each), the reason a
@@ -2642,13 +2632,6 @@ export function shownRule(session: GraphSession, rule: string): string {
         return plainRule(rule);
     }
 }
-
-/** The font families offered: the browser's generic families, which every platform has. */
-export const FONTS = [
-    ["sans-serif", "Sans serif"],
-    ["serif", "Serif"],
-    ["monospace", "Monospace"],
-] as const;
 
 /**
  * The letter in a number field's scrub slot when it has no glyph of its own: the initial of the last word of its

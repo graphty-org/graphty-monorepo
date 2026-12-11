@@ -35,21 +35,6 @@ const OPTION_CHANNELS: Readonly<Record<"node" | "edge", readonly Channel[]>> = {
     edge: ["edge.outlineColor"],
 };
 
-/** The sections listening for an option a gallery picked, each answering for its own properties. */
-const optionAdds = new Set<(side: "node" | "edge", channel: Channel) => boolean>();
-
-/**
- * Listens for an option a gallery picked: the listener answers true for a property its section adds.
- * @param listener - the section's answer.
- * @returns stops listening.
- */
-export function listenForOptions(listener: (side: "node" | "edge", channel: Channel) => boolean): () => void {
-    optionAdds.add(listener);
-    return () => {
-        optionAdds.delete(listener);
-    };
-}
-
 /** What {@link useShaderList} gives the section that holds a tab's shaders. */
 export interface ShaderList {
     /** The uses listed, in the layer's order. */
@@ -69,8 +54,8 @@ export interface ShaderList {
 /**
  * A tab's shaders (decisions-v2, section 2.1): the shared gallery, one row per use on the layer's
  * list in its order, and the code dialog. A pick adds the shader at its own place, to every
- * selected layer in one undo step. A search hit on one of the tab's own style options adds that
- * option's row in its section instead. "New shader..." opens the code dialog, which asks the place.
+ * selected layer in one undo step. Style panel v2 offers no style-option tiles in the gallery.
+ * "New shader..." opens the code dialog, which asks the place.
  * Used by the Shaders section and by Style panel v2's Effects section, whose Shader item opens the gallery.
  * @param ctx - the row and kind.
  * @param spec - the section holding them.
@@ -194,13 +179,8 @@ export function useShaderList(
                                 setGallery(false);
                                 pick(id).catch(fail("added"));
                             }}
-                            onOption={(channel) => {
+                            onOption={() => {
                                 setGallery(false);
-                                for (const answer of optionAdds) {
-                                    if (answer(tab, channel as Channel)) {
-                                        break;
-                                    }
-                                }
                             }}
                             onDelete={(id) => {
                                 const name = ctx.session.shaders.describe(id)?.plainName ?? id;

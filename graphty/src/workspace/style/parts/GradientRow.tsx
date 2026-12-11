@@ -75,24 +75,6 @@ function colorOf(stop: ColorStop, written: string | undefined): string {
 const COLORS = "Gradient colors";
 
 /**
- * The gradient's stops row: see the file header. Drawn while the row sets the gradient's colors,
- * or waits for them.
- * @param props - Component props
- * @param props.ctx - the row
- * @returns The row
- */
-export function GradientRow({ ctx }: Readonly<{ ctx: RowContext }>): React.JSX.Element {
-    return (
-        <div className="ws-row" data-line="node.gradientColors" data-set="">
-            <span className="ws-field-label">
-                <span className="ws-field-name">Colors</span>
-            </span>
-            <GradientButton ctx={ctx} />
-        </div>
-    );
-}
-
-/**
  * The gradient drawn as a button that opens the gradient editor: the row's control, and Style
  * panel v2's Fill and Line rows' control while they draw a gradient.
  * @param props - Component props

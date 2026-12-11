@@ -1056,4 +1056,46 @@ describe("the Views place", () => {
         assert.deepEqual(session.views.get("Top"), { follows: "topView", key: "7" }, "Update changed nothing");
         assert.isFalse(session.canUndo);
     });
+
+    it("edits a pause's Wait, a stop's Fly in and Camera, folds a pause to its summary, and deleting the last stop focuses Add camera", async () => {
+        const { session } = await openRing();
+        await buildWalk(session);
+        const time = (n: number, label: string): Locator =>
+            page.elementLocator(stopCard(n)).getByLabelText(label, { exact: true });
+        await userEvent.clear(time(3, "Wait"));
+        await userEvent.type(time(3, "Wait"), "1{Enter}");
+        await userEvent.clear(time(2, "Fly in"));
+        await userEvent.type(time(2, "Fly in"), "1.5{Enter}");
+        await waitFor(() => {
+            assert.deepEqual(session.tours.get("Walk")?.stops[2], { pause: 1000 });
+            assert.deepInclude(session.tours.get("Walk")?.stops[1], { duration: 1500 });
+        });
+
+        // Stop 2's Camera picked anew: the stop flies to Front, keeping its times.
+        await userEvent.click(page.elementLocator(stopCard(2)).getByRole("combobox", { name: "Camera", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Front", exact: true }));
+        await waitFor(() => {
+            assert.deepEqual(stopsOf(session, "Walk"), ["Top", "Front", "pause", "Side"]);
+        });
+        assert.deepInclude(session.tours.get("Walk")?.stops[1], { duration: 1500 });
+
+        // A folded pause says how long it waits.
+        await userEvent.click(page.elementLocator(stopCard(3)).getByRole("button", { name: /^Collapse Stop 3/ }));
+        await waitFor(() => {
+            assert.include(stopCard(3).textContent, "Pause 1 s");
+        });
+
+        // Deleting every stop: the last one's x leaves focus on the tour's Add camera.
+        for (let n = 4; n >= 1; n -= 1) {
+            await userEvent.click(
+                page.elementLocator(stopCard(n)).getByRole("button", { name: `Delete Stop ${String(n)}`, exact: true }),
+            );
+            await waitFor(() => {
+                assert.lengthOf(session.tours.get("Walk")?.stops ?? [], n - 1);
+            });
+        }
+        await waitFor(() => {
+            assert.equal(document.activeElement?.getAttribute("aria-label"), "Add camera to Walk");
+        });
+    });
 });

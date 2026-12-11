@@ -30,7 +30,7 @@ import { aggregateErrors, columnsMapping, sourceGraph, toRecords } from "../../d
 import { GraphtyError } from "../../errors/GraphtyError";
 import { describeRows } from "../attributes";
 import type { HeldRows } from "../commands/data";
-import type { DataImportSourceCommand } from "../commands/source-load";
+import { type DataImportSourceCommand, importSourceMark } from "../commands/source-load";
 import { DEFAULT_LIMITS, tooLargeError } from "../limits";
 import { historyMark, supersededError } from "../loadLine";
 import type { SessionCommand } from "../planning";
@@ -40,7 +40,7 @@ import type { RowUpdate } from "../types";
 import { originOf, resolve, slotNameOf, slotOf } from "./credentialLookup";
 import { notYetRun, toGraphtyError } from "./errors";
 import { factParams } from "./expand";
-import type { SourceHost } from "./host";
+import type { LoadRows, SourceHost } from "./host";
 import { isSourceFactKey, SOURCE_ATTR, sourceLoadsOf } from "./ids";
 import { descriptorOf } from "./pending";
 import { refreshReport } from "./refreshReport";
@@ -1013,7 +1013,6 @@ export async function refreshSource(
 
     const directed = host.directed();
     const repeated = repeatRuleOf(host, record);
-    const own = (row: Readonly<Record<string, unknown>> | undefined): boolean => sourceLoadsOf(row).includes(loadKey);
     const elsewhere = (row: Readonly<Record<string, unknown>> | undefined): boolean =>
         sourceLoadsOf(row).some((k) => k !== loadKey);
     // A node another load would make stays, as replaceSource keeps it (issue #11968): an edge table
@@ -1021,14 +1020,8 @@ export async function refreshSource(
     const sourceKey = host.sourceKeyOf(loadKey);
     const makers = host.nodeMakers();
     const madeElsewhere = (id: NodeId): boolean => makers.get(id)?.some((k) => k !== sourceKey) === true;
-    const nodes = host.nodeIds().flatMap((id) => {
-        const row = host.node(id);
-        return row !== undefined && own(row) ? [{ id, data: row }] : [];
-    });
+    const { nodes, edges } = ownRows(host, loadKey);
     const allEdges = host.edges();
-    const edges = allEdges
-        .filter((edge) => own(edge.record))
-        .map((edge) => ({ id: edge.id, source: edge.source, target: edge.target, data: edge.record }));
     const graphPairs = new Set(allEdges.map((edge) => pairKey(edge.source, edge.target, directed)));
     const plan = planReplace({
         nodes,
@@ -1053,12 +1046,39 @@ export async function refreshSource(
     });
     const changed = report.fact.code === "I_SOURCE_REFRESHED";
 
-    if (changed) {
-        await host.dispatch(refreshBatch(host, record, config, read, plan, report, repeated));
+    // The columns the load read and the newer copy lacks come off the rows it keeps (issue #11978).
+    const dropped = host.droppedColumns(loadKey, nodes, edges, read.held, plan);
+    if (changed || dropped.length > 0) {
+        await host.dispatch(refreshBatch(host, record, config, read, plan, report, { repeated, dropped }));
     }
 
     settleRefresh(host, record, read, access);
     return report;
+}
+
+/**
+ * The nodes and edges a load's key stamps, each with its record.
+ * @param host - the session pieces
+ * @param loadKey - the load
+ * @returns its rows
+ */
+function ownRows(
+    host: SourceHost,
+    loadKey: string,
+): {
+    readonly nodes: LoadRows<NodeId>;
+    readonly edges: readonly { id: EdgeId; source: NodeId; target: NodeId; data: Readonly<Record<string, unknown>> }[];
+} {
+    const own = (row: Readonly<Record<string, unknown>> | undefined): boolean => sourceLoadsOf(row).includes(loadKey);
+    const nodes = host.nodeIds().flatMap((id) => {
+        const row = host.node(id);
+        return row !== undefined && own(row) ? [{ id, data: row }] : [];
+    });
+    const edges = host
+        .edges()
+        .filter((edge) => own(edge.record))
+        .map((edge) => ({ id: edge.id, source: edge.source, target: edge.target, data: edge.record }));
+    return { nodes, edges };
 }
 
 /**
@@ -1134,7 +1154,9 @@ async function readPages(
  * @param read - what the source holds now
  * @param plan - what differs
  * @param report - the counts
- * @param repeated - the rule the load folds a repeated pair by
+ * @param how - how it applies
+ * @param how.repeated - the rule the load folds a repeated pair by
+ * @param how.dropped - the steps that take the columns the newer copy lacks off the kept rows
  * @returns the batch
  */
 function refreshBatch(
@@ -1144,7 +1166,7 @@ function refreshBatch(
     read: Read,
     plan: ReturnType<typeof planReplace>,
     report: SourceRefreshReport,
-    repeated: DuplicatePolicy,
+    { repeated, dropped }: { readonly repeated: DuplicatePolicy; readonly dropped: readonly SessionCommand[] },
 ): SessionCommand {
     const directed = host.directed();
     const graphPairs = new Set(host.edges().map((edge) => pairKey(edge.source, edge.target, directed)));
@@ -1161,6 +1183,8 @@ function refreshBatch(
         ...(plan.removeNodes.length === 0
             ? []
             : [{ op: "data.apply", mutation: { kind: "remove-nodes", ids: [...plan.removeNodes] } } as const]),
+        // Before the new values, as a replace orders them: each strip writes its row whole.
+        ...dropped,
         ...update("edge", plan.edgeRows),
         ...update("node", plan.nodeRows),
     ];
@@ -1279,13 +1303,38 @@ async function readPending(host: SourceHost, id: string, options: SourceLoadOpti
         swapped = report !== undefined;
     }
     if (!swapped) {
+        const command = importCommand(host, record.key, { source: record.source, config }, read, {
+            ...readOnly,
+            mode: "merge",
+            existing: "update",
+            ...sameEntry(host, record.key),
+        });
+        // The columns the saved load read and the source no longer has come off the rows it keeps,
+        // in the load's own step, as a refresh takes them off (issue #11982). A merge removes no row,
+        // so only the rows the newer copy supplies again lose them; a row it no longer returns stays
+        // as saved.
+        const { nodes, edges } = ownRows(host, id);
+        const directed = host.directed();
+        const heldIds = new Set(read.held.nodes.map((row) => String(row.id)));
+        const heldPairs = new Set(
+            read.held.edges.map((row) => pairKey(String(row.source), String(row.target), directed)),
+        );
+        const dropped = host.droppedColumns(
+            id,
+            nodes.filter((row) => heldIds.has(String(row.id))),
+            edges.filter((row) => heldPairs.has(pairKey(row.source, row.target, directed))),
+            read.held,
+            { removeNodes: [], removeEdges: [] },
+        );
         await host.dispatch(
-            importCommand(host, record.key, { source: record.source, config }, read, {
-                ...readOnly,
-                mode: "merge",
-                existing: "update",
-                ...sameEntry(host, record.key),
-            }),
+            dropped.length === 0
+                ? command
+                : {
+                      op: "batch",
+                      ...importSourceMark(command),
+                      steps: [...dropped, command],
+                      ...historyMark(readOnly),
+                  },
         );
     }
     host.pending.delete(id);

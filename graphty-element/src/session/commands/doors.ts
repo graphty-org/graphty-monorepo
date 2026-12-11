@@ -3273,6 +3273,7 @@ export const DOOR_ROOTS: readonly DoorRoot[] = [
                                 tables: [],
                                 added: { nodes: 2, edges: 1 },
                                 loadedAt: DOOR_LOADED_AT,
+                                readColumns: { nodes: ["id"], edges: [] },
                                 counts: { nodes: 2, edges: 1 },
                                 name: "Door source",
                             },

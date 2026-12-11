@@ -7,8 +7,11 @@
 import { type Channel, type ChannelDescriptor } from "@graphty/graphty-element/catalog";
 import React, { useEffect, useRef, useState } from "react";
 
+import { useModelStates } from "../../canvas/models";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { ImageField } from "../ImageField";
+import { ModelNotes } from "../ModelSettings";
+import { modelProblemLines } from "../modelWords";
 import { shownChannel } from "../offered";
 import { GradientButton } from "../parts/GradientRow";
 import { Field, type RowContext } from "../PropertyRow";
@@ -565,6 +568,31 @@ function othersOf(
 }
 
 /**
+ * What a Shape row drawing a model says is wrong with it: on its "..." tooltip, and as plain rows in its pop-over.
+ * @param ctx - the row
+ * @param thingId - the row's thing
+ * @param title - the row's name with its kind ("Node shape")
+ * @param states - the element's model states
+ * @returns the tooltip (none while nothing is wrong) and the rows
+ */
+function modelSays(
+    ctx: RowContext,
+    thingId: string,
+    title: string,
+    states: ReturnType<typeof useModelStates>,
+): { readonly tip: string | undefined; readonly notes: React.ReactNode } {
+    const ref = thingId === "shape" ? lineIn(ctx, "node.model")?.value : undefined;
+    if (typeof ref !== "string") {
+        return { tip: undefined, notes: null };
+    }
+    const lines = modelProblemLines(states.find((change) => change.ref === ref));
+    return {
+        tip: lines.length === 0 ? undefined : [`${title} settings`, ...lines].join("\n"),
+        notes: <ModelNotes ctx={ctx} model={ref} />,
+    };
+}
+
+/**
  * One thing's row: see the file header.
  * @param props - Component props
  * @param props.ctx - the row and kind
@@ -636,6 +664,7 @@ export function ThingRow({
             setOpen(true);
         }
     }, [ctx.side, kind]);
+    const modelStates = useModelStates(ctx.session);
     // A kind group's row (a Label of kind Text or Glyph) edits its kind's main channel.
     const main = mainOf(ctx, kind === undefined ? thing : { ...thing, main: [kind.head], start: kind.head }, channels);
     if (main === undefined) {
@@ -668,17 +697,20 @@ export function ThingRow({
     const popoverList =
         listed === undefined ? undefined : <ItemListEditor ctx={ctx} channel={main.channel} list={listed} />;
     const head = headOf(rubric, thing.id, main.channel, listed !== undefined);
+    const { tip, notes } = modelSays(ctx, thing.id, title, modelStates);
     // Every thing's pop-over holds at least its main value's line, which varies by data (design 2.6, 7.1).
     const settings = (
         <RowSettings
             label={`${title} settings`}
             title={headingOf(thing.id, name, title)}
+            tip={tip}
             changed={changed}
             opened={open}
             onOpenChange={setOpen}
         >
             {rubric === undefined ? (
                 <>
+                    {notes}
                     {member}
                     {others.map((descriptor) => (
                         <Field key={descriptor.channel} ctx={ctx} descriptor={descriptor} />
@@ -691,6 +723,7 @@ export function ThingRow({
                     others={others}
                     first={
                         <>
+                            {notes}
                             {member}
                             <FirstLines ctx={ctx} main={main} />
                         </>
@@ -707,7 +740,8 @@ export function ThingRow({
         onCancel();
         (entry === undefined ? unsetIn(ctx, all, { name, shape: thing.id === "shape" }) : removeEntry(ctx, entry.id))
             .then(() => {
-                store.set({ announcement: `${name} removed` });
+                // Said as its minus names it ("Node shape removed").
+                store.set({ announcement: `${title} removed` });
             })
             .catch((error: unknown) => {
                 store.set({ notice: { message: failureWords(name, "removed", error), error: true } });
@@ -791,9 +825,10 @@ export function ThingRow({
                         }}
                         onDismiss={() => {
                             setPicking(false);
-                            // Escape before a pick takes the row "+" added back.
+                            // Escape before a pick takes the row "+" added back, and says so.
                             if (!setOn(ctx, "node.image")) {
                                 onCancel();
+                                store.set({ announcement: `${title} not added` });
                             }
                         }}
                     />

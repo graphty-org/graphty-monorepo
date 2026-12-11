@@ -1,8 +1,8 @@
 /**
  * After adding a style line or a condition card, on the REAL graphty-element and driven by real
  * clicks and keys, focus is where the next keystroke belongs: a new Color line's text box (not its
- * swatch), so a typed color and Enter repaint at once; a Width line added on a found selection's
- * Style tab in its box, written to the layer last opened; a new Shape line on its picker, whose list takes a typed
+ * swatch), so a typed color and Enter repaint at once; a Line added on a found selection's
+ * Style tab in its color box, written to the layer last opened; a new Shape line on its picker, whose list takes a typed
  * shape name; a new text card in its text box (not its match menu), so typing straight
  * after picking the column narrows the rule.
  */
@@ -105,8 +105,8 @@ function written(session: GraphSession, channel: Channel): unknown[] {
 
 describe("focus after adding a line or a card", () => {
     it.each([
-        ["node", "fill", "Solid", "node.color"],
-        ["edge", "line", "Color", "edge.color"],
+        ["node", "fill", "Fill", "node.color"],
+        ["edge", "line", "Line", "edge.color"],
     ] as const)("a new %s Color line takes a typed color in its text box", async (kind, title, item, channel) => {
         const session = await openScene();
         await openStyle("Both");
@@ -132,16 +132,19 @@ describe("focus after adding a line or a card", () => {
         await addLine("node", "shape", "Shape", "node.shape");
         const focused = document.activeElement as HTMLElement;
         assert.strictEqual(focused.dataset.valueListbox, "node.shape", "focus is on the shape picker");
-        // Enter opens its searchable list; typing a shape's name narrows it, and Enter picks it.
+        // Enter opens its searchable list, focus in its search box; typing a shape's name narrows it, and Enter picks it.
         await userEvent.keyboard("{Enter}");
-        await screen.findByPlaceholderText(/^Search \d+ shapes$/);
+        const search = await screen.findByRole("combobox", { name: "Search" });
+        await waitFor(() => {
+            assert.strictEqual(document.activeElement, search, "focus is in the list's search box");
+        });
         await userEvent.keyboard("Box{Enter}");
         await waitFor(() => {
             assert.include(written(session, "node.shape"), "box", "the typed shape is written");
         });
     });
 
-    it("Width added on a found selection's Style tab focuses its box and writes the layer last opened", async () => {
+    it("Line added on a found selection's Style tab focuses its box and writes the layer last opened", async () => {
         const session = await openScene();
         // Both is the row last opened, so the selection's Style tab edits it.
         await openStyle("Both");
@@ -159,17 +162,21 @@ describe("focus after adding a line or a card", () => {
         }
         // The tab edits the selected layer, which paints nodes and edges: show its Edge side.
         await showKind("edge");
-        const line = await addLine("edge", "line", "Width", "edge.width");
+        // Style panel v2's edge Line "+" adds the line's color (its width is a line of its settings).
+        const line = await addLine("edge", "line", "Line", "edge.color");
         const focused = document.activeElement as HTMLInputElement;
-        assert.isTrue(line.querySelector(".ws-field-control")?.contains(focused), "focus is in the Width box");
+        assert.isTrue(line.contains(focused), "focus is in the color's box");
         assert.strictEqual(focused.tagName, "INPUT");
-        await userEvent.keyboard("4{Enter}");
+        await userEvent.keyboard("blue{Enter}");
         await waitFor(() => {
             const both = session.styles.list().filter((layer) => layer.name === "Both");
             assert.include(
-                both.map((layer) => layer.set?.["edge.width"]),
-                4,
-                "Both takes the typed width",
+                both.map((layer) => {
+                    const color = layer.set?.["edge.color"];
+                    return typeof color === "string" ? color.toUpperCase() : color;
+                }),
+                "#0000FF",
+                "Both takes the typed color",
             );
         });
         assert.strictEqual(session.styles.list().length, layers, "no layer is made for the selection");

@@ -402,6 +402,39 @@ function AnimationGroup({
 }
 
 /**
+ * What is wrong with a layer's model, as plain rows (a refusal, a part it did not need), never a pill: Model settings
+ * shows them above its rows, and Style panel v2's Shape pop-over above its own.
+ * @param props - Component props
+ * @param props.ctx - the row
+ * @param props.model - what the layer's `node.model` names
+ * @returns The rows, or nothing when nothing is wrong
+ */
+export function ModelNotes({ ctx, model }: Readonly<{ ctx: RowContext; model: string }>): React.JSX.Element | null {
+    const { session } = ctx;
+    const states = useModelStates(session);
+    const problems: readonly CodedFact[] = [
+        ...(states.find((change) => change.ref === model)?.problems ?? []),
+        ...(session.assets.find(model)?.problems ?? []),
+    ];
+    // What is wrong with the model is said here, never in the Style panel's Shape field: a refusal
+    // (a missing part is the Parts pop-over's), and a part given that it did not need.
+    const notes = problems.filter(
+        (p) => (p.code.startsWith("E_") && !PART_CODES.has(p.code)) || p.code === "W_MODEL_PART_UNUSED",
+    );
+    if (notes.length === 0) {
+        return null;
+    }
+    return (
+        <div data-testid="model-notes">
+            {notes.map((fact) => {
+                const { word, tip } = modelChip(fact);
+                return <DataRow key={`${fact.code}:${JSON.stringify(fact.params)}`} stat name={word} value={tip} />;
+            })}
+        </div>
+    );
+}
+
+/**
  * Model settings (node-models design 13.3): Up, Turn, Color, Fit, Center, the Animation group for a
  * model with clips, Sides and Light, opened by the Shape
  * line's Model settings button while the field holds a model, written to the line's layer. Above
@@ -415,20 +448,10 @@ function AnimationGroup({
 export function ModelSettings({ ctx, model }: Readonly<{ ctx: RowContext; model: string }>): React.JSX.Element {
     const { store } = useWorkspace();
     const { session } = ctx;
-    const states = useModelStates(session);
-    const problems: readonly CodedFact[] = [
-        ...(states.find((change) => change.ref === model)?.problems ?? []),
-        ...(session.assets.find(model)?.problems ?? []),
-    ];
     const fail = (error: unknown): void => {
         store.set({ notice: { message: failureWords("Model setting", "changed", error), error: true } });
     };
     const owned = (channel: Channel): ReturnType<typeof lineIn> => lineIn(ctx, channel);
-    // What is wrong with the model is said here, never in the Style panel's Shape field: a refusal
-    // (a missing part is the Parts pop-over's), and a part given that it did not need.
-    const notes = problems.filter(
-        (p) => (p.code.startsWith("E_") && !PART_CODES.has(p.code)) || p.code === "W_MODEL_PART_UNUSED",
-    );
     const rows = (
         <SettingRows
             channels={MODEL_SETTING_ROWS.map((row) => row.channel)}
@@ -447,17 +470,9 @@ export function ModelSettings({ ctx, model }: Readonly<{ ctx: RowContext; model:
             inherited={session.assets.find(model)?.defaults?.style}
         />
     );
-    if (notes.length === 0) {
-        return rows;
-    }
     return (
         <Stack gap={8}>
-            <div data-testid="model-notes">
-                {notes.map((fact) => {
-                    const { word, tip } = modelChip(fact);
-                    return <DataRow key={`${fact.code}:${JSON.stringify(fact.params)}`} stat name={word} value={tip} />;
-                })}
-            </div>
+            <ModelNotes ctx={ctx} model={model} />
             {rows}
         </Stack>
     );

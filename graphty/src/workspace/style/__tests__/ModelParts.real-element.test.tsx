@@ -143,7 +143,7 @@ async function policeAlone(): Promise<{ session: GraphSession; tab: HTMLElement;
     const chip = await within(tab).findByRole("button", { name: CHIP });
     // An icon button named by its tooltip, no words beside it (layout rule 10, owner 2026-12-03).
     assert.equal(chip.textContent.trim(), "");
-    assert.isNotNull(within(tab).getByRole("combobox", { name: "Node shape, police" }));
+    assert.isNotNull(within(tab).getByRole("button", { name: "Node shape, police" }));
     return { session, tab, chip };
 }
 
@@ -172,8 +172,8 @@ async function finished(session: GraphSession, tab: HTMLElement): Promise<void> 
     await waitFor(() => {
         assert.isNull(screen.queryByRole("dialog", { name: "police.glb" }));
         assert.isNull(within(tab).queryByRole("button", { name: CHIP }));
-        // While the layer names a model, Shape is its combobox, still named police.
-        assert.equal(document.activeElement, within(tab).getByRole("combobox", { name: "Node shape, police" }));
+        // While the layer names a model, the Shape list's button names it: police.
+        assert.equal(document.activeElement, within(tab).getByRole("button", { name: "Node shape, police" }));
     });
 }
 
@@ -239,14 +239,14 @@ describe("a model missing parts, on the real element", () => {
         );
     });
 
-    it("says why a layer's model is not drawn as a plain row in its Model settings, never a pill", async () => {
+    it("says why a layer's model is not drawn as a plain row in its Shape settings, never a pill", async () => {
         const { tab } = await openShapes([], () => Promise.resolve({ "node.model": "asset:not-held" }));
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Model settings", exact: true }));
-        const settings = await screen.findByRole("dialog", { name: "Model settings" });
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /^Node shape settings/ }));
+        const settings = await screen.findByRole("dialog", { name: "Node shape" });
         const notes = await within(settings).findByTestId("model-notes");
         assert.isNotNull(within(notes).getByRole("group", { name: "Not loaded" }));
         assert.include(notes.textContent, "model not in this project");
-        assert.isNull(settings.querySelector(".mantine-Badge-root, .mantine-Pill-root"), "no pill in Model settings");
+        assert.isNull(settings.querySelector(".mantine-Badge-root, .mantine-Pill-root"), "no pill in Shape settings");
     });
 
     it("takes colormap.png from the row's Choose button", async () => {
@@ -258,7 +258,7 @@ describe("a model missing parts, on the real element", () => {
         await finished(session, tab);
     });
 
-    it("draws without the picture on Load without it, saying 'Without 1' on Model settings' tooltip", async () => {
+    it("draws without the picture on Load without it, saying 'Without 1' on Shape settings' tooltip", async () => {
         const { session, tab, chip } = await policeAlone();
         const parts = await openParts(chip);
         await userEvent.click(
@@ -266,7 +266,7 @@ describe("a model missing parts, on the real element", () => {
         );
         await finished(session, tab);
         assert.isNull(within(tab).queryByText(/Without 1/), "no words in the sidebar");
-        assert.include(await tooltipOf(within(tab).getByRole("button", { name: "Model settings" })), "Without 1");
+        assert.include(await tooltipOf(within(tab).getByRole("button", { name: /^Node shape settings/ })), "Without 1");
     });
 
     it("takes the picture's address on the same site, and asks first for another site", async () => {

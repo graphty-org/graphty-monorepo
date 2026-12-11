@@ -1098,4 +1098,32 @@ describe("the Views place", () => {
             assert.equal(document.activeElement?.getAttribute("aria-label"), "Add camera to Walk");
         });
     });
+
+    it("names a stop that flies to a camera view by the view's name, reads a stop with no times as 0 s, and a move between twin stops changes nothing", async () => {
+        const { session } = await openRing();
+        // Written through the API: two stops that are the same, and one that names the Fit camera
+        // view itself rather than a saved camera, none with a flight or a stay.
+        await session.tours.save([
+            { name: "Walk", tour: { stops: [{ view: "Top" }, { view: "Top" }, { view: "fitToGraph" }] } },
+        ]);
+        await userEvent.click(page.elementLocator(place()).getByRole("button", { name: /^Expand Walk/ }));
+        const camera = within(stopCard(3)).getByRole("combobox", { name: "Camera" });
+        assert.equal((camera as HTMLInputElement).value, "Fit");
+
+        // Folded, a stop with no times says it flies in and stays 0 s.
+        await userEvent.click(page.elementLocator(stopCard(1)).getByRole("button", { name: /^Collapse Stop 1/ }));
+        await waitFor(() => {
+            assert.include(stopCard(1).textContent, "0 s / 0 s");
+        });
+
+        // Alt+Down moves Stop 1 past its twin: the tour saved is the one it was, so nothing moves
+        // and the fold stays on Stop 1. Picking the camera a stop already flies to writes nothing.
+        within(stopCard(1)).getByRole("button", { name: "Move Stop 1" }).focus();
+        await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+        await userEvent.click(page.elementLocator(stopCard(3)).getByRole("combobox", { name: "Camera", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Fit", exact: true }));
+        assert.deepEqual(stopsOf(session, "Walk"), ["Top", "Top", "fitToGraph"]);
+        assert.isNotNull(within(place()).queryByRole("button", { name: /^Expand Stop 1/ }));
+        assert.isNull(within(place()).queryByRole("button", { name: /^Expand Stop 2/ }));
+    });
 });

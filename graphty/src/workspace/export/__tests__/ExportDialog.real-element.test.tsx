@@ -592,7 +592,7 @@ describe("Export from a camera or a tour", () => {
         assert.isFalse(within(dialog).getByRole<HTMLInputElement>("radio", { name: /^1x / }).disabled);
     });
 
-    it("says the image was not saved when the canvas outgrew the chosen size", async () => {
+    it("grays out the chosen size, with its reason, when the canvas grows past it under the open dialog", async () => {
         await page.viewport(1440, 900);
         await openScoredGraph();
         const dialog = await exportFrom("Top", /^Export image/, "Export image");
@@ -601,15 +601,15 @@ describe("Export from a camera or a tour", () => {
         await waitFor(() => {
             assert.isTrue(four.checked);
         });
+        assert.isFalse(four.disabled, "4x of the small canvas is within the browser's limit");
         // The window grows under the open dialog, so 4x of the canvas is past the browser's limit.
         await page.viewport(2600, 2000);
-        await waitFor(() => {
-            const [width = 0, height = 0] =
-                (four.labels?.[0]?.textContent ?? "").match(/\d+/g)?.slice(1).map(Number) ?? [];
-            assert.isAbove(width * height, 33_177_600, "past the browser's 8K limit");
-        });
-        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Export", exact: true }));
-        await within(dialog).findByText("The image was not saved");
+        await within(dialog).findByText(/^4x: this browser cannot make an image this size$/);
+        assert.isTrue(four.disabled);
+        assert.isTrue(
+            within(dialog).getByRole<HTMLButtonElement>("button", { name: "Export" }).disabled,
+            "a refused size cannot be exported",
+        );
     });
 
     it("keeps Transparent when For documentation follows a JPEG preset", async () => {

@@ -230,4 +230,21 @@ describe("pictures on nodes, on the real element", () => {
         assert.lengthOf(session.assets.waiting(), 0, "nothing the reader closed on waits for parts");
         assert.isNull(within(picture).queryByRole("button", { name: "Use police as model" }));
     });
+
+    it("closes a set picture's pop-over on Escape, keeping the picture", async () => {
+        const { session, tab } = await openShapes([], { "node.shape": "sphere" });
+        const ref = await chooseColormap(await addPicture(tab), session);
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
+        });
+
+        await userEvent.click(page.elementLocator(tab).getByLabelText("Node picture, colormap"));
+        await screen.findByRole("dialog", { name: "Picture" });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
+        });
+        assert.equal(written(session, "node.texture"), ref, "the picture stays");
+        assert.isNotNull(within(tab).queryByLabelText("Node picture, colormap"), "and its line");
+    });
 });

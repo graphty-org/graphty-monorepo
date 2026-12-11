@@ -185,7 +185,8 @@ describe("the inspector", () => {
         const { session: on } = await renderInspector();
 
         await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
-        assert.isNotNull(screen.getByRole("group", { name: "Canvas" }));
+        // Graph settings v2 has no "Canvas" group; its first section is View (GraphSettingsV2.tsx).
+        assert.isNotNull(screen.getByRole("group", { name: "View" }));
 
         await act(async () => {
             await on.selection.apply({ nodes: ["n1"] });

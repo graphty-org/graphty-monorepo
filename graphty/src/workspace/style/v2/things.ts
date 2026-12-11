@@ -371,7 +371,7 @@ export const SECTIONS: Readonly<Record<"node" | "edge", readonly SectionThings[]
  */
 export function setOn(ctx: RowContext, channel: Channel): boolean {
     const line = lineIn(ctx, channel);
-    return (line !== undefined && !line.layer.locked) || partlySet(ctx, channel) !== undefined;
+    return line !== undefined || partlySet(ctx, channel) !== undefined;
 }
 
 /**

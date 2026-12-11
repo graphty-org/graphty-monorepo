@@ -65,7 +65,7 @@ function borderRows(effects: HTMLElement): HTMLElement[] {
 }
 
 describe("Style panel v2's node Border and its Ring kind", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Effects' '+' offers Border and no Ring of its own, in 2D and 3D", async () => {
         await openGraph();

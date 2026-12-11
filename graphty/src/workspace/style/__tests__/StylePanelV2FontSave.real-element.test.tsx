@@ -18,7 +18,7 @@ import { choose } from "./modelHarness";
 import { openGraph, openStyle, sectionOf } from "./v2Harness";
 
 describe("an uploaded font is saved inside the project file", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("uploads a font through the label's font picker and finds its bytes in the saved text", async () => {
         const { session, nodes } = await openGraph();

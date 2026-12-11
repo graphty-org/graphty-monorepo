@@ -72,7 +72,7 @@ async function workspaceOnTest(): Promise<void> {
 describe.each<ReloadOptions>([{ lostSession: false }, { lostSession: true }, { remount: true }])(
     "the v2 Style panel across a reload (%o)",
     (how) => {
-        withFeatures(["file-styles", "style-panel-v2"]);
+        withFeatures([]);
         beforeAll(async () => {
             await page.viewport(1440, 900);
         });

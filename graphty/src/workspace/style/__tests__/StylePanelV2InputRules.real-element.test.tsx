@@ -1766,7 +1766,7 @@ function compare(
 }
 
 describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const walk of WALKED) {
         it(`${walk.key}: its row and its pop-over with every sub-group shown`, async () => {
@@ -2346,7 +2346,7 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
 });
 
 describe("Style panel v2's group pop-over on an iPad held upright (owner, 2026-11-24)", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
     beforeAll(async () => {
         await page.viewport(768, 1024);
     });
@@ -2498,7 +2498,7 @@ async function rowOf(
 }
 
 describe("Style panel v2's tab strips, as a reader uses them (owner, 2026-11-24)", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const [at, grows] of Object.entries(GROWING_GROUPS)) {
         it(`${at}: one line as it starts, it grows past one line in another state, so it stays a group`, async () => {
@@ -2865,7 +2865,7 @@ async function plainInColors(
 }
 
 describe("Style panel v2's input rules on data pop-overs (spec 2.5)", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const walk of DATA_WALKS) {
         it(`${walk.key}: the data pop-over, an entry's, its Format and Calculate, and the groups`, async () => {
@@ -3019,7 +3019,7 @@ const LIST_WALKS = [
 ] as const;
 
 describe("Style panel v2's input rules on list pop-overs (owner, 2026-11-28)", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const walk of LIST_WALKS) {
         it(`node.${walk.thing}: each item's color, number and opacity are lines of their own, each with its "-"`, async () => {

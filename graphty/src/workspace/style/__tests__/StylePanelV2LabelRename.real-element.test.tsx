@@ -105,7 +105,7 @@ async function openTextPlus(tab: HTMLElement): Promise<{ rows: HTMLElement[]; na
 }
 
 describe("renaming a further label", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("by a double-click on its name: Enter writes it, one undo step, saved and opened again", async () => {
         const { session, id } = await openProject();
@@ -212,7 +212,7 @@ describe("renaming a further label", () => {
 });
 
 describe("renaming the main label", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("by a double-click: its name is the entry with its id, its words and look kept, listed first in +", async () => {
         const { session, id } = await openProject();
@@ -293,7 +293,7 @@ function entryList(session: GraphSession, layer: string): readonly LabelEntry[] 
 }
 
 describe('the Text "+" menu', () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("lists the labels already drawn first, each with a pencil, then new labels", async () => {
         const { session, id } = await openProject();

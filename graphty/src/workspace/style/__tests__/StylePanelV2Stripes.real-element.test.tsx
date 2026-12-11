@@ -140,7 +140,7 @@ async function openFormat(entry: string): Promise<HTMLElement> {
 }
 
 describe("Style panel v2's Stripes", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("writes a typed share as typed, the later shares giving way, and Equal makes every share automatic", async () => {
         const { session, layer, pop } = await openStripes({

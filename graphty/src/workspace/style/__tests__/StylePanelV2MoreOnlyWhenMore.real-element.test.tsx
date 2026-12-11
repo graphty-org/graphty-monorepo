@@ -61,7 +61,7 @@ async function addEffect(tab: HTMLElement, side: "node" | "edge", item: string):
 }
 
 describe("Style panel v2's '...' only where there is more", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const side of ["node", "edge"] as const) {
         it(`${side} Visibility has no '...' and its link is on its row`, async () => {

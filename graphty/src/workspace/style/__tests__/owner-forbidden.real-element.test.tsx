@@ -289,7 +289,7 @@ function writtenChannels(session: GraphSession): string[] {
 }
 
 describe("nothing the owner ordered out of the Style panel comes back", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("no source file under style/ brings a removal back", () => {
         const files = import.meta.glob(["../**/*.ts", "../**/*.tsx", "!../**/__tests__/**"], {
@@ -551,7 +551,7 @@ describe("nothing the owner ordered out of the Style panel comes back", () => {
 });
 
 describe("pointing at a Style row, with the assistant experiment on so a peek could draw", () => {
-    withFeatures(["file-styles", "style-panel-v2", "assistant"]);
+    withFeatures(["assistant"]);
 
     it("pointing at every Node and Edge row, a shader row included, peeks nothing and leaves the graph as it was (E181)", async () => {
         const { session, element, nodes } = await openGraph();

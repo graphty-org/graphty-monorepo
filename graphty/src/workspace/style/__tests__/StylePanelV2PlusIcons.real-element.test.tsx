@@ -55,7 +55,7 @@ async function sweep(
 }
 
 describe("Style panel v2's + menus draw an icon per item", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("every item of every section + menu, on the node and the edge tab, has an icon", async () => {
         const { session } = await openGraph();

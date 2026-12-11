@@ -41,7 +41,7 @@ function rowsOf(text: HTMLElement): HTMLElement[] {
 }
 
 describe("a long Style section", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("groups nine Text rows under two open legends, with no fold below the section", async () => {
         const { session, nodes } = await openGraph();

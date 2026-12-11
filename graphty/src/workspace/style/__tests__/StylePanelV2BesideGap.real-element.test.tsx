@@ -26,7 +26,7 @@ function panelOf(element: HTMLElement): HTMLElement {
 }
 
 describe("Style panel v2 docks a group pop-over against its settings pop-over", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("a label's Box size group opens with 0 px between it and the label settings", async () => {
         const { session, id } = await openProject();

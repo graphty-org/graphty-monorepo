@@ -57,7 +57,7 @@ async function undo(): Promise<void> {
 }
 
 describe('Style panel v2\'s "+" writes what a style needs to draw', () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("the table covers the things whose styles need a partner", () => {
         const ids = ADDS.map(({ side, thing }) => `${side}.${thing.id}`);

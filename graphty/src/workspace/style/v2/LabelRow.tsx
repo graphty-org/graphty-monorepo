@@ -406,7 +406,6 @@ export function LabelRow({
             held.length > 0 &&
             ctx.many === undefined &&
             styleLine !== undefined &&
-            !styleLine.layer.locked &&
             held.every((channel) => lineIn(ctx, channel)?.layer.id === styleLine.layer.id)
         ) {
             // The style keeps other fields: write it and take the dropped channels off, one undo step.

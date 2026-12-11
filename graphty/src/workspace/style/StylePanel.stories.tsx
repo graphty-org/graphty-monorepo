@@ -8,7 +8,6 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { loadSiteConfig, resetSiteConfig } from "../../siteConfig";
 import { freshStore } from "../../stories/freshStore";
 import { paintSettled } from "../../stories/paintSettled";
-import { keepFeaturesOff } from "../../test/featuresOff";
 import { fixWallClock } from "../../test/fixedWallClock";
 import { sampleTile } from "../../test/sample-tile";
 import { siteFeatures } from "../../test/siteFeatures";
@@ -260,8 +259,7 @@ const meta: Meta<typeof Workspace> = {
     component: Workspace,
     parameters: { layout: "fullscreen" },
     // A run row's header shows when the run started, to the second: start runs on a fixed clock.
-    // Style panel v2 replaces the Style tab body these stories show (kept off in the On configuration only).
-    beforeEach: [fixWallClock, () => keepFeaturesOff(["style-panel-v2"])],
+    beforeEach: [fixWallClock],
 };
 
 export default meta;
@@ -1078,9 +1076,6 @@ async function loadFootball(canvasElement: HTMLElement): Promise<GraphtyElement>
  */
 export const FootballConference: Story = {
     ...freshStore(),
-    // The Style panel by part (the file-styles experiment) names Fill's Color "Solid": this story drives the one
-    // it replaces.
-    beforeEach: () => keepFeaturesOff(["style-panel-v2", "file-styles"]),
     play: async ({ canvasElement }) => {
         const element = await loadFootball(canvasElement);
         const { session } = element;
@@ -1131,8 +1126,8 @@ export const FootballConference: Story = {
 };
 
 /**
- * Style panel v2 (the style-panel-v2 experiment, with file-styles): Everything's node tab, every
- * section a header with its rule and "+", the layer's things as rows with their common lines.
+ * Style panel v2: Everything's node tab, every section a header with its rule and "+", the layer's
+ * things as rows with their common lines.
  */
 export const StylePanelV2: Story = {
     ...sceneStory(async () => {
@@ -1140,11 +1135,4 @@ export const StylePanelV2: Story = {
         await page().findByRole("heading", { level: 3, name: "Shape" });
     }),
     name: "Style panel v2",
-    beforeEach: async () => {
-        await siteFeatures(["file-styles", "style-panel-v2"]);
-        return async () => {
-            resetSiteConfig();
-            await loadSiteConfig();
-        };
-    },
 };

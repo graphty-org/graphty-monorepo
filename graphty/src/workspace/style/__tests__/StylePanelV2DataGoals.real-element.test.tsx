@@ -225,7 +225,7 @@ async function rowShowsSwatches(tab: HTMLElement, thing: string): Promise<void> 
 }
 
 describe("Style panel v2: the six data goals of a first-time reader", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("1. a pie of three number columns, in at most 6 clicks", async () => {
         const { session, element, layer } = await withSales();

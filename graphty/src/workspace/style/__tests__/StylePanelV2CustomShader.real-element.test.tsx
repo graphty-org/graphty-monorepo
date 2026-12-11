@@ -67,7 +67,7 @@ async function openUse(section: HTMLElement, shader: string): Promise<{ pop: HTM
 }
 
 describe("Style panel v2's custom shader parameters", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("a custom shader's parameters get the built-in's controls, ranges and by-data link, and write", async () => {
         const { session, nodes } = await openGraph();

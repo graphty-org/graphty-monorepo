@@ -189,7 +189,7 @@ async function settledPicture(
 }
 
 describe("Style panel v2's edge things", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Arrows' '+' adds a Target arrow; its arrow comes from a sectioned list; Size writes and undoes", async () => {
         const { session, id, tab } = await openEdges();

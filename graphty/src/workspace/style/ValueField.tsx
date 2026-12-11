@@ -6,7 +6,6 @@ import { VisuallyHidden } from "@mantine/core";
 import React, { useRef, useState } from "react";
 
 import { modelName, useModelPicture } from "../canvas/models";
-import { stylePanelV2On } from "../features";
 import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { FieldHint } from "./fieldHint";
@@ -439,8 +438,7 @@ function TextValueField(props: KindFieldProps): React.JSX.Element {
     }
     // Style panel v2 (owner's input rules: every input has a value): unset, the field holds the words drawn there
     // ("+"), or "None" where none are, as its value; left so, nothing is written.
-    const unsetWords =
-        session !== null && stylePanelV2On(session) && !mixed && words === "" ? placeholder || NONE : undefined;
+    const unsetWords = session !== null && !mixed && words === "" ? placeholder || NONE : undefined;
     const typed = useTypedWords(`field:${descriptor.channel}:${label}`, words, (next) => {
         if (next !== unsetWords) {
             onChange(next);

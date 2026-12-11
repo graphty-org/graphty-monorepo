@@ -85,7 +85,7 @@ async function addBorder(tab: HTMLElement): Promise<HTMLElement> {
 }
 
 describe("Style panel v2's node things", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Border's row is its color, with the Width it needs to draw under it, which typing changes", async () => {
         const { session, id } = await openProject();

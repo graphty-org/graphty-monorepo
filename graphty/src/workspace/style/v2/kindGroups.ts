@@ -636,7 +636,7 @@ export function kindsShown(ctx: RowContext, group: KindGroup): readonly KindMemb
  */
 export async function writeLook(ctx: RowContext, style: Channel, look: LabelLookId, name: string): Promise<void> {
     const line = lineIn(ctx, style);
-    const layer = line !== undefined && !line.layer.locked ? line.layer : layerOf(ctx, [style]);
+    const layer = line !== undefined ? line.layer : layerOf(ctx, [style]);
     if (layer === undefined) {
         return;
     }
@@ -771,7 +771,7 @@ function writeSlot(values: Record<string, unknown>, refs: readonly SlotRef[] | u
  * @returns the layer.
  */
 function layerOf(ctx: RowContext, owns: readonly Channel[]): Layer | undefined {
-    const layers = ctx.layers.filter((layer) => !layer.locked);
+    const { layers } = ctx;
     const holds = (layer: Layer): boolean => {
         const own = ctx.session.styles.get(layer.id);
         return owns.some((channel) => own?.set?.[channel] !== undefined || own?.encode?.[channel] !== undefined);

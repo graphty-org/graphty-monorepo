@@ -19,7 +19,7 @@ import { Workspace } from "../../Workspace";
 const PICK = /^Pick .*color/i;
 
 describe("the color picker's +", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
     beforeAll(async () => {
         await page.viewport(1366, 768);
     });

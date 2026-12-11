@@ -16,7 +16,7 @@ import { waitFor } from "../../../test/test-utils";
 import { openProject, openStyle, sectionOf, written } from "./v2Harness";
 
 describe("Style panel v2's set lines under a row", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Blur set in the Drop shadow pop-over shows under the row, named; its minus there takes it off both", async () => {
         const { session, id } = await openProject();

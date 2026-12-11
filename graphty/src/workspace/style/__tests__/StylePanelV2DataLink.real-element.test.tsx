@@ -67,7 +67,7 @@ function optionsOf(list: HTMLElement): string[] {
 }
 
 describe("Style panel v2: calculated is the link icon", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const [thing, channel] of Object.entries(DATA_OF)) {
         const name = thing.charAt(0).toUpperCase() + thing.slice(1);

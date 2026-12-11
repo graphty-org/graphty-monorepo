@@ -27,7 +27,7 @@ import { ImageField } from "../ImageField";
 import { shownChannel } from "../offered";
 import { GradientBar } from "../parts/GradientRow";
 import { BoundValue, Field, type RowContext, StopVarying, type VaryTarget } from "../PropertyRow";
-import { lineIn, propose, removeLine, startingValue, writeIn } from "../row";
+import { lineIn, propose, removeLine, writeIn } from "../row";
 import { ValueField } from "../ValueField";
 import { enumWords, failureWords, positionWord } from "../words";
 import { labelDimOf, labelFieldHidden } from "./drawn";
@@ -824,19 +824,7 @@ function BoundAtLine({
                     }}
                 />
             }
-            modifier={
-                <StopVarying
-                    ctx={ctx}
-                    descriptor={descriptor}
-                    name={name}
-                    to={bound.address}
-                    onStop={() => {
-                        const value = binding.otherwise ?? startingValue(descriptor, ctx.session, layer.selector);
-                        write({ value });
-                        return value;
-                    }}
-                />
-            }
+            modifier={<StopVarying name={name} />}
             removeName={`Remove ${name.toLowerCase()}`}
             onRemove={() => {
                 removeLine(ctx.session, layer, bound.address).catch(fail);

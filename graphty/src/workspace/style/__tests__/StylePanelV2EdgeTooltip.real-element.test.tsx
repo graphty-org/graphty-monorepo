@@ -39,7 +39,7 @@ function menuItems(menu: HTMLElement): string[] {
 }
 
 describe("Style panel v2's edge Tooltip", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("lists the same kinds of text in each Text '+' menu, and no Tooltip", async () => {
         await openGraph();

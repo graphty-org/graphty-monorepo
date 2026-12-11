@@ -71,7 +71,7 @@ function glyphsDrawn(session: GraphSession): number {
 }
 
 describe("a node's Label is Text or Glyph", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("the Text '+' offers no Glyph of its own", async () => {
         await openProject();

@@ -66,7 +66,7 @@ function inDrawnSections(side: "node" | "edge", headings: readonly string[], sec
 }
 
 describe("Style panel v2's Find a setting", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("heads node results by the section and item the panel holds them in", async () => {
         await openProject();

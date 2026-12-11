@@ -90,7 +90,7 @@ async function everyRowLine(tab: HTMLElement): Promise<Map<string, string>> {
 }
 
 describe("Style panel v2: no setting in two panels", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("no line of a layer's Style sets what a Graph settings line sets", async () => {
         const { session, id } = await openProject({ inspected: { kind: "graph" } });

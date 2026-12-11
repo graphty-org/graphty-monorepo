@@ -120,7 +120,7 @@ async function linkDialog(tab: HTMLElement, link: string, channel: string): Prom
 }
 
 describe("Style panel v2 follows the input rules where the audit found it did not", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("the link dialog of a color read from a number is at most 6 lines tall", async () => {
         const { tab } = await weightedEdges();

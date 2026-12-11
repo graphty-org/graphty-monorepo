@@ -40,7 +40,7 @@ async function lineOf(root: ParentNode, channel: string): Promise<HTMLElement> {
 }
 
 describe("Style panel v2 hides what draws only in the other view", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Raised edge (2D) and Finish (3D) come and go with the view; a raised edge set in 2D survives 3D", async () => {
         const { session, nodes } = await openGraph();

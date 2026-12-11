@@ -82,7 +82,7 @@ function changedRows(a: ImageData, b: ImageData): { count: number; meanY: number
 }
 
 describe("several labels per node", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("a Card and a Label of one source keep their names and sources uncut at the default width", async () => {
         await openGraph();

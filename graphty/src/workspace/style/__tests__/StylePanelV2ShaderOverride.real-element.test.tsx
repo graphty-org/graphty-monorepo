@@ -20,7 +20,7 @@ import { openGraph, openShaderList, openStyle, sectionOf } from "./v2Harness";
 const SHADER = "glass-marble";
 
 describe("Style panel v2 overrides one shader parameter in a higher layer", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("picking a shader drawn beneath adjusts it: one parameter written alone, and '-' takes it off", async () => {
         const { session, nodes } = await openGraph();

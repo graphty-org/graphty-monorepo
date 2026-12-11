@@ -83,7 +83,7 @@ function lineOf(row: HTMLElement, channel: string): HTMLElement | null {
 const LOOKS_APART = 50;
 
 describe("Style panel v2's edge Outline", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("'+' starts Under line, Switch to Over line starts it translucent and wide, '+' again adds the free kind", async () => {
         const { session, edges } = await openGraph();

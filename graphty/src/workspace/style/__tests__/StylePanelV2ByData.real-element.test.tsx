@@ -110,7 +110,7 @@ async function bindToDegree(root: HTMLElement, name: string): Promise<void> {
 }
 
 describe("Style panel v2's by-data links", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("a pop-over has no By data line, Main starts with the main value, and binding border width and label size to Degree draws different sizes", async () => {
         const { session, element, nodes } = await openGraph();

@@ -710,7 +710,7 @@ export const PER_VALUE_CONTROLS: Readonly<Record<string, { readonly file: string
  */
 export const COLOR_BRANCHES: Readonly<Record<string, { readonly count: number; readonly reason: string }>> = {
     "workspace/style/BindingPopover.tsx": {
-        count: 20,
+        count: 18,
         reason: "A palette, a ramp's colors (where every other kind draws its range as a wedge under the histogram), saving a ramp's colors as a new palette, 'Use the values as colors', 'One color per value' on a number and 'More values (or layers) than colors' are color by nature: a number ramps through Range, a shape or pattern steps through the channel's own list (graphty-element's binding choices), and every per-group, per-layer and No value field is a ValueField for every kind",
     },
     "workspace/style/PropertyRow.tsx": {

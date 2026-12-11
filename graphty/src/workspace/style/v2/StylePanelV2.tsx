@@ -102,8 +102,7 @@ function thingChannels(
             each.groups.flat().flatMap((other) => (other === thing ? [] : (other.own ?? []))),
         ),
     );
-    const source =
-        thing.from === undefined ? part : (PARTS[ctx.side].find((each) => each.id === thing.from) ?? part);
+    const source = thing.from === undefined ? part : (PARTS[ctx.side].find((each) => each.id === thing.from) ?? part);
     const offered = new Set(source.items.flatMap((item) => itemChannels(item)));
     const items = source.items.filter((item) => thing.items.includes(item.id)).flatMap((item) => itemChannels(item));
     // A channel another thing owns (Fit to label is the Size row's, not the Label's) is that thing's alone.
@@ -813,9 +812,7 @@ export function StylePanelV2({ ctx: row }: Readonly<{ ctx: RowContext }>): React
     const ctx: RowContext = { ...row, pickers: "listbox", listSections: sectionsOf, namesOnly: true, withNeeds: true };
     // The owner removed Order and groups from the panel (E420, E422): its part draws no section and Find a
     // setting finds none of its settings. graphty-element still draws them from an imported file.
-    const parts = PARTS[ctx.side].filter(
-        (part) => part.id !== "order",
-    );
+    const parts = PARTS[ctx.side].filter((part) => part.id !== "order");
     const sections = SECTIONS[ctx.side].flatMap((section) => {
         const part = parts.find((each) => each.id === section.part);
         return part === undefined ? [] : [{ part, section }];

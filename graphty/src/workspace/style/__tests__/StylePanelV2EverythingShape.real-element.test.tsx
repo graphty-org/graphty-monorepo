@@ -15,7 +15,7 @@ import { screen, waitFor, within } from "../../../test/test-utils";
 import { openGraph, openStyle, picture, pixelsApart, sectionOf } from "./v2Harness";
 
 describe("Style panel v2's Shape on the Everything layer", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("picks Box from the Everything layer's Shape row: the layer holds it and every node draws it", async () => {
         const { session, element } = await openGraph();

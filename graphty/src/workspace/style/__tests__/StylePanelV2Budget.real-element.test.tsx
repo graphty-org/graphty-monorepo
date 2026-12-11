@@ -53,7 +53,7 @@ function marksIn(tab: HTMLElement): number {
 }
 
 describe("Style panel v2's budget", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("the default Everything node tab stays within 26 marks and one caret a section", async () => {
         const { session } = await openProject();

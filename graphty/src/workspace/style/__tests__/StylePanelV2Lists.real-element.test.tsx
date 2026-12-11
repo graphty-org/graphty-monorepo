@@ -69,7 +69,7 @@ function segment(box: HTMLElement, name: string): HTMLElement {
 }
 
 describe("Style panel v2's list things", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const { name, channel } of [
         { name: "Stripes", channel: "node.stripeColors" },

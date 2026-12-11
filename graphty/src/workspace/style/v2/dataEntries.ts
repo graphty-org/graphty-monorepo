@@ -53,8 +53,7 @@ export interface Spec {
  * @returns the layer, or undefined when the row has none yet.
  */
 export function holderOf(ctx: Pick<RowContext, "layers">, channel: DataChannel): Layer | undefined {
-    const open = ctx.layers.filter((layer) => !layer.locked);
-    return open.findLast((layer) => layer.set?.[channel] !== undefined) ?? open.at(-1);
+    return ctx.layers.findLast((layer) => layer.set?.[channel] !== undefined) ?? ctx.layers.at(-1);
 }
 
 /**

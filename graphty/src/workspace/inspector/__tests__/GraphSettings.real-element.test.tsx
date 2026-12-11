@@ -12,7 +12,6 @@ import type { NodeRecordInput } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { dragFileOver, dropFileOn } from "../../../test/real-pointer";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
@@ -20,9 +19,6 @@ import { Workspace } from "../../Workspace";
 
 /** An image on disk, dropped in as a reader's file. */
 const FAVICON = `${server.config.root}/public/favicon.svg`;
-
-// Style panel v2 (the style-panel-v2 experiment) replaces the Graph settings these tests drive.
-withoutFeatures(["style-panel-v2"]);
 
 /**
  * Renders the workspace on Graph settings and waits for the element and a small graph.

@@ -65,7 +65,7 @@ async function popoverOf(row: HTMLElement, name: RegExp): Promise<HTMLElement> {
 }
 
 describe("Style panel v2 splits a padding into its sides from a line of its own", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("a label's Margin writes all four sides from one number, and four once Sides is on", async () => {
         const { session, id } = await openProject();

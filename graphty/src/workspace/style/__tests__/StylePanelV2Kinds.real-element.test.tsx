@@ -163,7 +163,7 @@ async function plus(section: HTMLElement, add: RegExp, item: string): Promise<vo
 }
 
 describe("Style panel v2's collapsed kinds", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const collapse of COLLAPSES) {
         it(`${collapse.name}: one row per kind, Kind moves a row and Undo takes it back, '+' adds a free kind`, async () => {

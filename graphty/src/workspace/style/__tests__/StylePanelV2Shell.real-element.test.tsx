@@ -1,6 +1,6 @@
 /**
  * Style panel v2's shell on the REAL graphty-element, driven by real clicks (design/ui/style-panel-v2/design.md,
- * sections 2.3 and 2.4): with the style-panel-v2 experiment on, each tab draws its six sections in two groups
+ * sections 2.3 and 2.4): each tab draws its six sections in two groups
  * in ia-design's order; a section of one thing adds it from its "+", a section of several opens a "+" menu in groups
  * from its "+"; a thing row's minus takes the whole thing off the layer and one Undo brings it back. Every "+"
  * list's only button is its "+": its title and bar add nothing, and a section collapses from its caret alone,
@@ -83,7 +83,7 @@ function menuOrder(menu: HTMLElement): string[] {
 }
 
 describe("Style panel v2 on", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("draws each tab's sections and Effects '+' items in ia-design's order, in 2D and in 3D (E668, E675)", async () => {
         await openGraph();
@@ -301,7 +301,7 @@ describe("Style panel v2 on", () => {
 });
 
 describe("Style panel v2's '+' lists", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("every '+' sits in a '+' list whose title and bar add nothing; only its '+' adds", async () => {
         const { session } = await openProject();
@@ -521,19 +521,5 @@ describe("Style panel v2's '+' lists", () => {
         } finally {
             localStorage.removeItem(key);
         }
-    });
-});
-
-describe("Style panel v2 off", () => {
-    withFeatures(["file-styles"]);
-
-    it("draws the panel by part of the drawing, and none of v2", async () => {
-        await openProject();
-        const tab = await openStyle("Key people");
-        await waitFor(() => {
-            assert.isNotNull(tab.querySelector("[data-style-parts]"));
-        });
-        assert.isNull(tab.querySelector("[data-style-panel-v2]"));
-        assert.isNull(tab.querySelector("[data-thing]"));
     });
 });

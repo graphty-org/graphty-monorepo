@@ -14,7 +14,6 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -141,34 +140,5 @@ describe("Keyboard stops and Escape (real element)", () => {
         await waitFor(() => {
             assert.strictEqual(document.activeElement, table, focused());
         });
-    });
-});
-
-// The Style nodes / Style edges switch is Style panel v1's: v2 has none (a kind the layer does not style shows its
-// Select nodes... line with "None"), so this runs on v1 in the On configuration too.
-describe("Keyboard stops and Escape (real element), Style panel v1", () => {
-    withoutFeatures(["style-panel-v2"]);
-
-    it("a style switch that cannot change says why on hover", async () => {
-        await openGraph();
-        const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Picked, / }));
-        const box = await screen.findByRole("checkbox", { name: "Style nodes" });
-        assert.isTrue(box.hasAttribute("disabled") || box.getAttribute("aria-disabled") === "true");
-        const label = box.closest(".ws-kind-switch")?.querySelector("label");
-        assert.exists(label);
-        // The box itself, where a pointer aims first, and then its words.
-        await userEvent.hover(page.getByRole("checkbox", { name: "Style nodes", exact: true }));
-        await screen.findByRole("tooltip", {});
-        await userEvent.unhover(page.getByRole("checkbox", { name: "Style nodes", exact: true }));
-        await userEvent.hover(
-            page
-                .getByCss(".ws-kind-switch")
-                .filter({ has: page.getByRole("checkbox", { name: "Style nodes", exact: true }) })
-                .getByCss("label")
-                .first(),
-        );
-        const tip = await screen.findByRole("tooltip", {});
-        assert.match(tip.textContent ?? "", /^Stays on: style edges first/);
     });
 });

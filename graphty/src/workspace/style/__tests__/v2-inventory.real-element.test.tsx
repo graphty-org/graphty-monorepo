@@ -362,7 +362,7 @@ function assertGaps(missing: readonly string[], known: readonly string[], what: 
 // ------------------------------------------------------------------------------------------------
 
 describe("Style panel v2's style inventory", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("1. every renderable channel has a normal visible control", () => {
         for (const channel of Object.keys(OWNER_REMOVED_CHANNELS)) {

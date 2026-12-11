@@ -84,7 +84,7 @@ async function openShapeList(): Promise<void> {
 }
 
 describe("custom and built-in shaders are one list", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("a custom shader at every place the code dialog offers is in its target's one list, beside the built-ins", async () => {
         const { session, element } = await openGraph();
@@ -286,7 +286,7 @@ describe("custom and built-in shaders are one list", () => {
 });
 
 describe("the Shape menu's Models section", () => {
-    withFeatures(["file-styles", "style-panel-v2", "node-models"]);
+    withFeatures(["node-models"]);
 
     it("holds Model... alone, its gallery the one way to a custom model, and sits beside the Shaders section", async () => {
         await openGraph();

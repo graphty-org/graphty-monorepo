@@ -18,7 +18,7 @@ import { waitFor, within } from "../../../test/test-utils";
 import { groupNames, openGraph, openGroup, openStyle, picture, pixelsApart, written } from "./v2Harness";
 
 describe("Style panel v2's label font style", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Bold, Italic, Underline and Strikethrough toggle their fields, and nothing else writes the weight", async () => {
         const { session, element, nodes } = await openGraph();

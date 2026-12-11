@@ -79,7 +79,7 @@ function labelPlace(image: ImageData): { readonly x: number; readonly y: number 
 }
 
 describe("labels stay where they are put, by default", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("a fresh workspace neither hides nor moves labels; a label over a neighbor stays put until Avoid is checked", async () => {
         await page.viewport(1440, 900);

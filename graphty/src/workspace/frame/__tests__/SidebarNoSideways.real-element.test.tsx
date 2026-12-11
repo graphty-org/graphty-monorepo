@@ -395,7 +395,7 @@ async function nodeStyleChecks(at: string): Promise<void> {
 }
 
 describe("the side panels never scroll sideways", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const size of SIZES) {
         const at = `${String(size[0])}x${String(size[1])}`;

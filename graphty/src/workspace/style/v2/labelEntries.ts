@@ -304,7 +304,7 @@ export async function removeEntry(ctx: RowContext, id: string): Promise<void> {
     const channel = listChannel(ctx.side);
     const prefix = `${ctx.side}.labels.${id}.`;
     await ctx.session.transaction(`removing ${ctx.side} label`, async (tx) => {
-        for (const { id: layer } of ctx.layers.filter((each) => !each.locked)) {
+        for (const { id: layer } of ctx.layers) {
             const own = tx.styles.get(layer);
             const held = own?.set?.[channel];
             const entries = Array.isArray(held) ? (held as readonly LabelEntry[]) : [];

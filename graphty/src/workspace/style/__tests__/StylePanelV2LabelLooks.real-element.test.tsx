@@ -114,7 +114,7 @@ function restOf(session: GraphSession, id: string, channel: string): string {
 }
 
 describe("a label's look is a kind of its row", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("'+' Card writes the look card; '+' Label then adds a further Text label; its Kind select writes only its look", async () => {
         const { session, element, nodes } = await openGraph();

@@ -10412,6 +10412,7 @@ function pushLayerRenames(steps: SessionCommand[], styles: readonly CompiledLaye
     const { kind, from, name } = rename;
     for (const { layer } of styles) {
         if (layer.target !== kind) {
+            pushEdgeRenameInNodeLayer(steps, layer, rename);
             continue;
         }
 

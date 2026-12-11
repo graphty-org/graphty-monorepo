@@ -75,7 +75,7 @@ async function openFrom(name: string): Promise<HTMLElement> {
 }
 
 describe("Style panel v2's record from data", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("picks fields in order, reads each on its line, and draws the first entry's glyph on its line", async () => {
         const { session, layer } = await withGenes();

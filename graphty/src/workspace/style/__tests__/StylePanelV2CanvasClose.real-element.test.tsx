@@ -15,7 +15,7 @@ import { screen, waitFor, within } from "../../../test/test-utils";
 import { openGraph, openStyle } from "./v2Harness";
 
 describe("a click on the graph while a Style pop-over is open", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("closes the pop-over only: the layer stays picked and nothing is selected", async () => {
         const { session, element, nodes } = await openGraph();

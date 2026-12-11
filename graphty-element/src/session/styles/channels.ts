@@ -6272,6 +6272,9 @@ const DRAWN_WHEN: ReadonlyMap<string, readonly ChannelCondition[]> = new Map<Cha
     ["edge.bendCurve", [CURVED]],
     ["edge.fanned", [CURVED, NO_SUPPORT, ...NO_STORED_ROUTE]],
     ["edge.fanSpacing", [CURVED, NO_SUPPORT, ...NO_STORED_ROUTE]],
+    // "An edge alone between its nodes ignores it": a fanned curve's place and bow, as its spacing.
+    ["edge.fanSlot", [CURVED, NO_SUPPORT, ...NO_STORED_ROUTE]],
+    ["edge.fanFrom", [CURVED, NO_SUPPORT, ...NO_STORED_ROUTE]],
     // "It applies to a patterned line only."
     ["edge.patternCount", [{ channel: "edge.style", values: COUNTED_PATTERNS }]],
     // "Drawn on solid lines."
@@ -6646,6 +6649,12 @@ export const CHANNEL_DESCRIPTORS: Readonly<Record<Channel, ChannelDescriptor>> =
                 ...(suggestedMax === undefined ? {} : { suggestedMax }),
                 ...(modifies === undefined ? {} : { modifies }),
                 ...(listOf === undefined ? {} : { listOf }),
+                ...(listItems === undefined ? {} : { listItems }),
+                ...(appliesWhen === undefined ? {} : { appliesWhen }),
+                ...(drawnWhen.length === 0 ? {} : { drawnWhen: Object.freeze(drawnWhen) }),
+                ...(needs === undefined ? {} : { needs }),
+                ...(start === undefined ? {} : { start }),
+                ...(startsWith === undefined ? {} : { startsWith }),
             },
         ];
     }),

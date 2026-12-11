@@ -4,7 +4,7 @@ import { ComboInput, CompactColorInput, FieldRow } from "@graphty/compact-mantin
 import { channelsFor, toColorValue } from "@graphty/graphty-element/catalog";
 import { type Binding, DEFAULT_SELECTION_STYLE, type LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession, Layer } from "@graphty/graphty-element/session";
-import { Box, Checkbox, Stack, Tabs, Tooltip, VisuallyHidden } from "@mantine/core";
+import { Box, Stack, Tabs, VisuallyHidden } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
 import { findTreeRow, isLocked, rowLayers as treeRowLayers } from "../graph-place/rows";
@@ -503,13 +503,10 @@ export function RowStyle({
             </Stack>
         );
     }
-    const v2 = stylePanelV2On(session);
     const show = (side: Target): void => {
         setAdding(null);
-        if (v2) {
-            // Back on a tab, its workspace does not open again.
-            setJustOn(null);
-        }
+        // Back on a tab, its workspace does not open again.
+        setJustOn(null);
         setTab(side);
     };
     const turn = async (side: Target, on: boolean): Promise<void> => {
@@ -560,11 +557,10 @@ export function RowStyle({
                     ))}
                 </Tabs.List>
                 {tabs.map((side) => {
-                    const other: Target = side === "node" ? "edge" : "node";
                     return (
                         <Tabs.Panel key={side} value={side}>
-                            {kinds !== undefined && v2 && !styled(side) && (
-                                // v2 has no switch: a kind the row does not style yet is its Select
+                            {kinds !== undefined && !styled(side) && (
+                                // There is no switch: a kind the row does not style yet is its Select
                                 // line, which starts the kind on every element and opens the workspace.
                                 <StyleOpenLine
                                     side={side}
@@ -572,14 +568,6 @@ export function RowStyle({
                                     onOpen={() => {
                                         void turn(side, true);
                                     }}
-                                />
-                            )}
-                            {kinds !== undefined && !v2 && (
-                                <KindSwitch
-                                    side={side}
-                                    state={kinds.state(side)}
-                                    only={styled(side) && !styled(other)}
-                                    onTurn={(on) => turn(side, on)}
                                 />
                             )}
                             {styled(side) && (
@@ -616,62 +604,6 @@ const SideSections = React.memo(
     },
     (before, after) => before.signature !== null && before.signature === after.signature,
 );
-
-/**
- * A kind's switch: "Style edges", or on several layers "Style edges, on in 3 of 10 layers", mixed
- * when some do. A layer keeps at least one kind.
- * @param props - Component props
- * @param props.side - nodes or edges
- * @param props.state - how many rows style the kind, of how many
- * @param props.only - whether it is the row's only kind
- * @param props.onTurn - turns the kind on or off
- * @returns The switch
- */
-function KindSwitch({
-    side,
-    state,
-    only,
-    onTurn,
-}: Readonly<{
-    side: Target;
-    state: { readonly on: number; readonly of: number };
-    only: boolean;
-    onTurn: (on: boolean) => Promise<void>;
-}>): React.JSX.Element {
-    const words = KIND_WORDS[side];
-    const all = state.on === state.of;
-    // A checked or clear box already says "all" or "none"; only a mixed one counts its layers.
-    const label =
-        state.of > 1 && state.on > 0 && !all
-            ? `Style ${words.many}, on in ${String(state.on)} of ${String(state.of)} layers`
-            : `Style ${words.many}`;
-    // Every layer styles this kind and none the other: a layer keeps its only kind, so none can drop it.
-    const fixed = only && all;
-    const other = KIND_WORDS[side === "node" ? "edge" : "node"].many;
-    // Why it cannot be cleared, in its tooltip and its description, not as lines on the panel.
-    const reason = fixed ? `Stays on: style ${other} first to stop styling ${words.many}` : undefined;
-    const box = (
-        <Checkbox
-            size="xs"
-            className="ws-kind-switch"
-            label={label}
-            checked={state.on > 0 && all}
-            indeterminate={state.on > 0 && !all}
-            disabled={fixed}
-            aria-description={reason}
-            onChange={() => {
-                void onTurn(!all);
-            }}
-        />
-    );
-    return reason === undefined ? (
-        box
-    ) : (
-        <Tooltip label={reason} position="bottom-start">
-            <div className="ws-kind-switch-tip">{box}</div>
-        </Tooltip>
-    );
-}
 
 /**
  * The Style tab of a node, an edge or several selected: the selected layer's (owner, 2026-10-21),

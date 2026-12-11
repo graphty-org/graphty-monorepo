@@ -76,7 +76,7 @@ async function openChartSettings(tab: HTMLElement): Promise<HTMLElement> {
 }
 
 describe("Style panel v2's chart from data", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it('picks a pattern with All starting with, the line reads the pattern, and "-" leaves nothing behind', async () => {
         const { session, layer } = await withExpression();

@@ -220,7 +220,7 @@ import {
     type StyleRepaintFailure,
 } from "./styles";
 import { savedPaletteDescriptor } from "./styles/carried";
-import { asColorValue, atStylePath, channelsFor } from "./styles/channels";
+import { asColorValue } from "./styles/channels";
 import { DATA_CHANNELS, type DataGraph } from "./styles/dataLists";
 import { defaultLookRow, restoreDefaultLook } from "./styles/defaultLook";
 import { coalescedHoverRepaint, createHoverSource, hoverRowsToRepaint } from "./styles/hover";
@@ -3154,7 +3154,6 @@ const WINDOW_STATES: readonly ElementState[] = ["ghosted", "filteredOut", "outsi
 /** Which bytes each of {@link WINDOW_STATES} is read from. */
 const STATE_BYTES = { ghosted: "ghosts", filteredOut: "filtered", outsideWindow: "outside" } as const;
 
-/**
 /** No element layers. */
 const NO_LAYERS: readonly LayerSpec[] = Object.freeze([]);
 
@@ -3181,10 +3180,7 @@ interface SelectionLayers {
  */
 function selectionLayers(): SelectionLayers {
     let ring: { key: string; layers: readonly LayerSpec[] } | null = null;
-    const ringOf = (
-        look: Partial<GraphSelectionStyleConfig> | undefined,
-        rows: boolean,
-    ): readonly LayerSpec[] => {
+    const ringOf = (look: Partial<GraphSelectionStyleConfig> | undefined, rows: boolean): readonly LayerSpec[] => {
         // A project's setting may hold only the fields a caller named: the rest are the defaults.
         const style = { ...DEFAULT_SELECTION_STYLE, ...look };
         // A ring that draws nothing (opacity 0, or no wider than the node) is no layer: on top of the stack it would

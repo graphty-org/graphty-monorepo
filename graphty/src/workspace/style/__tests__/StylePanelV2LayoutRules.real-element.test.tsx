@@ -787,7 +787,7 @@ async function sweepGraphSettings(): Promise<void> {
 }
 
 describe("Style panel v2's layout rules (owner, 2026-12-03)", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     // The sweep measures every surface, a few things to a test so a part can be run alone (`-t "sweep node"`); each
     // rule's test below reads what the sweep found. (Not a beforeAll: the file's experiments switch on per test.)

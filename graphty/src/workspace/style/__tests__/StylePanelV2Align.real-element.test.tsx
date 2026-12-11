@@ -94,7 +94,7 @@ function styleOf(session: GraphSession, id: string, style: string): Record<strin
 }
 
 describe("Style panel v2's Align line", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const kind of KINDS) {
         it(`on the ${kind.name}, Left, Center and Right each draw the one-line text somewhere else`, async () => {

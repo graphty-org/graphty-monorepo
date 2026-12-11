@@ -88,7 +88,7 @@ async function modelByKind(): Promise<{ session: GraphSession; layer: string; sh
 }
 
 describe("Style panel v2's model by data", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("the Fallback shape line is in the pop-over only, its by-data link named once", async () => {
         const { shape } = await modelByKind();

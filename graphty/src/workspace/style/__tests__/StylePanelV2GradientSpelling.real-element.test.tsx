@@ -16,7 +16,7 @@ import { screen, waitFor, within } from "../../../test/test-utils";
 import { openProject, openStyle, sectionOf } from "./v2Harness";
 
 describe("Style panel v2's Fill, a gradient in its two-color spelling", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("the bar starts from the node's color and the end color, and an edit writes the list in one step", async () => {
         const { session, id } = await openProject();

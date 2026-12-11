@@ -164,6 +164,7 @@ export function GradientBar({
     onWrite: (colors: string[], offsets: number[]) => void;
 }>): React.JSX.Element {
     const moving = useRef(false);
+    // on reload: fresh: pointer: a pop-over opened for a change; each stop is written as it settles
     const [opened, setOpened] = useState(false);
     const { stops, written } = stopsOf(colors, offsets);
     const bar = stops.map((stop) => `${stop.color} ${String(stop.offset * 100)}%`).join(", ");

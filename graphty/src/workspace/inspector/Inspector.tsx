@@ -11,8 +11,7 @@ import { useSourceActions } from "../data-place/sourceActions";
 import { KIND_ICONS } from "../data-place/sourceKindIcons";
 import { SourceValues } from "../data-place/SourceValues";
 import { TypeGlyphIcon } from "../data-place/TypeGlyphIcon";
-import { columnGlyph, loadName, sourceKeyOf, sourceKindWord, sourcesWords, type TypeGlyph } from "../data-place/words";
-import { stylePanelV2On } from "../features";
+import { columnGlyph, loadName, sourceKeyOf, sourceKindWord, type TypeGlyph } from "../data-place/words";
 import { INSPECTOR_TITLE_ID } from "../frame/focus";
 import { Sections } from "../frame/menus";
 import { GLYPHS, KIND_GLYPHS } from "../glyphs";
@@ -41,7 +40,6 @@ import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { FolderPanel } from "../style/FolderPanel";
 import { MultiRowPanel } from "../style/MultiRowPanel";
 import { GroupStyle, SelectionRowStyle, SelectionStyle, StylePanel } from "../style/StylePanel";
-import { GraphSettings } from "./GraphSettings";
 import { GraphSettingsV2 } from "./GraphSettingsV2";
 import { AttributeValues, Overview } from "./GraphValues";
 import { identityOf, type InspectedKindId, type Resolved, resolveInspected } from "./inspected";
@@ -731,14 +729,12 @@ function fromRun(session: GraphSession, made: Run, open: Doors["open"]): Header[
  * @returns the header.
  */
 function graphHeader(session: GraphSession, doors: Doors): Header {
-    const words = sourcesWords(session.data.sources());
     const { nodeCount, edgeCount } = session.data.statistics();
     const size = `${count(nodeCount, "node")}, ${count(edgeCount, "edge")}`;
     return {
         name: "Graph",
         spoken: doors.projectName === undefined ? `Graph, ${size}` : `Graph, ${doors.projectName}: ${size}`,
-        // Style panel v2's sidebar holds controls only (#8739): no "from" marker under its title.
-        from: words === undefined || stylePanelV2On(session) ? undefined : { words, open: doors.openData },
+        // The sidebar holds controls only (#8739): no "from" marker under its title.
     };
 }
 
@@ -895,8 +891,7 @@ function bodyOf(
     switch (resolved.kind) {
         case "graph":
             return {
-                // Style panel v2 (with file styles) draws its own Graph settings.
-                style: stylePanelV2On(session) ? <GraphSettingsV2 /> : <GraphSettings />,
+                style: <GraphSettingsV2 />,
                 values: <Overview />,
             };
         case "node":

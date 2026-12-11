@@ -16,7 +16,7 @@ import { showKind } from "./kindTab";
 import { openGraph, openStyle } from "./v2Harness";
 
 describe("Style panel v2's Select line", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("has no kind checkbox, and a layer over every node reads All", async () => {
         await openGraph();

@@ -481,9 +481,9 @@ describe("the channel set", () => {
         }
     });
 
-    it("splits into two hundred and thirty-three node channels and one hundred and ninety-seven edge channels", () => {
-        assert.strictEqual(channelsFor("node").length, 233);
-        assert.strictEqual(channelsFor("edge").length, 197);
+    it("splits into two hundred and thirty-one node channels and one hundred and ninety-five edge channels", () => {
+        assert.strictEqual(channelsFor("node").length, 231);
+        assert.strictEqual(channelsFor("edge").length, 195);
         assert.deepEqual(
             channelsFor("edge").map((descriptor) => descriptor.channel),
             DECLARED.filter((channel) => channel.startsWith("edge.")),
@@ -925,10 +925,7 @@ describe("what a style editor needs to draw a row", () => {
         "node.labelOffsetY",
         "node.labelShiftX",
         "node.labelShiftY",
-        "node.labelShiftOf",
-        "node.labelGapOf",
         "node.labelTurnFirst",
-        "node.labelBox",
         "edge.labelLetterSize",
         "edge.labelWrapWidth",
         "edge.labelWrapTrailingSpace",
@@ -962,10 +959,7 @@ describe("what a style editor needs to draw a row", () => {
         "edge.labelOffsetY",
         "edge.labelShiftX",
         "edge.labelShiftY",
-        "edge.labelShiftOf",
-        "edge.labelGapOf",
         "edge.labelTurnFirst",
-        "edge.labelBox",
     ]);
 
     /** The JavaScript type a default must have, per value kind. */

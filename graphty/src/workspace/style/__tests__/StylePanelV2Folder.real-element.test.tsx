@@ -54,7 +54,7 @@ function valueOf(session: GraphSession, id: string, channel: string): unknown {
 }
 
 describe("Style panel v2 on several layers", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("a folder opens v2 and its Size line writes both layers", async () => {
         const { session } = await openProject();

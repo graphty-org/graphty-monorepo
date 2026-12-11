@@ -227,7 +227,7 @@ export function useFocusLine<T extends HTMLElement>(session: GraphSession, panel
         if (control !== null) {
             pending = null;
             // The reader took focus elsewhere since the ask (the Find box): it is withdrawn.
-            if (!free && active !== asked.from) {
+            if (!free() && document.activeElement !== asked.from) {
                 return;
             }
             handed.current = asked;

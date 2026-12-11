@@ -4,7 +4,6 @@ import type { LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React, { useEffect, useRef, useState } from "react";
 
-import { stylePanelV2On } from "../features";
 import { BindingPopover } from "./BindingPopover";
 import { useChangeSource } from "./changeSource";
 import {
@@ -169,7 +168,6 @@ export function BulkBinding({
         inUse: held.kind === "data" ? [held.binding.by] : [],
         onSource: change,
     });
-    const v2 = stylePanelV2On(session);
     if (ids.length === 0) {
         return null;
     }
@@ -222,10 +220,10 @@ export function BulkBinding({
                 anchorY={anchor}
                 header={{ variant: "title", title: bindingTitle(channel, source) }}
                 closeLabel={`Close ${bindingTitle(channel, source)}`}
-                actions={v2 ? [changeSource.action] : undefined}
+                actions={[changeSource.action]}
             >
                 <Popout.Content>
-                    {v2 ? changeSource.picker : null}
+                    {changeSource.picker}
                     {held.kind === "layers" ? (
                         <BindingPopover
                             descriptor={descriptor}

@@ -1156,21 +1156,12 @@ to the owner, graphty-element or graph-io. `PARTS` and coverage strings are not 
 
 As `FolderPanel.tsx` / `MultiRowPanel.tsx` (`ctx.many`, `writeIn`): differing values show the "Layer" palette.
 
-### 10.5 Feature flag
+### 10.5 Feature flag (removed)
 
-- One flag, `style-panel-v2` ("Style panel v2"), a row in graphty-element's `src/features/registry.ts` with its
-  tracking issue and `since` date, commented as the graphty app's UI only like `node-models`. `FeatureId` is a
-  public union: rebuild and commit the API report.
-- Gate `stylePanelV2On(session)` in `graphty/src/workspace/features.ts`: `style-panel-v2` AND `file-styles`.
-- Switch points: `RowStyle` in `style/StylePanel.tsx` draws v2, else `PartsPanel`, else today's sections; and
-  `headerOf` / `bodyOf` in `inspector/Inspector.tsx`.
-- Off by default; locally `?features=file-styles,style-panel-v2`.
-- The `-features-on` projects run with `all`, so every existing test or story that renders the Style panel body or
-  Graph settings with file-styles on (found by grep for `StylePanel`, `RowStyle`, `GraphSettings` and `Inspector`
-  renders; the pull request lists them) declares `withoutFeatures(["style-panel-v2"])`. `SidebarControls.real-
-element` runs flag off and on, so #8739 is enforced on v2.
-- New tests under `style/__tests__/` use `withFeatures(["file-styles", "style-panel-v2"])`, real input, and
-  assert on `session.styles.list()` and the page.
+Style panel v2 shipped behind the `style-panel-v2` experiment (with `file-styles`) and is now the only Style panel:
+the flag, its gate in the app and the panels it replaced (the panel by part and the sections panel, and the old
+Graph settings) are gone. graphty-element still accepts `style-panel-v2` and `file-styles` as graduated ids, so an
+old `?features=` link opens and changes nothing.
 
 ## 11. Shown sections
 

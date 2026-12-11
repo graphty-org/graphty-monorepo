@@ -134,7 +134,7 @@ async function lineOf(root: HTMLElement, line: string): Promise<HTMLElement> {
 const NUMBERS = 'input[inputmode="decimal"], input[role="spinbutton"]';
 
 describe("Style panel v2: buttons are icons, and one inheritance a line (owner, 2026-11-28)", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("the Stripes pop-over's Direction and Band frame are icon buttons, each named by its tooltip, that still pick", async () => {
         const { session, layer, pop } = await openStripes();

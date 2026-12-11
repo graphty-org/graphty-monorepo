@@ -60,7 +60,12 @@ async function labeledGraph(): Promise<Graphty> {
         name: "hover look",
         target: "node",
         selector: { match: "state", state: "hovered" },
-        set: { "node.color": "#ff00ff", "node.outerBorderColor": "#ffff00", "node.outerBorderWidth": 0.1, "node.outerBorderOpacity": 1 },
+        set: {
+            "node.color": "#ff00ff",
+            "node.outerBorderColor": "#ffff00",
+            "node.outerBorderWidth": 0.1,
+            "node.outerBorderOpacity": 1,
+        },
     });
     await element.session.data.addNodes(
         Array.from({ length: NODES }, (_, i) => ({

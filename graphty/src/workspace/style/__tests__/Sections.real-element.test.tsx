@@ -451,9 +451,9 @@ describe("the Style tab's sections", () => {
     it("lists styles, not their settings, in '+': Glow's settings are added from its own row", async () => {
         const { session } = await openScene();
         await openStyle("Key people");
-        const effects = (): HTMLElement => section("node", "effects");
+        const shape = (): HTMLElement => section("node", "shape");
         await userEvent.click(
-            page.elementLocator(effects()).getByRole("button", { name: "Add to node effects", exact: true }),
+            page.elementLocator(shape()).getByRole("button", { name: "Add to node shape", exact: true }),
         );
         const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
         assert.include(items, "Glow", "one entry per style");

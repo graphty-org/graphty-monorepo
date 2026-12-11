@@ -56,7 +56,7 @@ export async function unsetIn(
         const [first, more] = [counted.at(0), counted.slice(1)];
         return first === undefined ? undefined : many.clear(first, ...more);
     }
-    const layers = ctx.layers.filter((each) => !each.locked);
+    const { layers } = ctx;
     const held = channels.filter((channel) => layers.some((layer) => holds(layer, channel)));
     const replaced = shape ? layers.filter((layer) => replaceIn(ctx, layer.set) !== undefined) : [];
     if (held.length === 0 && replaced.length === 0) {
@@ -156,7 +156,7 @@ export async function moveUnit(
     const layers =
         ctx.many === undefined
             ? [line.layer]
-            : ctx.layers.filter((each) => !each.locked && from.some((c) => each.set?.[c] !== undefined));
+            : ctx.layers.filter((each) => from.some((c) => each.set?.[c] !== undefined));
     return ctx.session.transaction(`changing ${channelWord(to).toLowerCase()}'s unit`, async (tx) => {
         for (const { id } of layers) {
             const own = tx.styles.get(id);

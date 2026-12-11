@@ -59,6 +59,7 @@ import { GraphSource } from '@graphty/graph-io';
 import type { ImageAnnotation } from '@graphty/graph-io/styles';
 import { ImportReport as ImportReport_2 } from '@graphty/graph-io';
 import type { InstancedMesh } from '@babylonjs/core';
+import type { InstancedMesh as InstancedMesh_2 } from '@babylonjs/core/Meshes/instancedMesh.js';
 import { JSON_LOSS } from '@graphty/graph-io';
 import { LayoutResult } from '@graphty/layout';
 import { LazySource } from '@graphty/graph-io';
@@ -621,6 +622,9 @@ export interface CameraAnimationOptions {
 }
 
 // @public
+export type CameraKeysRoot = Pick<EventTarget, "addEventListener" | "removeEventListener">;
+
+// @public
 export interface CameraState {
     alpha?: number;
     beta?: number;
@@ -907,6 +911,8 @@ export class DataManager implements Manager {
     // @internal
     edgeSetChangesSince(version: number): readonly (readonly [NodeIdType, NodeIdType])[] | null;
     edgeVersion: number;
+    // @internal
+    readonly forceBundles: ForceBundles<Edge>;
     getEdge(edgeId: string): Edge | undefined;
     getEdgesBetween(srcNodeId: NodeIdType, dstNodeId: NodeIdType): readonly Edge[];
     getNode(nodeId: NodeIdType): Node_2 | undefined;
@@ -1141,11 +1147,6 @@ export interface DocumentSectionNeed {
 
 // @public
 export interface DrawnShaders {
-    readonly groupOutlines: readonly {
-        readonly layer: LayerId;
-        readonly shader: string;
-        readonly groups: readonly (string | number | boolean | null)[];
-    }[];
     readonly nodes: ReadonlyMap<string, {
         readonly drawn: number;
         readonly entering: number;
@@ -1164,7 +1165,6 @@ export class Edge {
     get arrowCap(): ArrowCap | null;
     set arrowCap(cap: ArrowCap | null);
     get arrowHeadStackCaps(): readonly ArrowCap[];
-    // (undocumented)
     arrowHeadText: RichTextLabel | null;
     // @deprecated
     arrowMesh: AbstractMesh | null;
@@ -1174,7 +1174,6 @@ export class Edge {
     // @deprecated
     arrowTailMesh: AbstractMesh | null;
     get arrowTailStackCaps(): readonly ArrowCap[];
-    // (undocumented)
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
@@ -1215,7 +1214,6 @@ export class Edge {
     get drawnPattern(): readonly ArrowCap[];
     // @internal
     get drawnStrands(): readonly string[];
-    // (undocumented)
     readonly dstId: NodeIdType;
     get dstNode(): Node_2;
     set dstNode(node: Node_2);
@@ -1223,13 +1221,20 @@ export class Edge {
     endDrawnAsGroup(end: "source" | "target"): boolean;
     // @internal
     endRow(end: "source" | "target"): number;
+    readonly extraLabels: Map<string, RichTextLabel>;
     // @internal
     followRenumberedRows(): void;
     // @internal
     get followsRows(): boolean;
+    // @internal
+    forceBundleInput(): {
+        edge: BundleEdge;
+        options: BundleOptions;
+    } | undefined;
     getInterceptPoints(): InterceptPoint;
     // @internal
     hiddenEnd(end: "source" | "target"): ColumnRow | undefined;
+    hideTooltip(): void;
     readonly id: string;
     get index(): number;
     invalidatePositionCache(): void;
@@ -1238,17 +1243,13 @@ export class Edge {
     get isPulled(): boolean;
     isRenderVisible(): boolean;
     isSelected(): boolean;
-    // (undocumented)
     label: RichTextLabel | null;
     get mesh(): AbstractMesh | PatternedLineMesh;
     set mesh(mesh: AbstractMesh | PatternedLineMesh);
-    // (undocumented)
     opts: EdgeOpts;
     get parallelCount(): number;
     get parallelRank(): number;
-    // (undocumented)
     parentGraph: Graph | GraphContext;
-    // (undocumented)
     ray: Ray;
     // @internal
     redrawPulledOffEnds(): boolean;
@@ -1262,14 +1263,18 @@ export class Edge {
     setSelected(selected: boolean): boolean;
     // @internal
     shaderDataChanged(): void;
-    // (undocumented)
+    showTooltip(): void;
     readonly srcId: NodeIdType;
     get srcNode(): Node_2;
     set srcNode(node: Node_2);
     // @internal
+    startLabelAnimations(): void;
+    // @internal
     supportEdge(centerOf?: (node: Node_2) => Readonly<Vector3>): SupportEdge | null;
     // @internal
     togglesOwnMeshes(): boolean;
+    tooltip: RichTextLabel | null;
+    get tooltipText(): string | undefined;
     transformArrowCap(): EdgeLine;
     transformEdgeMesh(srcPoint: Vector3, dstPoint: Vector3): void;
     // @internal
@@ -1323,7 +1328,7 @@ export interface EdgeAddEvent {
     type: "edge-add-before";
 }
 
-// @public (undocumented)
+// @public
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 // @public
@@ -1619,6 +1624,7 @@ export const EdgeStyle: z.ZodObject<{
                 words: "words";
                 "words-at-side": "words-at-side";
                 "target-width": "target-width";
+                "words-in-target": "words-in-target";
             }>>;
             sizeMode: z.ZodOptional<z.ZodEnum<{
                 world: "world";
@@ -1631,6 +1637,7 @@ export const EdgeStyle: z.ZodObject<{
             onTop: z.ZodOptional<z.ZodBoolean>;
             pickable: z.ZodOptional<z.ZodBoolean>;
             textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+            textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
             textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -1931,6 +1938,7 @@ export const EdgeStyle: z.ZodObject<{
                 words: "words";
                 "words-at-side": "words-at-side";
                 "target-width": "target-width";
+                "words-in-target": "words-in-target";
             }>>;
             sizeMode: z.ZodOptional<z.ZodEnum<{
                 world: "world";
@@ -1943,6 +1951,7 @@ export const EdgeStyle: z.ZodObject<{
             onTop: z.ZodOptional<z.ZodBoolean>;
             pickable: z.ZodOptional<z.ZodBoolean>;
             textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+            textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
             textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
             textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
             textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -2171,6 +2180,7 @@ export const EdgeStyle: z.ZodObject<{
         outline: z.ZodOptional<z.ZodObject<{
             color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
             width: z.ZodOptional<z.ZodNumber>;
+            scale: z.ZodOptional<z.ZodNumber>;
             opacity: z.ZodOptional<z.ZodNumber>;
             type: z.ZodOptional<z.ZodEnum<{
                 solid: "solid";
@@ -2178,11 +2188,6 @@ export const EdgeStyle: z.ZodObject<{
                 dash: "dash";
                 "dash-dot": "dash-dot";
             }>>;
-        }, z.core.$strict>>;
-        underlay: z.ZodOptional<z.ZodObject<{
-            color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
-            opacity: z.ZodOptional<z.ZodNumber>;
-            padding: z.ZodOptional<z.ZodNumber>;
         }, z.core.$strict>>;
         overlay: z.ZodOptional<z.ZodObject<{
             color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
@@ -2239,7 +2244,10 @@ export const EdgeStyle: z.ZodObject<{
             arc: "arc";
             straight: "straight";
             "great-circle": "great-circle";
+            bundled: "bundled";
         }>>;
+        bundleStrength: z.ZodOptional<z.ZodNumber>;
+        bundleIterations: z.ZodOptional<z.ZodNumber>;
         arcHeight: z.ZodOptional<z.ZodNumber>;
         nodeGap: z.ZodOptional<z.ZodNumber>;
         sourceNodeGap: z.ZodOptional<z.ZodNumber>;
@@ -2414,6 +2422,7 @@ export const EdgeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -2426,6 +2435,7 @@ export const EdgeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -2671,6 +2681,7 @@ export const EdgeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -2683,6 +2694,7 @@ export const EdgeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -2928,6 +2940,7 @@ export const EdgeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -2940,6 +2953,7 @@ export const EdgeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -3018,11 +3032,6 @@ export const EdgeStyle: z.ZodObject<{
         }>>>;
         closeButton: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     }, z.core.$strict>>>;
-    band: z.ZodOptional<z.ZodObject<{
-        color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
-        scale: z.ZodOptional<z.ZodNumber>;
-        opacity: z.ZodOptional<z.ZodNumber>;
-    }, z.core.$strict>>;
     visible: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strict>;
 
@@ -3404,14 +3413,12 @@ export class Graph implements GraphContext {
     get basemapStatus(): BasemapStatus;
     get batchedAboveNodes(): number | undefined;
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
-    // (undocumented)
     camera: CameraManager;
     cameraStep(action: CanvasKeyAction): void;
     canCaptureScreenshot(options?: ScreenshotOptions): Promise<CapabilityCheck>;
     cancelAiCommand(): void;
     cancelAnimationCapture(): boolean;
     cancelCameraAnimation(): boolean;
-    // (undocumented)
     canvas: HTMLCanvasElement;
     captureAnimation(options: AnimationOptions): Promise<AnimationResult>;
     captureScreenshot(options?: ScreenshotOptions): Promise<ScreenshotResult>;
@@ -3430,12 +3437,9 @@ export class Graph implements GraphContext {
     disableAiControl(): void;
     dispose(): void;
     // @internal
-    drawnHalos(): Map<NodeIdType, AbstractMesh>;
-    // @internal
     drawnNodeSpots(): Generator<DrawnNodeSpot>;
     drawnShaders(): DrawnShaders;
     get edgeLabelCounts(): EdgeLabelCounts;
-    // (undocumented)
     element: Element;
     elementAt(point: {
         x: number;
@@ -3445,7 +3449,6 @@ export class Graph implements GraphContext {
     get enableDetailedProfiling(): boolean | undefined;
     set enableDetailedProfiling(value: boolean | undefined);
     endAiLive(): void;
-    // (undocumented)
     engine: WebGPUEngine | Engine;
     enterXR(mode: "immersive-vr" | "immersive-ar"): Promise<void>;
     estimateAnimationCapture(options: Pick<AnimationOptions, "duration" | "fps" | "width" | "height" | "videoBitrate" | "tour">): Promise<CaptureEstimate>;
@@ -3457,11 +3460,9 @@ export class Graph implements GraphContext {
     // @deprecated
     exportCameraPresets(): Record<string, CameraState>;
     exportGraph(format: FormatId, options?: ExportGraphOptions): Promise<ExportResult>;
-    // (undocumented)
     fetchEdges?: FetchEdgesFn;
     // @internal
     fetchNeighborEdges?: FetchNeighborEdgesFn;
-    // (undocumented)
     fetchNodes?: FetchNodesFn;
     forgetAiKeys(options?: {
         readonly provider?: ProviderType;
@@ -3478,6 +3479,7 @@ export class Graph implements GraphContext {
     getApiKeyManager(): ApiKeyManager | null;
     getAutoFrame(): boolean;
     getCameraController(): CameraController | null;
+    getCameraKeysRoot(): CameraKeysRoot | null;
     // @deprecated
     getCameraPresets(): Record<string, CameraState | {
         builtin: true;
@@ -3538,16 +3540,11 @@ export class Graph implements GraphContext {
     getXRConfig(): XRConfig | undefined;
     getXRSessionManager(): XRSessionManager | undefined;
     getZoomToPointer(): boolean;
-    groupOutlineAt(point: {
-        x: number;
-        y: number;
-    }): GroupOutlineAtResult | null;
     // @deprecated
     importCameraPresets(presets: Record<string, CameraState>): {
         skipped: SkippedPreset[];
     };
     init(): Promise<void>;
-    // (undocumented)
     initialized: boolean;
     get input(): InputManager;
     // @deprecated
@@ -3598,7 +3595,6 @@ export class Graph implements GraphContext {
     openAiConversation(id: string): Promise<AiConversationSnapshot | null>;
     // @internal
     openRowTable(): RowTable;
-    // (undocumented)
     pinOnDrag?: boolean;
     get pixelRatio(): PixelRatio;
     planTour(tour: TourInput): TourPlan;
@@ -3648,7 +3644,6 @@ export class Graph implements GraphContext {
     saveCameraPlacement(): () => void;
     // @deprecated
     saveCameraPreset(name: string, camera?: CameraState): Promise<void>;
-    // (undocumented)
     scene: Scene;
     screenToWorld(screenPos: {
         x: number;
@@ -3665,6 +3660,7 @@ export class Graph implements GraphContext {
     setAutoFrame(on: boolean): void;
     setBackground(background: GraphBackgroundConfig): void;
     setBatchedAboveNodes(value: number | undefined): void;
+    setCameraKeysRoot(root: CameraKeysRoot | null): void;
     setCameraMode(mode: CameraKey, options?: QueueableOptions): Promise<void>;
     setCameraPan(pan: {
         x: number;
@@ -3712,7 +3708,6 @@ export class Graph implements GraphContext {
     setXRConfig(config: PartialXRConfig): void;
     setZoomToPointer(on: boolean): void;
     shutdown(): void;
-    // (undocumented)
     skybox?: string;
     startInputRecording(): void;
     startVoiceInput(options?: {
@@ -3756,7 +3751,6 @@ export class Graph implements GraphContext {
         x: number;
         y: number;
     };
-    // (undocumented)
     xrHelper: WebXRDefaultExperience | null;
     zoomStep(direction: "in" | "out", options?: CameraAnimationOptions): Promise<void>;
     zoomToFit(): void;
@@ -3998,6 +3992,8 @@ export class Graphty extends LitElement {
     get batchedAboveNodes(): number | undefined;
     set batchedAboveNodes(value: number | undefined);
     batchOperations(fn: (tx: TransactionScope_2) => Promise<void> | void, label?: string): Promise<void>;
+    get cameraKeysRoot(): CameraKeysRoot | null;
+    set cameraKeysRoot(value: CameraKeysRoot | null);
     get cameraPlaced(): boolean;
     cameraStep(action: CanvasKeyAction): void;
     get cameraTransitionDuration(): number | undefined;
@@ -4129,10 +4125,6 @@ export class Graphty extends LitElement {
     get globeLook(): GlobeLook;
     set globeLook(value: GlobeLook);
     get graph(): Graph;
-    groupOutlineAt(point: {
-        x: number;
-        y: number;
-    }): GroupOutlineAtResult | null;
     get historyKeys(): boolean;
     set historyKeys(value: boolean);
     // @deprecated
@@ -4615,6 +4607,21 @@ export type GraphtyErrorCode =
 * it again fails the same way. (design/documents/README.md, "Error and warning codes")
 */
 | "E_BAD_DOCUMENT"
+/**
+* `session.fonts.add` was handed bytes that are not a TrueType, OpenType, WOFF or WOFF2 font,
+* or that the browser could not read as one. `details.family`. Nothing was added.
+*/
+| "E_FONT_PARSE"
+/**
+* `session.fonts.add` was handed a font file over the limit (10 MiB). `details.byteLength`,
+* `details.limit`. Nothing was added.
+*/
+| "E_FONT_TOO_LARGE"
+/**
+* `session.fonts.add` named a family another font of the project holds (compared without
+* case). `details.family` is the holder's. Nothing was added; pass another `family`.
+*/
+| "E_FONT_FAMILY_TAKEN"
 /**
 * A saved document, or a member of one, has a `version` this release does not read.
 * `details` are `{ kind, found, reads }`. Nothing in the session changed. The caller opens it
@@ -5555,11 +5562,15 @@ export type GraphtyWarningCode =
 */
 | "W_UNKNOWN_ID"
 /**
-* A style layer writes a color with an alpha (`#rrggbbaa`, `rgba()`) to a channel that cannot
-* draw it translucent, so the color is drawn opaque. `params.channel` is the channel and
-* `params.path` where in the layer the color sits. Today only `node.outline` cannot.
+* A style layer changes one item of a color list channel by its address (`node.pieColors.5`), but
+* the list the layers beneath give the element is shorter, so the item changes nothing. A number
+* list (`node.pieSizes.5`) never notes this: it grows to hold the item, the items before it unset.
+* `params.channel` is the list channel, `params.index` the item's index from 0,
+* `params.length` how many items the list beneath holds (0 over no list) and `params.layerId`
+* the layer. Reported per element, on `session.styles.explain(...).notes`.
+* Since 3.62.0.
 */
-| "W_ALPHA_IGNORED"
+| "W_LIST_ITEM_PAST_END"
 /**
 * The element's `limits` were set, or are held, while `render-path` is `"objects"`, where the
 * shipped ceilings stand: they are honored only under `"batched"`. `params.renderPath`.
@@ -5693,6 +5704,11 @@ export type GraphtyWarningCode =
 */
 | "W_NETWORK_POLICY_IGNORED"
 /**
+* A font a project or style file carries could not be read by this browser. Labels in its
+* family draw in the fallback face; the rest of the file opened. `params.family`.
+*/
+| "W_FONT_NOT_LOADED"
+/**
 * A model or picture a project keeps by URL loaded from that URL, and is not the file the
 * project was saved with: the file at the URL changed. It is drawn. `params.url`,
 * `params.expected` and `params.found` (SHA-256 digests).
@@ -5806,6 +5822,14 @@ export type GraphtyWarningCode =
 */
 | "W_VERSION_UPGRADED"
 /**
+* A style layer named a channel graphty-element no longer has and that has no current reading
+* (`node.outlineWidth`, or a bound `node.haloScale`): the value was dropped and the rest of the
+* layer kept. `params.channel` is the channel, `params.layer` the layer's name. A saved halo
+* reads as a ring (`node.outerBorder*`) and a saved node outline as a border, with no warning.
+* Since 4.0.0.
+*/
+| "W_CHANNEL_REMOVED"
+/**
 * The `location-map` layout found no usable location for some nodes, and put them in its tray
 * or left them where they were. `params.missing` counts nodes with no value, `params.unparsed`
 * values no location format reads, `params.outOfRange` values out of range (see
@@ -5856,14 +5880,6 @@ export const GREEN_SUCCESS: {
 
 // @public
 export const GREENS_COLORS: readonly ["#f7fcf5", "#e5f5e0", "#c7e9c0", "#a1d99b", "#74c476", "#41ab5d", "#238b45", "#006d2c", "#00441b"];
-
-// @public
-export interface GroupOutlineAtResult {
-    readonly group: string | number | boolean | null;
-    readonly kind: "group-outline";
-    readonly layer: LayerId;
-    readonly shader: string;
-}
 
 // @public
 export type GroupSummary = "count" | "sum" | "min" | "max" | "mean" | "median";
@@ -6455,7 +6471,7 @@ class Node_2 implements ModelUser {
     // @internal
     get drawnScene(): Scene;
     // @internal
-    get drawnSelectionHalo(): boolean;
+    get drawnSelectionRing(): boolean;
     // @internal
     get drawnSourceMesh(): AbstractMesh;
     // @internal
@@ -6470,6 +6486,7 @@ class Node_2 implements ModelUser {
     drawShrunk(scale: number, whole: number): void;
     // @internal
     edgeEndsMeasured: boolean;
+    readonly extraLabels: Map<string, RichTextLabel>;
     // @internal
     framingBounds(): {
         min: Vector3;
@@ -6487,8 +6504,6 @@ class Node_2 implements ModelUser {
     get groupDrawnForAnotherCamera(): boolean;
     // @internal
     get groupSizing(): NodeStyleConfig["group"];
-    // @internal
-    static haloSource(cache: MeshCache, shape: Mesh, look: GraphSelectionStyleConfig, selection: GraphSelectionStyleConfig, is2D: boolean): Mesh;
     // @internal
     get hiddenByStyle(): boolean;
     hideTooltip(): void;
@@ -6508,6 +6523,8 @@ class Node_2 implements ModelUser {
     label?: RichTextLabel;
     // @internal
     get labelPlaced(): boolean;
+    // @internal
+    get labelsBuilt(): boolean;
     // @internal
     get layoutRadius(): number;
     // @internal
@@ -6547,17 +6564,11 @@ class Node_2 implements ModelUser {
     refreshFonts(families: ReadonlySet<string>): boolean;
     // @internal
     refreshScreenBorder(): boolean;
-    refreshSelectionOverlay(): void;
     // @internal
     refreshShaderPaint(): void;
     // @internal
     resampleLabel(): void;
     get roundRadius(): number | null;
-    // @internal
-    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean, borderReach?: number): {
-        source: Mesh;
-        matrix: ArrayLike<number>;
-    } | null;
     // @internal
     get screenBorder(): boolean;
     // @internal
@@ -6566,6 +6577,8 @@ class Node_2 implements ModelUser {
     setMeshPosition(x: number, y: number, z: number): void;
     setRenderState(state: NodeRenderState): boolean;
     setSelected(selected: boolean): boolean;
+    // @internal
+    static settleOwedRings(scene: Scene): void;
     // @internal
     shaderStateBits(): number;
     // @internal
@@ -6579,9 +6592,13 @@ class Node_2 implements ModelUser {
     // @internal
     spacingRadius(flat: boolean): number;
     // @internal
+    startLabelAnimations(): void;
+    // @internal
     get surfaceIsBox(): boolean;
     // @internal
     get surfaceIsClosedForm(): boolean;
+    // @internal
+    syncUpright(): void;
     // @internal
     syncXlabelPlace(): void;
     // @internal
@@ -6952,23 +6969,12 @@ export const NodeStyle: z.ZodObject<{
             radius: z.ZodOptional<z.ZodNumber>;
             opacity: z.ZodOptional<z.ZodNumber>;
         }, z.core.$strict>], "colorType">, z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>]>>;
-        icon: z.ZodOptional<z.ZodString>;
         image: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
     effect: z.ZodOptional<z.ZodObject<{
         glow: z.ZodOptional<z.ZodObject<{
             color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
             strength: z.ZodOptional<z.ZodNumber>;
-        }, z.core.$strict>>;
-        outline: z.ZodOptional<z.ZodObject<{
-            color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
-            width: z.ZodOptional<z.ZodNumber>;
-        }, z.core.$strict>>;
-        halo: z.ZodOptional<z.ZodObject<{
-            enabled: z.ZodOptional<z.ZodBoolean>;
-            color: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>;
-            scale: z.ZodOptional<z.ZodNumber>;
-            opacity: z.ZodOptional<z.ZodNumber>;
         }, z.core.$strict>>;
         wireframe: z.ZodOptional<z.ZodBoolean>;
         flatShaded: z.ZodOptional<z.ZodBoolean>;
@@ -7431,6 +7437,7 @@ export const NodeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -7443,6 +7450,7 @@ export const NodeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -7688,6 +7696,7 @@ export const NodeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -7700,6 +7709,7 @@ export const NodeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -7945,6 +7955,7 @@ export const NodeStyle: z.ZodObject<{
             words: "words";
             "words-at-side": "words-at-side";
             "target-width": "target-width";
+            "words-in-target": "words-in-target";
         }>>;
         sizeMode: z.ZodOptional<z.ZodEnum<{
             world: "world";
@@ -7957,6 +7968,7 @@ export const NodeStyle: z.ZodObject<{
         onTop: z.ZodOptional<z.ZodBoolean>;
         pickable: z.ZodOptional<z.ZodBoolean>;
         textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+        textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
         textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
         textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
         textOutlineOpacity: z.ZodOptional<z.ZodNumber>;
@@ -8738,8 +8750,6 @@ export class RenderManager implements Manager {
     // @internal
     holdSmooth(): () => void;
     init(): Promise<void>;
-    // @internal
-    pickGroupOutline(x: number, y: number): GroupOutlinePick | null;
     relightBatches(): void;
     requestFrame(): void;
     // @internal
@@ -8981,6 +8991,7 @@ export const RichTextStyle: z.ZodObject<{
         words: "words";
         "words-at-side": "words-at-side";
         "target-width": "target-width";
+        "words-in-target": "words-in-target";
     }>>;
     sizeMode: z.ZodOptional<z.ZodEnum<{
         world: "world";
@@ -8993,6 +9004,7 @@ export const RichTextStyle: z.ZodObject<{
     onTop: z.ZodOptional<z.ZodBoolean>;
     pickable: z.ZodOptional<z.ZodBoolean>;
     textOutline: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
+    textStrikethrough: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     textOutlineWidth: z.ZodOptional<z.ZodDefault<z.ZodNumber>>;
     textOutlineColor: z.ZodOptional<z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string | undefined, string>>>>;
     textOutlineOpacity: z.ZodOptional<z.ZodNumber>;

@@ -112,7 +112,7 @@ async function skipButtons(): Promise<void> {
 }
 
 describe("Style panel v2: a pop-over field tabbed past keeps focus in the pop-over", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const each of CASES) {
         it(`${each.name}: the next field takes focus and typing`, async () => {

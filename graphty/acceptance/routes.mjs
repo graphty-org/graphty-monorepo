@@ -139,14 +139,14 @@ async function yesOrNo(u, column, choice) {
 }
 
 /**
- * Fill "+", then Solid from its menu of paints, focus in the new line's box, then a color typed
- * and Enter.
+ * Fill "+", then Fill from its menu, then the new line's node color box, a color typed and Enter.
  * @param u the user's hands (README.md)
  * @param color a color word or hex, as a user types it
  */
 async function fill(u, color) {
     await u.click("Add to node fill");
-    await u.page.getByRole("menuitem", { name: "Solid", exact: true }).click();
+    await u.page.getByRole("menuitem", { name: "Fill", exact: true }).click();
+    await u.page.getByRole("textbox", { name: /^Node color/ }).click();
     await u.type(color);
     await u.key("Enter");
 }

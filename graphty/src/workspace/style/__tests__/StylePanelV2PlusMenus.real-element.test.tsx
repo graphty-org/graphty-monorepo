@@ -46,7 +46,7 @@ async function sweep(tab: HTMLElement): Promise<{ name: string; items: number; d
 }
 
 describe('Style panel v2\'s "+" menus have no dividers', () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it('no "+" menu of the node or edge panel holds a divider', async () => {
         const { session, nodes } = await openGraph();

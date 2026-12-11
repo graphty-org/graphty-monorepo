@@ -128,6 +128,7 @@ const CASES: Readonly<Record<LabelField, WalkCase>> = {
     shiftY: { value: 1 },
     shiftOf: { value: "words", base: { shiftX: 0.3, marginLeft: 40, marginRight: 40 } },
     gapOf: { value: "words", base: { location: "top" } },
+    turnFirst: { base: { location: "top-right", attachOffset: 0, rotation: 90 } },
     box: {
         value: "target-width",
         text: "ab",
@@ -324,7 +325,7 @@ function same(got: unknown, want: unknown): boolean {
 }
 
 describe("every label field is reachable from the Label row and draws (E673)", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("walks all 100 label fields by real clicks, each changing the picture", async () => {
         const { session, element, nodes } = await openGraph();

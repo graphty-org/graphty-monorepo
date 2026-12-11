@@ -61,7 +61,7 @@ function warmth(image: ImageData): number {
 }
 
 describe("what a new Glow and a new Label start at", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it('"+" Glow writes and draws the yellow default, #FFC800 (E670)', async () => {
         const { session, element, nodes } = await openGraph();

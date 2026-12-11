@@ -100,7 +100,7 @@ function writes(session: GraphSession, id: string, channel: string): boolean {
 }
 
 describe("the Text section's '+' Label, its link, and the Tooltip preset", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("'+' offers Label, and no Fixed text, Calculated, Formatted string or Tooltip", async () => {
         await openGraph();

@@ -81,7 +81,7 @@ function lineDim(pop: HTMLElement, line: string): string | undefined {
 }
 
 describe("Style panel v2: options that would change nothing", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("the Size pop-over shows the drawn choice and hides Depth in 2D", async () => {
         const { session, id } = await openProject();

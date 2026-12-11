@@ -98,7 +98,7 @@ async function openStar(): Promise<{ session: GraphSession; id: string }> {
 }
 
 describe("Style panel v2's Switch to", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Basic shape -> Sticker -> Basic shape keeps the row and its Size, and brings the star back", async () => {
         const { session, id } = await openStar();
@@ -207,7 +207,7 @@ describe("Style panel v2's Switch to", () => {
 });
 
 describe("Style panel v2's keys inside a thing's pop-over", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("emptying W and pressing Enter unsets only the width", async () => {
         const { session, id } = await openStar();

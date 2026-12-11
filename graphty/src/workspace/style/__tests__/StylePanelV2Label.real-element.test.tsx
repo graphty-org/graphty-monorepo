@@ -117,7 +117,7 @@ function assertNamedUncut(root: HTMLElement): void {
 }
 
 describe("Style panel v2's Text section", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("adds Label, binds its words, and writes Size and color into the label style", async () => {
         const { session, id } = await openProject();

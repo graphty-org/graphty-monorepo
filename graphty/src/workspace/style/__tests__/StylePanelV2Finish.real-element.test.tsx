@@ -38,7 +38,7 @@ async function pickShading(row: HTMLElement, name: string): Promise<void> {
 }
 
 describe("Style panel v2's Finish", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Effects' '+' lists Finish and Fill's does not; in 3D its Shading picks Flat and Unlit", async () => {
         const { session, element, nodes } = await openGraph();

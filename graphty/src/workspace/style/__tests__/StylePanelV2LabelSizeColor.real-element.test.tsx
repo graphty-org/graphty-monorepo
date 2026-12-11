@@ -135,7 +135,7 @@ async function typeInto(line: HTMLElement, text: string): Promise<void> {
 }
 
 describe("Style panel v2's text rows carry Size and Color", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const kind of KINDS) {
         it(`the ${kind.name} row's Size and Color lines each change the picture`, async () => {

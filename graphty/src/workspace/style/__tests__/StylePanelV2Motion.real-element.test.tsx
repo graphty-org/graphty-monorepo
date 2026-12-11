@@ -75,7 +75,7 @@ function edgePixelsApart(a: ImageData, b: ImageData): number {
 }
 
 describe("Style panel v2's Animation, Force curves and Glow strength", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Animation from Effects' '+' moves the line: a later picture differs from an earlier one, in 3D and 2D", async () => {
         const { session, element, edges } = await openGraph();

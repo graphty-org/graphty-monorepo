@@ -94,7 +94,7 @@ function kindShown(name: string): boolean {
 }
 
 describe("Style panel v2: every Kind choice draws apart from its siblings", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     for (const group of KIND_GROUPS) {
         it(`${group.side} ${group.plainName} (${group.id}): ${group.members.map((each) => each.plainName).join(", ")}`, async () => {

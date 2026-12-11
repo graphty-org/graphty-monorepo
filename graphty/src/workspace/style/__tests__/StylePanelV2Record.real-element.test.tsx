@@ -46,7 +46,7 @@ function inkBands(image: ImageData, element: HTMLElementTagNameMap["graphty-elem
 }
 
 describe("Style panel v2's Record", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("three fields added from the panel carry no position and draw as three lines, one under another", async () => {
         const { session, element, nodes } = await openGraph();

@@ -107,7 +107,7 @@ async function beside(title: string): Promise<HTMLElement> {
 }
 
 describe("Style panel v2's data entries", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("starts a pie from a list field on Done, in one undo step, its entry line showing its setting", async () => {
         const { session, layer } = await withAnimals();

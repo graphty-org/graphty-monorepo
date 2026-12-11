@@ -88,7 +88,7 @@ function optionNames(values: HTMLElement): string[] {
 }
 
 describe("Style panel v2's Shape, one path to each value", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("Model... opens the Models gallery beside the list, which stays open, and only the gallery adds a custom model", async () => {
         const { shape } = await withShape();

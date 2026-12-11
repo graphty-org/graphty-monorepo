@@ -46,7 +46,7 @@ function redPixels(image: ImageData): number {
 }
 
 describe("every v2 number is Figma's number input", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("a label's Size scrubs from its slot, steps with the arrows, and keeps its value on bad input", async () => {
         const { session, element, nodes } = await openGraph();

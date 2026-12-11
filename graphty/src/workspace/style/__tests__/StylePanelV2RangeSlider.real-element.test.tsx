@@ -17,7 +17,7 @@ import { showKind } from "./kindTab";
 import { openGraph, openGroup, openStyle, sectionOf, written } from "./v2Harness";
 
 describe("Style panel v2 draws a fixed range as a slider", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("the edge line's Taper (0 to 4) is a slider whose keys write the taper", async () => {
         const { session, edges } = await openGraph();

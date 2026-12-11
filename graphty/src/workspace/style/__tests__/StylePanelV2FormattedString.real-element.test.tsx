@@ -85,7 +85,7 @@ function previewOf(pop: HTMLElement): string {
 }
 
 describe("Style panel v2's formatted string", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("builds a label from words and values shown by name, previewing what is drawn", async () => {
         const { session, element, nodes } = await openGraph();

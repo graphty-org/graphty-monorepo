@@ -178,7 +178,7 @@ function memberId(member: MemberChoice): string {
  * @returns the layer, or undefined for a row with none yet.
  */
 function layerOf(ctx: RowContext, family: ChannelStyleFamily): Layer | undefined {
-    const layers = ctx.layers.filter((layer) => !layer.locked);
+    const { layers } = ctx;
     return layers.find((layer) => holdsAny(ctx.session.styles.familyValues(layer.id, family.id))) ?? layers[0];
 }
 

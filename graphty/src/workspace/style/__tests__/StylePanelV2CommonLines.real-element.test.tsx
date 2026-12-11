@@ -183,7 +183,7 @@ async function readLines(tab: HTMLElement, seen: Map<string, Line>, links: Links
 }
 
 describe("Style panel v2's lines are one common pattern (E674)", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("no line carries a widget its kind's other lines lack, and every scrub slot is a letter", async () => {
         const { session, nodes, edges } = await openGraph();

@@ -15,7 +15,7 @@ import { findValuePicker, screen, waitFor, within } from "../../../test/test-uti
 import { openGraph, openStyle } from "./v2Harness";
 
 describe("Style panel v2's link dialog on a number", () => {
-    withFeatures(["file-styles", "style-panel-v2"]);
+    withFeatures([]);
 
     it("offers Set, Add, Subtract, Multiply and Divide, Set by default, and a pick writes the operation", async () => {
         const { session, nodes } = await openGraph();

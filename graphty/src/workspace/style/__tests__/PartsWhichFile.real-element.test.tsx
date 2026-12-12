@@ -52,8 +52,9 @@ async function layerNamingSet(
  * @returns the pop-over's content.
  */
 async function openParts(tab: HTMLElement): Promise<HTMLElement> {
+    // An icon button (the input rules: buttons are icons), named by the model and what it is missing.
     const parts = await within(tab).findByRole("button", { name: /: / });
-    assert.equal(parts.textContent, "Parts");
+    assert.equal(parts.getAttribute("aria-haspopup"), "dialog");
     await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /: / }));
     return screen.findByTestId("parts-popover");
 }

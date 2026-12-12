@@ -1,9 +1,7 @@
 /**
  * The Style tab's property rows down their less traveled paths, on the REAL graphty-element and Les
  * Miserables, driven by real clicks and keys: a number typed into a size that multiplies what lies
- * beneath keeps multiplying; a property just added with "+" goes away again on Escape or its minus,
- * writing nothing; "Fixed size" in the vary list keeps the value and says so; removing Outline takes
- * its width with it; a lift the 3D view cannot draw says so on its minus; and a shape set for a few
+ * beneath keeps multiplying; a set lift shows its minus and takes a typed value; and a shape set for a few
  * groups shows the one value the rest paint, which can be changed there, and which groups differ.
  */
 
@@ -19,7 +17,6 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
-import { tooltipOf } from "./tooltip";
 
 /**
  * Les Miserables in the workspace, with the starting rows.
@@ -89,17 +86,6 @@ function row(tab: HTMLElement, channel: string): Promise<HTMLElement> {
 }
 
 /**
- * Waits until a property row is gone.
- * @param tab - the Style tab.
- * @param channel - the channel.
- */
-async function gone(tab: HTMLElement, channel: string): Promise<void> {
-    await waitFor(() => {
-        assert.isNull(tab.querySelector(`.ws-row[data-line="${channel}"]`), `the ${channel} row is gone`);
-    });
-}
-
-/**
  * A row's typed box.
  * @param line - the row.
  * @returns its input.
@@ -110,32 +96,6 @@ function inputOf(line: HTMLElement): HTMLInputElement {
         throw new Error("the row has no typed box");
     }
     return input;
-}
-
-/**
- * Collects what the page's polite status line says from now on.
- * @returns the words said so far, and a stop.
- */
-function listen(): { readonly said: string[]; readonly stop: () => void } {
-    const said: string[] = [];
-    const watch = new MutationObserver(() => {
-        for (const each of document.querySelectorAll('[role="status"][aria-live="polite"]')) {
-            said.push(each.textContent ?? "");
-        }
-    });
-    watch.observe(document.body, { childList: true, characterData: true, subtree: true });
-    return { said, stop: () => watch.disconnect() };
-}
-
-/**
- * Adds a property to the open Style tab from its section's "+".
- * @param tab - the Style tab.
- * @param section - the "+"'s name.
- * @param item - the property's name in the menu.
- */
-async function add(tab: HTMLElement, section: string, item: string): Promise<void> {
-    await userEvent.click(page.elementLocator(tab).getByRole("button", { name: section, exact: true }));
-    await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
 }
 
 describe("the Style tab's property rows, side paths", () => {
@@ -160,82 +120,14 @@ describe("the Style tab's property rows, side paths", () => {
         });
     });
 
-    it("a property just added takes Escape or its minus back without writing anything", async () => {
-        const session = await openMiserables();
-        const layer = await addLayer(session, { name: "Plain", target: "node", set: { "node.color": "#cc79a7" } });
-        const tab = await openStyle("Plain");
-        const steps = session.history.position;
-        const { said, stop } = listen();
-
-        await add(tab, "Add to node shape", "Size");
-        await userEvent.click(inputOf(await row(tab, "node.size")));
-        await userEvent.keyboard("{Escape}");
-        await gone(tab, "node.size");
-        await waitFor(() => {
-            assert.include(said, "Node size not added");
-        });
-
-        await add(tab, "Add to node shape", "Size");
-        await userEvent.click(
-            page
-                .elementLocator(await row(tab, "node.size"))
-                .getByRole("button", { name: "Remove node size", exact: true }),
-        );
-        await gone(tab, "node.size");
-        stop();
-        assert.strictEqual(session.history.position, steps, "nothing was written");
-        assert.isUndefined(session.styles.get(layer.id)?.set?.["node.size"]);
-    });
-
-    it("Fixed size in the vary list keeps the size and says so", async () => {
-        const session = await openMiserables();
-        const layer = await addLayer(session, { name: "Sized", target: "node", set: { "node.size": 2 } });
-        const tab = await openStyle("Sized");
-        const size = await row(tab, "node.size");
-        const { said, stop } = listen();
-
-        await userEvent.click(
-            page.elementLocator(size).getByRole("button", { name: "Node size by attribute", exact: true }),
-        );
-        await userEvent.click(page.getByRole("option", { name: /^Fixed size/ }));
-        await waitFor(() => {
-            assert.include(said, "Node size stays a fixed value");
-        });
-        stop();
-        assert.strictEqual(session.styles.get(layer.id)?.set?.["node.size"], 2);
-    });
-
-    it("removing Outline takes its width with it", async () => {
-        const session = await openMiserables();
-        const layer = await addLayer(session, {
-            name: "Outlined",
-            target: "node",
-            set: { "node.outline": "#D55E00", "node.outlineWidth": 3 },
-        });
-        const tab = await openStyle("Outlined");
-        await row(tab, "node.outlineWidth");
-
-        await userEvent.click(
-            page
-                .elementLocator(await row(tab, "node.outline"))
-                .getByRole("button", { name: "Remove node outline", exact: true }),
-        );
-        await waitFor(() => {
-            const set = session.styles.get(layer.id)?.set ?? {};
-            assert.isUndefined(set["node.outline"]);
-            assert.isUndefined(set["node.outlineWidth"], "its width went with it");
-        });
-        await gone(tab, "node.outlineWidth");
-    });
-
-    it("a lift the 3D view cannot draw says so on its minus, and takes a typed value", async () => {
+    it("a set lift shows with its minus and takes a typed value", async () => {
         const session = await openMiserables();
         const layer = await addLayer(session, { name: "Lifted", target: "edge", set: { "edge.lift": 2 } });
         const tab = await openStyle("Lifted", "edge");
         const lift = await row(tab, "edge.lift");
 
-        const minus = within(lift).getByRole("button", { name: "Remove edge lift" });
-        assert.include(await tooltipOf(minus), "Flat in this view");
+        // Every set line has its visible "-" (design 2.5).
+        assert.isNotEmpty(within(lift).getAllByRole("button", { name: /^Remove / }));
 
         await userEvent.tripleClick(inputOf(lift));
         await userEvent.keyboard("4{Enter}");

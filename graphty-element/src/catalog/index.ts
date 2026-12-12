@@ -12,6 +12,15 @@ export type { EnabledFeatures } from "../features/resolve";
 export { featuresFromUrl, resolveFeatures } from "../features/resolve";
 export type { CanvasKeyAction, CanvasKeyDescriptor, CanvasKeyView } from "./canvasKeys";
 export { CANVAS_KEY_DESCRIPTORS } from "./canvasKeys";
+export type {
+    ChannelStyleFamily,
+    FieldStyleFamily,
+    StyleFamilyBase,
+    StyleFamilyDescriptor,
+    StyleFamilyId,
+    StyleFamilyMember,
+} from "./families";
+export { STYLE_FAMILIES, styleFamily } from "./families";
 export type { KeymapAction, KeymapDescriptor } from "./keymap";
 export { KEYMAP_DESCRIPTORS } from "./keymap";
 export type { LabelLookDescriptor, LabelLookId } from "./label-looks";
@@ -20,21 +29,32 @@ export type {
     LabelAnimation,
     LabelBadge,
     LabelDeclutterOrder,
+    LabelEntry,
+    LabelFieldCondition,
+    LabelFieldNeed,
     LabelFieldValueKind,
     LabelGradientDirection,
     LabelGradientType,
     LabelIconPosition,
     LabelLocation,
+    LabelLocationPlace,
     LabelOverflowMode,
     LabelPointerDirection,
     LabelSizeMode,
     LabelStyleFieldDescriptor,
     LabelTextAlign,
 } from "./label-style";
-export { LABEL_STYLE_DEFAULTS, LABEL_STYLE_DESCRIPTORS, LABEL_STYLE_FIELDS } from "./label-style";
+export {
+    LABEL_CAP,
+    LABEL_LOCATION_PLACES,
+    LABEL_STYLE_DEFAULTS,
+    LABEL_STYLE_DESCRIPTORS,
+    LABEL_STYLE_FIELDS,
+    MAIN_LABEL_ID,
+} from "./label-style";
 export type { OptionsFromZodOptions, OptionsSource, OptionUiMeta } from "./optionsFromZod";
 export { optionsFromZod } from "./optionsFromZod";
-export type { EdgeArrowKind, GlyphDescriptor, NodeShape } from "./shapes";
+export type { EdgeArrowKind, GlyphDescriptor, NodeShape, NodeShapeDescriptor } from "./shapes";
 export { EDGE_ARROW_DESCRIPTORS, EDGE_LINE_DESCRIPTORS, NODE_SHAPE_DESCRIPTORS } from "./shapes";
 export type {
     AlgorithmDescriptor,

@@ -1,8 +1,8 @@
 /**
  * The workspace's cards as the approved prototype draws them, on the REAL graphty-element and Les
- * Miserables, driven by real clicks and keys: a new selection opens as one empty card ("0 of 77")
- * whose value picker waits shut; a card's header holds its All / No nodes start, count, "..." and x;
- * a picked algorithm shows its output select and settings inline, and its checklist; one Condition
+ * Miserables, driven by real clicks and keys: a layer's selection opens as one empty card on All
+ * nodes ("77 of 77", Style panel v2) whose value picker waits shut; a card's header holds its All /
+ * No nodes start, count, "..." and x; a picked algorithm shows its output select and settings inline, and its checklist; one Condition
  * sits on the card's bottom once it has a value; "+ Card" lists one entry per algorithm; a
  * card counts at once with its control untouched (the owner's path: No nodes, then a Betweenness
  * card, and the same for Degree); Escape cancels; a single card's table rows are tinted; and a
@@ -74,7 +74,7 @@ async function openLayer(): Promise<{ session: GraphSession; layer: Layer }> {
  * @returns the workspace.
  */
 async function openWorkspace(): Promise<HTMLElement> {
-    await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+    await userEvent.click(page.getByRole("button", { name: /^Select nodes\.\.\./ }));
     return waitFor(() => {
         const found = document.querySelector<HTMLElement>(".sel-ws");
         assert.isNotNull(found, "the workspace is open");
@@ -90,6 +90,17 @@ async function openWorkspace(): Promise<HTMLElement> {
 function headCount(modal: HTMLElement): number {
     const text = modal.querySelector(".sel-ws-head .sel-count")?.textContent ?? "";
     return Number(/^([\d,]+) of/u.exec(text)?.[1]?.replace(/,/gu, "") ?? Number.NaN);
+}
+
+/**
+ * Switches the workspace's one card to start with No nodes, as a reader does on its Start with control.
+ * A layer's workspace opens on All nodes (Style panel v2: a layer nothing was selected for styles all of them).
+ */
+async function startWithNone(): Promise<void> {
+    await userEvent.click(cardLocator(cards()[0]).getByText("No nodes", { exact: true }));
+    await waitFor(() => {
+        assert.isTrue(within(cards()[0]).getByRole("radio", { name: "No nodes" }).matches(":checked"));
+    });
 }
 
 /**
@@ -122,13 +133,17 @@ function unionOf(session: GraphSession, id: string): UnionLeaf | undefined {
 }
 
 describe("the workspace's cards, as the approved prototype", () => {
-    it("opens a new selection as one empty card, 0 of 77, its value picker shut, and Done keeps All", async () => {
+    it("opens a layer's selection as one empty card on All nodes, 77 of 77, its value picker shut, and Done keeps All", async () => {
         const { session, layer } = await openLayer();
         const modal = await openWorkspace();
         await waitFor(() => {
             assert.lengthOf(cards(), 1);
-            assert.strictEqual(headCount(modal), 0, "nothing is chosen yet");
+            assert.strictEqual(headCount(modal), 77, "a layer nothing was selected for holds every node");
         });
+        assert.isTrue(
+            within(cards()[0]).getByRole("radio", { name: "All nodes" }).matches(":checked"),
+            "the card starts with All nodes",
+        );
         assert.isNull(screen.queryByRole("combobox", { name: "Find attributes, results" }), "the picker waits shut");
         const card = cards()[0];
         assert.isNotNull(within(card).queryByRole("button", { name: "Value" }), "one value picker");
@@ -151,6 +166,7 @@ describe("the workspace's cards, as the approved prototype", () => {
     it("draws an algorithm's output and settings inline, its checklist, then Condition", async () => {
         await openLayer();
         const modal = await openWorkspace();
+        await startWithNone();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Louvain");
         const card = cards()[0];
         await waitFor(() => {
@@ -224,10 +240,7 @@ describe("the workspace's cards, as the approved prototype", () => {
     it("counts a Betweenness card at once from a No nodes start, its brush untouched (the owner's path)", async () => {
         await openLayer();
         const modal = await openWorkspace();
-        assert.isTrue(
-            within(cards()[0]).getByRole("radio", { name: "No nodes" }).matches(":checked"),
-            "the card starts with No nodes",
-        );
+        await startWithNone();
         await pick(within(cards()[0]).getByRole("button", { name: "Value" }), "Betweenness");
         await waitFor(() => {
             assert.strictEqual(headCount(modal), 77, "every node has a betweenness, and the slider shows them all");

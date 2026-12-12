@@ -19,8 +19,7 @@ const srv = await serve();
 const b = await launch();
 const { page } = b;
 try {
-    // the file-styles experiment adds stray layers to a plain JSON file (README.md, "Known app defects")
-    await page.goto(appUrl(srv.origin, "", ["file-styles"]), { waitUntil: "commit" });
+    await page.goto(appUrl(srv.origin), { waitUntil: "commit" });
     await app.start(page);
     await app.openFile(page, join(here, "alzheimer-network.json"));
     await app.mode(page, "2D");

@@ -6,7 +6,6 @@ export default {
     id: "open-fraud",
     forceOnCamera: "fraud-network.json", // the bank's network settles on camera (lib/cut-rules.mjs)
     ...BANK_CLIP,
-    featuresOff: ["file-styles"],
     caption: "Open three months of bank transfers",
     async setup(h) {
         await h.park({ x: 1380, y: 760 });

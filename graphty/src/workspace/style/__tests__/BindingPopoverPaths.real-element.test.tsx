@@ -2,7 +2,7 @@
  * The binding popover's less traveled paths on the REAL graphty-element, driven by real clicks and
  * keys: a column of colors' "More values than colors", the palette's reset, No value's one color
  * and the values read as colors; a color ramp's diverging palette with its midpoint,
- * Reverse palette and the No value chit; an edge step's Select these; and Change source closed by
+ * Reverse palette and No value's one color; an edge step's Select these; and Change source closed by
  * Tab.
  */
 
@@ -17,6 +17,7 @@ import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/t
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import type { DataBinding } from "../row";
+import { pressSegment } from "./v2Harness";
 
 /** Forty nodes, each a color of its own; the first eighteen scored 1 to 18, the rest with no score. */
 const NODES = Array.from({ length: 40 }, (_, i) => ({
@@ -116,7 +117,8 @@ describe("the binding popover's other paths on the real element", () => {
             return box.value === "" ? box.placeholder : box.value;
         };
         const before = shown();
-        await pick(popover, /^More values than colors/, /^Extend the palette/);
+        // More values than colors names its choices short ("Extend" the palette).
+        await pick(popover, /^More values than colors/, /^Extend$/);
         await waitFor(() => {
             assert.equal(bindingOf(session, layer, "node.color").overflow, "extend");
             assert.equal(shown(), before, "the same palette, extended");
@@ -139,7 +141,8 @@ describe("the binding popover's other paths on the real element", () => {
             assert.isUndefined(bindingOf(session, layer, "node.color").palette, "the reset clears the palette");
         });
 
-        await pick(popover, /^No value/, /^Use one value/);
+        // No value's two choices are grouped buttons.
+        await pressSegment(popover, "One value");
         await waitFor(() => {
             const { missing } = bindingOf(session, layer, "node.color");
             assert.match(missing === "skip" || missing === undefined ? "" : String(missing.value), /^#/, "a color");
@@ -166,7 +169,7 @@ describe("the binding popover's other paths on the real element", () => {
         await within(popover).findByRole("button", { name: "Use a palette" });
     });
 
-    it("a color ramp: a diverging palette's midpoint, Reverse palette, the No value chit", async () => {
+    it("a color ramp: a diverging palette's midpoint, Reverse palette, No value's one color", async () => {
         const { session, store, layer } = await open("node.color", { by: "data.score" });
         const popover = await openBinding(store, layer, "node.color");
 
@@ -191,8 +194,8 @@ describe("the binding popover's other paths on the real element", () => {
             assert.isTrue(bindingOf(session, layer, "node.color").reverse);
         });
 
-        // Twenty-two nodes have no score: the chit gives them one color.
-        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: /^No value: 22/ }));
+        // Twenty-two nodes have no score: No value's One value gives them one color.
+        await pressSegment(popover, "One value");
         await waitFor(() => {
             const { missing } = bindingOf(session, layer, "node.color");
             assert.isObject(missing, "the chit paints the nodes with no score");
@@ -214,13 +217,13 @@ describe("the binding popover's other paths on the real element", () => {
         });
 
         const again = await openBinding(store, layer, "edge.color");
-        const change = within(again).getByRole("button", { name: "Change source" });
-        await userEvent.click(page.elementLocator(again).getByRole("button", { name: "Change source", exact: true }));
-        await within(again).findByRole("group", { name: "Change source" });
+        // Change source is the dialog's header button, and its list opens beside the dialog.
+        const dialog = again.closest<HTMLElement>("[role=dialog]") ?? again;
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Change source", exact: true }));
+        await screen.findAllByRole("group", { name: "Change source" });
         await userEvent.keyboard("{Tab}");
         await waitFor(() => {
-            assert.isNull(within(again).queryByRole("group", { name: "Change source" }), "the list closes");
-            assert.equal(change.getAttribute("aria-expanded"), "false");
+            assert.isEmpty(screen.queryAllByRole("group", { name: "Change source" }), "the list closes");
         });
     });
 });

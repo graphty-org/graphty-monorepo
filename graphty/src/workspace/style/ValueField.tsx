@@ -2,15 +2,30 @@ import { ComboInput, CompactColorInput, PanelField } from "@graphty/compact-mant
 import type { ChannelDescriptor } from "@graphty/graphty-element/catalog";
 import type { Channel, ChannelValue } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { TextInput, VisuallyHidden } from "@mantine/core";
-import React from "react";
+import { VisuallyHidden } from "@mantine/core";
+import React, { useRef, useState } from "react";
 
 import { modelName, useModelPicture } from "../canvas/models";
 import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
-import { ValueListbox } from "./parts/ValueListbox";
+import { FieldHint } from "./fieldHint";
+import { ModelsPopover } from "./ModelsPopover";
+import { ValueListbox, type ValueSection } from "./parts/ValueListbox";
+import { ScrubSlots } from "./scrubSlots";
 import { useTypedWords } from "./useTypedWords";
-import { channelWord, colorName, enumWords, GLYPH_TABLES, hexOf, isPercent, TWO_WORDS, valueFieldKind } from "./words";
+import { ValueButton } from "./v2/ValueButton";
+import {
+    channelWord,
+    colorName,
+    colorPalettes,
+    enumWords,
+    GLYPH_TABLES,
+    hexOf,
+    isPercent,
+    scrubLetter,
+    TWO_WORDS,
+    valueFieldKind,
+} from "./words";
 
 /**
  * A select's choices, named as graphty-element's catalog names them. A value the layer holds that
@@ -84,6 +99,10 @@ interface ValueFieldProps {
         /** A drawing in place of a picture (the Shape list's Model... entry). */
         readonly glyph?: React.ReactNode;
         readonly disabled?: boolean;
+        /** Its section in a sectioned list. */
+        readonly section?: string;
+        /** A dedicated component it opens beside a sectioned list (Style panel v2's Model...). */
+        readonly beside?: (closeSelf: () => void, closeList: () => void) => React.ReactNode;
     }[];
     /** Writes a value, once per gesture. */
     readonly onChange: (value: string | number | boolean) => void;
@@ -94,6 +113,10 @@ interface ValueFieldProps {
     readonly model?: { readonly name: string; readonly thumbnail?: string };
     /** Given, a choice property picks from {@link ValueListbox}, read from this session. */
     readonly listbox?: GraphSession;
+    /** A long list's sections, for {@link ValueListbox}. */
+    readonly sections?: readonly ValueSection[];
+    /** Whether {@link ValueListbox}'s rows in use say how many things draw them (not in Style panel v2). */
+    readonly counts?: boolean;
 }
 
 /**
@@ -127,6 +150,8 @@ function ModelGlyph({ thumbnail }: Readonly<{ thumbnail?: string }>): React.JSX.
  * @param props.onChange - writes a value
  * @param props.model - the model a Shape field holds
  * @param props.listbox - given, a choice property picks from a searchable list read from this session
+ * @param props.sections - a long list's sections, shown one at a time
+ * @param props.counts - whether the list's rows in use say how many things draw them
  * @returns The field, or a dash for a property no field draws
  */
 export function ValueField({
@@ -142,6 +167,8 @@ export function ValueField({
     onChange,
     model,
     listbox,
+    sections,
+    counts,
 }: Readonly<ValueFieldProps>): React.JSX.Element {
     const kind = valueFieldKind(descriptor);
     const props = {
@@ -157,6 +184,8 @@ export function ValueField({
         onChange,
         model,
         listbox,
+        sections,
+        counts,
     };
     if (kind === "color") {
         return <ColorValueField {...props} />;
@@ -168,7 +197,9 @@ export function ValueField({
         return <ChoiceValueField {...props} />;
     }
     if (kind === "text" && descriptor.channel === "node.model") {
-        return <ModelNameField label={label} value={value} />;
+        // A group's model in a by-data list, or a missing value's: picked from the Models gallery, so a value of the
+        // data draws the model it is mapped to, never an address read from the data.
+        return <ModelPickField label={label} value={value} onChange={onChange} />;
     }
     if (kind === "text") {
         return <TextValueField {...props} />;
@@ -192,8 +223,10 @@ function ColorValueField(props: KindFieldProps): React.JSX.Element {
     const hex = hexOf(value) ?? undefined;
     // A waiting line names no color: nothing it would draw is chosen yet.
     const inForce = hex ?? (waiting ? null : hexOf(shown));
+    const { session } = useWorkspace();
     return (
         <CompactColorInput
+            palettes={colorPalettes(session)}
             variant={compact ? "chip" : "field"}
             aria-label={label}
             // A row's chip is named by the color it paints, in words, never "not set, #009E73";
@@ -207,6 +240,7 @@ function ColorValueField(props: KindFieldProps): React.JSX.Element {
             // would write it). `shown` is only where the picker opens.
             emptySwatch={waiting && !mixed}
             emptyText={waiting && !mixed ? "" : undefined}
+            // Rule 8: a color's line never carries its opacity; the opacity is a line of its own.
             showOpacity={false}
             showReset={false}
             swatches={swatches}
@@ -220,7 +254,8 @@ function ColorValueField(props: KindFieldProps): React.JSX.Element {
 }
 
 /**
- * A number; an opacity reads and types as a percent, as the property row does.
+ * A number, Figma's number input: inside {@link ScrubSlots}, its slot at the left scrubs (its name's initial);
+ * the arrow keys step; an opacity reads and types as a percent, as the property row does.
  * @param props - ValueField's props
  * @returns The field
  */
@@ -230,12 +265,14 @@ function NumberValueField(props: KindFieldProps): React.JSX.Element {
     const toShown = (n: unknown): number | undefined =>
         typeof n === "number" ? Math.round(n * scale * 100) / 100 : undefined;
     const { min, max } = descriptor;
+    const scrub = React.useContext(ScrubSlots);
     return (
         <ComboInput
             label={label}
             width={compact ? 64 : "100%"}
             numeric
             options={[]}
+            glyph={scrub ? scrubLetter(label) : undefined}
             value={mixed ? "" : (toShown(value) ?? toShown(shown) ?? "")}
             mixed={mixed}
             suffix={scale === 100 ? "%" : undefined}
@@ -291,7 +328,20 @@ function choiceName(
  * @returns The field
  */
 function ChoiceValueField(props: KindFieldProps): React.JSX.Element {
-    const { descriptor, label, value, shown, mixed, extraChoices = [], onChange, model, listbox } = props;
+    const {
+        descriptor,
+        label,
+        value,
+        shown,
+        mixed,
+        extraChoices = [],
+        onChange,
+        model,
+        listbox,
+        sections,
+        counts,
+    } = props;
+    const hint = React.useContext(FieldHint);
     if (listbox !== undefined && descriptor.accepts === "enum" && model === undefined) {
         return (
             <ValueListbox
@@ -302,6 +352,8 @@ function ChoiceValueField(props: KindFieldProps): React.JSX.Element {
                 shown={shown}
                 mixed={mixed}
                 extraChoices={extraChoices}
+                sections={sections}
+                counts={counts}
                 onPick={onChange}
             />
         );
@@ -344,6 +396,8 @@ function ChoiceValueField(props: KindFieldProps): React.JSX.Element {
     }
     return (
         <PanelField
+            // A name cut short in half a line (rule 8, "Icos...") reads whole in its tooltip.
+            title={hint ?? (mixed ? undefined : (model?.name ?? chosen ?? inForce))}
             label={name}
             kind="select"
             width="fill"
@@ -365,6 +419,9 @@ function ChoiceValueField(props: KindFieldProps): React.JSX.Element {
     );
 }
 
+/** What an unset text field with no default reads in Style panel v2. */
+const NONE = "None";
+
 /**
  * Typed words, written on Enter or blur. The words typed and not yet written are kept in the
  * workspace store, by property and field name, so a reload puts them back in the field.
@@ -373,22 +430,39 @@ function ChoiceValueField(props: KindFieldProps): React.JSX.Element {
  */
 function TextValueField(props: KindFieldProps): React.JSX.Element {
     const { descriptor, label, value, shown, mixed, onChange } = props;
+    const { session } = useWorkspace();
     const words = typeof value === "string" ? value : "";
     let placeholder = typeof shown === "string" ? shown : "";
     if (mixed) {
         placeholder = "Mixed";
     }
-    const typed = useTypedWords(`field:${descriptor.channel}:${label}`, words, onChange);
+    // Style panel v2 (owner's input rules: every input has a value): unset, the field holds the words drawn there
+    // ("+"), or "None" where none are, as its value; left so, nothing is written.
+    const unsetWords = session !== null && !mixed && words === "" ? placeholder || NONE : undefined;
+    const typed = useTypedWords(`field:${descriptor.channel}:${label}`, words, (next) => {
+        if (next !== unsetWords) {
+            onChange(next);
+        }
+    });
+    const start = typed.kept ?? unsetWords ?? (mixed ? "" : words);
     return (
-        <TextInput
+        <PanelField
             // Keyed by the value, so Undo or another edit shows the new words.
             key={mixed ? "mixed-field" : words}
-            size="xs"
-            aria-label={label}
-            // on reload: fresh: derived: the kept words typed, else the words set
-            defaultValue={typed.kept ?? (mixed ? "" : words)}
-            placeholder={placeholder}
-            onChange={typed.onChange}
+            kind="text"
+            width="fill"
+            title={React.useContext(FieldHint)}
+            label={label}
+            // on reload: fresh: derived: the kept words typed, else the written value
+            defaultValue={start}
+            placeholder={unsetWords === undefined ? placeholder : undefined}
+            onChange={typed.onWords}
+            onFocus={(event) => {
+                // Typing replaces the words an unset field shows.
+                if (unsetWords !== undefined) {
+                    event.currentTarget.select();
+                }
+            }}
             onBlur={(event) => {
                 typed.commit(event.currentTarget.value);
             }}
@@ -412,7 +486,60 @@ export function ModelNameField({ label, value }: Readonly<{ label: string; value
     const { session } = useWorkspace();
     const ref = typeof value === "string" ? value : "";
     const name = session === null || ref === "" ? ref : modelName(session, ref);
-    return <TextInput size="xs" aria-label={label} value={name} title={ref} readOnly />;
+    return <PanelField kind="text" width="fill" label={label} value={name} title={ref} readOnly />;
+}
+
+/**
+ * A model picked from the Models gallery (a group's model in a by-data list): a button naming the model, or "None",
+ * opening the gallery beside it.
+ * @param props - Component props
+ * @param props.label - its accessible name
+ * @param props.value - what it names
+ * @param props.onChange - writes the picked model
+ * @returns The field
+ */
+function ModelPickField({
+    label,
+    value,
+    onChange,
+}: Readonly<{ label: string; value: unknown; onChange: (value: string) => void }>): React.JSX.Element {
+    const { session } = useWorkspace();
+    // on reload: fresh: pointer: a pop-over held open by its control
+    const [open, setOpen] = useState(false);
+    const box = useRef<HTMLButtonElement>(null);
+    const ref = typeof value === "string" ? value : undefined;
+    let name = ref ?? "None";
+    if (ref !== undefined && session !== null) {
+        name = modelName(session, ref);
+    }
+    return (
+        <>
+            <ValueButton
+                ref={box}
+                label={label}
+                words={name}
+                opens="dialog"
+                expanded={open}
+                onClick={() => {
+                    setOpen(true);
+                }}
+            />
+            {open ? (
+                <ModelsPopover
+                    opened
+                    anchor={box}
+                    current={ref}
+                    onPick={(picked) => {
+                        setOpen(false);
+                        onChange(picked);
+                    }}
+                    onClose={() => {
+                        setOpen(false);
+                    }}
+                />
+            ) : null}
+        </>
+    );
 }
 
 /**

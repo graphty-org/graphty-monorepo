@@ -3,7 +3,7 @@
  * after Enter, the next color typed replaces the value; a click into the focused box selects its
  * value, so typing replaces it; Control+Z right after Enter undoes the change in the drawing; the
  * box is read with a color word; a refused entry draws nothing (Figma reverts it silently), with the
- * name still beside the box.
+ * row's buttons still beside the box.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -50,8 +50,8 @@ async function openColorLine(): Promise<{ session: GraphSession; line: HTMLEleme
     await screen.findByTestId("style-tab");
     await showKind("node");
     await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
-    // Fill lists its paints, so its "+" opens a menu: Solid is the color.
-    await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
+    // Fill lists its things, so its "+" opens a menu: Fill is the color.
+    await userEvent.click(page.getByRole("menuitem", { name: "Fill", exact: true }));
     const line = await waitFor(() => {
         const found = document.querySelector<HTMLElement>('[data-testid="style-tab"] .ws-row[data-line="node.color"]');
         assert.isNotNull(found);
@@ -131,7 +131,7 @@ describe("a style line's color box", () => {
         });
     });
 
-    it("reverts a refused entry and draws nothing for it, the name and the vary button beside the box", async () => {
+    it("reverts a refused entry and draws nothing for it, the row's buttons beside the box", async () => {
         const { session, line, box } = await openColorLine();
         const before = painted(session);
         await userEvent.keyboard("bluex{Enter}");
@@ -140,44 +140,20 @@ describe("a style line's color box", () => {
         });
         assert.deepEqual(painted(session), before, "nothing was written");
         assert.isNull(within(line).queryByRole("alert"), "no sentence is drawn under the row");
-        const name = line.querySelector<HTMLElement>(".ws-field-name");
-        const vary = line.querySelector<HTMLElement>(".ws-vary button");
-        assert.isNotNull(name);
-        assert.isNotNull(vary);
+        // the row's settings and minus, beside the box (the swatch is part of the box)
+        const buttons = [...line.querySelectorAll<HTMLElement>("button")].filter(
+            (each) => each.dataset.testid !== "compact-color-input-swatch",
+        );
+        assert.isAtLeast(buttons.length, 1, "the row has its buttons");
         const field = box.getBoundingClientRect();
         const middle = (rect: DOMRect): number => rect.top + rect.height / 2;
-        assert.closeTo(middle(name?.getBoundingClientRect() ?? field), middle(field), 2, "the name is beside the box");
-        assert.closeTo(middle(vary?.getBoundingClientRect() ?? field), middle(field), 2, "so is the vary button");
-    });
-
-    it("writes the Fill opacity typed in its picker to the node opacity, the color staying six digits", async () => {
-        const { session } = await openColorLine();
-        await userEvent.keyboard("blue{Enter}");
-        await waitFor(() => {
-            assert.include(painted(session), "#0000FF");
-        });
-        // The Style tab's field is too narrow for the opacity box beside the hex, so the opacity
-        // is typed in the picker the swatch opens.
-        const line = document.querySelector<HTMLElement>('[data-testid="style-tab"] .ws-row[data-line="node.color"]');
-        if (line === null) {
-            throw new Error("no Color line");
-        }
-        await userEvent.click(page.elementLocator(line).getByTestId("compact-color-input-swatch"));
-        const opacity = page.getByTestId("color-picker-opacity");
-        await userEvent.tripleClick(opacity);
-        await userEvent.keyboard("50{Enter}");
-        await waitFor(() => {
-            const paint = session.styles.list().find((one: Layer) => one.name === "Paint" && one.target === "node");
-            assert.strictEqual(paint?.set?.["node.opacity"], 0.5);
-            const color = paint?.set?.["node.color"];
-            assert.strictEqual(typeof color === "string" ? color.toUpperCase() : color, "#0000FF");
-        });
-        // The box beside the hex is not drawn at this width, so the opacity keeps a line of its own (#9295).
-        await waitFor(() => {
-            assert.isNotNull(
-                document.querySelector('[data-testid="style-tab"] .ws-row[data-line="node.opacity"]'),
-                "an Opacity line of its own",
+        for (const each of buttons) {
+            assert.closeTo(
+                middle(each.getBoundingClientRect()),
+                middle(field),
+                2,
+                `${each.ariaLabel ?? "a button"} is beside the box`,
             );
-        });
+        }
     });
 });

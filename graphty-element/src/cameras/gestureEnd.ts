@@ -64,6 +64,8 @@ export function owePress(owed: Map<CanvasKeyAction, number>, action: CanvasKeyAc
 export interface GestureEndHooks {
     /** Told once when a reader's camera gesture ends. */
     onGestureEnd?: ((kind: CameraGestureKind) => void) | null;
+    /** Asks the render loop for one more frame, for an input that arrived off the canvas. */
+    requestFrame?: (() => void) | null;
 }
 
 /**

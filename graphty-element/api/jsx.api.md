@@ -41,6 +41,7 @@ import { GRAPHML_LOSS } from '@graphty/graph-io';
 import { GraphSnapshot } from '@graphty/graph-format';
 import type { ImageAnnotation } from '@graphty/graph-io/styles';
 import type { InstancedMesh } from '@babylonjs/core';
+import type { InstancedMesh as InstancedMesh_2 } from '@babylonjs/core/Meshes/instancedMesh.js';
 import { JSON_LOSS } from '@graphty/graph-io';
 import { LitElement } from 'lit';
 import type { LocationFormat } from 'babylonjs-map/location';
@@ -269,6 +270,7 @@ export interface GraphtyElementJSXProps {
     autosaveRestore?: Graphty["autosaveRestore"];
     background?: Graphty["background"];
     batchedAboveNodes?: Graphty["batchedAboveNodes"];
+    cameraKeysRoot?: Graphty["cameraKeysRoot"];
     cameraTransitionDuration?: Graphty["cameraTransitionDuration"];
     colorScheme?: Graphty["colorScheme"];
     dataSource?: Graphty["dataSource"];

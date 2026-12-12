@@ -22,6 +22,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { tooltipOf } from "../../../test/tooltip";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { pressSegment } from "./v2Harness";
 
 /** Layout steps taken before the first frame is drawn, so the layout is at rest when it is. */
 const PRE_STEPS = 1000;
@@ -193,16 +194,17 @@ describe("per-group settings", () => {
         const inSecond = nodeOf(session, path, String(second.value));
         const before = drawn(session, inSecond, "node.shape");
 
-        // A click on the largest group's row opens its detail in the same popover.
+        // A click on the largest group's row opens its detail in a pop-out of its own beside the list, with no back
+        // button: its close button or Escape closes it (owner: views open beside, never in place).
         const [row] = gridRows(popover);
         const name = nameCell(row).firstChild?.textContent ?? "";
         await userEvent.click(nameCell(row));
         const opened = await screen.findByRole("group", { name: `${name} properties` });
         assert.isNotNull(within(opened).queryByRole("textbox", { name: new RegExp(`^Name of .* ${name}$`) }));
-        await waitFor(() => {
-            assert.equal(document.activeElement, within(opened).getByRole("button", { name: "Back to the groups" }));
-        });
-        // Escape right away goes back to the list, not out of the popover.
+        assert.isNull(within(opened).queryByRole("button", { name: "Back to the groups" }), "no back button");
+        assert.isNotNull(screen.queryByRole("group", { name: "Color binding" }), "the list stays beside it");
+        // Escape right away closes the detail, not the popover.
+        opened.querySelector<HTMLElement>("input:not([type=hidden])")?.focus();
         await userEvent.keyboard("{Escape}");
         await waitFor(() => {
             assert.isNull(screen.queryByRole("group", { name: `${name} properties` }));
@@ -654,8 +656,9 @@ describe("per-group settings", () => {
         const { session, store } = await openSample("College football", 115);
         const { layer, path } = await runGroups(session, "leiden");
         const popover = await openBinding(store, layer);
+        // More values than colors names its choices short ("Shape" repeats the colors in other shapes).
         await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: /^More values than colors/ }));
-        await userEvent.click(page.getByRole("option", { name: "Repeat colors, change shape", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Shape", exact: true }));
         await waitFor(() => {
             const binding = session.styles.get(layer.id)?.encode?.["node.color"];
             assert.isTrue(binding !== undefined && "by" in binding && binding.overflow === "shape");
@@ -722,8 +725,8 @@ describe("per-group settings", () => {
         });
         await session.styles.settled();
         const popover = await openBinding(store, layer, "Shape");
-        await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: /^No value/ }));
-        await userEvent.click(page.getByRole("option", { name: "Use one value", exact: true }));
+        // No value's two choices are grouped buttons.
+        await pressSegment(popover, "One value");
         const value = (): Locator => page.elementLocator(popover).getByRole("combobox", { name: /^Value/ });
         await userEvent.click(value());
         const options = await screen.findAllByRole("option");

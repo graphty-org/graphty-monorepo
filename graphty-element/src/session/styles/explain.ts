@@ -34,6 +34,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
+import type { LabelEntry } from "../../catalog/label-style";
 import { projectShaderDescriptor } from "../../catalog/shaderRegistry";
 import { shaderCovers, type ShaderUse } from "../../catalog/shaders";
 import type {
@@ -48,23 +49,30 @@ import type {
     RuleTree,
     TopTies,
 } from "../../catalog/types";
-import { GraphtyError } from "../../errors";
+import { GraphtyError, type GraphtyWarningCode } from "../../errors";
 import { rankEntries, topOfRanking } from "../results/statistics";
 import type { CodedFact } from "../shared";
 import {
     CHANNEL_DESCRIPTORS,
     CHANNELS,
     type ChannelValues,
+    drawnLabelEntries,
     drawnUses,
     isChannel,
+    isLabelListChannel,
     isShaderListChannel,
+    LABEL_CAP,
     labelFieldOf,
     labelPatchOf,
+    listItemsPastEnd,
     mergeChannelValue,
     mergeLabelStyle,
+    parseLabelFieldAddress,
+    parseListItemAddress,
     parseShaderParamAddress,
     STACK_CAP,
 } from "./channels";
+import { dataSpecPaths, isDataChannel } from "./dataLists";
 import { type PreparedBinding, requireChannel, type StyleAdjustmentCode } from "./encoding";
 import type { CompiledLayer, Layer, PathDirectory } from "./Layer";
 import type { EncodingLookup, ValueReach } from "./legend";
@@ -128,6 +136,12 @@ export interface ChannelExplanation {
      * @since 3.36.0
      */
     readonly coveredBy?: LayerId;
+    /**
+     * The data channel (`node.pieData`, `node.chartData`, `node.recordData`) this channel was filled from, when it
+     * was; `mode` is then `"encoded"`.
+     * @since 3.68.0
+     */
+    readonly from?: Channel;
 }
 
 /**
@@ -163,6 +177,12 @@ export interface StyleExplanation {
      * channel and its rows must not move when a layer is added.
      */
     readonly channels: readonly ChannelExplanation[];
+    /**
+     * What a layer asked of this element that changed nothing, as codes: `W_LIST_ITEM_PAST_END`
+     * for a list item addressed past the end of the list beneath. Absent when there is none.
+     * @since 3.62.0
+     */
+    readonly notes?: readonly CodedFact<GraphtyWarningCode>[];
 }
 
 /** One value a channel is painted across several elements, and the layer that decided it. */
@@ -393,6 +413,7 @@ export interface ChannelCovers {
  * | `shader.place-unsupported` | `channel`; `shader`; `place`: a place the shader does not allow, so the use draws nothing; `count` |
  * | `shader.stack-cap` | `left`: the most stacking uses left out on one element; `limit`: how many draw; `count`: how many elements lost one the layer adds |
  * | `shader.group-cap` | `left`: how many of the layer's groups draw no outline, because the graph already draws `limit` (32) outlines across its layers, lowest layers first |
+ * | `label.cap` | `left`: the most labels of a label list (`node.labels`, `edge.labels`) left out on one element; `limit`: how many draw; `count`: how many elements lost one the layer adds |
  * | `edge.lift-needs-flat-layout` | `count`: how many edges the layer lifts that are drawn flat, because the view is not a flat layout in 3D (`edge.lift` rises out of a flat layout's plane, so it draws only there) |
  *
  * New codes may be added in a minor release: word an unknown one generically.
@@ -405,6 +426,7 @@ export type UndrawnCode =
     | "shader.place-unsupported"
     | "shader.stack-cap"
     | "shader.group-cap"
+    | "label.cap"
     | "edge.lift-needs-flat-layout";
 
 /**
@@ -750,6 +772,8 @@ interface Winner {
     readonly mode: "static" | "encoded";
     /** The path the rule reads, when it is a rule. */
     readonly path: Path | null;
+    /** The data channel it was filled from, when it was. */
+    readonly from?: Channel;
 }
 
 /**
@@ -787,6 +811,20 @@ function prepareStack(sources: ExplainSources): readonly StackEntry[] {
 }
 
 /**
+ * What a prepared binding is handed for one element: the value at its path, or for a binding that reads no one path
+ * (a template, which reads several) a reader for the element, as the repaint hands it. A literal ignores it.
+ * @param prepared - The binding.
+ * @param columns - What the session can read about elements of its kind.
+ * @param index - The element.
+ * @returns What its paint is handed.
+ */
+function readFor(prepared: PreparedBinding, columns: ElementColumns, index: number): unknown {
+    return prepared.path === null
+        ? (path: Path): unknown => columns.value(index, path)
+        : columns.value(index, prepared.path);
+}
+
+/**
  * Walk the stack over one element, bottom first, and report every value a layer paints on it.
  *
  * THE ONE WALK. {@link explainStyle} and {@link styleAgreement} both read through this, so the
@@ -797,6 +835,8 @@ function prepareStack(sources: ExplainSources): readonly StackEntry[] {
  * @param paint - Called once per value painted, in paint order; a later call for the same channel
  *     paints over an earlier one.
  * @param matches - Selector answers an earlier reading kept. Absent, each selector is tested.
+ * @param beneath - What the layers beneath painted a channel so far, read by a data channel's fills (a chart's
+ *     kind, a pie's slice texts). Absent, they read nothing beneath.
  */
 function paintOne(
     stack: readonly StackEntry[],
@@ -804,6 +844,7 @@ function paintOne(
     columns: ElementColumns,
     paint: (layer: Layer, prepared: PreparedBinding, result: unknown) => void,
     matches?: SelectorMatches,
+    beneath: (channel: Channel) => unknown = () => undefined,
 ): void {
     for (const { entry, bindings } of stack) {
         if (!applies(entry, at, matches)) {
@@ -811,8 +852,8 @@ function paintOne(
         }
 
         for (const prepared of bindings) {
-            const value = prepared.path === null ? undefined : columns.value(at.index, prepared.path);
-            const result = prepared.paint(value);
+            const value = readFor(prepared, columns, at.index);
+            const result = prepared.paintAt === undefined ? prepared.paint(value) : prepared.paintAt(at.index, beneath);
 
             if (result !== undefined) {
                 paint(entry.layer, prepared, result);
@@ -871,35 +912,67 @@ export function explainStyle(target: ExplainTarget, sources: ExplainSources): St
 
     const stack = prepareStack(sources);
     const useLayers = new Map<ShaderUse, LayerId>();
-    paintOne(stack, at, columnsFor(sources.elements, at.target), (layer, prepared, result) => {
-        const { channel } = prepared;
-        // Label styles stack field by field, as the repaint stacks them, and a label field
-        // channel lands in its label style: `merged` is what the canvas draws.
-        const labelField = labelFieldOf(channel);
-        if (labelField !== undefined) {
-            merged[labelField.into] = mergeLabelStyle(merged[labelField.into], labelPatchOf(labelField.field, result));
-        } else if (isShaderListChannel(channel)) {
-            merged[channel] = mergeListValue(channel, merged[channel], result, layer.id, useLayers);
-        } else if (CHANNEL_DESCRIPTORS[channel].accepts === "labelStyle") {
-            merged[channel] = mergeChannelValue(channel, merged[channel], result as object);
-        } else {
-            merged[channel] = result;
-        }
-        winners.set(channel, { layer, mode: prepared.path === null ? "static" : "encoded", path: prepared.path });
+    const notes: CodedFact<GraphtyWarningCode>[] = [];
+    paintOne(
+        stack,
+        at,
+        columnsFor(sources.elements, at.target),
+        (layer, prepared, result) => {
+            const { channel } = prepared;
+            // Label styles stack field by field, as the repaint stacks them, and a label field
+            // channel lands in its label style: `merged` is what the canvas draws.
+            const labelField = labelFieldOf(channel);
+            if (labelField !== undefined) {
+                merged[labelField.into] = mergeLabelStyle(
+                    merged[labelField.into],
+                    labelPatchOf(labelField.field, result),
+                );
+            } else if (isShaderListChannel(channel)) {
+                merged[channel] = mergeListValue(channel, merged[channel], result, layer.id, useLayers);
+            } else if (
+                CHANNEL_DESCRIPTORS[channel].accepts === "labelStyle" ||
+                isLabelListChannel(channel) ||
+                (CHANNEL_DESCRIPTORS[channel].listOf !== undefined && typeof result === "object" && result !== null)
+            ) {
+                // A list item's patch changes one item of the list resolved beneath. A color past its end changes
+                // nothing; a number list grows to hold it (`mergeChannelValue`).
+                if (CHANNEL_DESCRIPTORS[channel].listOf === "color") {
+                    const { indices, length } = listItemsPastEnd(merged[channel], result as object);
+                    for (const index of indices) {
+                        notes.push({
+                            code: "W_LIST_ITEM_PAST_END",
+                            params: { channel, index, length, layerId: layer.id },
+                        });
+                    }
+                }
+                merged[channel] = mergeChannelValue(channel, merged[channel], result as object);
+            } else {
+                merged[channel] = result;
+            }
+            const from = prepared.data?.channel;
+            winners.set(channel, {
+                layer,
+                mode: prepared.path === null && from === undefined ? "static" : "encoded",
+                path: prepared.path ?? from ?? null,
+                ...(from === undefined ? {} : { from }),
+            });
 
-        let painting = painted.get(layer.id);
-        if (painting === undefined) {
-            painting = { layer, properties: [], values: {} };
-            painted.set(layer.id, painting);
-            order.push(painting);
-        }
+            let painting = painted.get(layer.id);
+            if (painting === undefined) {
+                painting = { layer, properties: [], values: {} };
+                painted.set(layer.id, painting);
+                order.push(painting);
+            }
 
-        if (!painting.properties.includes(channel)) {
-            painting.properties.push(channel);
-        }
+            if (!painting.properties.includes(channel)) {
+                painting.properties.push(channel);
+            }
 
-        painting.values[channel] = result;
-    });
+            painting.values[channel] = result;
+        },
+        undefined,
+        (channel) => merged[channel],
+    );
 
     if (order.length === 0) {
         return NOTHING_PAINTED;
@@ -934,6 +1007,7 @@ export function explainStyle(target: ExplainTarget, sources: ExplainSources): St
             mode: winner.mode,
             editable: refused === undefined,
             ...refused,
+            ...(winner.from === undefined ? {} : { from: winner.from }),
             ...(covering?.covers.includes(channel) === true ? { coveredBy: covering.layerId } : {}),
         });
     }
@@ -942,6 +1016,7 @@ export function explainStyle(target: ExplainTarget, sources: ExplainSources): St
         merged: Object.freeze(style),
         contributions: Object.freeze(contributions),
         channels: Object.freeze(channels),
+        ...(notes.length === 0 ? {} : { notes: Object.freeze(notes) }),
     };
 }
 
@@ -1403,7 +1478,11 @@ function zeroPerChannel(layer: Layer): Partial<Record<Channel, number>> {
     const painted: Partial<Record<Channel, number>> = {};
     for (const name of [...Object.keys(layer.set ?? {}), ...Object.keys(layer.encode ?? {})]) {
         // A shader parameter's address paints its shader map.
-        const channel = parseShaderParamAddress(name)?.channel ?? name;
+        const channel =
+            parseShaderParamAddress(name)?.channel ??
+            parseListItemAddress(name)?.channel ??
+            parseLabelFieldAddress(name)?.channel ??
+            name;
         if (isChannel(channel)) {
             painted[channel] = 0;
         }
@@ -1602,9 +1681,13 @@ function walkWins(stack: readonly StackEntry[], at: Located, columns: ElementCol
     paintOne(stack, at, columns, (winner, prepared, result) => {
         const { channel } = prepared;
         winners.set(channel, winner.id);
-        values[channel] = isShaderListChannel(channel)
-            ? mergeListValue(channel, values[channel], result, winner.id, useLayers)
-            : result;
+        if (isShaderListChannel(channel)) {
+            values[channel] = mergeListValue(channel, values[channel], result, winner.id, useLayers);
+        } else {
+            values[channel] = isLabelListChannel(channel)
+                ? mergeChannelValue(channel, values[channel], result as object)
+                : result;
+        }
         if (winner.id === layerId) {
             // A bound shader parameter paints a patch to one use, not a list: merged, as the
             // repaint merges it.
@@ -1709,7 +1792,7 @@ function countFact(
  */
 function checkShaderUse(tally: ShaderFactTally, channel: Channel, use: ShaderUse, weight: number): void {
     const descriptor = projectShaderDescriptor(use.shader);
-    const target = channel === "node.shaders" ? ["node", "group"] : ["edge"];
+    const target = channel === "node.shaders" ? ["node"] : ["edge"];
     if (descriptor === undefined) {
         countFact(tally, "shader.unknown", { channel, shader: use.shader }, weight);
     } else if (!target.includes(descriptor.target)) {
@@ -2076,6 +2159,10 @@ export function styleCounts(
     // A lift the layer wins on an edge drawn flat; see `edge.lift-needs-flat-layout`.
     const liftFlat = layer.target === "edge" && sources.liftDrawn?.() === false;
     let flatLifts = 0;
+    // Labels of a list the layer writes past what one element draws; see `label.cap`.
+    const labelList: Channel = `${layer.target}.labels`;
+    let labelsCapped = 0;
+    let labelsLeft = 0;
     const perChannel = new Map<Channel, Map<LayerId, number>>();
     // The elements once, as an array: the walk below and the tops' ranking both read them.
     const indices = [...(layer.target === "node" ? elements.nodes : elements.edges)];
@@ -2098,6 +2185,16 @@ export function styleCounts(
             }
 
             shaders.add(found, weight);
+            // Only a layer whose own list adds a label the cap leaves out: a field binding adds none.
+            const ownList = found.own[labelList];
+            const { left: lostLabels, dropped } = drawnLabelEntries(found.values[labelList]);
+            const adds = Array.isArray(ownList)
+                ? new Set((ownList as readonly LabelEntry[]).filter((e) => e.off !== true).map((e) => e.id))
+                : undefined;
+            if (adds !== undefined && dropped.some((entry) => adds.has(entry.id))) {
+                labelsCapped += weight;
+                labelsLeft = Math.max(labelsLeft, lostLabels);
+            }
         },
     };
     const ownReadsData = own.some(({ path }) => path !== null);
@@ -2213,6 +2310,9 @@ export function styleCounts(
         undrawn: Object.freeze([
             ...captions.facts(),
             ...shaders.facts(),
+            ...(labelsCapped > 0
+                ? [{ code: "label.cap" as const, params: { left: labelsLeft, limit: LABEL_CAP, count: labelsCapped } }]
+                : []),
             ...(flatLifts > 0 ? [{ code: "edge.lift-needs-flat-layout" as const, params: { count: flatLifts } }] : []),
         ]),
         ...topFacts(
@@ -2440,6 +2540,13 @@ function readPaths(entry: CompiledLayer): Set<Path> {
     for (const binding of Object.values(entry.layer.encode ?? {})) {
         if (binding !== undefined && "by" in binding) {
             wanted.add(binding.by);
+        }
+    }
+    for (const [channel, value] of Object.entries(entry.layer.set ?? {})) {
+        if (isDataChannel(channel)) {
+            for (const path of dataSpecPaths(value)) {
+                wanted.add(path);
+            }
         }
     }
     return wanted;

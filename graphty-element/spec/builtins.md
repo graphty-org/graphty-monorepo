@@ -616,11 +616,12 @@ A file writes `true` and `false` as JSON booleans.
 
 <!-- registry: labelBoxes -->
 
-| Name            | Definition                                                                                                                         |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `words`         | The box is sized to its words; one larger than its target is centered on it.                                                       |
-| `words-at-side` | The box is sized to its words and stays against the side its location names even when larger than its target, its far end past it. |
-| `target-width`  | As `words-at-side`, and the box is at least its target's drawn width; the letters keep their size.                                 |
+| Name              | Definition                                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `words`           | The box is sized to its words; one larger than its target is centered on it.                                                                              |
+| `words-at-side`   | The box is sized to its words and stays against the side its location names even when larger than its target, its far end past it.                        |
+| `target-width`    | As `words-at-side`, and the box is at least its target's drawn width; the letters keep their size.                                                        |
+| `words-in-target` | The box is sized to its words and its text alignment moves it inside a band as wide as its target: a node's width, or six of an edge text's line heights. |
 
 ### Label declutter orders (`node.labelDeclutter`)
 
@@ -685,11 +686,12 @@ A file writes `true` and `false` as JSON booleans.
 
 <!-- registry: edgeRoutes -->
 
-| Name           | Definition                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------- |
-| `straight`     | A straight line between the two ends.                                                       |
-| `arc`          | A raised arc in the vertical plane through both ends, bowed toward the viewer (-z).         |
-| `great-circle` | Along the great circle about the scene's origin between the two ends, lifted at its middle. |
+| Name           | Definition                                                                                                                                                                    |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `straight`     | A straight line between the two ends.                                                                                                                                         |
+| `arc`          | A raised arc in the vertical plane through both ends, bowed toward the viewer (-z).                                                                                           |
+| `great-circle` | Along the great circle about the scene's origin between the two ends, lifted at its middle.                                                                                   |
+| `bundled`      | Through the points force-directed edge bundling gives it among every other edge drawn bundled, so edges running the same way gather; bundles are worked out in the x-y plane. |
 
 A self-loop ignores its route.
 

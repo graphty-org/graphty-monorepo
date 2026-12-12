@@ -8,7 +8,6 @@ export default {
     chapter: 4,
     caption: "Size every node by its importance",
     dataset: "Les Miserables",
-    featuresOff: ["file-styles"],
     async setup(h) {
         await h.app.mode("2D");
         await h.app.settled();

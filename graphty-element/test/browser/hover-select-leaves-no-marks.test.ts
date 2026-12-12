@@ -322,6 +322,9 @@ function colorByNearestNode(element: Graphty, shot: CanvasFrame, hex: string): M
  * @param element - The element.
  */
 async function colorStateLayers(element: Graphty): Promise<void> {
+    // With the starting rows off the element draws the selection's own ring over every layer, in the selection
+    // settings' color: that ring is drawn in this file's color too.
+    await element.session.config.set({ selectionStyle: { color: SELECT_COLOR } });
     for (const [state, color] of [
         ["hovered", HOVER_COLOR],
         ["selected", SELECT_COLOR],
@@ -330,7 +333,7 @@ async function colorStateLayers(element: Graphty): Promise<void> {
             name: state,
             target: "node",
             selector: { match: "state", state },
-            set: { "node.haloColor": color, "node.haloOpacity": 1, "node.haloScale": 1.5 },
+            set: { "node.outerBorderColor": color, "node.outerBorderOpacity": 1, "node.outerBorderWidth": 0.25 },
         });
     }
 }

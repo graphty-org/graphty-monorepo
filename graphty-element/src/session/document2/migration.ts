@@ -55,7 +55,7 @@ import { isGraphtyError } from "../../errors/GraphtyError";
 import { withParentIds } from "../parentIds";
 import { withAddedDefaults } from "../project/addedSettings";
 import { ELEMENT_VERSION } from "../runs/engine";
-import { readRenamedChannels } from "../styles/channels";
+import { readRemovedChannels } from "../styles/channels";
 import { rewriteOldPaths } from "../styles/fileStyles/oldLooks";
 import { documentLayerIds } from "../styles/Layer";
 import { renameRunInPath, v1Expression } from "../styles/predicate";
@@ -575,8 +575,7 @@ function migrateStyle(
         new Set(),
     );
     read1.forEach((read, at) => {
-        // A channel an earlier build saved under another name reads under its current name.
-        const layer = v1Paths(rewriteOldPaths(readRenamedChannels(read), paths));
+        const layer = v1Paths(rewriteOldPaths(currentChannels(read, `/layers/${String(at)}`, problems), paths));
         const id = ids[at];
         const { id: _id, name, kind, fileStyle: _fileStyle, ...withSource } = layer;
         const rest = withoutReaderSource(withSource);
@@ -654,6 +653,8 @@ function migrateStyle(
     const labelLooks = objectsOf(style.labelLooks).filter((look) => typeof look.id === "string");
     // The palettes a person saved in the project (`styles.savePalette`), as version 1 kept them.
     const savedPalettes = objectsOf(style.savedPalettes);
+    // The fonts a person uploaded (`session.fonts`), their faces carried as version 1 kept them.
+    const fonts = objectsOf(style.fonts);
     const tree = Array.isArray(style.tree) ? treeOf(style.tree, ids, new Set(layers.map((layer) => layer.id))) : [];
     // A view layer's eye rides on the layer itself (the tree names only the style section's layers),
     // and so does its row's place: the folder holding it, its place there, its pin and its lock. A
@@ -704,6 +705,7 @@ function migrateStyle(
         ...(palettes.length === 0 ? {} : { palettes }),
         ...(labelLooks.length === 0 ? {} : { labelLooks }),
         ...(shaders.length === 0 ? {} : { shaders }),
+        ...(fonts.length === 0 ? {} : { fonts }),
         ...(tree.length === 0 ? {} : { tree }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
         ...(assets.length === 0 ? {} : { assets }),
@@ -1199,6 +1201,24 @@ const NAME_OF: ReadonlyMap<string, string> = new Map(SETTINGS.map(([name, path])
  */
 function leftOut(kind: string, pointer: string): DocumentProblem {
     return { code: "W_MEMBER_LEFT_OUT", params: { kind, pointer } };
+}
+
+/**
+ * A version 1 layer with each channel an earlier build saved (a renamed or removed one) read as the
+ * channels that draw its look today; one with no reading is left out and reported.
+ * @param layer - The layer as the file holds it.
+ * @param pointer - Its pointer in the style member.
+ * @param problems - Collects each channel left out.
+ * @returns The layer naming only current channels.
+ */
+function currentChannels(layer: JsonObject, pointer: string, problems: DocumentProblem[]): JsonObject {
+    const read = readRemovedChannels(layer);
+    for (const channel of read.dropped) {
+        const part = isObject(layer.encode) && channel in layer.encode ? "encode" : "set";
+        problems.push(leftOut("graphty-style", `${pointer}/${part}/${channel}`));
+    }
+
+    return read.spec;
 }
 
 /** The timeline playback members (spec 4.4). */

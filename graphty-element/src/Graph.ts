@@ -19,9 +19,9 @@ import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import type { Effect } from "@babylonjs/core/Materials/effect.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import { Observable } from "@babylonjs/core/Misc/observable.js";
+import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import type { WebXRDefaultExperience } from "@babylonjs/core/XR/webXRDefaultExperience.js";
 import { WebXRState } from "@babylonjs/core/XR/webXRTypes.js";
@@ -279,6 +279,7 @@ import {
     type TourPlanContext,
 } from "./camera/tour.js";
 import type { CameraState, CameraViewExtent, DrawingMode, GraphBounds, ViewInsets } from "./camera/types.js";
+import type { CameraKeysRoot } from "./cameras/cameraKeysRoot";
 import { type CameraController, cameraForViewMode, type CameraKey, CameraManager } from "./cameras/CameraManager";
 import type { CameraGestureKind } from "./cameras/gestureEnd";
 import { OrbitCameraController } from "./cameras/OrbitCameraController";
@@ -298,7 +299,6 @@ import type {
     EdgeId,
     ElementAtResult,
     FormatId,
-    GroupOutlineAtResult,
     NodeId,
     Scope,
     ScopeInput,
@@ -306,7 +306,6 @@ import type {
 import {
     AdHocData,
     type ColorScheme,
-    DEFAULT_SELECTION_STYLE,
     defaultXRConfig,
     FetchEdgesFn,
     FetchNeighborEdgesFn,
@@ -324,6 +323,7 @@ import {
     type XRConfig,
 } from "./config";
 import { type AlgorithmOnLoad, DataConfig } from "./config/DataConfig";
+import { DEFAULT_FRAMING_EXTENT } from "./config/Framing";
 import { RenderSettingsOpts } from "./config/GraphBehavior";
 import { DEFAULT_LIGHTING, isLighting, type Lighting, LIGHTING_VALUES } from "./config/Lighting";
 import { drawnText, labelTextOf, richTextLabelOptions, type RichTextStyleType } from "./config/RichTextStyle";
@@ -418,7 +418,6 @@ import type {
 } from "./meshes/ModelPreview";
 import { type ColumnRow, NodeBatches, type RenderPath, renderPathDefault, type RowCounts } from "./meshes/NodeBatch";
 import { forgetGlyphs } from "./meshes/NodeDecorationMesh";
-import { NodeEffects } from "./meshes/NodeEffects";
 import { sceneLighting } from "./meshes/NodeLighting";
 import { NodeMesh } from "./meshes/NodeMesh";
 import { NodeShaderDrawing } from "./meshes/NodeShaderDrawing";
@@ -430,19 +429,13 @@ import {
 } from "./meshes/NodeThumbnail";
 import { PatternedLineMesh } from "./meshes/PatternedLineMesh";
 import { type Antialias, type LeanLines, pulledEdgesDefault, smoothLinesIn } from "./meshes/PulledLineBatch";
-import { keepLabelDepth, RichTextLabel } from "./meshes/RichTextLabel";
+import { EDGE_TEXT_BAND_LINES, keepLabelDepth, RichTextLabel } from "./meshes/RichTextLabel";
 import { onRewriteMissed } from "./meshes/RowPullPlugin";
+import { holdSceneSession } from "./models/assetPicture";
 import { loadChunk, loadModel, ModelLoadFailure } from "./models/loadModel";
 import { type ModelTemplate, optionsOf } from "./models/ModelCache";
 import { TextureCache } from "./models/TextureCache";
-import {
-    keepNodeMeshForDimension,
-    Node,
-    type NodeIdType,
-    nodeInternals,
-    releaseNodeMesh,
-    SELECTION_HALO_MESH,
-} from "./Node";
+import { keepNodeMeshForDimension, Node, type NodeIdType, releaseNodeMesh } from "./Node";
 import { leaveRow, nodeActionManagerOf, nodePointerRosterOf, pointerEventTime, type RowHover } from "./NodeBehavior";
 import { EdgeIdTarget } from "./render/EdgeIdTarget";
 import { HOVER_RADIUS_PX, NodeIdTarget } from "./render/NodeIdTarget";
@@ -997,7 +990,16 @@ export interface NodeScreenPosition {
      * corners behind the camera are left out; with none in front it is the center, zero in size.
      * @since 3.27.0
      */
-    bounds: { left: number; top: number; right: number; bottom: number };
+    bounds: {
+        /** The rectangle's left side. */
+        left: number;
+        /** The rectangle's top side. */
+        top: number;
+        /** The rectangle's right side. */
+        right: number;
+        /** The rectangle's bottom side. */
+        bottom: number;
+    };
 }
 
 /**
@@ -1095,10 +1097,15 @@ export class Graph implements GraphContext {
     /** {@link Graph.styles}; a getter so that assigning it throws rather than replacing it. */
     readonly #styles: Styles;
     // babylon
+    /** The element the graph is drawn into. */
     element: Element;
+    /** The canvas the graph is drawn on. */
     canvas: HTMLCanvasElement;
+    /** The Babylon.js engine that draws the canvas. */
     engine: WebGPUEngine | Engine;
+    /** The Babylon.js scene the graph is drawn in. */
     scene: Scene;
+    /** The cameras and their controllers. */
     camera: CameraManager;
     private initialCameraState?: import("./screenshot/types.js").CameraState;
     private initialCameraStateCaptured = false;
@@ -1159,6 +1166,15 @@ export class Graph implements GraphContext {
         this.session.cameraGestureEnd(kind);
     };
 
+    /**
+     * Hooks a new scene to the session: the scene names it for the pictures drawn in it (a label's image), and its
+     * camera's reader input goes to it.
+     */
+    #hookScene(): void {
+        holdSceneSession(this.scene, () => this.session);
+        this.#hookCamera();
+    }
+
     /** Hooks the render manager's camera's reader input to the session. */
     #hookCamera(): void {
         this.camera.onReaderMove = this.#readerMovedCamera;
@@ -1177,6 +1193,8 @@ export class Graph implements GraphContext {
     #autoFrame = true;
     /** Whether the wheel zooms toward the pointer; see {@link setZoomToPointer}. */
     #zoomToPointer = false;
+    /** Where the camera keys are also heard; see {@link setCameraKeysRoot}. */
+    #cameraKeysRoot: CameraKeysRoot | null = null;
     /** How the 3D nodes are lit; see {@link setLighting}. */
     #lighting: Lighting = DEFAULT_LIGHTING;
     /** The node thumbnails drawn so far, by what they draw. */
@@ -1191,7 +1209,9 @@ export class Graph implements GraphContext {
     #checkSceneHeld: Scene | null = null;
     /** Margins of the canvas something else covers, in CSS pixels; see {@link setViewInsets}. */
     #viewInsets: Required<ViewInsets> = fullInsets(undefined);
+    /** Not read by the graph: a skybox image is set through the graph's background style. */
     skybox?: string;
+    /** The WebXR experience, while one is set up; null otherwise. */
     xrHelper: WebXRDefaultExperience | null = null;
     /**
      * Has no effect: the element never reads it.
@@ -1200,15 +1220,19 @@ export class Graph implements GraphContext {
      */
     needRays = false;
     // graph engine - delegate to LayoutManager
+    /** Whether a node stays where it is dropped after being dragged, passed to the graph's context at setup. */
     pinOnDrag?: boolean;
     // graph
+    /** Fetches the nodes to add when the graph expands. */
     fetchNodes?: FetchNodesFn;
+    /** Fetches the edges to add when the graph expands. */
     fetchEdges?: FetchEdgesFn;
     /**
      * The parsed `layoutBehavior.fetchNeighborEdges`, read by expansion; set it through that option.
      * @internal
      */
     fetchNeighborEdges?: FetchNeighborEdgesFn;
+    /** True once the graph's engine, scene and managers are set up and drawing. */
     initialized = false;
 
     /**
@@ -1717,7 +1741,7 @@ export class Graph implements GraphContext {
         this.#smoothLinesUnderShader();
         this.#notePaintDrawnOnFrames();
         this.camera = this.renderManager.camera;
-        this.#hookCamera();
+        this.#hookScene();
 
         // Initialize StatsManager
         this.statsManager = new StatsManager(this.eventManager);
@@ -1971,21 +1995,6 @@ export class Graph implements GraphContext {
                 this.applyFraming();
             }
 
-            if (changed("selectionStyle") || changed("startingRows")) {
-                for (const node of dataManagerInternals.builtNodes(this.dataManager)) {
-                    node.refreshSelectionOverlay();
-                }
-
-                // a row with no `Node` takes its halo's look from the selection style (`NodeBatches.syncHalo`)
-                this.#nodeBatches?.refreshHalos();
-            }
-
-            // Without the starting rows the selection draws its own halo, which only a `Node` does: the selected rows
-            // with none are given one (`UpdateManager.selectionBuildsNodes`).
-            if (changed("startingRows")) {
-                this.updateManager.invalidateViewMasks();
-            }
-
             // A selected edge's halo is drawn from the selection style: redraw it.
             if (changed("selectionStyle") || changed("startingRows")) {
                 for (const edge of this.builtEdges()) {
@@ -1997,8 +2006,11 @@ export class Graph implements GraphContext {
                 this.updateManager.forceEdgeWalk();
             }
 
-            // Every mark is drawn again at the new minimum; the painter drops its old paints itself.
-            return changed("minMarkSize") ? this.repaintFromSession() : undefined;
+            // Every mark is drawn again at the new minimum, and a selected node's ring in the new
+            // selection look (the session's selection layer reads it); the painter drops its old paints itself.
+            return changed("minMarkSize") || changed("selectionStyle") || changed("startingRows")
+                ? this.repaintFromSession()
+                : undefined;
         });
 
         // A model's own settings changed (an edit, an undo): its nodes are drawn again with them.
@@ -2231,7 +2243,7 @@ export class Graph implements GraphContext {
         );
         this.#tellPicksTheRows();
         // A picture the frame on screen does not show yet: an image annotation still loading, or a
-        // scene shader's (the background, a group outline) still loading, compiling or owed a draw.
+        // scene shader's (the background) still loading, compiling or owed a draw.
         this.updateManager.fitAnnotations = () => {
             this.#annotations?.refit();
         };
@@ -3200,9 +3212,10 @@ export class Graph implements GraphContext {
         this.#notePaintDrawnOnFrames();
         this.#tellPicksTheRows();
         this.camera = this.renderManager.camera;
-        this.#hookCamera();
+        this.#hookScene();
         this.camera.setViewInsets(this.#viewInsets);
         this.camera.setZoomToPointer(this.#zoomToPointer);
+        this.camera.setKeysRoot(this.#cameraKeysRoot);
         this.camera.setInstantGlides(this.#cameraMoveMs() === 0);
         // Where a consumer put the camera while WebGPU opened. Read before the old one is disposed.
         this.camera.takeViewOf(previous.camera);
@@ -3221,7 +3234,6 @@ export class Graph implements GraphContext {
         // The color scheme and a globe's background follow too, or the next background drawn is the light one.
         this.renderManager.darkScheme = this.#darkScheme;
         this.#lookOfFrame(this.#geoFrame());
-        NodeEffects.setOutlineWidth(this.scene, this.styles.config.behavior.node.outlineWidth);
         this.scene.clearColor = background;
         this.scene.animationsEnabled = animates;
         this.statsManager.initializeBabylonInstrumentation(this.scene, this.engine);
@@ -3584,31 +3596,8 @@ export class Graph implements GraphContext {
 
     /** Give the render manager what it reads from the graph, on the first scene and on the swap. */
     private bindRenderManager(): void {
-        // The background shader, group outlines and bloom read the stack and the nodes' places.
-        this.renderManager.bindShaderScene({
-            session: this.session,
-            member: (id) => {
-                const node = this.dataManager.nodes.get(id);
-                const color = node?.paintedColor;
-                if (
-                    node === undefined ||
-                    color === null ||
-                    color === undefined ||
-                    node.getRenderState() !== "visible"
-                ) {
-                    return undefined;
-                }
-
-                const { x, y, z } = node.getPosition();
-                return {
-                    x,
-                    y,
-                    z,
-                    radius: node.drawnRadius,
-                    color: [color.r / 255, color.g / 255, color.b / 255, color.a],
-                };
-            },
-        });
+        // The background shader and bloom read the stack.
+        this.renderManager.bindShaderScene({ session: this.session });
         // No frame is drawn while an element built from the defaults waits for its style.
         this.renderManager.drawHeld = (): boolean => this.dataManager.drawHeld;
         // A consumer's own light reaches the nodes a batch draws, as it reaches the objects path's.
@@ -3973,16 +3962,16 @@ export class Graph implements GraphContext {
     }
 
     /**
-     * Set what a selected node looks like: its halo's color, how far it stands out past the
+     * Set what a selected node looks like: its ring's color, how far it stands out past the
      * node, and how solid it is.
      *
      * MERGED, NOT REPLACED: naming the color leaves the scale and the opacity where they were.
      * A project setting: one step, which undo takes back. It takes effect on a selection that is
      * already on screen as well as on the next one.
      *
-     * THE HALO IS NOT A STYLE LAYER, deliberately. A selection is what a person is pointing at
-     * rather than a property of the data, so it is drawn by the renderer from the selection mask
-     * and its appearance is configuration. See `GraphStyle`'s own note for why a layer would be
+     * THE SELECTION IS NOT A SAVED STYLE LAYER, deliberately. A selection is what a person is
+     * pointing at rather than a property of the data, so the session draws its ring
+     * (`node.outerBorder*`) from the selection mask and its appearance is configuration. See `GraphStyle`'s own note for why a layer would be
      * the wrong shape.
      * @param selection - The fields to change. Anything omitted keeps its current value.
      * @throws A Zod error when a value is outside what the schema allows -- a scale that is not
@@ -4044,17 +4033,20 @@ export class Graph implements GraphContext {
         });
 
         const insetsBefore = JSON.stringify(this.styles.config.behavior.camera.fitInsets);
+        const uprightBefore = this.styles.config.behavior.node.upright;
         this.writeViewSettings((settings) => {
             settings.behavior = view;
         });
-        if (NodeEffects.outlineWidthOf(this.scene, undefined) !== (parsed.node.outlineWidth ?? 1)) {
-            NodeEffects.setOutlineWidth(this.scene, parsed.node.outlineWidth);
-            // A ring the shader batch draws packs the width when painted, so it is painted again.
-            NodeShaderDrawing.peek(this.scene)?.outlineWidthChanged();
-        }
 
         // A label declutter switched on or off changes the picture without moving anything.
         this.renderManager.requestFrame();
+        // `node.upright` rolls cards as their world matrices are computed, which a frozen scene does not do.
+        if (this.styles.config.behavior.node.upright !== uprightBefore) {
+            for (const node of dataManagerInternals.builtNodes(this.dataManager)) {
+                node.syncUpright();
+            }
+            this.updateManager.thawActiveMeshes();
+        }
         // `layout.visibleOnly` switched lays the graph out again over what it now covers.
         this.followShown();
 
@@ -4287,7 +4279,10 @@ export class Graph implements GraphContext {
         type: string,
         opts: object = {},
         options?: { replace?: boolean; signal?: AbortSignal },
-    ): Promise<{ loadId: number }> {
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         return this.loadReserved(type, opts, this.reserveLoad(options?.replace, options?.signal));
     }
 
@@ -4377,7 +4372,13 @@ export class Graph implements GraphContext {
      * @param options - Loading options
      * @returns Promise that resolves to the load's id when data is loaded
      */
-    async loadFromFile(file: File, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromFile(
+        file: File,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const load = this.reserveLoad(options?.replace, options?.signal);
         try {
             const { detectFormat } = await import("./data/format-detection.js");
@@ -4444,7 +4445,13 @@ export class Graph implements GraphContext {
      * await graph.loadFromUrl("https://example.com/data.txt", { format: "graphml" });
      * ```
      */
-    async loadFromUrl(url: string, options?: FileLoadOptions): Promise<{ loadId: number }> {
+    async loadFromUrl(
+        url: string,
+        options?: FileLoadOptions,
+    ): Promise<{
+        /** The load's id, which every event about the load carries. */
+        loadId: number;
+    }> {
         const load = this.reserveLoad(options?.replace, options?.signal);
         const pair = pairImports.get(this);
         try {
@@ -5914,31 +5921,6 @@ export class Graph implements GraphContext {
     }
 
     /**
-     * Every node a halo is drawn around now, by id, with the mesh that draws it: a `Node`'s own halo, or the batch
-     * that draws the halo of a row with no `Node`. A reader counts halos here, the same on both render paths.
-     * @returns The meshes, by node id.
-     * @internal
-     */
-    drawnHalos(): Map<NodeIdType, AbstractMesh> {
-        const halos = new Map<NodeIdType, AbstractMesh>();
-        for (const node of dataManagerInternals.builtNodes(this.dataManager)) {
-            const { halo } = nodeInternals.drawn(node);
-            if (halo !== null && !halo.isDisposed() && halo.isVisible && halo.isEnabled()) {
-                halos.set(node.id, halo);
-            }
-        }
-
-        for (const [row, mesh] of this.#nodeBatches?.haloMeshes() ?? []) {
-            const id = dataManagerInternals.unbuiltAt(this.dataManager, row);
-            if (id !== undefined && !mesh.isDisposed() && mesh.isEnabled()) {
-                halos.set(id, mesh);
-            }
-        }
-
-        return halos;
-    }
-
-    /**
      * The node batches, on the `"batched"` path.
      * @returns The batches, or null.
      * @internal
@@ -6255,14 +6237,14 @@ export class Graph implements GraphContext {
                     edgeEndsChanged: (row) => {
                         this.updateManager.placeEdgesOfRow(row);
                     },
-                    haloOf: (row) =>
-                        Node.rowHalo(
+                    // as `Node.syncBorder` builds a node's ring, round the row's own source
+                    ringOf: ({ paint: { meshKey, style }, paintedSourceMesh }) =>
+                        NodeMesh.createOuterBorder(
                             this.dataManager.meshCache,
-                            row.paintedSourceMesh,
-                            row.paint.style.effect?.halo,
-                            this.styles.config.graph.selection ?? DEFAULT_SELECTION_STYLE,
-                            this.getViewMode() === "2d",
-                            row.borderReach,
+                            { styleId: meshKey, is2D: this.getViewMode() === "2d", size: style.shape?.size ?? 0 },
+                            { shape: style.shape, border: style.border, outerBorder: style.outerBorder },
+                            paintedSourceMesh,
+                            this.scene,
                         ),
                     borderOf: ({ sourcePaint: paint, paintedSourceMesh }) =>
                         NodeMesh.borderSourceOf(
@@ -6741,7 +6723,6 @@ export class Graph implements GraphContext {
         // The newest move whose answer was heard: an older read landing later is dropped, but a
         // pointer that keeps moving still hears each read one late, instead of never (#8016).
         let edgeHoverHeard = 0;
-        // The pointer leaving the canvas ends an edge hover; a read still under way for an earlier move is dropped.
         const leaveEdge = (): void => {
             edgeHoverHeard = edgeHoverMoves;
             this.#hoverEdge(undefined, 0, 0);
@@ -6938,15 +6919,16 @@ export class Graph implements GraphContext {
 
         hovered.anchor.copyFrom(point);
         const location = block.location ?? "top-right";
+        const attachPosition = location === "automatic" ? "top" : location;
+        const attachOffset = block.attachOffset ?? 0;
         const label = new RichTextLabel(this.scene, {
-            ...richTextLabelOptions(block, {
-                text: words,
-                attachTo: hovered.anchor,
-                attachPosition: location === "automatic" ? "top" : location,
-                attachOffset: block.attachOffset ?? 0,
-            }),
+            ...richTextLabelOptions(block, { text: words, attachTo: hovered.anchor, attachPosition, attachOffset }),
             onTop: true,
         });
+        // Measured against an edge text's band, as the edge's other texts are (`Edge.spanTexts`), so a
+        // "words-in-target" box lines its words up (textAlign) within it.
+        label.spanAcross(EDGE_TEXT_BAND_LINES);
+        label.attachTo(hovered.anchor, attachPosition, attachOffset);
         // Under the pointer: it must not take the pointer from the edge or a node beneath it.
         if (label.labelMesh) {
             label.labelMesh.isPickable = false;
@@ -7060,13 +7042,7 @@ export class Graph implements GraphContext {
     private clickAt(edgeId: EdgeId | undefined, x: number, y: number, event: ClickModifiers): void {
         const secondary = event.button === 2;
         if (edgeId === undefined) {
-            const outline = this.renderManager.pickGroupOutline(x, y);
-            if (outline === null) {
-                this.clickEmptyCanvas(x, y, secondary);
-            } else {
-                this.clearSelectionOnPrimary(secondary);
-                this.session.groupOutlineClick(outline);
-            }
+            this.clickEmptyCanvas(x, y, secondary);
             return;
         }
 
@@ -7374,6 +7350,25 @@ export class Graph implements GraphContext {
     }
 
     /**
+     * Where the camera keys are heard besides the focused canvas.
+     * @returns The root, or null (the default) for the focused canvas only
+     */
+    getCameraKeysRoot(): CameraKeysRoot | null {
+        return this.#cameraKeysRoot;
+    }
+
+    /**
+     * Hear the camera keys on a root around the canvas -- the document, say -- as well as on the
+     * focused canvas, so they keep working after a click moves focus elsewhere; null (the
+     * default) hears them on the focused canvas only. A preference of the view, not saved.
+     * @param root - The root, or null.
+     */
+    setCameraKeysRoot(root: CameraKeysRoot | null): void {
+        this.#cameraKeysRoot = root;
+        this.camera.setKeysRoot(root);
+    }
+
+    /**
      * The geographic frame the active layout published, or null under any other layout.
      * @returns The frame.
      */
@@ -7437,7 +7432,7 @@ export class Graph implements GraphContext {
             this.#edgeMeshes.add(batch.mesh);
             // A band under the line (an outline a layer drew) must draw before it: with no depth written
             // the later of two meshes at one depth wins, and a band drawn last hid its line.
-            if (key.includes("-outline") || key.includes("-underlay")) {
+            if (key.includes("-outline")) {
                 this.#edgeBandMeshes.add(batch.mesh);
             }
 
@@ -7504,8 +7499,12 @@ export class Graph implements GraphContext {
                 : pa.uniqueId - pb.uniqueId;
         };
         const opaque = byRank(painter);
-        const transparent = transparentOrder(this.scene);
-        this.scene.setRenderingOrder(0, opaque, opaque, mapped ? byRank(transparent) : transparent);
+        this.scene.setRenderingOrder(
+            0,
+            opaque,
+            opaque,
+            mapped ? byRank((a, b) => RenderingGroup.defaultTransparentSortCompare(a, b)) : null,
+        );
         this.renderManager.requestFrame();
     }
 
@@ -8630,7 +8629,12 @@ export class Graph implements GraphContext {
      * @param worldPos.z - Z coordinate in world space
      * @returns Screen coordinates {x, y}
      */
-    worldToScreen(worldPos: { x: number; y: number; z: number }): { x: number; y: number } {
+    worldToScreen(worldPos: { x: number; y: number; z: number }): {
+        /** The screen x coordinate, in pixels. */
+        x: number;
+        /** The screen y coordinate, in pixels. */
+        y: number;
+    } {
         const camera = this.scene.activeCamera;
         if (!camera?.viewport) {
             return { x: 0, y: 0 };
@@ -8929,7 +8933,14 @@ export class Graph implements GraphContext {
      * @param screenPos.y - Y coordinate in screen space
      * @returns World coordinates {x, y, z} or null if no intersection
      */
-    screenToWorld(screenPos: { x: number; y: number }): { x: number; y: number; z: number } | null {
+    screenToWorld(screenPos: { x: number; y: number }): {
+        /** The world x coordinate. */
+        x: number;
+        /** The world y coordinate. */
+        y: number;
+        /** The world z coordinate. */
+        z: number;
+    } | null {
         return pickWorldPoint(this.scene, screenPos.x, screenPos.y);
     }
 
@@ -9008,41 +9019,13 @@ export class Graph implements GraphContext {
     }
 
     /**
-     * The group outline under a point, where no node and no edge is; see
-     * `Graphty.groupOutlineAt`.
-     * @param point - The point, in CSS pixels from the element's top-left corner.
-     * @param point.x - X coordinate
-     * @param point.y - Y coordinate
-     * @returns `{ kind: "group-outline", layer, shader, group }`, or `null` when no outline is there.
-     */
-    groupOutlineAt(point: { x: number; y: number }): GroupOutlineAtResult | null {
-        if (this.elementAt(point) !== null) {
-            return null;
-        }
-
-        const hit = this.renderManager.pickGroupOutline(point.x, point.y);
-        return hit === null ? null : { kind: "group-outline", layer: hit.layer, shader: hit.shader, group: hit.group };
-    }
-
-    /**
      * What the shaders draw now; see `Graphty.drawnShaders`.
-     * @returns Per node shader its counts, and the group outlines drawn last frame.
+     * @returns Per node shader its counts.
      */
     drawnShaders(): DrawnShaders {
-        const nodes = NodeShaderDrawing.peek(this.scene)?.drawnById() ?? new Map();
-        const outlines = this.renderManager.shaderPasses().outline?.drawn() ?? [];
-        return {
-            nodes,
-            groupOutlines: outlines.map(({ layer, shader, groups }) => ({ layer, shader, groups: [...groups] })),
-        };
+        return { nodes: NodeShaderDrawing.peek(this.scene)?.drawnById() ?? new Map() };
     }
 
-    /**
-     * The drawn edge at a point.
-     * @param x - X in CSS pixels from the canvas's left edge.
-     * @param y - Y in CSS pixels from the canvas's top edge.
-     * @returns The edge's id, or `undefined` when no drawn edge is that close.
-     */
     /**
      * The `Edge`s built so far, building none: the element's own walks (a pick, a hover, a
      * restyle, a dimension switch) visit these, since an edge stored with no `Edge` has no line
@@ -9053,6 +9036,12 @@ export class Graph implements GraphContext {
         return dataManagerInternals.builtEdges(this.dataManager).values();
     }
 
+    /**
+     * The drawn edge at a point.
+     * @param x - X in CSS pixels from the canvas's left edge.
+     * @param y - Y in CSS pixels from the canvas's top edge.
+     * @returns The edge's id, or `undefined` when no drawn edge is that close.
+     */
     private pickEdgeId(x: number, y: number): EdgeId | undefined {
         return pressEdgeAt(this.scene, () => this.builtEdges(), x, y, this.pickProjection(), this.rowLinePicks());
     }
@@ -10395,7 +10384,10 @@ export class Graph implements GraphContext {
     async playTour(
         tour: TourInput,
         options?: { easing?: EasingName; restoreCamera?: boolean; signal?: AbortSignal },
-    ): Promise<{ /** How the tour ended. */ reason: TourEndReason }> {
+    ): Promise<{
+        /** How the tour ended. */
+        reason: TourEndReason;
+    }> {
         return this.#playTour(tour, options, 0);
     }
 
@@ -11050,7 +11042,7 @@ export class Graph implements GraphContext {
 
         return new Promise((resolve) => {
             // Moves the camera, so first of the frame's observers: the passes run before the frame
-            // (the group outlines, the label declutter) read the camera, which must already stand
+            // (the label declutter) read the camera, which must already stand
             // where this frame draws it from (issue #5562).
             const observer = this.scene.onBeforeRenderObservable.add(
                 () => {
@@ -11410,7 +11402,7 @@ export class Graph implements GraphContext {
             };
 
             // Moves the camera, so first of the frame's observers: the passes run before the frame
-            // (the group outlines, the label declutter) read the camera, which must already stand
+            // (the label declutter) read the camera, which must already stand
             // where this frame draws it from (issue #5562).
             observer = this.scene.onBeforeRenderObservable.add(
                 () => {
@@ -11856,7 +11848,8 @@ export class Graph implements GraphContext {
         // The whole graph is framed as the project's framing says, and a subset by what is drawn,
         // unless the caller asks otherwise: so no framed node at the rim is cut off.
         const whole = nodeIds === undefined;
-        const extent = extentOption ?? (whole ? this.session.config.framing?.extent : undefined) ?? "drawn";
+        const extent =
+            extentOption ?? (whole ? (this.session.config.framing?.extent ?? DEFAULT_FRAMING_EXTENT) : "drawn");
         // The `Node`s, and the rows drawn with no `Node` (renderPath "batched"), measured by row:
         // building a `Node` for a row only to measure it cost 8.7 KB a row (#8204).
         const { nodes: measured, columns } = this.#measuredNodes(nodeIds);
@@ -12267,7 +12260,14 @@ export class Graph implements GraphContext {
      * @deprecated Read `session.catalog.cameras()` for the camera views and `session.views` for
      *     the saved ones.
      */
-    getCameraPresets(): Record<string, import("./screenshot/types.js").CameraState | { builtin: true }> {
+    getCameraPresets(): Record<
+        string,
+        | import("./screenshot/types.js").CameraState
+        | {
+              /** True: the name is a camera view, recomputed against what is on screen. */
+              builtin: true;
+          }
+    > {
         return presetsOf(this.#savedPoses());
     }
 
@@ -13664,45 +13664,6 @@ function tourRefusal(problem: CodedFact): GraphtyError {
         source: "view",
         details: { ...problem.params },
     });
-}
-
-/**
- * Babylon's order for blended meshes -- alpha index, then back to front -- but with a selection halo's source placed
- * where its halos are. A halo is an instance of a source mesh parked out of view (`MeshCache`), and Babylon sorts a
- * source drawn through its instances by the source's own bounds: every halo source sat at one distance, so translucent
- * halos blended in the order they happened to be built, and the same selection drew differently after its layers were
- * removed and added again (#10745). A halo source is placed at its farthest shown halo, so it is drawn back to front
- * with the rest; a source's halos are still drawn together, in one call.
- * @param scene - The scene, whose render id stamps each distance for its frame.
- * @returns The comparison.
- */
-function transparentOrder(scene: Scene): (a: SubMesh, b: SubMesh) => number {
-    const placed = new WeakMap<SubMesh, { renderId: number; distance: number }>();
-    const distanceOf = (subMesh: SubMesh): number => {
-        const mesh = subMesh.getMesh();
-        if (!mesh.name.startsWith(SELECTION_HALO_MESH) || mesh.isAnInstance) {
-            return subMesh._distanceToCamera;
-        }
-
-        const renderId = scene.getRenderId();
-        const known = placed.get(subMesh);
-        if (known?.renderId === renderId) {
-            return known.distance;
-        }
-
-        const eye = scene.activeCamera?.globalPosition ?? Vector3.ZeroReadOnly;
-        let distance = -1;
-        for (const halo of (mesh as Mesh).instances) {
-            if (halo.isEnabled() && halo.isVisible) {
-                distance = Math.max(distance, Vector3.Distance(halo.getBoundingInfo().boundingSphere.centerWorld, eye));
-            }
-        }
-
-        distance = distance < 0 ? subMesh._distanceToCamera : distance;
-        placed.set(subMesh, { renderId, distance });
-        return distance;
-    };
-    return (a, b) => a._alphaIndex - b._alphaIndex || distanceOf(b) - distanceOf(a);
 }
 
 /**

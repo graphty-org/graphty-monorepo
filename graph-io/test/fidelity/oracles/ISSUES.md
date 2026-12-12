@@ -1114,8 +1114,9 @@ hidden` does not -- Cytoscape.js still draws the edge to the invisible node (`ta
   `cytoscapejs-specimen-edges-lines-p2`). Fixed in fix round 1 (below): the hidden node is kept at opacity 0.
 - An edge's `underlay-*` and `overlay-*` draw a band along the line (`edge-underlay-opacity-0-5`,
   `edge-overlay-opacity-0-5` in `cytoscapejs-specimen-edges-lines-p2`; the node forms are on
-  `cytoscapejs-specimen-node-sizes-opacity`). Read into the neutral `underlay*` / `overlay*` properties and drawn
-  by graphty-element's `underlay` / `overlay` (a node's padded filled shape, an edge's band), matching the SVG. OPEN,
+  `cytoscapejs-specimen-node-sizes-opacity`). Read into the neutral `underlay*` / `overlay*` properties (an edge's underlay
+  into its `outline*`, the same band beneath the line, since 2026-11-21) and drawn by graphty-element's `underlay` /
+  `overlay` (a node's padded filled shape) and an edge's outline and overlay band, matching the SVG. OPEN,
   comparator work: the oracle's node underlays and overlays are unassociated strays (`stray.present`), and an
   edge's overlay, a wider stroke drawn OVER its line, is read as a second edge (`edge-overlay-opacity-0-5`
   `#g1` fails `edge.present`); the underlay is judged as the edge's outline and passes.
@@ -2567,9 +2568,11 @@ graphty-element now draws, each as a style option with a channel, and graph-io m
 - vis-network image arrows (cap `image`, field `arrowHead.image` and channel `edge.arrowHeadImage`, and the tail's
   and middle caps'; graph-io's `targetArrowImage`, `-ImageWidth`, `-ImageHeight` and the source and middle forms).
 - Cytoscape.js `underlay-*` and `overlay-*` for nodes (`underlay` / `overlay`: color, opacity, padding, shape,
-  corner radius; channels `node.underlayColor` and so on) and edges (`line.underlay` / `line.overlay`: color,
-  opacity, padding; channels `edge.underlayColor` and so on), with Cytoscape.js's defaults (black, 10 px, a round
-  rectangle) under a file's own. `cytoscapejs-specimen-edges-lines-p2` `edge-underlay-opacity-0-5` passes.
+  corner radius; channels `node.underlayColor` and so on) and `overlay-*` for edges (`line.overlay`: color,
+  opacity, padding; channels `edge.overlayColor` and so on), with Cytoscape.js's defaults (black, 10 px, a round
+  rectangle) under a file's own. An edge's `underlay-*` is read as the line's outline (`line.outline`; channels
+  `edge.outlineColor` and so on: scale 0 and twice the padding wide). `cytoscapejs-specimen-edges-lines-p2`
+  `edge-underlay-opacity-0-5` passes.
 
 Re-judged at this commit, the gaps the round-1 list gave graphty-element here: Cytoscape.js middle arrows, line
 gradients, line outlines and node outline rings (solid) pass their rows of `cytoscapejs-specimen-arrows`,

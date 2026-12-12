@@ -7,7 +7,7 @@
 import { waitFor } from "./test-utils";
 
 /**
- * A point on the canvas that is no node, no edge and no outline, as the element would pick it.
+ * A point on the canvas that is no node and no edge, as the element would pick it.
  * @param element - the element.
  * @returns the point, in the element's own pixels.
  */
@@ -20,7 +20,7 @@ export async function emptyPoint(element: HTMLElementTagNameMap["graphty-element
             { x: width / 2, y: height - 12 },
             { x: 12, y: height / 2 },
         ]) {
-            if (element.elementAt(point) === null && element.groupOutlineAt(point) === null) {
+            if (element.elementAt(point) === null) {
                 return point;
             }
         }

@@ -10,10 +10,8 @@ import { clearSelection, closeToasts, runAnalysis } from "../r2-1-fraud-ring/ban
 export { nodeBox } from "../r2-1-fraud-ring/bank.js";
 import { applyLayout } from "../r2-5b-and-more/more.js";
 
-/**
- * What every basics clip shares: file-styles is off as on the other Les Miserables clips.
- */
-export const BASICS_CLIP = { chapter: 1, featuresOff: ["file-styles"] };
+/** What every basics clip shares. */
+export const BASICS_CLIP = { chapter: 1 };
 /** The clips that open the sample before setup. */
 export const BASICS_DATA = { ...BASICS_CLIP, dataset: "Les Miserables" };
 

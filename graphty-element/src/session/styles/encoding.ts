@@ -58,6 +58,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
+import { formatNumber, formatValue } from "../../catalog/data-lists";
 import { plannedShaderDescriptor, projectShaderDescriptor } from "../../catalog/shaderRegistry";
 import type { ShaderDescriptor } from "../../catalog/shaders";
 import type {
@@ -65,6 +66,8 @@ import type {
     BindingNumberFormat,
     Channel,
     ChannelValue,
+    LabelFieldAddress,
+    ListItemAddress,
     PaletteDescriptor,
     PaletteId,
     Path,
@@ -84,13 +87,21 @@ import {
     type ColorValue,
     type EdgeLineValue,
     isEnumCount,
+    labelEntryPatch,
+    labelFieldChannel,
+    type LabelFieldTarget,
+    listItemPatch,
+    type ListItemTarget,
     type NodeShapeValue,
     OFF_COLOR,
+    parseLabelFieldAddress,
+    parseListItemAddress,
     parseShaderParamAddress,
     prototypeFreeMap,
     type ShaderParamTarget,
     toColorValue,
 } from "./channels";
+import type { PreparedData } from "./dataLists";
 import { parseTemplate, prepareTemplate, TEMPLATE_CHANNELS } from "./labelTemplate";
 import type { LegendFact } from "./legend";
 import { overflowCapacity, type PreparedRamp, prepareRamp, type RampSpec } from "./palettes";
@@ -124,8 +135,7 @@ type LiteralBinding = Extract<Binding, { value: ChannelValue }>;
  * What a prepared binding produces for one element.
  *
  * It is the union of every channel's value type, because a binding is prepared for one channel
- * and its caller already knows which. `node.marker` contributes `never`, which is how a channel
- * the element cannot draw stays unwritable.
+ * and its caller already knows which.
  */
 export type EncodedValue = ChannelValues[Channel];
 
@@ -207,12 +217,28 @@ export interface PreparedBinding {
      */
     readonly facts: readonly LegendFact[];
     /**
+     * The encode key it was bound under, when that is an address inside a list channel (a shader
+     * parameter, a list item, a field of one label) rather than `channel` itself: two bindings of
+     * one list channel are told apart by it.
+     */
+    readonly address?: ShaderParamAddress | ListItemAddress | LabelFieldAddress;
+    /**
      * The channel value for one element.
      * @param value - What the element carries for the bound path, including the absent value of
      *   an element the run never measured.
      * @returns The value to paint, or undefined when the element is not painted at all.
      */
     paint(value: unknown): EncodedValue | undefined;
+    /**
+     * A data channel's fill (`node.pieColors` from `node.pieData`): the value for the element on a row, read in
+     * place of {@link PreparedBinding.paint}. Absent for every other binding.
+     * @param index - The element's dense index.
+     * @param beneath - What the layers beneath painted a channel on it.
+     * @returns The value, or undefined when the spec writes nothing there.
+     */
+    readonly paintAt?: (index: number, beneath: (channel: Channel) => unknown) => EncodedValue | undefined;
+    /** The data spec a fill comes from: its channel and its preparation. Absent for every other binding. */
+    readonly data?: { readonly channel: Channel; readonly prepared: PreparedData };
     /**
      * What the encoding would paint a value if it were not hidden: what a legend shows beside a
      * hidden row, so the reader sees which color comes back when it is shown again.
@@ -849,11 +875,14 @@ function numberWriter(
         return null;
     }
 
-    const { locale, ...options } = format;
     try {
-        const formatter = new Intl.NumberFormat(locale, options);
+        // Built once here, so a format Intl refuses is refused at the edit rather than per element.
+        formatNumber(0, format);
+        if (format.date !== undefined) {
+            return (value) => formatValue(value, format);
+        }
 
-        return (value) => formatter.format(value);
+        return (value) => formatNumber(value, format);
     } catch (error) {
         throw badBinding(
             `The number format on ${descriptor.channel} is not one Intl.NumberFormat accepts: ${error instanceof Error ? error.message : String(error)}`,
@@ -1080,6 +1109,18 @@ export function authoredValue(descriptor: ChannelDescriptor, value: ChannelValue
             }
 
             return prototypeFreeMap(value);
+        case "labelEntries":
+            if (!Array.isArray(value)) {
+                throw wrongKind('a list of labels, such as [{ id: "top", text: "Top" }]');
+            }
+
+            return prototypeFreeMap(value);
+        case "dataSpec":
+            if (typeof value !== "object" || isRgba(value)) {
+                throw wrongKind('a data spec, such as { entries: [{ field: "data.animals" }] }');
+            }
+
+            return value;
         default:
             throw unsupportedChannel(descriptor);
     }
@@ -1161,7 +1202,7 @@ function prepareTemplateBinding(
     }
 
     const text = prepareTemplate(
-        parseTemplate(binding.template),
+        parseTemplate(binding.template, binding.values),
         (path) => options.columnOf?.(path) ?? [],
         numberWriter(descriptor, binding.format),
     );
@@ -1191,14 +1232,14 @@ function prepareTemplateBinding(
 
 /**
  * Whether a binding's value is a factor or an offset rather than a value of its channel: a number
- * channel written with combine "multiply" or "add".
+ * channel written with any combine but "replace".
  * @param descriptor - The channel.
  * @param binding - The binding.
  * @returns True when the value is combined with what lies beneath rather than written.
  */
 function isCombineFactor(descriptor: ChannelDescriptor, binding: Binding): boolean {
     const combine = "combine" in binding ? binding.combine : undefined;
-    return descriptor.accepts === "number" && (combine === "multiply" || combine === "add");
+    return descriptor.accepts === "number" && combine !== undefined && combine !== "replace";
 }
 
 /**
@@ -1209,7 +1250,7 @@ function isCombineFactor(descriptor: ChannelDescriptor, binding: Binding): boole
  */
 function combineFactor(value: ChannelValue, what: string): number {
     if (typeof value !== "number" || !Number.isFinite(value)) {
-        throw badBinding(`${what} is a number to multiply or add by.`, { value });
+        throw badBinding(`${what} is a number to combine with.`, { value });
     }
 
     return value;
@@ -1282,6 +1323,19 @@ function assertChannelTakesScale(descriptor: ChannelDescriptor, scale: string, n
     if (accepts === "labelStyle") {
         throw badBinding(
             `${channel} carries a whole label style, which no scale produces, so it is written as a value rather than bound to a path.`,
+            { channel },
+        );
+    }
+
+    if (accepts === "dataSpec") {
+        throw badBinding(`${channel} carries a data spec, which no scale produces, so it is written as a value.`, {
+            channel,
+        });
+    }
+
+    if (accepts === "labelEntries") {
+        throw badBinding(
+            `${channel} carries a list, which no scale produces; bind one label's field with "${channel}.<id>.<field>".`,
             { channel },
         );
     }
@@ -2307,7 +2361,17 @@ function prepareStops(
 export function prepareBinding(options: PrepareBindingOptions): PreparedBinding {
     const address = parseShaderParamAddress(options.channel);
     if (address !== null) {
-        return prepareParamBinding(address, options);
+        return { ...prepareParamBinding(address, options), address: options.channel as ShaderParamAddress };
+    }
+
+    const item = parseListItemAddress(options.channel);
+    if (item !== null) {
+        return { ...prepareListItemBinding(item, options), address: options.channel as ListItemAddress };
+    }
+
+    const label = parseLabelFieldAddress(options.channel);
+    if (label !== null) {
+        return { ...prepareLabelFieldBinding(label, options), address: options.channel as LabelFieldAddress };
     }
 
     const descriptor = requireChannel(options.channel);
@@ -2952,10 +3016,13 @@ export function sequenceOf(options: SequenceOptions): StyleSequence {
  * @returns A descriptor the binding is prepared against.
  * @throws A `GraphtyError`: `E_UNKNOWN_SHADER` when the catalog lists no such shader, and
  *   `E_UNKNOWN_SHADER_PARAM` when it declares no such parameter or does not let it vary.
+ * @param literal - Whether the binding is one value for every element (`{ value }`), which any
+ *   declared parameter takes: only a parameter bound per element must be declared `varies`.
  */
 export function shaderParamDescriptor(
     address: ShaderParamTarget,
     describe: (id: string) => ShaderDescriptor | undefined = projectShaderDescriptor,
+    literal = false,
 ): ChannelDescriptor {
     const shader = describe(address.shader);
     if (shader === undefined) {
@@ -2968,10 +3035,13 @@ export function shaderParamDescriptor(
     }
 
     const param = shader.params.find((entry) => entry.name === address.param);
-    if (param?.varies !== true) {
+    if (param === undefined || (!literal && param.varies !== true)) {
         throw new GraphtyError({
             code: "E_UNKNOWN_SHADER_PARAM",
-            message: `The shader "${shader.id}" declares no parameter "${address.param}" that varies per element.`,
+            message:
+                param === undefined
+                    ? `The shader "${shader.id}" declares no parameter "${address.param}".`
+                    : `The shader "${shader.id}" parameter "${address.param}" does not vary per element: bind it to one { value }.`,
             source: "style",
             details: {
                 shader: shader.id,
@@ -3027,8 +3097,8 @@ export function shaderParamChannel(address: ShaderParamAddress): ChannelDescript
  * @returns The prepared binding, painting map patches on the map channel.
  */
 function prepareParamBinding(address: ShaderParamTarget, options: PrepareBindingOptions): PreparedBinding {
-    const descriptor = shaderParamDescriptor(address);
     const { binding } = options;
+    const descriptor = shaderParamDescriptor(address, projectShaderDescriptor, "value" in binding);
     const integer =
         projectShaderDescriptor(address.shader)?.params.find((entry) => entry.name === address.param)?.type ===
         "integer";
@@ -3074,6 +3144,101 @@ function prepareParamBinding(address: ShaderParamTarget, options: PrepareBinding
     return {
         ...prepared,
         channel: address.channel,
+        paint: (value) => patch(prepared.paint(value)),
+        paintIgnoringHidden: (value) => patch(prepared.paintIgnoringHidden(value)),
+    };
+}
+
+/**
+ * The channel one item of a list channel is bound as: a color or a number, by what the list holds.
+ * @param item - Where the address points.
+ * @returns The descriptor; its `channel` is the list channel.
+ */
+export function listItemDescriptor(item: ListItemTarget): ChannelDescriptor {
+    const list = requireChannel(item.channel);
+    const accepts = list.listOf === "color" ? "color" : "number";
+    return { ...list, accepts };
+}
+
+/**
+ * Prepare a binding for one item of a list channel: it paints a patch that changes that item of
+ * the list the layers beneath resolve (see `mergeChannelValue`).
+ * @param item - Where the address points.
+ * @param options - The binding and the rest of what preparing one takes.
+ * @returns The prepared binding, painting into the list channel.
+ */
+function prepareListItemBinding(item: ListItemTarget, options: PrepareBindingOptions): PreparedBinding {
+    const descriptor = listItemDescriptor(item);
+    const { binding } = options;
+    let prepared: PreparedBinding;
+    if ("template" in binding) {
+        prepared = prepareTemplateBinding(descriptor, binding, options);
+    } else if ("value" in binding) {
+        prepared = prepareLiteral(descriptor, binding);
+    } else {
+        prepared = prepareRule(descriptor, binding, options);
+    }
+
+    const patch = sharedPatches((value) => listItemPatch(item.index, value));
+
+    return {
+        ...prepared,
+        channel: item.channel,
+        paint: (value) => patch(prepared.paint(value)),
+        paintIgnoringHidden: (value) => patch(prepared.paintIgnoringHidden(value)),
+    };
+}
+
+/**
+ * Turn each value a prepared binding paints into a partial value, one shared object per distinct
+ * value (a color by its hex), so equal values share one patch.
+ * @param make - Builds the patch for one value.
+ * @returns The patching function; undefined stays undefined.
+ */
+function sharedPatches(
+    make: (value: EncodedValue) => EncodedValue,
+): (value: EncodedValue | undefined) => EncodedValue | undefined {
+    const patches = new Map<unknown, EncodedValue>();
+    return (value) => {
+        if (value === undefined) {
+            return undefined;
+        }
+
+        const key = typeof value === "object" && value !== null && "hex" in value ? value.hex : value;
+        let made = patches.get(key);
+        if (made === undefined) {
+            made = make(value);
+            patches.set(key, made);
+        }
+
+        return made;
+    };
+}
+
+/**
+ * Prepare a binding of one field of one label of a label list: prepared as the field's own channel
+ * (`node.labelColor` for `color`, `node.label` for `text`), each value then written as the partial
+ * label `{ [id]: { style: { [field]: value } } }`, one shared object per distinct value, which the
+ * repaint merges over the list the layers beneath resolve (see `mergeChannelValue`).
+ * @param target - Where the address points.
+ * @param options - Everything preparing it was given.
+ * @returns The prepared binding, painting into the label list channel.
+ * @throws A `GraphtyError` with code `E_BAD_LAYER` for a field no label field channel sets.
+ */
+function prepareLabelFieldBinding(target: LabelFieldTarget, options: PrepareBindingOptions): PreparedBinding {
+    const descriptor = labelFieldChannel(target);
+    if (descriptor === undefined) {
+        throw badBinding(`"${options.channel}" names no label field: "<target>.labels.<id>.<field>".`, {
+            channel: options.channel,
+        });
+    }
+
+    const prepared = prepareBinding({ ...options, channel: descriptor.channel });
+    const patch = sharedPatches((value) => labelEntryPatch(target, value));
+
+    return {
+        ...prepared,
+        channel: target.channel,
         paint: (value) => patch(prepared.paint(value)),
         paintIgnoringHidden: (value) => patch(prepared.paintIgnoringHidden(value)),
     };

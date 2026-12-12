@@ -150,15 +150,16 @@ export function section(side: "node" | "edge", id: string): HTMLElement {
 }
 
 /**
- * Opens a tab's Shaders gallery from its "+".
+ * Opens a tab's shader gallery from its Effects section's "+" > Shader, as a reader does.
  * @param side - nodes or edges.
  * @returns the gallery.
  */
 export async function openGallery(side: "node" | "edge" = "node"): Promise<HTMLElement> {
     const plus = await waitFor(() =>
-        within(section(side, "shaders")).getByRole("button", { name: `Add to ${side} shaders` }),
+        within(section(side, "effects")).getByRole("button", { name: new RegExp(`^Add to ${side} effects`) }),
     );
     await userEvent.click(plus);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Shader" }));
     return screen.findByTestId("shader-gallery", {});
 }
 
@@ -169,7 +170,7 @@ export async function openGallery(side: "node" | "edge" = "node"): Promise<HTMLE
  */
 export async function addByName(name: string, side: "node" | "edge" = "node"): Promise<void> {
     const gallery = await openGallery(side);
-    const search = within(gallery).getByRole("textbox");
+    const search = within(gallery).getByRole("searchbox");
     await waitFor(() => {
         assert.strictEqual(document.activeElement, search, "the search has focus when the gallery opens");
     });
@@ -190,12 +191,12 @@ export function usesOn(session: GraphSession, id: LayerId, side: "node" | "edge"
 }
 
 /**
- * The rows of a tab's Shaders section, in order.
+ * The shader rows of a tab's Effects section, in order.
  * @param side - nodes or edges.
  * @returns the rows.
  */
 export function shaderRows(side: "node" | "edge" = "node"): HTMLElement[] {
-    return [...section(side, "shaders").querySelectorAll<HTMLElement>("[data-shader-row]")];
+    return [...section(side, "effects").querySelectorAll<HTMLElement>('[data-thing="shader"]')];
 }
 
 /**

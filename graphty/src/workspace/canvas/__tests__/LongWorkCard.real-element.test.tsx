@@ -55,6 +55,8 @@ async function labelsOn(): Promise<void> {
     const text = within(nodes).getByRole("group", { name: "Text" });
     await userEvent.click(page.elementLocator(text).getByRole("button", { name: "Add to node text", exact: true }));
     await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
+    // The new Label's words come from a column by its "by data" link.
+    await userEvent.click(page.getByRole("button", { name: "Node label by data", exact: true }));
     const list = await findValuePicker();
     await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^name(,|$)/ }));
 }

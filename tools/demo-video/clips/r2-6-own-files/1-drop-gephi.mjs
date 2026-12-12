@@ -4,9 +4,6 @@
 // positions but does not start from them; reported); the hand rests until that layout is still, so
 // the cut can drop the settle (marks "opened" and "settled"), then applies Layout > Keep positions,
 // 2D: the network snaps to the drawing saved in the file, held 2 s.
-//
-// The file-styles experiment is off: on this file it adds stray "Draw order", "Drawing", "Values" and
-// "Defaults" layers, curves every edge and opens a notice over the drawing (an element defect).
 import { EXPORTS, FILES_CLIP, FROM_START, openFromStart, REST } from "./files.js";
 
 export default {
@@ -14,7 +11,6 @@ export default {
     forceOnCamera: "alzheimer-network.gexf", // opens into a fresh force layout (the cut drops most of the settle) (lib/cut-rules.mjs)
     ...FILES_CLIP,
     ...FROM_START,
-    featuresOff: ["file-styles"],
     caption: "Open a Gephi file",
     async run(h) {
         const { page } = h;

@@ -1,523 +1,13 @@
-import { ControlSection, PanelField, Popout, TargetTooltip } from "@graphty/compact-mantine";
-import { type ChannelDescriptor, channelsFor } from "@graphty/graphty-element/catalog";
-import type { Channel } from "@graphty/graphty-element/schema";
+import { PanelField, TargetTooltip } from "@graphty/compact-mantine";
 import { ActionIcon, Menu, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
-import { useKeptEntry } from "../state/useKeptEntry";
-import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { ControlLabel } from "./ControlLabel";
-import { shownChannel } from "./offered";
-import { GradientRow } from "./parts/GradientRow";
-import { Field, type RowContext } from "./PropertyRow";
-import { carriedOpacity, lineIn, partlySet, removeLine, writeIn } from "./row";
-import { type PasteInit, ShaderEditorDialog } from "./ShaderEditorDialog";
-import { type OptionTile, ShaderGallery } from "./ShaderGallery";
-import { ShaderRow } from "./ShaderRow";
-import { addShader, moveShader, pickedShader, shaderEntries, writeWireframe } from "./shaderSlots";
-import { focusLineNext, headerBottom, useFocusOnRemoval } from "./useFocusLine";
-import { useShaderEditorOn } from "./useShaderEditorOn";
-import {
-    channelWord,
-    failureWords,
-    fieldName,
-    OPACITY_OF,
-    PICTURE_WORD,
-    type SectionSpec,
-    settingWord,
-    TWO_WORDS,
-} from "./words";
-
-/**
- * The tab's own style options a gallery search also finds (decisions-v2, section 2.2): Outline,
- * Glow, Halo and Wireframe on the Node tab, Band on the Edge tab, each by the property its "+" adds.
- */
-const OPTION_CHANNELS: Readonly<Record<"node" | "edge", readonly Channel[]>> = {
-    node: ["node.outline", "node.glow", "node.haloColor", "node.wireframe"],
-    edge: ["edge.bandColor"],
-};
-
-/** The sections listening for an option a gallery picked, each answering for its own properties. */
-const optionAdds = new Set<(side: "node" | "edge", channel: Channel) => boolean>();
-
-/**
- * Whether the row sets a property: a line of its own (not the element's locked base), or, for
- * several rows, a line some of them write.
- * @param ctx - the row.
- * @param descriptor - the property.
- * @returns true when the section lists it.
- */
-function isSet(ctx: RowContext, descriptor: ChannelDescriptor): boolean {
-    const line = lineIn(ctx, descriptor.channel);
-    return line !== undefined || partlySet(ctx, descriptor.channel) !== undefined || modelSet(ctx, descriptor.channel);
-}
-
-/**
- * Whether the Shape field holds a model in place of a built-in shape (node-models design 13.2).
- * @param ctx - the row.
- * @param channel - the property.
- * @returns true for Shape on a row whose own layer names a model.
- */
-function modelSet(ctx: RowContext, channel: Channel): boolean {
-    if (channel !== "node.shape") {
-        return false;
-    }
-    const model = lineIn(ctx, "node.model");
-    return model !== undefined;
-}
-
-/**
- * What a section's "+" offers for a property. Visibility offers its two writes as two items, Hide
- * and Show, and Show is always offered, so a layer can be written before the layer it overrides.
- * @param descriptor - the property.
- * @returns the menu items, keyed `<channel>` or `<channel>=<value>`.
- */
-function optionsFor(descriptor: ChannelDescriptor): AddOption[] {
-    if (descriptor.channel === "node.visible" || descriptor.channel === "edge.visible") {
-        return [
-            { key: `${descriptor.channel}=false`, label: "Hide" },
-            { key: `${descriptor.channel}=true`, label: "Show elements a layer beneath hides" },
-        ];
-    }
-    if (descriptor.channel === "node.wireframe") {
-        // An on/off option: picking it turns the wireframe on, with the low-detail mesh.
-        return [{ key: "node.wireframe=true", label: channelWord(descriptor.channel) }];
-    }
-    if (descriptor.channel === "node.texture") {
-        // Only Fill lists it, by the panel's word for it.
-        return [{ key: descriptor.channel, label: PICTURE_WORD }];
-    }
-    return [{ key: descriptor.channel, label: channelWord(descriptor.channel) }];
-}
-
-/** A list section's "+" menu key for one of its items. */
-const ITEM_KEY = "item:";
-
-/** Why an undirected graph's Arrowheads add nothing: its edges have no direction to point. */
-const NO_ARROWHEADS = "Not available: undirected graph";
-
-/**
- * Why a section's "+" adds nothing on this graph, or null: Arrowheads on an undirected graph.
- * @param ctx - the row and kind.
- * @param spec - the section.
- * @returns the words, or null.
- */
-function notAvailable(ctx: RowContext, spec: SectionSpec): string | null {
-    return ctx.side === "edge" && spec.id === "ends" && ctx.session.data.statistics().directedness === "undirected"
-        ? NO_ARROWHEADS
-        : null;
-}
-
-/**
- * One section of the Style tab (the owner's design, 2026-10-13, after Figma's sections): its title
- * and a "+" at the header's right end. A section the layer does not write is only its dimmed title
- * and "+". One it writes lists only the properties the layer sets, each with its value and a
- * minus. "+" opens a menu of the section's styles not set yet (with one left, it adds it); a
- * style's settings (Halo's size and opacity) are added from the style's own row and drawn under it;
- * picking one adds its line waiting for a value, showing what the row's elements draw now (else
- * graphty-element's starting value), says so, and puts focus in it. Nothing is written, so the
- * drawing and the key change only once the reader picks a value.
- * @param props - Component props
- * @param props.ctx - the row and kind
- * @param props.spec - the section
- * @param props.actions - more header buttons, before its "+"
- * @param props.itemActions - more buttons on a list section's item heading, by item id
- * @returns The section
- */
-export function Section({ ctx, spec, actions, itemActions }: Readonly<SectionProps>): React.JSX.Element | null {
-    return spec.shaders === true ? (
-        <ShadersSection ctx={ctx} spec={spec} />
-    ) : (
-        <PropertySection ctx={ctx} spec={spec} actions={actions} itemActions={itemActions} />
-    );
-}
-
-/** What {@link Section} takes. */
-interface SectionProps {
-    /** The row and kind. */
-    readonly ctx: RowContext;
-    /** The section. */
-    readonly spec: SectionSpec;
-    /** More buttons on the header, before its "+" (a settings page's button). */
-    readonly actions?: React.ReactNode;
-    /** More buttons on a list section's item heading, by item id. */
-    readonly itemActions?: (item: string) => React.ReactNode;
-}
-
-/**
- * The color lines of a section whose field is too narrow to draw its opacity box: compact-mantine
- * drops the box below its own width, which only the drawn field knows, so it is read off the page
- * each time the section changes size or gains a line.
- * @returns the ref for the section, and the color channels whose opacity box is not drawn.
- */
-function useHiddenOpacityBoxes(): [(element: HTMLElement | null) => void, readonly string[]] {
-    // on reload: fresh: read: the section's box on the page, handed over as it is drawn
-    const [element, ref] = useState<HTMLElement | null>(null);
-    // on reload: fresh: read: measured off the page again once the section is drawn
-    const [hidden, setHidden] = useState<readonly string[]>([]);
-    useEffect(() => {
-        if (element === null) {
-            return undefined;
-        }
-        const read = (): void => {
-            const now = [...element.querySelectorAll<HTMLElement>(".ws-row[data-line]")].flatMap((row) => {
-                const box = row.querySelector(".cm-paint-opacity");
-                return box !== null && getComputedStyle(box).display === "none" ? [row.dataset.line ?? ""] : [];
-            });
-            setHidden((was) => (was.join() === now.join() ? was : now));
-        };
-        const observer = new ResizeObserver(read);
-        observer.observe(element);
-        return () => {
-            observer.disconnect();
-        };
-    }, [element]);
-    return [ref, hidden];
-}
-
-/**
- * A section of properties: see {@link Section}.
- * @param props - Component props
- * @param props.ctx - the row and kind
- * @param props.spec - the section
- * @param props.actions - more header buttons
- * @param props.itemActions - more buttons on an item heading
- * @returns The section
- */
-function PropertySection({ ctx, spec, actions, itemActions }: Readonly<SectionProps>): React.JSX.Element | null {
-    const { store } = useWorkspace();
-    // The properties "+" added that the row does not set yet, waiting for a value, so adding one
-    // writes nothing until the reader picks one.
-    // on reload: fresh: pointer: a line added by "+" waiting for a value; nothing is written until a pick
-    const [waiting, setWaiting] = useState<readonly string[]>([]);
-    // What the element offers, and a property the row already sets even when it is not offered,
-    // so the reader can see it and take it out.
-    const descriptors = spec.channels.flatMap((channel) => {
-        const held = channelsFor(ctx.side).find((d) => d.channel === channel && d.renderable);
-        const shown = held === undefined ? undefined : shownChannel(ctx.session, ctx.side, channel, isSet(ctx, held));
-        return shown?.renderable === true ? [shown] : [];
-    });
-    const set = descriptors.filter((d) => isSet(ctx, d));
-    // Properties drawn together (both arrow ends): once one is set, the rest wait for a value.
-    const together = spec.together ?? [];
-    const joined = together.some((channel) => set.some((d) => d.channel === channel));
-    const pending = descriptors.filter(
-        (d) => !set.includes(d) && (waiting.includes(d.channel) || (joined && together.includes(d.channel))),
-    );
-    // Opacity is set in the color's own box, so "+" never offers it, and a color line set to a
-    // value carries it; a row that sets opacity alone, or varies it by data, keeps its own line,
-    // and so does one whose color field is too narrow to draw the box (#9295).
-    const [measured, narrowColors] = useHiddenOpacityBoxes();
-    const folded = new Set(
-        set.flatMap((d) =>
-            OPACITY_OF[d.channel] === undefined || narrowColors.includes(d.channel)
-                ? []
-                : (carriedOpacity(ctx, d.channel) ?? []),
-        ),
-    );
-    const boxed = new Set(Object.values(OPACITY_OF));
-    const unset = descriptors.filter(
-        (d) =>
-            !set.includes(d) &&
-            !pending.includes(d) &&
-            !boxed.has(d.channel) &&
-            (spec.offer === undefined || spec.offer.includes(d.channel)),
-    );
-    // A line "+" added keeps the place it was added at, below the lines set before it, once its
-    // value is written too: drawn in the section's order, it would jump above them under the
-    // reader's eyes.
-    const added = waiting.flatMap((channel) => descriptors.find((d) => d.channel === channel) ?? []);
-    const flat = [
-        ...set.filter((d) => !added.includes(d)),
-        ...added.filter((d) => set.includes(d) || pending.includes(d)),
-        ...pending.filter((d) => !added.includes(d)),
-    ].filter((d) => !folded.has(d.channel));
-    if (joined) {
-        flat.sort((a, b) => descriptors.indexOf(a) - descriptors.indexOf(b));
-    }
-    // A style's settings (graphty-element's `modifies`: Halo's size and opacity, Glow's strength)
-    // are added from the style's own row and drawn under it, never listed by the section's "+".
-    const isSetting = (d: ChannelDescriptor): boolean =>
-        d.modifies !== undefined && descriptors.some((style) => style.channel === d.modifies);
-    const under = (d: ChannelDescriptor): boolean => isSetting(d) && flat.some((style) => style.channel === d.modifies);
-    const lines = flat
-        .filter((d) => !under(d))
-        .flatMap((d) => [d, ...flat.filter((each) => each.modifies === d.channel && under(each))]);
-    const fail = (verb: string) => (error: unknown) => {
-        focusLineNext(ctx.session, null);
-        store.set({ notice: { message: failureWords(spec.title, verb, error), error: true } });
-    };
-    const write = (descriptor: ChannelDescriptor, value: boolean): void => {
-        const written =
-            descriptor.channel === "node.wireframe"
-                ? writeWireframe(ctx, value)
-                : writeIn(ctx, descriptor.channel, { value });
-        written
-            .then(() => {
-                store.set({ announcement: `${fieldName(descriptor.channel)} added` });
-            })
-            .catch(fail("added"));
-    };
-    const add = (descriptor: ChannelDescriptor, value?: boolean): void => {
-        focusLineNext(ctx.session, descriptor.channel);
-        if (value === undefined) {
-            setWaiting((now) => (now.includes(descriptor.channel) ? now : [...now, descriptor.channel]));
-            const every = ctx.many === undefined ? "" : " for every layer";
-            store.set({ announcement: `${fieldName(descriptor.channel)} added: pick a value${every}` });
-            return;
-        }
-        write(descriptor, value);
-    };
-    // An option a gallery search picked (Glow from "glow") is added here, as from this "+".
-    const answer = useRef<(side: "node" | "edge", channel: Channel) => boolean>(() => false);
-    answer.current = (side, channel) => {
-        const descriptor = descriptors.find((d) => d.channel === channel);
-        if (side !== ctx.side || descriptor === undefined) {
-            return false;
-        }
-        if (set.includes(descriptor)) {
-            focusLineNext(ctx.session, channel);
-            setWaiting((now) => [...now]);
-        } else {
-            add(descriptor, channel === "node.wireframe" ? true : undefined);
-        }
-        return true;
-    };
-    useEffect(() => {
-        const listener = (side: "node" | "edge", channel: Channel): boolean => answer.current(side, channel);
-        optionAdds.add(listener);
-        return () => {
-            optionAdds.delete(listener);
-        };
-    }, []);
-    // A style's own "+": the settings it does not set yet, named under it ("Size" under Halo).
-    const settingsAdd = (style: ChannelDescriptor): React.ReactNode => {
-        const options = unset.flatMap((d) =>
-            d.modifies === style.channel ? [{ key: d.channel, label: settingWord(style.channel, d.channel) }] : [],
-        );
-        return options.length === 0 ? undefined : (
-            <AddButton
-                kind={ctx.side}
-                title={channelWord(style.channel)}
-                options={options}
-                inRow
-                onAdd={(key) => {
-                    const descriptor = unset.find((d) => d.channel === key);
-                    if (descriptor !== undefined) {
-                        add(descriptor);
-                    }
-                }}
-            />
-        );
-    };
-    // A list section's "+" offers its items (a paint, an effect), each one the row has not started.
-    const itemOptions = spec.items?.flatMap((item) => {
-        const started = [...set, ...pending].some((d) => item.channels.includes(d.channel));
-        const offered = unset.some((d) => item.channels.includes(d.channel));
-        return started || !offered ? [] : [{ key: `${ITEM_KEY}${item.id}`, label: item.name }];
-    });
-    // Adding an item adds every property "+" offers of it, waiting for values, in one go.
-    const addItem = (id: string): void => {
-        const item = spec.items?.find((each) => each.id === id);
-        const adds = unset.filter((d) => item?.channels.includes(d.channel) === true).map((d) => d.channel);
-        if (item === undefined || adds.length === 0) {
-            return;
-        }
-        focusLineNext(ctx.session, adds[0]);
-        setWaiting((now) => [...now, ...adds.filter((channel) => !now.includes(channel))]);
-        store.set({ announcement: `${item.name} added: pick its values` });
-    };
-    // A list section's item heading, before the first line of each item the row sets.
-    const headed = new Set<string>();
-    const itemHead = (d: ChannelDescriptor): React.ReactNode => {
-        const item = spec.items?.find((each) => each.channels.includes(d.channel));
-        if (item === undefined || headed.has(item.id)) {
-            return null;
-        }
-        headed.add(item.id);
-        return (
-            <ItemHead
-                key={`item-${item.id}`}
-                ctx={ctx}
-                item={item}
-                actions={itemActions?.(item.id)}
-                onCancel={() => {
-                    setWaiting((now) => now.filter((channel) => item.channels.every((each) => each !== channel)));
-                }}
-                onFail={fail("removed")}
-            />
-        );
-    };
-    if (descriptors.length === 0) {
-        return null;
-    }
-    return (
-        // The section is the group, named by its title, a heading so a screen reader moves from
-        // section to section; a wrapper group named "Node shape" read the name twice.
-        <div ref={measured} data-section={`${ctx.side}-${spec.id}`} className="ws-section">
-            <ControlSection
-                label={spec.title}
-                headingLevel={3}
-                empty={set.length + pending.length === 0}
-                hasConfiguredValues={spec.configured}
-                collapsible={false}
-                actions={
-                    <>
-                        {actions}
-                        <AddButton
-                            kind={ctx.side}
-                            title={spec.title}
-                            options={itemOptions ?? unset.filter((d) => !isSetting(d)).flatMap((d) => optionsFor(d))}
-                            disabledReason={notAvailable(ctx, spec) ?? undefined}
-                            onAdd={(key) => {
-                                if (key.startsWith(ITEM_KEY)) {
-                                    addItem(key.slice(ITEM_KEY.length));
-                                    return;
-                                }
-                                const parts = key.split("=");
-                                const channel = parts[0];
-                                const pick = parts.at(1);
-                                const descriptor = unset.find((d) => d.channel === channel);
-                                if (descriptor !== undefined) {
-                                    add(descriptor, ...(pick === undefined ? [] : [pick === "true"]));
-                                }
-                            }}
-                        />
-                    </>
-                }
-            >
-                {lines.map((d) => [
-                    itemHead(d),
-                    specialLine(ctx, spec, d) ?? (
-                        <Field
-                            key={d.channel}
-                            ctx={ctx}
-                            descriptor={d}
-                            word={
-                                under(d) && d.modifies !== undefined
-                                    ? settingWord(d.modifies, d.channel)
-                                    : spec.words?.[d.channel]
-                            }
-                            setting={under(d)}
-                            settings={settingsAdd(d)}
-                            pending={pending.includes(d)}
-                            onCancel={() => {
-                                setWaiting((now) => now.filter((channel) => channel !== d.channel));
-                            }}
-                        />
-                    ),
-                ])}
-            </ControlSection>
-        </div>
-    );
-}
-
-/**
- * A line drawn by its own control rather than a property field: Shape's Wireframe, and in a list
- * section (the panel by part) the gradient's stops, which stand for its colors and their places.
- * @param ctx - the row.
- * @param spec - the section.
- * @param d - the property.
- * @returns the line; false to draw no line for it; undefined for an ordinary field.
- */
-function specialLine(ctx: RowContext, spec: SectionSpec, d: ChannelDescriptor): React.ReactNode {
-    if (d.channel === "node.wireframe") {
-        return <WireframeRow key={d.channel} ctx={ctx} />;
-    }
-    if (spec.items !== undefined && d.channel === "node.gradientColors") {
-        return <GradientRow key={d.channel} ctx={ctx} />;
-    }
-    // The stops row edits the stops too: they keep a line of their own only where a layer sets
-    // them without colors, so that value can be seen and removed.
-    if (
-        spec.items !== undefined &&
-        d.channel === "node.gradientStops" &&
-        (lineIn(ctx, "node.gradientColors") !== undefined || lineIn(ctx, "node.gradientStops") === undefined)
-    ) {
-        return false;
-    }
-    return undefined;
-}
-
-/**
- * A list section's heading line for one item the row sets (Drop shadow, Gradient): its name, and a
- * minus that takes every property of the item off the row in one step per layer, its lines still
- * waiting for a value too, says so, and hands focus to the section's "+".
- * @param props - Component props
- * @param props.ctx - the row
- * @param props.item - the item
- * @param props.actions - more buttons before its minus
- * @param props.onCancel - takes back the item's lines still waiting for a value
- * @param props.onFail - reports a failed removal
- * @returns The line
- */
-function ItemHead({
-    ctx,
-    item,
-    actions,
-    onCancel,
-    onFail,
-}: Readonly<{
-    ctx: RowContext;
-    item: NonNullable<SectionSpec["items"]>[number];
-    actions?: React.ReactNode;
-    onCancel: () => void;
-    onFail: (error: unknown) => void;
-}>): React.JSX.Element {
-    const { store } = useWorkspace();
-    const box = useRef<HTMLDivElement>(null);
-    useFocusOnRemoval(box);
-    const remove = async (): Promise<void> => {
-        const { many } = ctx;
-        if (many !== undefined) {
-            for (const channel of item.channels) {
-                if (many.count(channel) > 0) {
-                    await many.clear(channel);
-                }
-            }
-            return;
-        }
-        for (const layer of ctx.layers) {
-            const held = item.channels.filter(
-                (channel) => layer.set?.[channel] !== undefined || layer.encode?.[channel] !== undefined,
-            );
-            if (held.length > 0) {
-                await removeLine(ctx.session, layer, ...held);
-            }
-        }
-    };
-    const label = `Remove ${item.name.toLowerCase()}`;
-    return (
-        <div ref={box} className="ws-row ws-item-head" data-item={item.id}>
-            <div className="ws-field" data-named="">
-                <span className="ws-field-label">
-                    <ControlLabel span size="xs" fw={600} className="ws-field-name">
-                        {item.name}
-                    </ControlLabel>
-                </span>
-                <div className="ws-field-control" />
-                <span className="ws-slot">{actions}</span>
-                <span className="ws-slot">
-                    <Tooltip label={label} position="top">
-                        <ActionIcon
-                            variant="subtle"
-                            size="sm"
-                            aria-label={label}
-                            onClick={() => {
-                                store.set({ announcement: `${item.name} removed` });
-                                onCancel();
-                                remove().catch(onFail);
-                            }}
-                        >
-                            <GLYPHS.remove size={14} aria-hidden />
-                        </ActionIcon>
-                    </Tooltip>
-                </span>
-            </div>
-        </div>
-    );
-}
+import { useWorkspace } from "../state/WorkspaceContext";
+import { type RowContext } from "./PropertyRow";
+import { lineIn } from "./row";
+import { writeWireframe } from "./shaderSlots";
+import { channelWord, failureWords, fieldName, TWO_WORDS } from "./words";
 
 /**
  * The Shape section's Wireframe row: On or Off, and a minus. On writes `node.wireframe` with the
@@ -578,196 +68,6 @@ export function WireframeRow({ ctx }: Readonly<{ ctx: RowContext }>): React.JSX.
 }
 
 /**
- * A tab's Shaders section (decisions-v2, section 2.1): one "+" that opens the shared gallery, and
- * one row per use on the layer's list in its order. A pick adds the shader at its own place, to
- * every selected layer in one undo step, and hands focus to the new row's place. A search hit on
- * one of the tab's own style options adds that option's row in its section instead. "New
- * shader..." opens the code dialog, which asks the place. Control+V on the section opens the
- * dialog with the clipboard's text.
- * @param props - Component props
- * @param props.ctx - the row and kind
- * @param props.spec - the section
- * @returns The section
- */
-function ShadersSection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: SectionSpec }>): React.JSX.Element {
-    const { store } = useWorkspace();
-    const list = `${ctx.side}:${ctx.row.join(",")}`;
-    // The gallery open, kept in the workspace store with its search so a reload opens it again.
-    const [galleryOpen, keepGallery] = useKeptEntry("textDrafts", `${list}:shaders:gallery`);
-    const gallery = galleryOpen?.settings === true;
-    const setGallery = (open: boolean): void => {
-        keepGallery(open ? { settings: true } : undefined);
-    };
-    const [code, setCode] = useShaderEditorOn(list);
-    const sectionBox = useRef<HTMLDivElement>(null);
-    const tab = ctx.side;
-    const entries = shaderEntries(ctx);
-    const options: OptionTile[] = OPTION_CHANNELS[tab].map((channel) => {
-        const where = spec.optionWords?.[channel];
-        return { key: channel, label: channelWord(channel), ...(where === undefined ? {} : { where }) };
-    });
-    const fail = (verb: string) => (error: unknown) => {
-        store.set({ notice: { message: failureWords(spec.title, verb, error), error: true } });
-    };
-    // Show in Style on a notice asks for this side's "+": it takes focus once the section is drawn.
-    const shaderNext = useWorkspaceState((state) => state.shaderNext);
-    useEffect(() => {
-        if (shaderNext === tab) {
-            store.set({ shaderNext: null });
-            sectionBox.current?.querySelector<HTMLElement>("[data-plus]")?.focus();
-        }
-    }, [shaderNext, tab, store]);
-    const pick = async (id: string): Promise<void> => {
-        const name = ctx.session.shaders.describe(id)?.plainName ?? id;
-        await addShader(ctx, await pickedShader(ctx.session, id));
-        store.set({ announcement: `${name} added` });
-    };
-    return (
-        <div // eslint-disable-line jsx-a11y/no-static-element-interactions -- only catches the paste shortcut bubbling from the section's own controls
-            ref={sectionBox}
-            data-section={`${ctx.side}-${spec.id}`}
-            className="ws-section"
-            onKeyDown={(event) => {
-                pasteKey(event, setCode);
-            }}
-        >
-            <ControlSection
-                label={spec.title}
-                headingLevel={3}
-                empty={entries.length === 0}
-                collapsible={false}
-                actions={
-                    <AddButton
-                        kind={ctx.side}
-                        title={spec.title}
-                        options={[{ key: "shader:gallery", label: `${spec.title}...` }]}
-                        expanded={gallery}
-                        onAdd={() => {
-                            setGallery(true);
-                        }}
-                    />
-                }
-            >
-                {entries.map((entry) => (
-                    <ShaderRow
-                        key={entry.key}
-                        ctx={ctx}
-                        entry={entry}
-                        count={entries.length}
-                        onMove={(from, to) => {
-                            moveShader(ctx, from, to).catch(fail("changed"));
-                        }}
-                        onCode={setCode}
-                    />
-                ))}
-            </ControlSection>
-            <Popout
-                opened={gallery}
-                onOpenChange={(open) => {
-                    setGallery(open);
-                    // Closed with nothing picked: focus goes back to the section's "+".
-                    if (!open && (document.activeElement ?? document.body) === document.body) {
-                        sectionBox.current?.querySelector<HTMLElement>("[data-plus]")?.focus();
-                    }
-                }}
-            >
-                <Popout.Panel
-                    width={280}
-                    anchorY={sectionBox}
-                    boundaryTop={gallery ? headerBottom() : 0}
-                    header={{ variant: "title", title: spec.title }}
-                    closeLabel={`Close ${spec.title}`}
-                >
-                    <Popout.Content>
-                        <ShaderGallery
-                            session={ctx.session}
-                            tab={tab}
-                            keptAs={`${list}:shaders:gallery:search`}
-                            options={options}
-                            marked={entries.map((entry) => entry.use.shader)}
-                            onPick={(id) => {
-                                setGallery(false);
-                                pick(id).catch(fail("added"));
-                            }}
-                            onOption={(channel) => {
-                                setGallery(false);
-                                for (const answer of optionAdds) {
-                                    if (answer(tab, channel as Channel)) {
-                                        break;
-                                    }
-                                }
-                            }}
-                            onNew={() => {
-                                setGallery(false);
-                                setCode({});
-                            }}
-                            onDelete={(id) => {
-                                const name = ctx.session.shaders.describe(id)?.plainName ?? id;
-                                ctx.session.shaders
-                                    .remove(id)
-                                    .then(() => {
-                                        store.set({ announcement: `${name} deleted` });
-                                    })
-                                    .catch(fail("deleted"));
-                            }}
-                        />
-                    </Popout.Content>
-                </Popout.Panel>
-            </Popout>
-            {code !== null && (
-                <ShaderEditorDialog
-                    session={ctx.session}
-                    tab={tab}
-                    put={(scope, id, params) => addShader(ctx, id, params, scope)}
-                    init={code}
-                    onClose={() => {
-                        setCode(null);
-                    }}
-                />
-            )}
-        </div>
-    );
-}
-
-/**
- * The clipboard as the browser offers it: absent outside a secure context, and without readText in
- * older browsers, though the DOM types say it always has both.
- * @returns the clipboard, if any.
- */
-function clipboardOf(): Partial<Clipboard> | undefined {
-    return navigator.clipboard;
-}
-
-/**
- * Control+V (Command+V) with focus on a control of the Shaders section, not in a text field: opens
- * the code dialog with the clipboard's text, or with the unsent draft when the browser will not
- * read the clipboard.
- * @param event - the key.
- * @param open - opens the dialog.
- */
-function pasteKey(event: React.KeyboardEvent, open: (init: PasteInit) => void): void {
-    const target = event.target as HTMLElement;
-    const typing = target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA";
-    if (typing || !(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "v") {
-        return;
-    }
-    event.preventDefault();
-    const read = clipboardOf()?.readText?.();
-    if (read === undefined) {
-        open({});
-        return;
-    }
-    read.then(
-        (text) => {
-            open(text.trim() === "" ? {} : { text });
-        },
-        () => {
-            open({});
-        },
-    );
-}
-
-/**
  * One thing a section's "+" can add: its key and its name in the menu, or, with `choices`, a
  * submenu whose items are what is added.
  */
@@ -777,6 +77,25 @@ export interface AddOption {
     readonly choices?: readonly AddOption[];
     /** Words drawn at the item's end, such as how many values will not convert. */
     readonly detail?: string;
+    /** Shown but not pickable: its name only. */
+    readonly disabled?: boolean;
+    /** What it does, as its tooltip, where its name alone does not say. */
+    readonly hint?: string;
+    /** Drawn before its name, such as a pencil on an item that edits something already there. */
+    readonly icon?: React.ReactNode;
+    /** Its accessible name, where it says more than its words ("Edit card 2"); it holds them. */
+    readonly name?: string;
+}
+
+/**
+ * A "+" button's name: "Add to node shape", or "Add to background" where the title is the kind.
+ * @param kind - nodes, edges or the background.
+ * @param title - what it adds to.
+ * @returns the name.
+ */
+function addName(kind: string, title: string): string {
+    const what = title.toLowerCase();
+    return what === kind ? `Add to ${kind}` : `Add to ${kind} ${what}`;
 }
 
 /**
@@ -793,29 +112,48 @@ export interface AddOption {
  * @param props.onAdd - adds one, by its key
  * @param props.disabledReason - why it adds nothing on this graph, which disables it as a full one is
  * @param props.expanded - whether the pop-out its one item opens is open (a shader gallery)
- * @param props.inRow - a style's own "+" on its row ("Add to node halo"), which adds its settings
+ * @param props.inRow - a style's own "+" on its row ("Add to node glow"), which adds its settings
+ * @param props.groups - what it can add in groups, drawn as one list in group order; in place of `options`
+ * @param props.opened - whether its menu is open, when the caller drives it
+ * @param props.onOpenChange - called when its menu opens or closes
+ * @param props.alwaysMenu - opens its menu even for one item (Style panel v2)
+ * @param props.name - its accessible name and tooltip, in place of "Add to <kind> <title>" (a list's
+ *   "Add slice", Style panel v2)
  * @returns The button and its menu
  */
 export function AddButton({
     kind,
     title,
-    options,
+    options: flat = [],
     onAdd,
     disabledReason,
     expanded,
     inRow = false,
+    groups,
+    opened,
+    onOpenChange,
+    alwaysMenu = false,
+    name: named,
 }: Readonly<{
     kind: "node" | "edge" | "background";
     title: string;
-    options: readonly AddOption[];
+    options?: readonly AddOption[];
     onAdd: (key: string) => void;
     disabledReason?: string;
     expanded?: boolean;
     /** A style's own "+" on its row, adding the style's settings: never its section's "+". */
     inRow?: boolean;
-}>): React.JSX.Element {
-    const name = `Add to ${kind} ${title.toLowerCase()}`;
-    const full = options.length === 0 || disabledReason !== undefined;
+    groups?: readonly (readonly AddOption[])[];
+    opened?: boolean;
+    onOpenChange?: (opened: boolean) => void;
+    /** Opens its menu even for one item, so the reader sees what it adds (Style panel v2). */
+    alwaysMenu?: boolean;
+    name?: string;
+}>): React.JSX.Element | null {
+    const shown = menuGroups(groups, flat);
+    const options = shown.flat();
+    const name = named ?? addName(kind, title);
+    const full = options.every((option) => option.disabled === true) || disabledReason !== undefined;
     const reason = disabledReason ?? `Everything in ${kind} ${title.toLowerCase()} is set`;
     const button = (
         <ActionIcon
@@ -836,7 +174,7 @@ export function AddButton({
         return <Tooltip label={reason}>{button}</Tooltip>;
     }
     const [only] = options;
-    if (options.length === 1 && only.choices === undefined) {
+    if (options.length === 1 && only.choices === undefined && !alwaysMenu) {
         // A menu of one item is one more click for nothing: the "+" adds it. Its tooltip is its
         // name, so a reader who hovers it and one who hears it meet one name. One that opens a
         // gallery says it opens one, and whether it is open.
@@ -854,35 +192,126 @@ export function AddButton({
         );
     }
     return (
-        <Menu position="bottom-end">
-            <Menu.Target>
-                <TargetTooltip label={name}>{button}</TargetTooltip>
-            </Menu.Target>
-            <Menu.Dropdown>
-                {options.map((option) => {
-                    const item = (each: AddOption): React.JSX.Element => (
-                        <Menu.Item
-                            key={each.key}
-                            rightSection={each.detail}
-                            onClick={() => {
-                                onAdd(each.key);
-                            }}
-                        >
-                            {each.label}
-                        </Menu.Item>
-                    );
-                    return option.choices === undefined ? (
-                        item(option)
-                    ) : (
-                        <Menu.Sub key={option.key}>
-                            <Menu.Sub.Target>
-                                <Menu.Sub.Item>{option.label}</Menu.Sub.Item>
-                            </Menu.Sub.Target>
-                            <Menu.Sub.Dropdown>{option.choices.map((each) => item(each))}</Menu.Sub.Dropdown>
-                        </Menu.Sub>
-                    );
-                })}
+        <AddMenu
+            groups={shown}
+            onAdd={onAdd}
+            opened={opened}
+            onOpenChange={onOpenChange}
+            target={<TargetTooltip label={name}>{button}</TargetTooltip>}
+        />
+    );
+}
+
+/**
+ * A "+" menu's groups: the groups given, less the empty ones, else the one list.
+ * @param groups - the groups, if any.
+ * @param flat - the one list.
+ * @returns the groups to draw.
+ */
+function menuGroups(
+    groups: readonly (readonly AddOption[])[] | undefined,
+    flat: readonly AddOption[],
+): readonly (readonly AddOption[])[] {
+    return groups === undefined ? [flat] : groups.filter((group) => group.length > 0);
+}
+
+/**
+ * A "+" menu, its groups drawn as one list. Without a target it opens from a zero-width
+ * anchor at the header's end, beside the "+" an empty section carries; with nothing pickable it
+ * draws nothing.
+ * @param props - Component props
+ * @param props.groups - the items, in groups
+ * @param props.onAdd - adds one, by its key
+ * @param props.opened - whether it is open, when the caller drives it
+ * @param props.onOpenChange - called when it opens or closes
+ * @param props.target - the "+" that opens it
+ * @returns The menu
+ */
+function AddMenu({
+    groups,
+    onAdd,
+    opened,
+    onOpenChange,
+    target = <span aria-hidden style={{ display: "inline-block", width: 0, height: 24 }} />,
+}: Readonly<{
+    groups: readonly (readonly AddOption[])[];
+    onAdd: (key: string) => void;
+    opened?: boolean;
+    onOpenChange?: (opened: boolean) => void;
+    target?: React.JSX.Element;
+}>): React.JSX.Element | null {
+    // on reload: fresh: pointer: a menu held open by its control
+    const [own, setOwn] = useState(false);
+    const isOpen = opened ?? own;
+    const dropdown = useRef<HTMLDivElement>(null);
+    const change = (next: boolean): void => {
+        setOwn(next);
+        onOpenChange?.(next);
+    };
+    const changeRef = useRef(change);
+    changeRef.current = change;
+    // A menu whose first item is disabled opens with focus left on its "+", where the menu's own Escape never
+    // hears the key: Escape there closes it too, as it does with focus in the menu.
+    useEffect(() => {
+        if (!isOpen) {
+            return undefined;
+        }
+        const onKey = (event: KeyboardEvent): void => {
+            const inMenu = dropdown.current?.contains(document.activeElement) === true;
+            if (event.key === "Escape" && !inMenu) {
+                changeRef.current(false);
+            }
+        };
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [isOpen]);
+    if (groups.flat().every((option) => option.disabled === true)) {
+        return null;
+    }
+    return (
+        <Menu position="bottom-end" opened={isOpen} onChange={change}>
+            <Menu.Target>{target}</Menu.Target>
+            <Menu.Dropdown ref={dropdown}>
+                {/* One list, no lines between its groups (owner, 2026-12-01). */}
+                {groups.flat().map((option) => menuItem(option, onAdd))}
             </Menu.Dropdown>
         </Menu>
+    );
+}
+
+/**
+ * One item of a "+" menu, or a submenu of its choices.
+ * @param option - the item.
+ * @param onAdd - adds one, by its key.
+ * @returns the menu item.
+ */
+function menuItem(option: AddOption, onAdd: (key: string) => void): React.JSX.Element {
+    const item = (each: AddOption): React.JSX.Element => (
+        <Menu.Item
+            key={each.key}
+            leftSection={each.icon}
+            rightSection={each.detail}
+            aria-label={each.name}
+            disabled={each.disabled}
+            data-named={each.name === undefined ? undefined : ""}
+            title={each.hint}
+            onClick={() => {
+                onAdd(each.key);
+            }}
+        >
+            {each.label}
+        </Menu.Item>
+    );
+    return option.choices === undefined ? (
+        item(option)
+    ) : (
+        <Menu.Sub key={option.key}>
+            <Menu.Sub.Target>
+                <Menu.Sub.Item>{option.label}</Menu.Sub.Item>
+            </Menu.Sub.Target>
+            <Menu.Sub.Dropdown>{option.choices.map((each) => item(each))}</Menu.Sub.Dropdown>
+        </Menu.Sub>
     );
 }

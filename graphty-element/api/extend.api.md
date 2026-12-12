@@ -59,6 +59,7 @@ import { ImportError } from '@graphty/graph-io';
 import { ImportInput } from '@graphty/graph-io';
 import { ImportIssue } from '@graphty/graph-io';
 import type { InstancedMesh } from '@babylonjs/core';
+import type { InstancedMesh as InstancedMesh_2 } from '@babylonjs/core/Meshes/instancedMesh.js';
 import { IssueCategory } from '@graphty/graph-io';
 import { JSON_LOSS } from '@graphty/graph-io';
 import { LayoutResult } from '@graphty/layout';
@@ -785,7 +786,6 @@ export class Edge {
     get arrowCap(): ArrowCap | null;
     set arrowCap(cap: ArrowCap | null);
     get arrowHeadStackCaps(): readonly ArrowCap[];
-    // (undocumented)
     arrowHeadText: RichTextLabel | null;
     // @deprecated
     arrowMesh: AbstractMesh | null;
@@ -795,7 +795,6 @@ export class Edge {
     // @deprecated
     arrowTailMesh: AbstractMesh | null;
     get arrowTailStackCaps(): readonly ArrowCap[];
-    // (undocumented)
     arrowTailText: RichTextLabel | null;
     // @internal
     batchEndRow(end: "source" | "target"): number;
@@ -836,7 +835,6 @@ export class Edge {
     get drawnPattern(): readonly ArrowCap[];
     // @internal
     get drawnStrands(): readonly string[];
-    // (undocumented)
     readonly dstId: NodeIdType;
     get dstNode(): Node_2;
     set dstNode(node: Node_2);
@@ -844,13 +842,20 @@ export class Edge {
     endDrawnAsGroup(end: "source" | "target"): boolean;
     // @internal
     endRow(end: "source" | "target"): number;
+    readonly extraLabels: Map<string, RichTextLabel>;
     // @internal
     followRenumberedRows(): void;
     // @internal
     get followsRows(): boolean;
+    // @internal
+    forceBundleInput(): {
+        edge: BundleEdge;
+        options: BundleOptions;
+    } | undefined;
     getInterceptPoints(): InterceptPoint;
     // @internal
     hiddenEnd(end: "source" | "target"): ColumnRow | undefined;
+    hideTooltip(): void;
     readonly id: string;
     get index(): number;
     invalidatePositionCache(): void;
@@ -859,17 +864,13 @@ export class Edge {
     get isPulled(): boolean;
     isRenderVisible(): boolean;
     isSelected(): boolean;
-    // (undocumented)
     label: RichTextLabel | null;
     get mesh(): AbstractMesh | PatternedLineMesh;
     set mesh(mesh: AbstractMesh | PatternedLineMesh);
-    // (undocumented)
     opts: EdgeOpts;
     get parallelCount(): number;
     get parallelRank(): number;
-    // (undocumented)
     parentGraph: Graph | GraphContext;
-    // (undocumented)
     ray: Ray;
     // @internal
     redrawPulledOffEnds(): boolean;
@@ -883,14 +884,18 @@ export class Edge {
     setSelected(selected: boolean): boolean;
     // @internal
     shaderDataChanged(): void;
-    // (undocumented)
+    showTooltip(): void;
     readonly srcId: NodeIdType;
     get srcNode(): Node_2;
     set srcNode(node: Node_2);
     // @internal
+    startLabelAnimations(): void;
+    // @internal
     supportEdge(centerOf?: (node: Node_2) => Readonly<Vector3>): SupportEdge | null;
     // @internal
     togglesOwnMeshes(): boolean;
+    tooltip: RichTextLabel | null;
+    get tooltipText(): string | undefined;
     transformArrowCap(): EdgeLine;
     transformEdgeMesh(srcPoint: Vector3, dstPoint: Vector3): void;
     // @internal
@@ -902,7 +907,7 @@ export class Edge {
     xlabelLabel: RichTextLabel | null;
 }
 
-// @public (undocumented)
+// @public
 export type EdgeCapEnd = "arrowHead" | "arrowTail" | "arrowMiddleHead" | "arrowMiddleTail";
 
 export { EdgeMask }
@@ -1365,6 +1370,21 @@ export type GraphtyErrorCode =
 * it again fails the same way. (design/documents/README.md, "Error and warning codes")
 */
 | "E_BAD_DOCUMENT"
+/**
+* `session.fonts.add` was handed bytes that are not a TrueType, OpenType, WOFF or WOFF2 font,
+* or that the browser could not read as one. `details.family`. Nothing was added.
+*/
+| "E_FONT_PARSE"
+/**
+* `session.fonts.add` was handed a font file over the limit (10 MiB). `details.byteLength`,
+* `details.limit`. Nothing was added.
+*/
+| "E_FONT_TOO_LARGE"
+/**
+* `session.fonts.add` named a family another font of the project holds (compared without
+* case). `details.family` is the holder's. Nothing was added; pass another `family`.
+*/
+| "E_FONT_FAMILY_TAKEN"
 /**
 * A saved document, or a member of one, has a `version` this release does not read.
 * `details` are `{ kind, found, reads }`. Nothing in the session changed. The caller opens it
@@ -2499,7 +2519,7 @@ class Node_2 implements ModelUser {
     // @internal
     get drawnScene(): Scene;
     // @internal
-    get drawnSelectionHalo(): boolean;
+    get drawnSelectionRing(): boolean;
     // @internal
     get drawnSourceMesh(): AbstractMesh;
     // @internal
@@ -2514,6 +2534,7 @@ class Node_2 implements ModelUser {
     drawShrunk(scale: number, whole: number): void;
     // @internal
     edgeEndsMeasured: boolean;
+    readonly extraLabels: Map<string, RichTextLabel>;
     // @internal
     framingBounds(): {
         min: Vector3;
@@ -2531,8 +2552,6 @@ class Node_2 implements ModelUser {
     get groupDrawnForAnotherCamera(): boolean;
     // @internal
     get groupSizing(): NodeStyleConfig["group"];
-    // @internal
-    static haloSource(cache: MeshCache, shape: Mesh, look: GraphSelectionStyleConfig, selection: GraphSelectionStyleConfig, is2D: boolean): Mesh;
     // @internal
     get hiddenByStyle(): boolean;
     hideTooltip(): void;
@@ -2552,6 +2571,8 @@ class Node_2 implements ModelUser {
     label?: RichTextLabel;
     // @internal
     get labelPlaced(): boolean;
+    // @internal
+    get labelsBuilt(): boolean;
     // @internal
     get layoutRadius(): number;
     // @internal
@@ -2591,17 +2612,11 @@ class Node_2 implements ModelUser {
     refreshFonts(families: ReadonlySet<string>): boolean;
     // @internal
     refreshScreenBorder(): boolean;
-    refreshSelectionOverlay(): void;
     // @internal
     refreshShaderPaint(): void;
     // @internal
     resampleLabel(): void;
     get roundRadius(): number | null;
-    // @internal
-    static rowHalo(cache: MeshCache, shape: Mesh, layer: NonNullable<NodeStyleConfig["effect"]>["halo"] | undefined, selection: GraphSelectionStyleConfig, is2D: boolean, borderReach?: number): {
-        source: Mesh;
-        matrix: ArrayLike<number>;
-    } | null;
     // @internal
     get screenBorder(): boolean;
     // @internal
@@ -2610,6 +2625,8 @@ class Node_2 implements ModelUser {
     setMeshPosition(x: number, y: number, z: number): void;
     setRenderState(state: NodeRenderState): boolean;
     setSelected(selected: boolean): boolean;
+    // @internal
+    static settleOwedRings(scene: Scene): void;
     // @internal
     shaderStateBits(): number;
     // @internal
@@ -2623,9 +2640,13 @@ class Node_2 implements ModelUser {
     // @internal
     spacingRadius(flat: boolean): number;
     // @internal
+    startLabelAnimations(): void;
+    // @internal
     get surfaceIsBox(): boolean;
     // @internal
     get surfaceIsClosedForm(): boolean;
+    // @internal
+    syncUpright(): void;
     // @internal
     syncXlabelPlace(): void;
     // @internal
@@ -3104,7 +3125,6 @@ export interface ShaderDefinition {
     readonly bloom?: boolean;
     readonly categories?: readonly string[];
     readonly cost?: ShaderCost;
-    readonly form?: "field" | "sphere";
     readonly glsl: ShaderSource;
     readonly id: string;
     readonly lowDetail?: ShaderSource;
@@ -3116,7 +3136,6 @@ export interface ShaderDefinition {
     readonly places?: readonly ShaderPlace[];
     readonly preview?: ShaderPreview;
     readonly reach?: number;
-    readonly reachParam?: string;
     readonly reads?: readonly ShaderInput[];
     readonly requires?: readonly ShaderRequirement[];
     readonly target?: ShaderTarget;
@@ -3131,7 +3150,6 @@ export interface ShaderDescriptor {
     readonly categories?: readonly string[];
     readonly copyOf?: string;
     readonly cost: ShaderCost;
-    readonly form?: "field" | "sphere";
     readonly hash?: string;
     readonly id: string;
     readonly minSize?: number;
@@ -3143,12 +3161,12 @@ export interface ShaderDescriptor {
     readonly plainName: string;
     readonly preview?: ShaderPreview;
     readonly reach?: number;
-    readonly reachParam?: string;
     readonly reads: readonly ShaderInput[];
     readonly requires?: readonly ShaderRequirement[];
     readonly tags?: readonly string[];
     readonly target: ShaderTarget;
     readonly thumbnail?: string;
+    readonly views?: readonly ("2d" | "3d")[];
     readonly webgpu: ShaderWebGpu;
 }
 
@@ -3161,7 +3179,7 @@ export type ShaderParamShorthand = number | boolean | string | ShaderClockBindin
 });
 
 // @public
-export type ShaderPlace = "paint" | "replace" | "over" | "around" | "behind" | "along" | "group";
+export type ShaderPlace = "paint" | "replace" | "over" | "around" | "behind" | "along";
 
 // @public
 export interface ShaderPreview {
@@ -3187,7 +3205,7 @@ export interface ShaderRegistration {
 export type ShaderSource = string | (() => Promise<string>);
 
 // @public
-export type ShaderTarget = "node" | "edge" | "group" | "background";
+export type ShaderTarget = "node" | "edge" | "background";
 
 // @public
 export function shaderTemplate(place: ShaderTemplatePlace): ShaderText;

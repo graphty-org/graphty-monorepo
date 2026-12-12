@@ -137,7 +137,7 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
             await session.styles.settled();
             const tree = await screen.findByRole("tree", { name: "Style layers" });
             await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy, / }));
-            await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+            await userEvent.click(page.getByRole("button", { name: /^Select nodes\.\.\./ }));
             await ws();
             await pickValue("Degree");
             await typeDegreeFrom("5");

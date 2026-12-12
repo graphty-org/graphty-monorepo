@@ -61,8 +61,8 @@ async function fillRedFrom(session: GraphSession, node: string): Promise<void> {
     });
     await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
     await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
-    // Fill lists its paints, so its "+" opens a menu: Solid is the color.
-    await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
+    // Fill lists its things, so its "+" opens a menu: Fill is the color.
+    await userEvent.click(page.getByRole("menuitem", { name: "Fill", exact: true }));
     await waitFor(() => {
         assert.isNotNull(document.activeElement?.closest('[data-line="node.color"]'), "focus in the new line");
     });

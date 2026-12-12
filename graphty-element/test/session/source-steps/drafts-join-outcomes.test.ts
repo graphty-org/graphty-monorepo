@@ -822,7 +822,11 @@ describe("source-steps drafts: drawing one join of several matches", () => {
             .map((step) => step.index);
         assert.lengthOf(steps, 2, "the join is two steps");
         await o.draft.display(true);
-        const scale = (id: string): number => o.session.styles.explain({ node: id }).merged["node.haloScale"] ?? 0;
+        // the ring's reach, a multiple of the node's size, from the outer border that draws it
+        const scale = (id: string): number => {
+            const width = o.session.styles.explain({ node: id }).merged["node.outerBorderWidth"];
+            return width === undefined ? 0 : 1 + 2 * width;
+        };
         for (const colors of [false, true]) {
             const shown = o.session.styles.showDraft({
                 merged: "#009E73",

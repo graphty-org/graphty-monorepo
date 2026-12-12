@@ -222,9 +222,10 @@ describe("the start page's files from other programs", () => {
             await session.styles.settled();
             // the layout at rest and drawn (OGDF's is laid out by the force layout)
             await element.waitForStableFrame();
-            // the view and the label settings the app opens a project with: every label shown, kept off nodes and edges
+            // the view and the label settings the app opens a project with: every label shown, each where its
+            // style puts it, over nodes and edges or not (owner, 2026-11-19)
             assert.equal(element.viewMode, "3d");
-            assert.deepInclude(element.layoutBehavior?.labels, { declutter: false, avoidNodesAndEdges: true });
+            assert.deepInclude(element.layoutBehavior?.labels, { declutter: false, avoidNodesAndEdges: false });
             const stored = await bytesOf(`../graph-io/test/${entry.file}`);
             const file = await fileFacts(entry, entry.file.endsWith(".gz") ? await gunzip(stored) : stored);
             const nodes = file.ids;

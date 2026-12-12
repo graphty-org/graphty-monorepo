@@ -4,18 +4,18 @@ import { ComboInput, CompactColorInput, FieldRow } from "@graphty/compact-mantin
 import { channelsFor, toColorValue } from "@graphty/graphty-element/catalog";
 import { type Binding, DEFAULT_SELECTION_STYLE, type LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession, Layer } from "@graphty/graphty-element/session";
-import { Box, Checkbox, Stack, Tabs, Tooltip, VisuallyHidden } from "@mantine/core";
+import { Box, Stack, Tabs, VisuallyHidden } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
 import { findTreeRow, isLocked, rowLayers as treeRowLayers } from "../graph-place/rows";
 import { errorWords } from "../project/words";
 import { RenderCount } from "../renderCount";
+import { StyleOpenLine } from "../selection/StyleOpenLine";
 import type { WorkspaceStore } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { type CardField, isBlankRow, writeKind } from "./cards";
 import { ControlLabel } from "./ControlLabel";
 import { GroupDetail } from "./Groups";
-import { PartsPanel } from "./parts/PartsPanel";
 import { ruleLine } from "./parts/ruleLine";
 import type { RowContext } from "./PropertyRow";
 import {
@@ -24,6 +24,7 @@ import {
     everythingRow,
     hiddenByOf,
     type NewLayer,
+    paintedOverOf,
     rowLayers,
     selectedLayerRow,
     sourceName,
@@ -33,7 +34,12 @@ import {
 import { useFocusLine } from "./useFocusLine";
 import { useLabelColumn } from "./useLabelColumn";
 import { useDataVersion, useStyleVersion } from "./useStyleVersion";
+import { DATA_OF, sampleFacts, specOf } from "./v2/dataEntries";
+import { StylePanelV2 } from "./v2/StylePanelV2";
 import { WhichPicker } from "./WhichPicker";
+
+/** A kind the row does not style yet: its Select line counts none. */
+const NO_COUNT = { short: "None", full: "none" } as const;
 
 /**
  * The row the Style tab edits when the caller names none, read from `inspected` as the inspector
@@ -175,6 +181,7 @@ function rowKinds(session: GraphSession, store: WorkspaceStore, rowId: string): 
                 rows={[rowId]}
                 side={side}
                 autoOpen={justOn || isBlankRow(session, rowId)}
+                openWorkspace={justOn}
                 summary={ruleLine}
                 {...elsewhere}
             />
@@ -355,7 +362,7 @@ const KIND_WORDS: Readonly<Record<Target, { tab: string; many: string }>> = {
 
 /**
  * One row's Style tab (V7, the owner's choice of 2026-10-16): Node and Edge tabs; each tab holds
- * the kind's switch and its Style Nodes... or Style Edges... line (a tree row), then its sections.
+ * the kind's switch (v1 only) and its Select nodes... or Select edges... line (a tree row), then its sections.
  * One tab state for the panel: kept while the next row styles that kind, else the kind the row
  * styles, Node on a tie.
  * @param props - Component props
@@ -425,6 +432,8 @@ export function RowStyle({
     const fresher = fresh !== undefined && fresh.selector.match !== "everything";
     const beneath = beneathOf(session, treeRow, fresher ? "selection" : "graph");
     const hiddenBy = treeRow === undefined || many !== undefined ? undefined : hiddenByOf(session, treeRow, row);
+    const paintedOverBy =
+        treeRow === undefined || many !== undefined ? undefined : paintedOverOf(session, treeRow, row);
     const colors = documentColors(session);
     const dataVersion = useDataVersion(session, element);
     const ctxOf = (side: Target): RowContext => ({
@@ -435,6 +444,7 @@ export function RowStyle({
         fresh,
         beneath,
         hiddenBy,
+        paintedOverBy,
         documentColors: colors,
         ...many?.(side),
     });
@@ -455,9 +465,20 @@ export function RowStyle({
                   // What a bound field draws: a repaint can change it while the counts stay put (a
                   // fixed color bound to Degree paints the same nodes, #9981).
                   ctx.layers.map((layer) => session.styles.legendOf(layer.id)),
-                  channelsFor(side).map(({ channel }) => [beneath(channel), hiddenBy?.(channel)]),
+                  channelsFor(side).map(({ channel }) => [
+                      beneath(channel),
+                      hiddenBy?.(channel),
+                      paintedOverBy?.(channel),
+                  ]),
                   colors,
                   dataVersion,
+                  // A data row's sample facts (its parts' colors): a layer just given data has none until it is
+                  // painted, which comes after the change that wrote it.
+                  Object.values(DATA_OF).map((channel) =>
+                      channel === undefined || specOf(ctx, channel) === undefined
+                          ? null
+                          : sampleFacts(ctx, channel, null),
+                  ),
               ])
             : null;
     const drawn = new Map(
@@ -484,14 +505,22 @@ export function RowStyle({
     }
     const show = (side: Target): void => {
         setAdding(null);
+        // Back on a tab, its workspace does not open again.
+        setJustOn(null);
         setTab(side);
     };
     const turn = async (side: Target, on: boolean): Promise<void> => {
         if (kinds === undefined) {
             return;
         }
+        // Set before the write: the picker the new part draws reads it as it arrives.
+        if (on) {
+            setJustOn(side);
+        }
         await kinds.toggle(side, on);
-        setJustOn(on ? side : null);
+        if (!on) {
+            setJustOn(null);
+        }
         setTab(side);
     };
     const elsewhere = (side: Target): Elsewhere => ({
@@ -528,15 +557,17 @@ export function RowStyle({
                     ))}
                 </Tabs.List>
                 {tabs.map((side) => {
-                    const other: Target = side === "node" ? "edge" : "node";
                     return (
                         <Tabs.Panel key={side} value={side}>
-                            {kinds !== undefined && (
-                                <KindSwitch
+                            {kinds !== undefined && !styled(side) && (
+                                // There is no switch: a kind the row does not style yet is its Select
+                                // line, which starts the kind on every element and opens the workspace.
+                                <StyleOpenLine
                                     side={side}
-                                    state={kinds.state(side)}
-                                    only={styled(side) && !styled(other)}
-                                    onTurn={(on) => turn(side, on)}
+                                    count={NO_COUNT}
+                                    onOpen={() => {
+                                        void turn(side, true);
+                                    }}
                                 />
                             )}
                             {styled(side) && (
@@ -567,68 +598,12 @@ const SideSections = React.memo(
     function SideSections({ ctx }: Readonly<{ ctx: RowContext; signature: string | null }>): React.JSX.Element {
         return (
             <RenderCount id={`style-sections-${ctx.side}`}>
-                <PartsPanel ctx={ctx} />
+                <StylePanelV2 ctx={ctx} />
             </RenderCount>
         );
     },
     (before, after) => before.signature !== null && before.signature === after.signature,
 );
-
-/**
- * A kind's switch: "Style edges", or on several layers "Style edges, on in 3 of 10 layers", mixed
- * when some do. A layer keeps at least one kind.
- * @param props - Component props
- * @param props.side - nodes or edges
- * @param props.state - how many rows style the kind, of how many
- * @param props.only - whether it is the row's only kind
- * @param props.onTurn - turns the kind on or off
- * @returns The switch
- */
-function KindSwitch({
-    side,
-    state,
-    only,
-    onTurn,
-}: Readonly<{
-    side: Target;
-    state: { readonly on: number; readonly of: number };
-    only: boolean;
-    onTurn: (on: boolean) => Promise<void>;
-}>): React.JSX.Element {
-    const words = KIND_WORDS[side];
-    const all = state.on === state.of;
-    // A checked or clear box already says "all" or "none"; only a mixed one counts its layers.
-    const label =
-        state.of > 1 && state.on > 0 && !all
-            ? `Style ${words.many}, on in ${String(state.on)} of ${String(state.of)} layers`
-            : `Style ${words.many}`;
-    // Every layer styles this kind and none the other: a layer keeps its only kind, so none can drop it.
-    const fixed = only && all;
-    const other = KIND_WORDS[side === "node" ? "edge" : "node"].many;
-    // Why it cannot be cleared, in its tooltip and its description, not as lines on the panel.
-    const reason = fixed ? `Stays on: style ${other} first to stop styling ${words.many}` : undefined;
-    const box = (
-        <Checkbox
-            size="xs"
-            className="ws-kind-switch"
-            label={label}
-            checked={state.on > 0 && all}
-            indeterminate={state.on > 0 && !all}
-            disabled={fixed}
-            aria-description={reason}
-            onChange={() => {
-                void onTurn(!all);
-            }}
-        />
-    );
-    return reason === undefined ? (
-        box
-    ) : (
-        <Tooltip label={reason} position="bottom-start">
-            <div className="ws-kind-switch-tip">{box}</div>
-        </Tooltip>
-    );
-}
 
 /**
  * The Style tab of a node, an edge or several selected: the selected layer's (owner, 2026-10-21),
@@ -652,7 +627,7 @@ export function SelectionRowStyle(): React.JSX.Element | null {
 type Highlight = GraphSession["config"]["selectionStyle"];
 
 /**
- * The two parts of the highlight: the halo a selected node is drawn with and the band a selected
+ * The two parts of the highlight: the ring a selected node is drawn with and the band a selected
  * edge is drawn with, each its own color, opacity and size in the element's `selectionStyle`.
  */
 const HIGHLIGHT_PARTS = [
@@ -702,16 +677,33 @@ export function SelectionStyle(): React.JSX.Element | null {
                         <CompactColorInput
                             color={hex(current[part.color])}
                             defaultColor={hex(DEFAULT_SELECTION_STYLE[part.color])}
-                            opacity={Math.round(current[part.opacity] * 100)}
-                            defaultOpacity={Math.round(DEFAULT_SELECTION_STYLE[part.opacity] * 100)}
-                            onChangeEnd={(color, opacity) => {
-                                write({
-                                    [part.color]: color ?? DEFAULT_SELECTION_STYLE[part.color],
-                                    [part.opacity]: (opacity ?? DEFAULT_SELECTION_STYLE[part.opacity] * 100) / 100,
-                                });
+                            // Opacity is a line of its own, never the color's box (owner, 2026-11-28).
+                            showOpacity={false}
+                            onChangeEnd={(color) => {
+                                write({ [part.color]: color ?? DEFAULT_SELECTION_STYLE[part.color] });
                             }}
                         />
                     </div>
+                    <FieldRow>
+                        <ControlLabel size="xs" truncate>
+                            Opacity
+                        </ControlLabel>
+                        <ComboInput
+                            label="Opacity"
+                            width="100%"
+                            numeric
+                            options={[]}
+                            value={Math.round(current[part.opacity] * 100)}
+                            min={0}
+                            max={100}
+                            step={1}
+                            onChange={(percent) => {
+                                if (typeof percent === "number" && percent >= 0 && percent <= 100) {
+                                    write({ [part.opacity]: percent / 100 });
+                                }
+                            }}
+                        />
+                    </FieldRow>
                     <FieldRow>
                         <ControlLabel size="xs" truncate>
                             Size

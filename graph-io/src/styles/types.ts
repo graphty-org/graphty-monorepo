@@ -910,24 +910,21 @@ export interface EdgeStyleValues {
     readonly opacity: number;
     /**
      * How much wider than the line a band drawn under it is (a length, half of it each side; Cytoscape.js
-     * `line-outline-width`, vis-network `background.size` less the line's width); 0 or absent draws none.
+     * `line-outline-width`, vis-network `background.size` less the line's width); 0 or absent draws none. With an
+     * `outlineScale`, the band is that many of the line's widths across plus this.
      */
     readonly outlineWidth: number;
+    /**
+     * How many of the line's own widths the band under it spans before `outlineWidth` is added; unset, 1. 0 makes
+     * the band `outlineWidth` across whatever the line's width (Cytoscape.js `underlay-*`, twice its padding).
+     */
+    readonly outlineScale: number;
     /** The color of that band. */
     readonly outlineColor: StyleColor;
     /** The opacity of that band, 0..1. */
     readonly outlineOpacity: number;
     /** The pattern that band is drawn in (vis-network `background.dashes`); unset, solid. */
     readonly outlineStyle: StyleLineStyle;
-    /**
-     * The color of a band drawn beneath the line along its whole length, `underlayPadding` either side of the line's
-     * middle whatever its width (Cytoscape.js `underlay-*`); drawn only with an `underlayOpacity` above 0.
-     */
-    readonly underlayColor: StyleColor;
-    /** The opacity of that band, 0..1; 0 draws none. */
-    readonly underlayOpacity: number;
-    /** How far either side of the line's middle the band reaches (a length). */
-    readonly underlayPadding: number;
     /** The color of the same band drawn over the line (Cytoscape.js `overlay-*`). */
     readonly overlayColor: StyleColor;
     /** The opacity of the band over the line, 0..1; 0 draws none. */

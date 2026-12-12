@@ -67,6 +67,7 @@ import type { SelectionOp } from "./src/session/selection";
 export type { EasingName, Tour, TourPause, TourStop } from "./src/camera/tour";
 export type { CameraGestureKind } from "./src/cameras/gestureEnd";
 export { CAMERA_GESTURE_KINDS } from "./src/cameras/gestureEnd";
+export type { FramingExtent } from "./src/config/Framing";
 export type { FeatureId } from "./src/features/registry";
 export type { EnabledFeatures } from "./src/features/resolve";
 export type {
@@ -112,7 +113,6 @@ export type {
     GraphSession,
     GraphSettingKey,
     GraphStatistics,
-    GroupOutlineClick,
     GroupSummary,
     GroupTable,
     GroupTableOptions,
@@ -357,6 +357,7 @@ export { VIDEO_FORMATS } from "./src/video/VideoCapture";
  * Read it at any time from `session.data.lastImport()`, or take it off the detail of
  * `data-loaded` and `data-loading-complete`.
  */
+export type { DataChannel, DataFacts, DataSpecReason, DataUndrawnCode } from "./src/catalog/data-lists";
 export type { ScreenshotPreset, ScreenshotPresetId } from "./src/catalog/screenshotPresets";
 export type { EndpointSpelling } from "./src/data/endpoints";
 export type {
@@ -415,6 +416,10 @@ export type {
 } from "./src/session";
 export { DEFAULT_MODEL_LIMITS, isAssetId, MODEL_DEFAULT_CHANNELS } from "./src/session";
 
+/** Uploaded font files labels draw in, saved with the project (`session.fonts`). */
+export type { FontAddOptions, FontRecord, FontsApi, FontSource } from "./src/session";
+export { FONT_BYTE_LIMIT } from "./src/session";
+
 /**
  * The fetches the page's code did not ask for -- a model URL from a project file, an AI command or
  * the data, a reopened project's network-source loads -- waiting for the reader's answer
@@ -466,6 +471,7 @@ export {
     FILE_STYLE_CODES,
     FILE_STYLE_ISSUE,
     FILE_STYLE_TRANSLATION_ISSUE,
+    fileStyleChannels,
 } from "./src/session";
 export { TYPE_PATH } from "./src/session/sources/steps/paths";
 
@@ -812,7 +818,15 @@ export type {
 // Asking what something would do and cost, before doing it
 // ---------------------------------------------------------------------------------------------
 
-export type { AlgorithmRunCommand, AssetCommand, Plan, PlanBlock, PlanEffect, SessionCommand } from "./src/session";
+export type {
+    AlgorithmRunCommand,
+    AssetCommand,
+    FontCommand,
+    Plan,
+    PlanBlock,
+    PlanEffect,
+    SessionCommand,
+} from "./src/session";
 export type {
     SavedTour,
     TourCommand,
@@ -859,6 +873,7 @@ export type {
     FieldBand,
     FieldDescriptor,
     FieldInterpretation,
+    FontFormat,
     GroupMatchCode,
     ItemKey,
     LayerId,
@@ -898,6 +913,7 @@ export type {
     StaticStyle,
     StructureValue,
     StyleDocument,
+    StyleDocumentFont,
     StyleDocumentRow,
     TopTies,
 } from "./src/catalog/types";
@@ -981,6 +997,7 @@ export type {
     StyleContribution,
     StyleCounts,
     StyleExplanation,
+    StyleFamilyValues,
     StyleFileDocument,
     StyleGrayCollision,
     StyleGrayCollisionOptions,

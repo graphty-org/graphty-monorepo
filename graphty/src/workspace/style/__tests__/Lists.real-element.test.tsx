@@ -21,6 +21,7 @@ import { REGISTRATIONS } from "../../registrations";
 import { createWorkspaceStore, type WorkspaceState } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { FIND_ATTRIBUTE } from "../words";
+import { clickLineLink } from "./v2Harness";
 
 /** Volunteers: an id column kept as data, a yes-or-no, a number, and edges that carry a kind. */
 const NODES = ["Ana", "Bo", "Cy", "Di", "Ed", "Flo"].map((name, i) => ({
@@ -101,16 +102,7 @@ describe("the app's lists", () => {
         await session.styles.settled();
         const tree = await screen.findByRole("tree", { name: "Style layers" });
         await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Plain, / }));
-        const tab = await screen.findByTestId("style-tab", {});
-        const fill = await waitFor(() => {
-            const found = tab.querySelector<HTMLElement>('.ws-row[data-line="node.color"]');
-            assert.isNotNull(found);
-            return found;
-        });
-        await userEvent.hover(fill);
-        await userEvent.click(
-            page.elementLocator(fill).getByRole("button", { name: "Node color by attribute", exact: true }),
-        );
+        await clickLineLink("node.color", "Node color by attribute", "Node fill");
         const picker = await findValuePicker();
         const search = within(picker).getByRole("combobox");
         await waitFor(() => {

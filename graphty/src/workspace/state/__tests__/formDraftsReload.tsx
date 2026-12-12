@@ -22,13 +22,14 @@ import { type Locator, page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { forgetAutosave, openAutosaved, reload } from "../../../test/reload";
-import { findValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
+import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { scriptEnable } from "../../assistant/__tests__/script-enable";
 import { writeAssistantChoice } from "../../assistant-door/provider";
 import { setUsageSenderForTests } from "../../privacy/usageData";
 import { drop } from "../../source-steps/__tests__/sourceSteps";
 import { quadGlb } from "../../style/__tests__/quadGlb";
+import { clickLineLink } from "../../style/__tests__/v2Harness";
 import { Workspace } from "../../Workspace";
 import { createWorkspaceStore } from "../store";
 
@@ -97,18 +98,19 @@ async function shaderCode(): Promise<HTMLElement> {
 }
 
 /**
- * Opens a tab's Shaders gallery from its "+" and picks New shader....
+ * Opens a tab's shader gallery from its Effects section's "+" > Shader and picks New shader....
  * @param side - the tab.
  */
 async function newShaderFromList(side: "node"): Promise<void> {
-    const shaders = await waitFor(() => {
-        const found = document.querySelector<HTMLElement>(`[data-section="${side}-shaders"]`);
-        assert.isNotNull(found, "the Shaders section is drawn");
+    const effects = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(`[data-section="${side}-effects"]`);
+        assert.isNotNull(found, "the Effects section is drawn");
         return found;
     });
     await userEvent.click(
-        page.elementLocator(shaders).getByRole("button", { name: `Add to ${side} shaders`, exact: true }),
+        page.elementLocator(effects).getByRole("button", { name: new RegExp(`^Add to ${side} effects`) }),
     );
+    await userEvent.click(page.getByRole("menuitem", { name: "Shader", exact: true }));
     await screen.findByTestId("shader-gallery", {});
     await userEvent.click(
         page.getByTestId("shader-gallery").getByRole("button", { name: "New shader...", exact: true }),
@@ -614,9 +616,8 @@ export function describeFormDraftsReload({ lostSession }: { lostSession: boolean
             const inspector = await screen.findByRole("complementary", { name: "Inspector" });
             await within(inspector).findByRole("tab", { name: "Style", selected: true });
             await screen.findByRole("button", { name: "Add to background" });
+            // The Background's "+" has one option, Shader, so it adds the shader line at once and opens its gallery.
             await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
-            await screen.findByRole("menuitem", { name: /^Shader/ });
-            await userEvent.click(page.getByRole("menuitem", { name: /^Shader/ }));
             await screen.findByTestId("shader-gallery", {});
             await userEvent.click(
                 page.getByTestId("shader-gallery").getByRole("button", { name: "New shader...", exact: true }),
@@ -814,10 +815,10 @@ export function describeFormDraftsReload({ lostSession }: { lostSession: boolean
                 page.elementLocator(text()).getByRole("button", { name: "Add to node text", exact: true }),
             );
             await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
-            const list = await findValuePicker();
-            await userEvent.click(page.elementLocator(list).getByRole("option", { name: "Fixed text", exact: true }));
+            // Style panel v2: "+" > Label adds a label of typed words, its words' field at once (layout rule 9).
             await within(text()).findByRole("textbox", { name: "Node label text" });
-            await userEvent.keyboard("Hello");
+            await userEvent.click(page.elementLocator(text()).getByRole("textbox", { name: "Node label text" }));
+            await userEvent.keyboard("{Control>}a{/Control}Hello");
 
             const after = await reload(before, { lostSession });
             const back = await screen.findByRole<HTMLInputElement>("textbox", { name: "Node label text" });
@@ -832,24 +833,15 @@ export function describeFormDraftsReload({ lostSession }: { lostSession: boolean
             after.view.unmount();
         });
 
-        it("reopens a label's settings, and its words box on the words the reader was typing", async () => {
+        // Style panel v2 keeps a row's "..." settings pop-over fresh on reload (ThingRow.tsx, "on reload: fresh:
+        // pointer"), so only the words box half of this case is left.
+        it("reopens a label's words box on the words the reader was typing over its written words", async () => {
             const before = await openAutosaved("Les Miserables");
             const { text } = await openBusyText({ "node.label": "Hello" });
-            await userEvent.click(
-                page.elementLocator(text()).getByRole("button", { name: "Node label settings", exact: true }),
-            );
-            await screen.findByRole("dialog", { name: "Label settings" });
-
-            const middle = await reload(before, { lostSession });
-            await screen.findByRole("dialog", { name: "Label settings" });
-            await userEvent.keyboard("{Escape}");
-            await waitFor(() => {
-                assert.isNull(screen.queryByRole("dialog", { name: "Label settings" }));
-            });
-            await userEvent.click(page.getByRole("textbox", { name: "Node label text", exact: true }));
+            await userEvent.click(page.elementLocator(text()).getByRole("textbox", { name: "Node label text" }));
             await userEvent.keyboard("{Control>}a{/Control}Bye");
 
-            const after = await reload(middle, { lostSession });
+            const after = await reload(before, { lostSession });
             const back = await screen.findByRole<HTMLInputElement>("textbox", { name: "Node label text" });
             assert.strictEqual(back.value, "Bye");
             after.view.unmount();
@@ -904,7 +896,8 @@ export function describeFormDraftsReload({ lostSession }: { lostSession: boolean
             const search = await within(list).findByRole<HTMLInputElement>("textbox", { name: /groups$/ });
             assert.strictEqual(search.value, "t1");
             assert.isNotNull(within(list).queryByRole("button", { name: "Show the first 8" }), "the whole list");
-            assert.isNotNull(within(list).queryByRole("combobox", { name: "No value" }), "the list has No value");
+            // Style panel v2 draws No value as grouped buttons (a radiogroup), not a drop-down (input rules).
+            assert.isNotNull(within(list).queryByRole("radiogroup", { name: "No value" }), "the list has No value");
             await userEvent.click(page.elementLocator(list).getByCss('[data-group-row="t1"] [data-group-name]'));
             const detail = await screen.findByRole("group", { name: "t1 properties" });
             const name = page.elementLocator(detail).getByRole("textbox", { name: /^Name of .* t1$/ });
@@ -915,7 +908,11 @@ export function describeFormDraftsReload({ lostSession }: { lostSession: boolean
             const back = await screen.findByRole("group", { name: "t1 properties" });
             const typed = within(back).getByRole<HTMLInputElement>("textbox", { name: /^Name of .* t1$/ });
             assert.strictEqual(typed.value, "Bishops");
-            assert.isNull(screen.queryByRole("combobox", { name: "No value" }), "the detail has the popover");
+            // Style panel v2 opens a group's detail beside its list, which stays open (design "Input rules").
+            assert.isNotNull(
+                screen.queryByRole("radiogroup", { name: "No value" }),
+                "the list stays open beside the detail",
+            );
             const reopened = (await elementNow()).session;
             assert.isUndefined(reopened.data.valueLabels("data.team").get("t1"), "typing alone names nothing");
             await userEvent.click(page.elementLocator(back).getByRole("textbox", { name: /^Name of .* t1$/ }));
@@ -930,11 +927,8 @@ export function describeFormDraftsReload({ lostSession }: { lostSession: boolean
             const before = await openAutosaved("Les Miserables");
             const { session } = await openBusyText();
             await selectWithTwin(session, "Busy");
-            const fill = await styleLine("node.color");
-            await userEvent.hover(fill);
-            await userEvent.click(
-                page.elementLocator(fill).getByRole("button", { name: "Node color by attribute", exact: true }),
-            );
+            // Style panel v2 draws the line's link in the Fill row's "..." settings.
+            await clickLineLink("node.color", "Node color by attribute", "Node fill");
             await screen.findByRole("dialog", { name: "Node color by attribute" });
             await userEvent.click(page.getByRole("option", { name: /^Each layer's own value/ }));
             await screen.findByRole("dialog", { name: "Color from each layer" });

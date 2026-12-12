@@ -254,12 +254,48 @@ async function openColorBinding(tab: HTMLElement): Promise<HTMLElement> {
     return page().findByRole("group", { name: "Color binding" });
 }
 
+/**
+ * Clicks a line's "by attribute" link where Style panel v2 draws it: in its row's "..." settings pop-over, the
+ * row and then the pop-over's line hovered first, as a reader reaches it.
+ * @param row - the row, in the Style tab.
+ * @param name - the link's name ("Node size by attribute").
+ */
+async function clickRowLink(row: HTMLElement, name: string | RegExp): Promise<void> {
+    await userEvent.hover(row);
+    await userEvent.click(within(row).getByRole("button", { name: / settings$/ }));
+    const popover = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>("[data-thing-popover]");
+        expect(found).not.toBeNull();
+        return found as HTMLElement;
+    });
+    const link = await within(popover).findByRole("button", { name });
+    const line = link.closest<HTMLElement>(".ws-row");
+    if (line !== null) {
+        await userEvent.hover(line);
+    }
+    await userEvent.click(link);
+}
+
+/**
+ * Adds a label from Text's "+" and picks the field its words read, through its "by data" link (Style panel v2: "+"
+ * adds a Label of typed words, and its link picks a field).
+ * @param tab - the Style tab.
+ * @param field - the field's name in the source list.
+ */
+async function addLabelOf(tab: HTMLElement, field: string): Promise<void> {
+    await userEvent.click(within(tab).getByRole("button", { name: "Add to node text" }));
+    await userEvent.click(await page().findByRole("menuitem", { name: /^Label/ }));
+    await userEvent.click(await within(tab).findByRole("button", { name: "Node label by data" }));
+    await userEvent.click(await page().findByRole("option", { name: new RegExp(`^${field}(,|$)`) }));
+    await within(tab).findByRole("button", { name: new RegExp(`^Node label source, ${field}`) });
+}
+
 const meta: Meta<typeof Workspace> = {
     title: "Workspace/Style panel review",
     component: Workspace,
     parameters: { layout: "fullscreen" },
     // A run row's header shows when the run started, to the second: start runs on a fixed clock.
-    beforeEach: fixWallClock,
+    beforeEach: [fixWallClock],
 };
 
 export default meta;
@@ -324,7 +360,7 @@ export const Tree: Story = sceneStory(async () => {
     await openStyle("Everything");
 });
 
-/** Selected at rest: the selection look as a halo and a band. */
+/** Selected at rest: the selection look as a ring and a band. */
 export const SelectedAtRest: Story = sceneStory(async () => {
     await openStyle("Selected");
 });
@@ -439,8 +475,8 @@ export const BulkFolder: Story = bareSceneStory(async ({ session }) => {
 export const BulkReceipt: Story = bareSceneStory(async ({ session }) => {
     const tab = await openLeidenFolder(session);
     const fill = await fillRow(tab);
-    await userEvent.hover(fill);
-    await userEvent.click(within(fill).getByRole("button", { name: /^Give all \d+ layers one node color$/ }));
+    // "One value for all" is on the color's line in Fill's "..." settings.
+    await clickRowLink(fill, /^Give all \d+ layers one node color$/);
     await userEvent.click(await within(fill).findByRole("textbox", { name: /^Node color/ }));
     await userEvent.keyboard("0072B2{Enter}");
     await waitFor(() => {
@@ -489,17 +525,16 @@ export const NewLayer: Story = sceneStory(async () => {
 
 // Checkpoint 2: pickers, popovers with category rows and New layer for a value, labels, shaders.
 
-/** Key people's Size by a value: the value picker open from the vary glyph. */
+/** Key people's Size by a value: the value picker open from the link in Size's "..." settings. */
 export const VaryBy: Story = sceneStory(async () => {
     const tab = await openStyle("Key people");
     const field = within(tab).getByRole("spinbutton", { name: /^Node size/ });
-    // The glyph shows while the field holds focus (a story's pointer events move no CSS hover).
-    await userEvent.click(field);
     const box = field.closest<HTMLElement>(".ws-row");
     if (box === null) {
         throw new Error("no Node size field");
     }
-    await userEvent.click(await within(box).findByRole("button", { name: "Node size by attribute" }));
+    // The link is on Size's line in the row's "..." settings.
+    await clickRowLink(box, "Node size by attribute");
     await page().findByRole("combobox", { name: "Find an attribute" });
 });
 
@@ -614,33 +649,29 @@ export const LabelsMenu: Story = sceneStory(async () => {
 /** A label entry on Key people reading the name. */
 export const LabelEntry: Story = sceneStory(async () => {
     const tab = await openStyle("Key people");
-    await userEvent.click(within(tab).getByRole("button", { name: "Add to node text" }));
-    await userEvent.click(await page().findByRole("menuitem", { name: /^Label/ }));
-    await userEvent.click(await page().findByRole("option", { name: /^name(,|$)/ }));
-    await within(tab).findByRole("button", { name: /^Label source: / });
+    await addLabelOf(tab, "name");
 });
 
 /** Label settings open on Key people's name label: font, size, look and placement in one popover. */
 export const LabelSettings: Story = sceneStory(async () => {
     const tab = await openStyle("Key people");
-    await userEvent.click(within(tab).getByRole("button", { name: "Add to node text" }));
-    await userEvent.click(await page().findByRole("menuitem", { name: /^Label/ }));
-    await userEvent.click(await page().findByRole("option", { name: /^name(,|$)/ }));
-    await userEvent.click(await within(tab).findByRole("button", { name: "Node label settings" }));
-    await page().findByRole("dialog", { name: "Label settings" });
+    await addLabelOf(tab, "name");
+    await userEvent.click(await within(tab).findByRole("button", { name: /^Node label settings/ }));
+    await page().findByRole("dialog", { name: "Node label" });
 });
 
-/** Key people's Shape "+": the options the layer does not set yet, Wireframe, Outline, Glow and Halo among them. */
+/** Key people's Shape "+": the options the layer does not set yet, Wireframe and Glow among them. */
 export const ShapeMenu: Story = sceneStory(async () => {
     const tab = await openStyle("Key people");
     await userEvent.click(within(tab).getByRole("button", { name: "Add to node shape" }));
     await page().findAllByRole("menuitem", {});
 });
 
-/** Key people's Shaders "+": the one gallery, its search, the place and origin filters and the tiles. */
+/** Key people's Effects "+" > Shader: the one gallery, its search and the tiles. */
 export const ShadersGallery: Story = sceneStory(async () => {
     const tab = await openStyle("Key people");
-    await userEvent.click(within(tab).getByRole("button", { name: "Add to node shaders" }));
+    await userEvent.click(within(tab).getByRole("button", { name: /^Add to node effects/ }));
+    await userEvent.click(await page().findByRole("menuitem", { name: "Shader" }));
     await page().findByTestId("shader-gallery", {});
 });
 
@@ -677,6 +708,9 @@ async function openModels(): Promise<{ tab: HTMLElement; models: HTMLElement }> 
     await userEvent.click(within(tab).getByRole("button", { name: "Add to node shape" }));
     await userEvent.click(await page().findByRole("menuitem", { name: "Shape" }));
     await userEvent.click(await within(tab).findByRole("button", { name: /^Node shape(,|$)/ }));
+    // The list shows one section at a time: Model... is under Models.
+    await userEvent.click(await page().findByRole("combobox", { name: "Node shape section" }));
+    await userEvent.click(await page().findByRole("option", { name: "Models" }));
     await userEvent.click(await page().findByRole("option", { name: "Model..." }));
     return { tab, models: await page().findByRole("dialog", { name: "Models" }) };
 }
@@ -690,7 +724,7 @@ async function drawKeyPeopleAsSample(session: GraphSession): Promise<HTMLElement
     const [sample] = session.catalog.models();
     const { tab, models } = await openModels();
     await userEvent.click(within(models).getByRole("button", { name: sample.plainName }));
-    await within(tab).findByRole("combobox", { name: `Node shape, ${sample.plainName}` });
+    await within(tab).findByRole("button", { name: `Node shape, ${sample.plainName}` });
     await waitFor(() => {
         expect(session.assets.states().find((c) => c.ref === sample.id)?.state).toBe("drawn");
     });
@@ -705,12 +739,12 @@ export const ModelOnALayer: Story = nodeModelsStory(
     "Model on a layer",
 );
 
-/** Model settings open on Key people's model: Up, Turn, Color, Fit and Center. */
+/** Shape settings open on Key people's model: its model's lines. */
 export const ModelSettingsOpen: Story = nodeModelsStory(
     sceneStory(async ({ session }) => {
         const tab = await drawKeyPeopleAsSample(session);
-        await userEvent.click(within(tab).getByRole("button", { name: "Model settings" }));
-        await page().findByRole("dialog", { name: "Model settings" });
+        await userEvent.click(within(tab).getByRole("button", { name: /^Node shape settings/ }));
+        await page().findByRole("dialog", { name: "Node shape" });
     }),
     "Model settings",
 );
@@ -984,21 +1018,21 @@ export const CustomModelProjectTile: Story = nodeModelsStory(
 );
 
 /**
- * A picture on Key people (node-models design 13.7) by real input: Fill's "+" then Picture opens
+ * A picture on Key people (node-models design 13.7) by real input: Fill's "+" menu's Picture opens
  * the Picture pop-over, and the car kit's colormap.png chosen there draws on the layer's nodes.
  */
 export const Picture: Story = nodeModelsStory(
     sceneStory(async ({ session }) => {
         const tab = await openStyle("Key people");
-        // Fill's "+" lists its paints; Picture adds the line and opens its pop-over at once.
+        // Key people sets its color: Fill's "+" offers the other fills, Image among them, in a menu.
         await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
-        await userEvent.click(await page().findByRole("menuitem", { name: "Picture" }));
+        await userEvent.click(await page().findByRole("menuitem", { name: "Image" }));
         const picture: HTMLElement = await page().findByRole("dialog", { name: "Picture" });
         const colormap = new Uint8Array(await (await fetch(colormapUrl)).arrayBuffer());
         dropFiles(within(picture).getByRole("button", { name: "Choose picture" }), [
             new File([colormap], "colormap.png", { type: "image/png" }),
         ]);
-        await within(tab).findByRole("textbox", { name: "Node picture, colormap" });
+        await within(tab).findByLabelText("Node image, colormap");
         await waitFor(() => {
             expect(session.assets.list().some((r) => r.kind === "image" && r.state === "accepted")).toBe(true);
         });
@@ -1032,8 +1066,8 @@ export const RouteValues: Story = sceneStory(async ({ runs }) => {
 /** Graph settings in 2D: the label rules and the highlight color. */
 export const GraphSettings: Story = sceneStory(async () => {
     await userEvent.click(page().getByRole("button", { name: "Graph settings" }));
-    // The scene is 2D, where Lighting and the Canvas section hide; the Labels rows show in every view.
-    await page().findByRole("switch", { name: "Hide overlapping labels" });
+    // The Labels section's lines show in every view.
+    await page().findByRole("checkbox", { name: "Hide overlaps" });
 });
 
 // College football: a number column that names groups, painted one color per value.
@@ -1071,8 +1105,8 @@ async function loadFootball(canvasElement: HTMLElement): Promise<GraphtyElement>
 
 /**
  * A new layer named Conference, its node color varying by the conference code with one color per
- * value, all through the panel: "+" > Layer named Conference, the color's vary glyph, the value, the pill's
- * "One color per value". The binding popover is left open.
+ * value, all through the panel: "+" > Layer named Conference, the color's link in Fill's settings, the value, the pill's
+ * Scale "One color per value". The binding popover is left open.
  */
 export const FootballConference: Story = {
     ...freshStore(),
@@ -1088,20 +1122,19 @@ export const FootballConference: Story = {
         await userEvent.click(within(tab).getByRole("button", { name: "Add to node fill" }));
         const colorLine = (): HTMLElement | null =>
             (page().getByTestId("style-tab") as HTMLElement).querySelector('.ws-row[data-line="node.color"]');
-        // Fill's "+" lists its paints in a menu: Solid is the color.
-        await userEvent.click(await page().findByRole("menuitem", { name: "Solid" }));
+        // Fill's "+" lists its things in a menu: Fill is the color.
+        await userEvent.click(await page().findByRole("menuitem", { name: "Fill" }));
         const box: HTMLElement = await waitFor(() => {
             const found = colorLine();
             expect(found).not.toBeNull();
             return found as HTMLElement;
         });
-        // The glyph shows while the field holds focus (a story's pointer events move no CSS hover).
-        (box.querySelector("input") as HTMLElement | null)?.focus();
-        await userEvent.click(await within(box).findByRole("button", { name: "Node color by attribute" }));
-        // The picker names each attribute with one fact about it ("value, 0 to 11").
+        // The link is on the color's line in Fill's "..." settings.
+        await clickRowLink(box, "Node color by attribute");
+        // The picker names each attribute by its name alone (#8739).
         const search = await page().findByRole("combobox", { name: "Find an attribute" });
         const picker = (search as HTMLElement).closest<HTMLElement>(".cm-quick-actions") ?? document.body;
-        await userEvent.click(await within(picker).findByRole("option", { name: /^value, / }));
+        await userEvent.click(await within(picker).findByRole("option", { name: /^value(,|$)/ }));
         const made = await waitFor(() => {
             const layer = session.styles
                 .list()
@@ -1115,7 +1148,8 @@ export const FootballConference: Story = {
 
         const styleTab = await openStyle("Conference");
         const popover = await openColorBinding(styleTab);
-        await userEvent.click(within(popover).getByRole("button", { name: "One color per value" }));
+        await userEvent.click(within(popover).getByRole("combobox", { name: /^Scale/ }));
+        await userEvent.click(await page().findByRole("option", { name: /^One color per value/ }));
         await waitFor(() => {
             const binding = session.styles.get(made.id)?.encode?.["node.color"];
             expect(binding !== undefined && "by" in binding ? binding.scale : undefined).toBe("ordinal");
@@ -1123,4 +1157,16 @@ export const FootballConference: Story = {
         await within(popover).findByRole("combobox", { name: /^Palette/ });
         await element.waitForStableFrame();
     },
+};
+
+/**
+ * Style panel v2: Everything's node tab, every section a header with its rule and "+", the layer's
+ * things as rows with their common lines.
+ */
+export const StylePanelV2: Story = {
+    ...sceneStory(async () => {
+        await openStyle("Everything");
+        await page().findByRole("heading", { level: 3, name: "Shape" });
+    }),
+    name: "Style panel v2",
 };

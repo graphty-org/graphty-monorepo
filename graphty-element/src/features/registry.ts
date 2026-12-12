@@ -44,4 +44,5 @@ export const GRADUATED_FEATURES: readonly string[] = Object.freeze([
     "save-files-v2",
     "cosmograph",
     "file-styles",
+    "style-panel-v2",
 ]);

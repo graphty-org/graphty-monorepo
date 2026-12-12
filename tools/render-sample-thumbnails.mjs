@@ -540,15 +540,7 @@ process.exit(failed === 0 ? 0 : 1);
 async function draw({ name, data, source, example, program, layout, width, height, emphasis, waitGuardMs }) {
     globalThis.__GRAPHTY_WAIT_GUARD_MS__ = waitGuardMs;
     await globalThis.customElements.whenDefined("graphty-element");
-    let element = globalThis.document.querySelector("graphty-element");
-    if (program !== null) {
-        // the file styles experiment is read when the element comes up, so a program sample gets an element of its own
-        const styled = globalThis.document.createElement("graphty-element");
-        styled.style.cssText = element.style.cssText;
-        styled.features = ["file-styles"];
-        element.replaceWith(styled);
-        element = styled;
-    }
+    const element = globalThis.document.querySelector("graphty-element");
     const { session } = element;
     // a picture's bytes, base64, to hand back out of the page
     const base64Of = async (blob) => {

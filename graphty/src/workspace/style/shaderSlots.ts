@@ -16,7 +16,7 @@ import {
     type ShaderUse,
     splitShaderText,
 } from "@graphty/graphty-element/catalog";
-import type { Binding, Channel, ChannelValue, Encoding } from "@graphty/graphty-element/schema";
+import type { Binding, Channel, ChannelValue, Encoding, ShaderParamAddress } from "@graphty/graphty-element/schema";
 import type { GraphSession, Layer, TransactionScope } from "@graphty/graphty-element/session";
 
 import type { RowContext } from "./PropertyRow";
@@ -47,6 +47,11 @@ export interface ShaderEntry {
     readonly use: ShaderUse;
     /** The catalog's entry; undefined for an id the catalog does not list. */
     readonly descriptor?: ShaderDescriptor;
+    /**
+     * A shader the layers beneath draw, which this layer adjusts without drawing it again: `use.params` holds the
+     * parameters this layer writes, each one alone (`<channel>.<shader>.<param>: { value }`), and `index` is -1.
+     */
+    readonly beneath?: true;
 }
 
 /**
@@ -103,18 +108,76 @@ export function placeOf(entry: Pick<ShaderEntry, "use" | "descriptor">): ShaderP
 /**
  * The rows the Shaders section draws, from the list the row writes, in its order.
  * @param ctx - the row.
+ * @param picked - shaders beneath just picked to adjust here, drawn before their first parameter is written.
  * @returns the rows.
  */
-export function shaderEntries(ctx: RowContext): ShaderEntry[] {
+export function shaderEntries(ctx: RowContext, picked: readonly string[] = []): ShaderEntry[] {
     const channel = shadersChannel(ctx.side);
     const value = lineIn(ctx, channel)?.value;
     const uses = Array.isArray(value) ? (value as readonly ShaderUse[]) : [];
-    return uses.map((use, index) => ({
+    const own: ShaderEntry[] = uses.map((use, index) => ({
         key: `${channel}:${String(index)}`,
         index,
         use,
         descriptor: shaderOf(ctx.session, use.shader),
     }));
+    // The shaders beneath this layer adjusts, one parameter at a time: those it writes a parameter of, and those
+    // just picked from the gallery, before their first parameter.
+    const overrides = overridesOf(ctx);
+    const ids = [...new Set([...overrides.keys(), ...picked])].filter((id) => !uses.some((use) => use.shader === id));
+    return [
+        ...own,
+        ...ids.map((id): ShaderEntry => {
+            const params = overrides.get(id) ?? {};
+            return {
+                key: `${channel}:beneath:${id}`,
+                index: -1,
+                use: { shader: id, ...(Object.keys(params).length === 0 ? {} : { params }) },
+                descriptor: shaderOf(ctx.session, id),
+                beneath: true,
+            };
+        }),
+    ];
+}
+
+/**
+ * The parameters the row's own layer writes one at a time (`<channel>.<shader>.<param>: { value }`), by shader. None
+ * for several rows edited together, which share plain channels only.
+ * @param ctx - the row.
+ * @returns the parameter values by shader id.
+ */
+function overridesOf(ctx: RowContext): Map<string, Record<string, ShaderParamValue>> {
+    const found = new Map<string, Record<string, ShaderParamValue>>();
+    if (ctx.many !== undefined) {
+        return found;
+    }
+    const prefix = `${shadersChannel(ctx.side)}.`;
+    for (const [key, binding] of Object.entries<Binding | undefined>(ownLayer(ctx)?.encode ?? {})) {
+        const dot = key.lastIndexOf(".");
+        if (!key.startsWith(prefix) || dot <= prefix.length || binding === undefined || !("value" in binding)) {
+            continue;
+        }
+        const id = key.slice(prefix.length, dot);
+        found.set(id, { ...found.get(id), [key.slice(dot + 1)]: binding.value as ShaderParamValue });
+    }
+    return found;
+}
+
+/**
+ * Whether the layers beneath a row draw a shader, so a gallery pick of it adjusts that use rather than drawing it
+ * twice. Never for several rows edited together, or a shader the row's own layer already draws.
+ * @param ctx - the row.
+ * @param id - the project shader picked.
+ * @returns true when the pick adjusts the shader beneath.
+ */
+export function drawnBeneath(ctx: RowContext, id: string): boolean {
+    if (ctx.many !== undefined || shaderEntries(ctx).some((entry) => entry.use.shader === id)) {
+        return false;
+    }
+    const beneath = ctx.beneath(shadersChannel(ctx.side)).value;
+    return (
+        Array.isArray(beneath) && (beneath as readonly ShaderUse[]).some((use) => use.shader === id && use.off !== true)
+    );
 }
 
 /**
@@ -337,6 +400,11 @@ function changeUse(
  */
 export function removeShader(ctx: RowContext, entry: ShaderEntry): Promise<void> {
     const channel = shadersChannel(ctx.side);
+    if (entry.beneath === true) {
+        // The shader beneath stays: only this layer's parameters of it go.
+        const words = SHADER_STEP_WORDS.remove(nameOf(ctx.session, entry.use.shader));
+        return writeRow(ctx, {}, bindsOf(channel, entry.use.shader), words);
+    }
     const others = shaderEntries(ctx).some(
         (each) => each.index !== entry.index && each.use.shader === entry.use.shader,
     );
@@ -373,17 +441,20 @@ export function moveShader(ctx: RowContext, from: number, to: number): Promise<v
 }
 
 /**
- * Groups a group outline's members by a data path, or by nothing, as one step.
+ * Draws another shader in a row's use, as one step: the use's fields named in `keep` stay, its
+ * parameters and everything else go.
  * @param ctx - the row.
  * @param entry - the row.
- * @param path - the path, or undefined for one outline around every member.
+ * @param id - the project shader to draw.
+ * @param keep - the use's fields that stay.
  * @returns when it is written.
  */
-export function writeGroupBy(ctx: RowContext, entry: ShaderEntry, path: string | undefined): Promise<void> {
-    return changeUse(ctx, entry, SHADER_STEP_WORDS.add(nameOf(ctx.session, entry.use.shader)), (use) => {
-        const { groupBy: _was, ...rest } = use;
-        return path === undefined ? rest : { ...rest, groupBy: path };
-    });
+export function swapShader(ctx: RowContext, entry: ShaderEntry, id: string, keep: readonly string[]): Promise<void> {
+    const words = SHADER_STEP_WORDS.swap(nameOf(ctx.session, entry.use.shader), nameOf(ctx.session, id));
+    return changeUse(ctx, entry, words, (use) => ({
+        ...Object.fromEntries(Object.entries(use).filter(([key]) => keep.includes(key))),
+        shader: id,
+    }));
 }
 
 /**
@@ -411,6 +482,25 @@ export function writeParam(
 ): Promise<void> {
     const id = entry.use.shader;
     const words = SHADER_STEP_WORDS.param(nameOf(ctx.session, id), paramName(ctx.session, id, name));
+    if (entry.beneath === true) {
+        // This parameter alone, over the use the layers beneath draw.
+        const key = `${shadersChannel(ctx.side)}.${id}.${name}`;
+        return value === undefined
+            ? writeRow(ctx, {}, (each) => each === key, words)
+            : ctx.session
+                  .transaction(words, (tx) =>
+                      // A parameter's one value for every element is a plain value; a clock binding is the use's own.
+                      writeLine(
+                          tx,
+                          ctx.row,
+                          ctx.side,
+                          key as ShaderParamAddress,
+                          { value: value as ChannelValue },
+                          ctx.fresh,
+                      ),
+                  )
+                  .then(() => undefined);
+    }
     return changeUse(ctx, entry, words, (use) => {
         const { params: was, ...rest } = use;
         const kept = Object.fromEntries(Object.entries(was ?? {}).filter(([key]) => key !== name));

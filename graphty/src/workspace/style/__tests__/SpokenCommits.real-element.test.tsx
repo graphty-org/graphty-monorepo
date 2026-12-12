@@ -16,6 +16,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { showKind } from "./kindTab";
+import { clickLineLink } from "./v2Harness";
 
 /**
  * What the status lines hold now.
@@ -62,8 +63,8 @@ describe("a committed change is said", () => {
     it("says a color committed with Enter, with how many nodes it paints", async () => {
         await openPaint();
         await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
-        // Fill lists its paints, so its "+" opens a menu: Solid is the color.
-        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
+        // Fill lists its things, so its "+" opens a menu: Fill is the color.
+        await userEvent.click(page.getByRole("menuitem", { name: "Fill", exact: true }));
         const box = await waitFor(() => {
             const found = document.querySelector<HTMLInputElement>(
                 '[data-testid="style-tab"] .ws-row[data-line="node.color"] [data-testid="compact-color-input-hex"]',
@@ -87,7 +88,7 @@ describe("a committed change is said", () => {
         const tab = await screen.findByTestId("style-tab", {});
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
         await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
-        await userEvent.click(page.getByRole("button", { name: "Node size by attribute", exact: true }));
+        await clickLineLink("node.size", "Node size by attribute", "Node size");
         await userEvent.keyboard("Degree");
         await userEvent.click(page.getByRole("option", { name: /^Degree(,|$)/ }));
         await waitFor(() => {

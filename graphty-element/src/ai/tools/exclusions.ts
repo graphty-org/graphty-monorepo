@@ -172,6 +172,7 @@ const SESSION_NAMESPACES = [
     "selection",
     "visibility",
     "styles",
+    "fonts",
     "views",
     "tours",
     "graphs",
@@ -193,6 +194,9 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { op: "batch", reason: "mechanism", kind: BY_DESIGN },
     { op: "style.template", reason: "whole-document", kind: BY_DESIGN },
     { op: "note.merge", reason: "whole-document", kind: BY_DESIGN },
+    // An uploaded font is a file the reader hands the page; the assistant has none to give.
+    { op: "font.set", reason: "needs-host", kind: BY_DESIGN },
+    { root: "FontsApi", members: ["add", "list", "remove"], reason: "needs-host", kind: BY_DESIGN },
     { op: "layout.transport", reason: "in-flight", kind: BY_DESIGN },
     // Where a saved view sits in the list is how a panel arranges them; nothing a reader asks for.
     { op: "view.move", reason: "panel-state", kind: BY_DESIGN },
@@ -268,14 +272,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     ]),
     {
         root: "ElementSession",
-        members: [
-            "publishModelChange",
-            "emptyClick",
-            "elementClick",
-            "cameraGestureEnd",
-            "groupOutlineClick",
-            "layoutMotion",
-        ],
+        members: ["publishModelChange", "emptyClick", "elementClick", "cameraGestureEnd", "layoutMotion"],
         reason: "lifecycle",
         kind: BY_DESIGN,
     },
@@ -299,6 +296,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "setColorScheme",
             "setPixelRatio",
             "setZoomToPointer",
+            "setCameraKeysRoot",
             "setLighting",
             "setGlobeLook",
             "setViewInsets",
@@ -318,6 +316,7 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "reducedMotion",
             "colorScheme",
             "zoomToPointer",
+            "cameraKeysRoot",
             "viewInsets",
             "autosave",
             "autosaveRestore",
@@ -713,13 +712,15 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
                 "setValueEntry",
                 "setValueEntries",
                 "setFoldBelow",
+                "moveListItems",
                 "renameRow",
                 "hideRow",
+                "switchFamily",
             ],
             "style.remove": ["deleteRow"],
             "style.move": ["moveRow"],
             "style.highlight": ["mark"],
-            "style.get": ["parts", "valueAt"],
+            "style.get": ["parts", "valueAt", "familyMember", "familyValues"],
             "style.list": ["tree"],
             "style.legend": ["colors", "grayCollisions", "categories", "groups"],
         }),
@@ -745,7 +746,14 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             kind: BY_DESIGN,
         },
         { root, members: ["toFile"], reason: "whole-document", kind: BY_DESIGN },
+        // a fresh id for a label entry a write then names: id bookkeeping, which the style tools do themselves
+        { root, members: ["newLabelId"], reason: "internal-handle", kind: BY_DESIGN },
+        // the label ids a lower layer adds, for an editor offering them by id: id bookkeeping, as newLabelId
+        { root, members: ["labelsBeneath"], reason: "internal-handle", kind: BY_DESIGN },
         { root, members: ["setHighlightColor"], reason: "app-default", kind: BY_DESIGN },
+        // what one node of a data channel (a pie, a stripe) draws, for an editor's sample row: the picture the
+        // reader already sees, which style.get describes by its setting
+        { root, members: ["dataFacts", "dataSample"], reason: "panel-state", kind: BY_DESIGN },
         // A saved palette paints nothing until a binding names it; the assistant reads saved ones
         // through catalog.palettes() and names them with style.update like any palette.
         {
@@ -897,6 +905,8 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
     { root: "SessionHistory", members: ["limitBytes", "limitSteps"], reason: "machine-preference", kind: BY_DESIGN },
     { root: "SessionHistory", members: ["restoreTo", "clear"], reason: "replaces-project", kind: BY_DESIGN },
     { root: "SessionHistory", members: ["cancel"], reason: "in-flight", kind: BY_DESIGN },
+    // where a host's gesture ends, so two edits of one setting are two undo steps: the tools' own steps already are
+    { root: "SessionHistory", members: ["endStep"], reason: "mechanism", kind: BY_DESIGN },
     {
         root: "SessionPositions",
         members: [
@@ -1246,7 +1256,6 @@ export const NOT_FOR_THE_ASSISTANT: readonly Exclusion[] = [
             "dispose",
             "setRenderState",
             "setSelected",
-            "refreshSelectionOverlay",
             "showTooltip",
             "hideTooltip",
         ],

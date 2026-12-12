@@ -49,7 +49,6 @@ it("lays out the OGDF sample's overlapping boxes in far fewer steps than the cap
     const shown = document.createElement("graphty-element");
     element = shown;
     shown.style.cssText = "display:block;width:800px;height:600px";
-    shown.features = ["file-styles"];
     shown.viewMode = "3d";
     shown.layout = "force";
     shown.layoutConfig = { seed: 1 };

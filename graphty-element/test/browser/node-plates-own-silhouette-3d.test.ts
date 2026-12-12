@@ -1,8 +1,9 @@
 /**
- * @file In a 3D view, each node's outer border and underlay follow the outline that node shows the camera, not the
- * outline the nearest node of the same style shows (issue #10534). Measured through the camera: every vertex of a
- * node's box and of its ring is seen from the camera along the line to the node's middle, and every side of the box's
- * outline seen that way has a side of the ring's outline parallel to it.
+ * @file In a 3D view, each node's border follows the outline that node shows the camera, not the outline the nearest
+ * node of the same style shows (issue #10534). Measured through the camera: every vertex of a node's box and of its
+ * ring is seen from the camera along the line to the node's middle, and every side of the box's outline seen that way
+ * has a side of the ring's outline parallel to it. The border is the ring built per node: the outer border is one
+ * ring per style, so the objects and batched paths draw the same ring (#10617), and an underlay is drawn in 2D only.
  */
 
 import "../../src/graphty-element";
@@ -42,7 +43,7 @@ const NODES = [
 ];
 
 /**
- * Boxes with an outer border and an underlay, no border, in a 3D view, settled.
+ * Boxes with a border, in a 3D view, settled.
  * @returns The element.
  */
 async function mounted(): Promise<Graphty> {
@@ -64,12 +65,8 @@ async function mounted(): Promise<Graphty> {
         set: {
             "node.shape": "box",
             "node.size": 3,
-            "node.outerBorderWidth": 0.3,
-            "node.outerBorderOffset": 0.2,
-            "node.outerBorderColor": "#ff0000",
-            "node.underlayColor": "#00ff00",
-            "node.underlayOpacity": 1,
-            "node.underlayPadding": 0.4,
+            "node.borderWidth": 0.3,
+            "node.borderColor": "#ff0000",
         },
     });
     await element.session.data.addNodes(NODES);
@@ -139,7 +136,7 @@ function turnTo(angle: number, others: number[]): number {
 }
 
 /**
- * Every node's outer border and underlay have a side parallel to each side of the node's box, as the camera sees both.
+ * Every node's border has a side parallel to each side of the node's box, as the camera sees both.
  * @param element - The element.
  * @param when - Which view this is, for the messages.
  */
@@ -156,11 +153,8 @@ function assertRingsFollowOwnBox(element: Graphty, when: string): void {
         assert.isAtLeast(box.length, 4, `${when}, node ${id}: its box shows at least four sides`);
         directions.add(box.map((angle) => angle.toFixed(2)).join(","));
         const drawn = nodeInternals.drawn(node);
-        for (const [name, ring] of [
-            ["outer border", drawn.outerBorder],
-            ["underlay", drawn.underlay],
-        ] as const) {
-            assert.isNotNull(ring, `${when}, node ${id} has an ${name}`);
+        for (const [name, ring] of [["border", drawn.border]] as const) {
+            assert.isNotNull(ring, `${when}, node ${id} has a ${name}`);
             const ringSides = sides(convexHull(seen(ring, eye, middle)), 0.01);
             const worst = Math.max(...box.map((angle) => turnTo(angle, ringSides)));
             assert.isAtMost(worst, PARALLEL, `${when}, node ${id}: its ${name} follows its own box's outline`);
@@ -169,7 +163,7 @@ function assertRingsFollowOwnBox(element: Graphty, when: string): void {
     assert.isAbove(directions.size, 1, `${when}: the boxes are seen from different directions`);
 }
 
-describe("a solid's outer border and underlay in 3D follow its own outline (#10534)", () => {
+describe("a solid's border in 3D follows its own outline (#10534)", () => {
     it("follows each box's outline, framed and turned", async () => {
         const element = await mounted();
         assertRingsFollowOwnBox(element, "framed");

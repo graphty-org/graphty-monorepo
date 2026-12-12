@@ -224,7 +224,7 @@ async function loadCounts(
     bytes: Uint8Array,
     styles: "file" | "none",
 ): Promise<{ nodes: number; edges: number } | null> {
-    const session = createGraphSession({ features: ["file-styles"] });
+    const session = createGraphSession();
     try {
         await session.data.import({ type, config: { data: bytes, errorLimit: ERROR_LIMIT } }, { styles });
         return { nodes: session.data.nodes().length, edges: session.data.edges().length };

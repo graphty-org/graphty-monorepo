@@ -171,3 +171,12 @@
     justify-content: flex-start;
     font-variant-numeric: tabular-nums;
 }
+
+/* On a narrow screen the time chip takes only the room the header has left, so the header's far end (Hide panels)
+   stays on the screen: the app is clipped (frame.css, .ws-app), so nothing past the screen's edge can be reached. */
+@media (max-width: 720px) {
+    .tl-chip,
+    .tl-chip-words {
+        min-width: 0;
+    }
+}

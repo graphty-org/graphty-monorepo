@@ -75,6 +75,7 @@ import type {
     LabelsProviderProps,
     LiveSetting,
     MenuCheckItemProps,
+    MenuGroupItemProps,
     MetricRowProps,
     ModalFooterProps,
     NavRailProps,
@@ -93,6 +94,7 @@ import type {
     PopoutContentProps,
     PopoutContextValue,
     PopoutHeaderConfig,
+    PopoutHeaderMore,
     PopoutHeaderProps,
     PopoutManagerContextValue,
     PopoutManagerProps,
@@ -129,6 +131,8 @@ import type {
     SplitButtonProps,
     StatusBarProps,
     TargetTooltipProps,
+    TileButtonProps,
+    TileButtonSize,
     ToastAction,
     ToastApi,
     ToastOptions,
@@ -245,6 +249,7 @@ type PublicTypeSurface = {
     popoutContextValue: PopoutContextValue;
     popoutHeader: PopoutHeaderProps;
     popoutHeaderConfig: PopoutHeaderConfig;
+    popoutHeaderMore: PopoutHeaderMore;
     popoutManager: PopoutManagerProps;
     popoutRegion: PopoutRegionProps;
     popoutManagerContextValue: PopoutManagerContextValue;
@@ -291,8 +296,11 @@ type PublicTypeSurface = {
     variablePill: VariablePillProps;
     contextMenu: ContextMenuProps;
     menuCheckItem: MenuCheckItemProps;
+    menuGroupItem: MenuGroupItemProps;
     modalFooter: ModalFooterProps;
     targetTooltip: TargetTooltipProps;
+    tileButton: TileButtonProps;
+    tileButtonSize: TileButtonSize;
     toastAction: ToastAction;
     toastApi: ToastApi;
     toastOptions: ToastOptions;
@@ -350,6 +358,7 @@ const PUBLIC_RUNTIME_EXPORTS = [
 
     // Components
     "CardList",
+    "ColorInputAddProvider",
     "CompactColorInput",
     "ControlGroup",
     "ControlSection",
@@ -369,6 +378,12 @@ const PUBLIC_RUNTIME_EXPORTS = [
     "ToggleWithContent",
 
     // Buttons, chrome, color, inputs, overlays, selection, tree
+    "AnglePicker",
+    "DataFieldPicker",
+    "FieldTypeGlyph",
+    "FontPicker",
+    "ImagePicker",
+    "PaletteBrowser",
     "ComboInput",
     "FileSource",
     "pickFiles",
@@ -377,10 +392,12 @@ const PUBLIC_RUNTIME_EXPORTS = [
     "VariablePill",
     "ContextMenu",
     "MenuCheckItem",
+    "MenuGroupItem",
     "MenuItemDescription",
     "MenuShortcut",
     "ModalFooter",
     "TargetTooltip",
+    "TileButton",
     "Toast",
     "ToastProvider",
     "TooltipShortcut",
@@ -842,6 +859,7 @@ describe("Package exports", () => {
                     popoutContextValue: true,
                     popoutHeader: true,
                     popoutHeaderConfig: true,
+                    popoutHeaderMore: true,
                     popoutManager: true,
                     popoutManagerContextValue: true,
                     popoutPanel: true,
@@ -897,8 +915,11 @@ describe("Package exports", () => {
                     statusBar: true,
                     contextMenu: true,
                     menuCheckItem: true,
+                    menuGroupItem: true,
                     modalFooter: true,
                     targetTooltip: true,
+                    tileButton: true,
+                    tileButtonSize: true,
                     toastAction: true,
                     toastApi: true,
                     toastOptions: true,
@@ -931,7 +952,7 @@ describe("Package exports", () => {
                 } satisfies Record<keyof PublicTypeSurface, true>;
                 const names = Object.keys(listed);
 
-                expect(names).toHaveLength(145);
+                expect(names).toHaveLength(149);
             });
         });
 

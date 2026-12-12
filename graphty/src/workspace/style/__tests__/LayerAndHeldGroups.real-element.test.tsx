@@ -18,6 +18,7 @@ import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { clickLineLink } from "./v2Harness";
 
 /**
  * Les Miserables in the workspace, its layout at rest before the first frame is drawn (#4239).
@@ -125,9 +126,9 @@ describe("group rows by Layer and held across layers", () => {
         const before = names();
         await pickTreeRow("Story");
 
-        const fill = await fillRow();
-        await userEvent.hover(fill);
-        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: / by attribute$/ }));
+        await fillRow();
+        // The Fill row's color links from its line in the row's "..." settings (design 2.6).
+        await clickLineLink("node.color", "Node color by attribute", "Node fill");
         await userEvent.click(page.getByRole("option", { name: /^Each layer's own value/ }));
         const popover = await screen.findByRole("dialog", { name: / from each layer$/ });
         await within(popover).findByRole("grid", { name: /groups$/ });

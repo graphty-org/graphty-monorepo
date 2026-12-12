@@ -1,21 +1,15 @@
 /**
- * A part's settings page: the sliders button on a part's header, or
- * on a list item's heading, opens every setting of the part or item, set or not. A set one is its
- * ordinary line with its minus; an unset one is its name and a "+" that adds its line, waiting for
- * a value. A text item's label settings sit on named pages (Type, Box, Place, Wrap, View). Find a
- * setting draws its results with the same lines.
+ * One setting of a part as a line, as a part's settings and Find a setting draw it: a set one is
+ * its ordinary line with its minus; an unset one is its name and a "+" that adds its line, waiting
+ * for a value.
  */
 
-import { SegmentedControl } from "@graphty/compact-mantine";
 import type { Channel } from "@graphty/graphty-element/catalog";
 import { ActionIcon, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 
 import { GLYPHS } from "../../glyphs";
-import { SettingsPopout } from "../../options/SettingsPopout";
-import { useKeptEntry } from "../../state/useKeptEntry";
 import { useWorkspace } from "../../state/WorkspaceContext";
-import { ControlLabel } from "../ControlLabel";
 import { shownChannel } from "../offered";
 import { Field, type RowContext } from "../PropertyRow";
 import { lineIn, partlySet } from "../row";
@@ -23,8 +17,7 @@ import { WireframeRow } from "../Section";
 import { writeWireframe } from "../shaderSlots";
 import { focusLineNext } from "../useFocusLine";
 import { failureWords } from "../words";
-import { itemWord, partWord } from "./find";
-import type { PartItem, PartSpec } from "./parts";
+import { partWord } from "./find";
 
 /**
  * One setting as a line: its field when the row sets it or it waits for a value, else its name
@@ -97,93 +90,5 @@ export function ChannelLine({
                 </span>
             </div>
         </div>
-    );
-}
-
-/**
- * One item's settings: its own, then, for a text item, the page picked of its named pages.
- * @param props - Component props
- * @param props.ctx - the row
- * @param props.item - the item
- * @param props.named - whether to head it with its name (a page of several items)
- * @param props.keptAs - where its settings page keeps what it holds
- * @returns The settings
- */
-function ItemSettings({
-    ctx,
-    item,
-    named,
-    keptAs,
-}: Readonly<{ ctx: RowContext; item: PartItem; named: boolean; keptAs: string }>): React.JSX.Element {
-    const pages = Object.keys(item.pages ?? {});
-    // The page picked, kept in the workspace store so a reload opens the same one.
-    const [kept, keep] = useKeptEntry("textDrafts", `${keptAs}:shown:${item.id}`);
-    const page = kept?.typing !== undefined && pages.includes(kept.typing) ? kept.typing : (pages[0] ?? "");
-    const setPage = (next: string): void => {
-        keep(next === pages[0] ? undefined : { typing: next });
-    };
-    const own = [...(item.main ?? []), ...(item.tail ?? [])];
-    return (
-        <div data-item-settings={item.id}>
-            {named ? (
-                <ControlLabel size="xs" fw={600} px={8} pt={8}>
-                    {item.name}
-                </ControlLabel>
-            ) : null}
-            {own.map((channel) => (
-                <ChannelLine key={channel} ctx={ctx} channel={channel} word={itemWord(channel, item)} />
-            ))}
-            {pages.length === 0 ? null : (
-                <>
-                    <SegmentedControl
-                        label={`${item.name} settings page`}
-                        size="xs"
-                        fullWidth
-                        value={page}
-                        data={pages}
-                        onChange={setPage}
-                    />
-                    {(item.pages?.[page] ?? []).map((channel) => (
-                        <ChannelLine key={channel} ctx={ctx} channel={channel} word={itemWord(channel, item)} />
-                    ))}
-                </>
-            )}
-        </div>
-    );
-}
-
-/**
- * A part's, or one of its items', sliders button and settings page.
- * @param props - Component props
- * @param props.ctx - the row
- * @param props.part - the part
- * @param props.item - one item of a list part; absent for the whole part
- * @returns The button and its page
- */
-export function PartPage({
-    ctx,
-    part,
-    item,
-}: Readonly<{ ctx: RowContext; part: PartSpec; item?: PartItem }>): React.JSX.Element {
-    const kind = ctx.side === "node" ? "Node" : "Edge";
-    const title = `${kind} ${(item?.name ?? part.title).toLowerCase()}`;
-    const items = item === undefined ? part.items : [item];
-    // Open, kept in the workspace store by side, layer rows, part and item, so a reload reopens it.
-    const keptAs = [ctx.side, ctx.row.join(","), "page", part.id, ...(item === undefined ? [] : [item.id])].join(":");
-    const [kept, keep] = useKeptEntry("textDrafts", keptAs);
-    return (
-        <SettingsPopout
-            label={`${title} settings`}
-            title={title}
-            icon={<GLYPHS.sliders size={14} aria-hidden />}
-            opened={kept?.settings === true}
-            onOpenChange={(open) => {
-                keep(open ? { settings: true } : undefined);
-            }}
-        >
-            {items.map((each) => (
-                <ItemSettings key={each.id} ctx={ctx} item={each} named={items.length > 1} keptAs={keptAs} />
-            ))}
-        </SettingsPopout>
     );
 }

@@ -78,8 +78,12 @@
 import { type GraphSnapshot, maskToIndices, type U32 } from "@graphty/graph-format";
 
 import { normalizeHexAnchor } from "../../catalog/color";
+import type { DataChannel, DataFacts } from "../../catalog/data-lists";
+import { drawnDefault } from "../../catalog/drawnWhen";
+import { type ChannelStyleFamily, styleFamily, type StyleFamilyId } from "../../catalog/families";
+import { type LabelEntry, MAIN_LABEL_ID } from "../../catalog/label-style";
 import { knownPaletteIds } from "../../catalog/palettes";
-import type { ShaderProblem, ShaderUse } from "../../catalog/shaders";
+import type { ShaderProblem } from "../../catalog/shaders";
 import type {
     AttributeDescriptor,
     Binding,
@@ -93,6 +97,7 @@ import type {
     LayerSpec,
     MeasurementDeclaration,
     NodeId,
+    PaletteId,
     PaletteToSave,
     Path,
     RuleTree,
@@ -124,6 +129,7 @@ import {
 } from "../commands/style";
 import { hidesUnpainted } from "../configKeys";
 import { Dispatcher } from "../project/Dispatcher";
+import type { Draft } from "../project/draft";
 import type { ProjectState } from "../project/state";
 import { resultPath, type RunRef } from "../results/types";
 import {
@@ -156,10 +162,10 @@ import { carriedFor, checkCarried, holdCarried, savedPaletteDescriptor, withPale
 import {
     channelDescriptor,
     labelStyleFieldChannels,
-    mergeShaderUses,
+    mergeLabelEntries,
+    parseLabelFieldAddress,
     parseShaderParamAddress,
-    placeOfUse,
-    readRenamedChannels,
+    readRemovedChannels,
     toColorValue,
 } from "./channels";
 import {
@@ -172,7 +178,9 @@ import {
     type StyleGrayCollision,
     type StyleGrayCollisionOptions,
 } from "./colors";
+import type { PreparedData } from "./dataLists";
 import { floorLayerIds, specsHoldFloor } from "./defaultLook";
+import { DEFAULT_CATEGORICAL_PALETTE } from "./defaultPalettes";
 import {
     type BindingPreview,
     type PreparedBinding,
@@ -215,6 +223,7 @@ import {
     unboundLayers,
     valueReach,
 } from "./explain";
+import { memberOf, type StyleFamilyValues, switchedPatch, valuesOf } from "./families";
 import {
     checkLayerSpec,
     type CompiledLayer,
@@ -242,6 +251,7 @@ import {
     type LegendBlock,
     type LegendSources,
 } from "./legend";
+import { moveListItemsPatch } from "./listMoves";
 import { assertDefaultPalettes, createPaletteDefaults } from "./paletteDefaults";
 import { colorsProblem, evenlySpread } from "./palettes";
 import { quotePath, type SelectorSource, type SelectorTarget } from "./predicate";
@@ -793,7 +803,9 @@ export interface StylesApi {
      *
      * The patch is applied over the layer's current specification, one key deep. A key present
      * with `undefined` CLEARS it, so `{ set: undefined }` drops the literal values; a key absent
-     * leaves what was there. The merged specification is checked exactly as a new one would be,
+     * leaves what was there. Inside `set` and `encode` the same holds for a channel: one written
+     * as `undefined` is left out, so `{ set: { ...layer.set, "node.gradientColor": undefined } }`
+     * takes that one value off (since 3.70.0). The merged specification is checked exactly as a new one would be,
      * so an update cannot leave a layer in a state `add` would have refused. A patch that takes
      * the last value away leaves the layer in place, painting nothing.
      * @param id - The layer to change.
@@ -1057,6 +1069,65 @@ export interface StylesApi {
      */
     highlightStyle(target: SelectorTarget): StaticStyle;
     /**
+     * Which member of a style family a layer draws (see `STYLE_FAMILIES` in the catalog): a basic
+     * shape, a model or a shader drawn in the shape's place; a flat fill, a gradient or a picture.
+     * A style editor that offers "switch to" shows this one as chosen.
+     *
+     * ```ts
+     * session.styles.familyMember(layer.id, "node.fill"); // "solid", "gradient" or "picture"
+     * ```
+     * @param layer - The layer.
+     * @param family - A node or edge family's id.
+     * @returns The member's id, or undefined for a layer this session does not hold or a family
+     *     that is not a node or edge family.
+     * @since 3.59.0
+     */
+    familyMember(layer: LayerId, family: StyleFamilyId): string | undefined;
+    /**
+     * What one member of a style family holds on a layer: its own channels' values and bindings and
+     * its shader uses. An editor that lets a reader switch back to a member it left reads this
+     * before {@link StylesApi.switchFamily} and hands it back as the switch's `start`.
+     *
+     * ```ts
+     * const left = session.styles.familyValues(layer.id, "node.shape"); // the member drawn now
+     * ```
+     * @param layer - The layer.
+     * @param family - A node or edge family's id.
+     * @param member - The member's id; the one the layer draws now when left out.
+     * @returns Its values, or undefined for an unknown layer, family or member.
+     * @since 3.59.0
+     */
+    familyValues(layer: LayerId, family: StyleFamilyId, member?: string): StyleFamilyValues | undefined;
+    /**
+     * Switch a layer to another member of a style family, as one step: the member drawn now loses
+     * its own channels (less those the new one keeps, as a model keeps its fallback shape) and its
+     * shader uses, `start` is written for the new member, and everything belonging to the thing as
+     * a whole (a size, an opacity) stays. The layer stays even when nothing is left on it.
+     *
+     * ```ts
+     * await session.styles.switchFamily(layer.id, "node.fill", "gradient", {
+     *     set: { "node.gradientColors": "#ff0000 #ffffff" },
+     * });
+     * await session.styles.switchFamily(layer.id, "node.shape", "replace", { uses: [{ shader: "sticker" }] });
+     * ```
+     * @param layer - The layer.
+     * @param family - A node or edge family's id.
+     * @param member - The member to draw.
+     * @param start - What to write for it: values, bindings and shader uses. A member drawn by a
+     *     shader needs its use here.
+     * @param options - A signal to cancel with, and a progress handler.
+     * @returns A run that resolves with the layer as it now is.
+     * @throws A `GraphtyError` with `E_BAD_COMMAND` for an unknown layer, family or member.
+     * @since 3.59.0
+     */
+    switchFamily(
+        layer: LayerId,
+        family: StyleFamilyId,
+        member: string,
+        start?: Partial<StyleFamilyValues>,
+        options?: RunOptions,
+    ): Run<Layer>;
+    /**
      * What the element draws for a channel when no layer writes it, on the graph as it is now:
      * the channel's catalog default (`ChannelDescriptor.default`), else its off value
      * (`ChannelDescriptor.off`: a label background with no color draws none, `"none"`), except
@@ -1073,11 +1144,18 @@ export interface StylesApi {
      * session.styles.defaultValue("edge.arrowHead"); // "none" on an undirected graph
      * session.styles.defaultValue("edge.arrowHead", "e1"); // "none" when edge e1 is undirected
      * ```
+     * Given `read`, what the same row holds for other channels, a default that depends on one of them is answered
+     * for it (`drawnDefault`): an edge's support scale is "unit" once its support unit is set.
+     *
+     * ```ts
+     * session.styles.defaultValue("edge.supportScale", undefined, (c) => (c === "edge.supportUnit" ? 2 : undefined)); // "unit"
+     * ```
      * @param channel - The channel.
      * @param edge - An edge to answer for, where the edge's own direction decides the value.
+     * @param read - What another channel holds where this one is unset, undefined when nothing sets it.
      * @returns The value, or undefined for a channel with neither a default nor an off value.
      */
-    defaultValue(channel: Channel, edge?: EdgeId): ChannelValue | undefined;
+    defaultValue(channel: Channel, edge?: EdgeId, read?: (other: Channel) => unknown): ChannelValue | undefined;
     /**
      * Paint the elements a run chose with fixed channel values, as ordinary layers: what an
      * algorithm's suggested style for a route, a chosen set of nodes or a chosen set of edges is.
@@ -1117,6 +1195,75 @@ export interface StylesApi {
      * @since 3.17.0
      */
     legendOf(id: LayerId): readonly LegendBlock[];
+    /**
+     * An id for a new label of a label list (`node.labels`, `edge.labels`) that no label on the
+     * layer's stack uses yet, so a label added to that layer never merges into another one.
+     * @param id - The layer the label is added to; its target picks the list.
+     * @param taken - Ids to skip as well, such as ones already handed to labels not yet written.
+     * @returns The id, such as `"label-2"`.
+     * @throws A `GraphtyError` with code `E_UNKNOWN_LAYER` when the stack holds no layer with that id.
+     * @example
+     * ```ts
+     * const labelId = session.styles.newLabelId("hubs");
+     * await session.styles.update("hubs", { set: { "node.labels": [{ id: labelId, text: "Hub" }] } });
+     * ```
+     * @since 3.63.0
+     */
+    newLabelId(id: LayerId, taken?: readonly string[]): string;
+    /**
+     * The further labels (beside `node.label`'s own) the layers beneath one layer add to a label list, merged by
+     * id the way the repaint merges them: each with the last words and the style the layers gave it, those a
+     * layer switched off left out, in the order they were first added. Selectors are not read: this is what the
+     * layers write, for an editor that offers a lower layer's label to restyle by its id.
+     * @param target - Whose list: `"node"` reads `node.labels`, `"edge"` reads `edge.labels`.
+     * @param below - The layer to read beneath; omitted, every layer of the stack is read.
+     * @returns The entries, never the main label's.
+     * @throws A `GraphtyError` with code `E_UNKNOWN_LAYER` when `below` names no layer on the stack.
+     * @example
+     * ```ts
+     * const beneath = session.styles.labelsBeneath("node", "hubs");
+     * await session.styles.update("hubs", { set: { "node.labels": [{ id: beneath[0].id, style: { color: "red" } }] } });
+     * ```
+     * @since 3.63.0
+     */
+    labelsBeneath(target: "node" | "edge", below?: LayerId): readonly LabelEntry[];
+    /**
+     * What one node draws from a layer's data spec (`node.pieData`, `node.chartData` or `node.recordData`): each
+     * entry's value and its text in the entry's format, a spreading entry's parts with their colors, why the node
+     * draws nothing (a code with params, null when it draws), and every category the spec yields over the layer's
+     * nodes in color order. An editor shows these; it never counts, formats or colors itself.
+     * @param layerId - The layer that holds the spec.
+     * @param channel - The data channel.
+     * @param node - The node.
+     * @returns The facts.
+     * @throws A `GraphtyError`: `E_UNKNOWN_LAYER` for no such layer, `E_BAD_COMMAND` when the session holds no such
+     *     node. A layer that has not painted a spec on that channel (hidden, disabled, or holding none) answers
+     *     `undrawn: data.notPainted` with no entries.
+     * @example
+     * ```ts
+     * const facts = session.styles.dataFacts("animals", "node.pieData", "n1");
+     * facts.entries[0].parts; // [{ key: "dog", text: "2", color: "#E69F00", ... }, ...]
+     * ```
+     * @since 3.68.0
+     */
+    dataFacts(layerId: LayerId, channel: DataChannel, node: NodeId): DataFacts;
+    /**
+     * A node to show as a data spec's sample: the first the layer covers that draws, the next one after `after`
+     * that draws, one that draws nothing, or one with a missing entry value. Null when there is none.
+     * @param layerId - The layer that holds the spec.
+     * @param channel - The data channel.
+     * @param find - Which node to find.
+     * @param after - For "next": the node to start after; omitted, from the first.
+     * @returns The node, or null (also when the layer has not painted a spec on that channel).
+     * @throws `E_UNKNOWN_LAYER` for no such layer.
+     * @since 3.68.0
+     */
+    dataSample(
+        layerId: LayerId,
+        channel: DataChannel,
+        find: "first" | "next" | "undrawn" | "missing",
+        after?: NodeId,
+    ): NodeId | null;
     /**
      * Resolve once the element has finished painting everything it started for itself.
      *
@@ -1161,6 +1308,9 @@ export interface StylesApi {
      * decided it. The answer is counts, never lists of ids, and it costs one pass over the scope.
      * Over `"graph"` or `"selection"` the answer is kept: asked again before the stack, the data, a
      * run, the selection or an element's state changes, it is returned without another pass.
+     * On a list channel (`node.pieColors`) the value is the whole list as the layers resolve it,
+     * items a layer changed by their address (`"node.pieColors.1"`) included; an editor that
+     * changes one item reads the item there and writes it back by its address.
      * @param scope - The elements to read: the selection, a kept set, a list of node ids, or any
      *     other scope the session resolves.
      * @param channel - One channel to restrict the answer to. Absent, every channel something
@@ -1445,6 +1595,32 @@ export interface StylesApi {
      * @since 3.27.0
      */
     setFoldBelow(id: LayerId, by: Path, below: number | undefined, options?: RunOptions): Run<Layer>;
+    /**
+     * Reorder or remove items of parallel list channels on one layer, as one undoable step: each list the layer
+     * holds, and every item value and item binding (`node.stripeColors.1`) of those channels, moves with its item.
+     * `order[newIndex]` is the old index of the item that goes there; an old index left out is removed, with its item
+     * values and bindings.
+     *
+     * ```ts
+     * // Move a node's third stripe first, with its size, opacity and any binding on them.
+     * const lists = ["node.stripeColors", "node.stripeSizes", "node.stripeOpacities"] as const;
+     * await session.styles.moveListItems(layer.id, lists, [2, 0, 1]);
+     * ```
+     * @param id - The layer.
+     * @param channels - The parallel list channels (each a channel whose descriptor has `listOf`).
+     * @param order - The old index of each new place.
+     * @param options - A signal to cancel with, and a progress handler.
+     * @returns A run that resolves with the layer, and rejects with `E_BAD_COMMAND` when a channel is not a list
+     *   (`details.reason` `"not-a-list"`) or the order is not distinct whole numbers from 0 (`"bad-order"`),
+     *   `E_UNKNOWN_LAYER`, `E_PROTECTED` and `E_LOCKED`.
+     * @since 3.69.0
+     */
+    moveListItems(
+        id: LayerId,
+        channels: readonly Channel[],
+        order: readonly number[],
+        options?: RunOptions,
+    ): Run<Layer>;
     /**
      * The value one node or edge carries for a path, read the way a layer reads it: which group of
      * `results.louvain.group` the selected node is in, say, so a group list can put it first.
@@ -1777,6 +1953,12 @@ export interface StylesSources {
      * it takes every operation any row takes.
      */
     readonly base?: RowSpec;
+    /**
+     * Element layers painted above the whole stack and never part of it: not listed, saved or
+     * undone (the selection's ring while the starting rows are off). Answer the same array until
+     * they change: each new one is compiled once.
+     */
+    readonly transient?: () => readonly LayerSpec[];
     /** Which paths this session answers. Absent means it cannot say, and none are reported. */
     readonly paths?: PathDirectory;
     /**
@@ -1879,6 +2061,13 @@ export interface StylesSources {
      */
     readonly groupRanks?: (runId: RunId) => ReadonlyMap<string, number> | undefined;
     /**
+     * What a node is called (`session.data.name`): a data spec's sample is named by it when no layer sets
+     * `node.label` to plain words. Absent, the node's id.
+     * @param node - The node.
+     * @returns The name, or undefined for a node the graph does not hold.
+     */
+    readonly nodeName?: (node: NodeId) => string | undefined;
+    /**
      * What paints the elements a change touched.
      *
      * THE SEAM, and the one thing this module does not do. Absent, an edit changes the stack and
@@ -1958,6 +2147,11 @@ export interface StylesSources {
      * @param batch - The edits that pass told.
      */
     readonly onBatch?: (batch: StyleBatchChange) => void;
+    /**
+     * Called when the highlight color changes (`setHighlightColor`).
+     * @param color - The color a highlight that names none paints now.
+     */
+    readonly onHighlightColor?: (color: string) => void;
     /**
      * Called when a branches view starts or ends.
      * @param shown - Whether one is drawn now.
@@ -2387,6 +2581,24 @@ export interface StyleRepaintFailure {
 }
 
 /**
+ * A layer patch with every channel its `set` or `encode` writes as `undefined` left out, so writing one undefined
+ * clears it as writing the whole key undefined clears that key; a map left with no channel is cleared whole.
+ * @param patch - The patch.
+ * @returns The patch as it is applied.
+ */
+function clearedEntries(patch: Partial<LayerSpec>): Partial<LayerSpec> {
+    const kept = (map: object | undefined): object | undefined => {
+        const entries = Object.entries(map ?? {}).filter(([, value]) => value !== undefined);
+        return entries.length === 0 ? undefined : Object.fromEntries(entries);
+    };
+    return {
+        ...patch,
+        ...("set" in patch ? { set: kept(patch.set) } : {}),
+        ...("encode" in patch ? { encode: kept(patch.encode) as LayerSpec["encode"] } : {}),
+    };
+}
+
+/**
  * The failure a repaint nobody awaited publishes.
  * @param cause - What the repaint was for.
  * @param error - What it threw.
@@ -2478,6 +2690,16 @@ function hiddenValuePatch(
  */
 function layerIn(state: ProjectState, id: LayerId): Layer | undefined {
     return state.styles.find((entry) => entry.layer.id === id)?.layer;
+}
+
+/**
+ * A node or edge style family by id: the families a layer's channels draw.
+ * @param id - The family's id.
+ * @returns The family, or undefined for a label or graph family or an unknown id.
+ */
+function drawnFamily(id: StyleFamilyId): ChannelStyleFamily | undefined {
+    const family = styleFamily(id);
+    return family?.target === "node" || family?.target === "edge" ? family : undefined;
 }
 
 /**
@@ -2801,8 +3023,59 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param stack - The stack.
      * @returns The stack the repaint and every reading of it use.
      */
-    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] =>
-        branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
+    const painting = (stack: readonly CompiledLayer[]): readonly CompiledLayer[] => {
+        const shown =
+            branchesShown === null ? basePainting(stack) : previewStack(paintedStack(stack), branchesShown.layers);
+        const specs = sources.transient?.() ?? [];
+        if (specs.length === 0) {
+            return shown;
+        }
+        // The same array while the stack and the transient layers stand, so a reading keyed by
+        // the stack (an incremental repaint) is not thrown away on every call.
+        // Kept per stack, so an undo back to a stack reads the identical joined stack again.
+        const layers = transientLayers(specs);
+        let joined = paintedWith.get(shown);
+        if (joined?.layers !== layers) {
+            joined = { layers, stack: [...shown, ...layers] };
+            paintedWith.set(shown, joined);
+        }
+        return joined.stack;
+    };
+
+    /** Each painting stack joined with the transient layers, by the stack and the layers it joined. */
+    const paintedWith = new WeakMap<
+        readonly CompiledLayer[],
+        { layers: readonly CompiledLayer[]; stack: readonly CompiledLayer[] }
+    >();
+
+    /** The transient layers last compiled, by the array that named them. */
+    let compiledTransient: { specs: readonly LayerSpec[]; layers: readonly CompiledLayer[] } | undefined;
+    /**
+     * The transient layers, compiled.
+     * @param specs - The layers.
+     * @returns Them, bottom first.
+     */
+    const transientLayers = (specs: readonly LayerSpec[]): readonly CompiledLayer[] => {
+        if (compiledTransient?.specs !== specs) {
+            const id = minter();
+            const layers = specs.map((spec) => {
+                const checked = check(spec, id(spec.name));
+                if (checked.layer === null) {
+                    // The element writes these layers itself: a malformed one is the element's bug.
+                    throw new GraphtyError({
+                        code: "E_INTERNAL",
+                        message: `The element's own style layer "${spec.name}" is malformed.`,
+                        source: "style",
+                        details: { errors: checked.result.errors },
+                    });
+                }
+                return checked.layer;
+            });
+            compiledTransient = { specs, layers };
+        }
+
+        return compiledTransient.layers;
+    };
 
     /** The branches view drawn now, and the layers it draws. */
     // A draft view (`showDraft`) is held here too, with no branches view to tell.
@@ -3380,6 +3653,103 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     const { defaulted, paletteKindOf, withDefaultPalettes, withResolvedPalettes } = paletteState;
 
     /**
+     * What a data spec's sample node is called: the plain words a layer sets as its label, else its name in the
+     * data (a template such as "{data.label}" is not words), else its id.
+     * @param node - The node.
+     * @param label - What the stack sets on `node.label` for it.
+     * @returns The name.
+     */
+    const sampleName = (node: NodeId, label: unknown): string => {
+        if (typeof label === "string" && label !== "" && !label.includes("{")) {
+            return label;
+        }
+
+        return sources.nodeName?.(node) ?? String(node);
+    };
+
+    /**
+     * The prepared data spec one layer paints on a data channel.
+     * @param layerId - The layer.
+     * @param channel - The data channel.
+     * @returns The preparation, or null when the layer has not painted one (hidden, disabled, or no such spec).
+     * @throws `E_UNKNOWN_LAYER`.
+     */
+    const dataPrepared = (layerId: LayerId, channel: DataChannel): PreparedData | null => {
+        if (!byId().has(layerId)) {
+            throw unknownLayer(
+                layerId,
+                listLayers().map((each) => each.id),
+            );
+        }
+
+        return encodingOf(layerId).find((binding) => binding.data?.channel === channel)?.data?.prepared ?? null;
+    };
+
+    /**
+     * What one node draws from a prepared spec, with the layers above it read: the one answer `dataFacts` and
+     * `dataSample` share, so a node a layer above paints over is undrawn in both.
+     * @param prepared - The preparation.
+     * @param layerId - Its layer.
+     * @param channel - The data channel.
+     * @param node - The node.
+     * @param index - Its dense index.
+     * @returns The facts.
+     */
+    const dataFactsAt = (
+        prepared: PreparedData,
+        layerId: LayerId,
+        channel: DataChannel,
+        node: NodeId,
+        index: number,
+    ): DataFacts => {
+        const explained = explainStyle({ node }, explainSources);
+        const result = prepared.resolve(index, (each) => (explained.merged as Record<string, unknown>)[each]);
+        const order = listLayers().map((each) => each.id);
+        const above = explained.channels.find(
+            (each) =>
+                result.fills[each.channel] !== undefined &&
+                each.layerId !== layerId &&
+                order.indexOf(each.layerId) > order.indexOf(layerId),
+        );
+        return Object.freeze({
+            node,
+            name: sampleName(node, explained.merged["node.label"]),
+            entries: result.entries,
+            undrawn:
+                above === undefined
+                    ? result.undrawn
+                    : {
+                          code: "data.paintedOver" as const,
+                          params: { channel, layerId: above.layerId, filled: above.channel },
+                      },
+            categories: prepared.categories(),
+            ...paletteOfSpec(byId().get(layerId)?.layer.set?.[channel]),
+            ...(prepared.largestTotal === null ? {} : { largestTotal: prepared.largestTotal }),
+        });
+    };
+
+    /**
+     * The palette a data spec colors its categories from: its own, else the default for groups; none when it lists
+     * its own colors.
+     * @param spec - The spec as the layer holds it.
+     * @returns The palette, as a facts member.
+     */
+    const paletteOfSpec = (spec: unknown): { palette?: PaletteId } => {
+        const own = spec as { readonly palette?: PaletteId; readonly colors?: readonly string[] } | undefined;
+        if (own?.colors !== undefined) {
+            return {};
+        }
+
+        return { palette: own?.palette ?? DEFAULT_CATEGORICAL_PALETTE };
+    };
+
+    /**
+     * How many nodes the session holds, counted from the ids it answers.
+     * @returns The count.
+     */
+    const nodeCountOf = (): number => (sources.resolveScope?.(WHOLE_GRAPH) ?? emptyScope()).nodeCount;
+
+    /**
      * The refusal of a specification, told to whoever watches as well: a run nobody awaited
      * rejects with no trace, so a layer refused for its shaders went unseen (issue #5972).
      * @param name - What the layer was called.
@@ -3420,7 +3790,22 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             ...(admit ? {} : { shaders: "report" as const }),
         };
 
-        return checkLayerSpec(withDefaultPalettes(given, id), options);
+        // A layer naming a removed channel (a saved halo or node outline) reads as the look's current channels.
+        const read = readRemovedChannels(given);
+        const checked = checkLayerSpec(withDefaultPalettes(read.spec, id), options);
+        if (read.dropped.length === 0) {
+            return checked;
+        }
+
+        const removed = read.dropped.map((channel): CodedFact<GraphtyWarningCode> => ({
+            code: "W_CHANNEL_REMOVED",
+            params: { channel, layer: given.name },
+        }));
+
+        return {
+            ...checked,
+            result: { ...checked.result, warnings: Object.freeze([...checked.result.warnings, ...removed]) },
+        };
     };
 
     /**
@@ -3541,7 +3926,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
      * @param spec - The specification or patch as the caller handed it.
      */
     const noteCodeModel = (spec: Partial<LayerSpec>): void => {
-        for (const named of [spec.set?.["node.model"], spec.set?.["node.texture"]]) {
+        for (const named of [spec.set?.["node.model"], spec.set?.["node.texture"], spec.set?.["node.image"]]) {
             if (typeof named === "string" && !named.startsWith("asset:") && (spec.source?.by ?? "user") === "user") {
                 codeModelUrls.add(named);
             }
@@ -3814,7 +4199,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         }
 
         const before = specOf(existing.layer);
-        const merged: LayerSpec = { ...before, ...patch };
+        const merged: LayerSpec = { ...before, ...clearedEntries(patch) };
 
         // A layer the stack already holds empty (a row added with no look yet) stays admissible
         // until something writes to it: renaming it or changing what it matches is not emptying it.
@@ -4211,8 +4596,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         const ids = documentIds(document, replacedFloor);
         const rowKeys = documentRowKeys(document.layers, ids);
 
-        for (const [index, saved] of document.layers.entries()) {
-            const spec = readRenamedChannels(saved);
+        for (const [index, spec] of document.layers.entries()) {
             const authored = stamped(rowKeys.has(index) ? { ...spec, row: rowKeys.get(index) } : spec, templateId);
 
             const checked = check(authored, ids[index], false);
@@ -5172,6 +5556,19 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         });
     };
 
+    /**
+     * A document's fonts join the project; a family the project holds keeps its own font.
+     * @param style - The document.
+     * @param draft - The step's draft.
+     */
+    const addDocumentFonts = (style: StyleDocument, draft: Draft): void => {
+        for (const font of style.fonts ?? []) {
+            if (!dispatcher.state.fonts.has(font.family)) {
+                draft.fonts.set(font.family, Object.freeze({ ...font }));
+            }
+        }
+    };
+
     // The style ops of this dispatcher compile against this session.
     dispatcher.services.styles = {
         previewColumn: (binding, channel, column) => previewColumn(binding, channel, column),
@@ -5197,6 +5594,8 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 for (const { id, text } of writes) {
                     draft.shaders.set(id, Object.freeze({ text }));
                 }
+
+                addDocumentFonts(command.document, draft);
             }
 
             const stack = current();
@@ -5565,19 +5964,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             ...styleCounts(id, scope === "graph" ? elementsOf(WHOLE_GRAPH) : shown, countSources(), revision, shown),
             visible: amongDrawn(id),
         };
-        // Groups past the outline cap draw nothing; said here, never dropped silently.
-        const left = groupOutlinesOf(api)
-            .filter((each) => each.layer === id)
-            .reduce((sum, each) => sum + each.left, 0);
-        return left === 0
-            ? counts
-            : {
-                  ...counts,
-                  undrawn: Object.freeze([
-                      ...counts.undrawn,
-                      { code: "shader.group-cap" as const, params: { left, limit: GROUP_OUTLINE_CAP } },
-                  ]),
-              };
+        return counts;
     };
 
     /**
@@ -6065,6 +6452,7 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
         setHighlightColor(color: string | undefined): void {
             if (color === undefined) {
                 highlightColor = DEFAULT_HIGHLIGHT.color;
+                sources.onHighlightColor?.(highlightColor);
                 return;
             }
 
@@ -6085,13 +6473,55 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             }
 
             highlightColor = color;
+            sources.onHighlightColor?.(color);
         },
 
         highlightStyle(target: SelectorTarget): StaticStyle {
             return halfOfStyle(undefined, target, highlightColor) ?? {};
         },
 
-        defaultValue(channel: Channel, edge?: EdgeId): ChannelValue | undefined {
+        familyMember(layer: LayerId, family: StyleFamilyId): string | undefined {
+            const held = listed().byId.get(layer);
+            const descriptor = drawnFamily(family);
+            return held === undefined || descriptor === undefined ? undefined : memberOf(held, descriptor).id;
+        },
+
+        familyValues(layer: LayerId, family: StyleFamilyId, member?: string): StyleFamilyValues | undefined {
+            const held = listed().byId.get(layer);
+            const descriptor = drawnFamily(family);
+            if (held === undefined || descriptor === undefined) {
+                return undefined;
+            }
+
+            const chosen =
+                member === undefined
+                    ? memberOf(held, descriptor)
+                    : descriptor.members.find((each) => each.id === member);
+            return chosen === undefined ? undefined : valuesOf(held, descriptor, chosen);
+        },
+
+        switchFamily(
+            layer: LayerId,
+            family: StyleFamilyId,
+            member: string,
+            start?: Partial<StyleFamilyValues>,
+            options?: RunOptions,
+        ): Run<Layer> {
+            const held = listed().byId.get(layer);
+            const descriptor = drawnFamily(family);
+            const to = descriptor?.members.find((each) => each.id === member);
+            if (held === undefined || descriptor === undefined || to === undefined) {
+                throw badCommand(`No member "${member}" of family "${family}" on layer "${layer}" to switch to.`, {
+                    layer,
+                    family,
+                    member,
+                });
+            }
+
+            return api.update(layer, switchedPatch(held, descriptor, to, start), { ...options, keepEmpty: true });
+        },
+
+        defaultValue(channel: Channel, edge?: EdgeId, read?: (other: Channel) => unknown): ChannelValue | undefined {
             // The painter draws a head no layer chose only on a directed edge (StylePainter).
             if (channel === "edge.arrowHead") {
                 const row = edge === undefined ? undefined : explainSources.edgeIndex(edge);
@@ -6105,7 +6535,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             }
             const descriptor = channelDescriptor(channel);
             // A channel with no default draws its off value, if it has one (an unset text background).
-            return descriptor?.default ?? descriptor?.off;
+            const fallback = descriptor?.default ?? descriptor?.off;
+            return read === undefined || descriptor === undefined
+                ? fallback
+                : (drawnDefault(channel, read) ?? fallback);
         },
 
         highlight(spec: HighlightSpec, options: RunOptions = {}): Run<readonly Layer[]> {
@@ -6247,6 +6680,25 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
             );
         },
 
+        moveListItems(
+            id: LayerId,
+            channels: readonly Channel[],
+            order: readonly number[],
+            options: RunOptions = {},
+        ): Run<Layer> {
+            return edit<Layer>(
+                "update",
+                `Move items of ${channels.join(", ")} on layer ${id}`,
+                (state) => ({
+                    op: "style.patch",
+                    action: "update",
+                    id,
+                    patch: moveListItemsPatch(layerIn(state, id), channels, order),
+                }),
+                options,
+            );
+        },
+
         valueAt(target: ExplainTarget, path: Path): unknown {
             const value = readAt(path, target, explainSources);
             return value === null ? undefined : value;
@@ -6293,6 +6745,126 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
 
         legend(): readonly LegendBlock[] {
             return keptLegend("legend", () => buildLegend(legendSources));
+        },
+
+        newLabelId(id: LayerId, taken: readonly string[] = []): string {
+            const layers = listLayers();
+            const layer = layers.find((each) => each.id === id);
+            if (layer === undefined) {
+                throw unknownLayer(
+                    id,
+                    layers.map((each) => each.id),
+                );
+            }
+
+            const list = `${layer.target}.labels`;
+            const used = new Set<string>([MAIN_LABEL_ID, ...taken]);
+            for (const each of layers) {
+                const set = each.set?.[list as Channel];
+                for (const entry of Array.isArray(set) ? (set as readonly LabelEntry[]) : []) {
+                    used.add(entry.id);
+                }
+
+                for (const name of Object.keys(each.encode ?? {})) {
+                    const address = parseLabelFieldAddress(name);
+                    if (address?.channel === list) {
+                        used.add(address.id);
+                    }
+                }
+            }
+
+            let n = 2;
+            while (used.has(`label-${String(n)}`)) {
+                n++;
+            }
+
+            return `label-${String(n)}`;
+        },
+
+        labelsBeneath(target: "node" | "edge", below?: LayerId): readonly LabelEntry[] {
+            const layers = listLayers();
+            const at = below === undefined ? layers.length : layers.findIndex((each) => each.id === below);
+            if (at < 0) {
+                throw unknownLayer(
+                    below ?? "",
+                    layers.map((each) => each.id),
+                );
+            }
+
+            const list = `${target}.labels` as Channel;
+            let merged: readonly LabelEntry[] = [];
+            for (const each of layers.slice(0, at)) {
+                const set = each.set?.[list];
+                if (each.target === target && set !== undefined) {
+                    merged = mergeLabelEntries(merged, set);
+                }
+            }
+
+            return merged.filter((entry) => entry.off !== true && entry.id !== MAIN_LABEL_ID);
+        },
+
+        dataFacts(layerId: LayerId, channel: DataChannel, node: NodeId): DataFacts {
+            const prepared = dataPrepared(layerId, channel);
+            const index = explainSources.nodeIndex(node);
+            if (index === undefined) {
+                throw badCommand(`There is no node with the id "${String(node)}" in this session.`, { node });
+            }
+
+            if (prepared === null) {
+                return Object.freeze({
+                    node,
+                    name: sampleName(node, explainStyle({ node }, explainSources).merged["node.label"]),
+                    entries: [],
+                    undrawn: { code: "data.notPainted" as const, params: { channel, layerId } },
+                    categories: [],
+                });
+            }
+
+            return dataFactsAt(prepared, layerId, channel, node, index);
+        },
+
+        dataSample(
+            layerId: LayerId,
+            channel: DataChannel,
+            find: "first" | "next" | "undrawn" | "missing",
+            after?: NodeId,
+        ): NodeId | null {
+            const prepared = dataPrepared(layerId, channel);
+            if (prepared === null) {
+                return null;
+            }
+
+            const entry = painting(current()).find((each) => each.layer.id === layerId);
+            const test = entry?.selector.test ?? null;
+            const count = nodeCountOf();
+            const start = find === "next" && after !== undefined ? (explainSources.nodeIndex(after) ?? -1) + 1 : 0;
+            for (let index = start; index < count; index++) {
+                if (test !== null && !test(index)) {
+                    continue;
+                }
+
+                const node = sources.elements.nodeIdOf?.(index);
+                if (node === undefined) {
+                    continue;
+                }
+
+                // ponytail: one explain per node walked; a per-layer "painted over" index if samples get slow.
+                const result = dataFactsAt(prepared, layerId, channel, node, index);
+                const wanted: Record<typeof find, boolean> = {
+                    first: result.undrawn === null,
+                    next: result.undrawn === null,
+                    undrawn: result.undrawn !== null,
+                    // A whole entry missing, or one column of a pattern (a chart's x2 on a node with only x1).
+                    missing: result.entries.some(
+                        (each) => each.value === null || each.parts?.some((part) => part.value === null) === true,
+                    ),
+                };
+                if (wanted[find]) {
+                    return node;
+                }
+            }
+
+            return null;
         },
 
         legendOf(id: LayerId): readonly LegendBlock[] {
@@ -6635,6 +7207,10 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
                 ...(carried.palettes.length === 0 ? {} : { palettes: Object.freeze(carried.palettes) }),
                 ...(carried.labelLooks.length === 0 ? {} : { labelLooks: Object.freeze(carried.labelLooks) }),
                 ...(shaders.length === 0 ? {} : { shaders: Object.freeze(shaders) }),
+                // Every font the project holds, with its bytes: the reader uploaded it into it.
+                ...(dispatcher.state.fonts.size === 0
+                    ? {}
+                    : { fonts: Object.freeze([...dispatcher.state.fonts.values()]) }),
                 ...(tree === undefined ? {} : { tree }),
                 ...(palettesOf(current()).length === 0 ? {} : { savedPalettes: palettesOf(current()) }),
                 ...(problems.length === 0 ? {} : { problems: Object.freeze(problems) }),
@@ -6649,7 +7225,6 @@ export function createStylesApi(sources: StylesSources): SessionStylesApi {
     };
 
     PAINTING.set(api, painting);
-    OUTLINES.set(api, () => groupOutlineSets(painting(current()), sources, (id) => explainSources.nodeIndex(id)));
     EDITS_PAINTED.set(api, () => settledThrough(false));
     return api;
 }
@@ -6667,14 +7242,6 @@ const EDITS_PAINTED = new WeakMap<SessionStylesApi, () => Promise<void>>();
 export function editsPainted(api: SessionStylesApi): Promise<void> {
     return EDITS_PAINTED.get(api)?.() ?? api.settled();
 }
-
-/**
- * The most group outlines one graph draws, across every layer (`shader.group-cap`): the field
- * targets hold as many (eight targets of four groups), so no group drawn from a field is ever left
- * out by them.
- */
-export const GROUP_OUTLINE_CAP = 32;
-
 /** Work the legend's reading of what a layer selects among the drawn elements did, for tests to count. */
 export const drawnCounters = {
     /** Walks of the drawn elements through one layer's selector. */
@@ -6682,155 +7249,6 @@ export const drawnCounters = {
     /** Walks of the drawn elements for the categories a legend block's layer shows. */
     shownWalks: 0,
 };
-
-/** A group's key: its `groupBy` value, or null for a use drawing one outline. */
-export type GroupKey = string | number | boolean | null;
-
-/**
- * One use at the place `group` as it draws: its groups and their members, bottom first. A node is a
- * member when it still carries the use after the stack is resolved.
- */
-export interface GroupOutlineSet {
-    /** The layer the use is on. */
-    readonly layer: LayerId;
-    /** The use. */
-    readonly use: ShaderUse;
-    /** Its groups, in the order their values were first seen. */
-    readonly groups: readonly { readonly key: GroupKey; readonly members: readonly NodeId[] }[];
-    /** How many groups the cap left out. */
-    readonly left: number;
-}
-
-/** Each stack's outline reader, by the API that owns it; see {@link groupOutlinesOf}. */
-const OUTLINES = new WeakMap<SessionStylesApi, () => readonly GroupOutlineSet[]>();
-
-/**
- * The group outlines a stack draws now: one per (layer, use at `group`, `groupBy` value), around
- * the nodes that carry that use once the stack's `node.shaders` lists are resolved. A node without
- * a `groupBy` value is in no group. At most {@link GROUP_OUTLINE_CAP} groups across the whole
- * stack, lowest layers first.
- * @param api - A stack {@link createStylesApi} built (anything else draws none).
- * @returns The outlines, bottom first.
- */
-export function groupOutlinesOf(api: object): readonly GroupOutlineSet[] {
-    return OUTLINES.get(api as SessionStylesApi)?.() ?? [];
-}
-
-/**
- * A group key from a read value: primitives as they are, anything else as text.
- * @param value - The value.
- * @returns The key, or undefined for no value.
- */
-function groupKeyOf(value: unknown): GroupKey | undefined {
-    if (value === undefined || value === null) {
-        return undefined;
-    }
-
-    return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
-        ? value
-        : JSON.stringify(value);
-}
-
-/**
- * The shader uses a node carries once a stack's `node.shaders` lists are merged.
- * @param layers - The stack's enabled node layers that list shaders, bottom first.
- * @param index - The node's index.
- * @returns The merged uses.
- */
-function shaderUsesAt(layers: readonly CompiledLayer[], index: number): readonly ShaderUse[] {
-    let uses: readonly ShaderUse[] = [];
-    for (const { layer, selector } of layers) {
-        if (selector.test === null || selector.test(index)) {
-            uses = mergeShaderUses(uses, layer.set?.["node.shaders"]);
-        }
-    }
-
-    return uses;
-}
-
-/**
- * Adds a node to the group of each of its uses that draws at `group`.
- * @param members - Per use, its members by group.
- * @param uses - The node's shader uses.
- * @param id - The node's id.
- * @param index - The node's index.
- * @param sources - The stack's sources, for the node's values.
- */
-function addToGroups(
-    members: Map<ShaderUse, Map<GroupKey, NodeId[]>>,
-    uses: readonly ShaderUse[],
-    id: NodeId,
-    index: number,
-    sources: StylesSources,
-): void {
-    for (const use of uses) {
-        const groups = members.get(use);
-        const key = use.groupBy === undefined ? null : groupKeyOf(sources.elements.nodeValue(index, use.groupBy));
-        if (groups === undefined || key === undefined) {
-            continue;
-        }
-
-        const list = groups.get(key) ?? [];
-        list.push(id);
-        groups.set(key, list);
-    }
-}
-
-/**
- * The group outlines of a painting stack.
- * @param stack - The stack as it paints, bottom first.
- * @param sources - The stack's sources, for the graph's nodes and their values.
- * @param nodeIndex - A node's index by id.
- * @returns The outlines.
- */
-function groupOutlineSets(
-    stack: readonly CompiledLayer[],
-    sources: StylesSources,
-    nodeIndex: (id: NodeId) => number | undefined,
-): readonly GroupOutlineSet[] {
-    const layers = stack.filter(
-        (entry) =>
-            entry.layer.enabled &&
-            entry.layer.target === "node" &&
-            Array.isArray(entry.layer.set?.["node.shaders"]) &&
-            (entry.layer.set["node.shaders"] as readonly ShaderUse[]).length > 0,
-    );
-    const owner = new Map<ShaderUse, LayerId>();
-    for (const { layer } of layers) {
-        for (const use of layer.set?.["node.shaders"] as readonly ShaderUse[]) {
-            owner.set(use, layer.id);
-        }
-    }
-
-    const grouped = [...owner.keys()].filter((use) => use.off !== true && placeOfUse(use) === "group");
-    if (grouped.length === 0) {
-        return [];
-    }
-
-    // Per use, its members by group, in the order the nodes are met.
-    const members = new Map<ShaderUse, Map<GroupKey, NodeId[]>>(grouped.map((use) => [use, new Map()]));
-    for (const id of sources.resolveScope?.(WHOLE_GRAPH).nodes ?? []) {
-        const index = nodeIndex(id);
-        if (index === undefined) {
-            continue;
-        }
-
-        addToGroups(members, shaderUsesAt(layers, index), id, index, sources);
-    }
-
-    let room = GROUP_OUTLINE_CAP;
-    return grouped.map((use) => {
-        const all = [...(members.get(use) ?? [])];
-        const kept = all.slice(0, room);
-        room -= kept.length;
-        return Object.freeze({
-            layer: owner.get(use) as LayerId,
-            use,
-            groups: Object.freeze(kept.map(([key, list]) => ({ key, members: list }))),
-            left: all.length - kept.length,
-        });
-    });
-}
 
 /** Each stack's {@link paintingOf} view, by the API that owns it. */
 const PAINTING = new WeakMap<SessionStylesApi, (stack: readonly CompiledLayer[]) => readonly CompiledLayer[]>();

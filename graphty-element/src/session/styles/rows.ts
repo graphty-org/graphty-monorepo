@@ -299,16 +299,40 @@ export const STARTING_GHOST_LOOK = {
 } as const;
 
 /**
- * What the Peeked row starts drawing on what `session.selection.peek` shows: a slate halo and band,
- * in no hue the data draws with, dark enough to read on the element's light canvas.
+ * The ring width for a halo scale: (scale - 1) / 2. A halo's ring is the node's drawn radius times
+ * (scale - 1) wide, and a ring width (`node.outerBorderWidth`) is drawn at the node extent per unit
+ * of size, so the ring reaches as far out as the halo only on a shape that extent across (the
+ * default shape, 1.5 across); on a sphere or box 1 across the ring is half again as wide as the
+ * halo's.
+ * @param scale - The halo's size, as a multiple of the node's drawn radius.
+ * @returns The ring width, never below 0, to a thousandth.
+ */
+function ringWidthOfScale(scale: number): number {
+    return Math.max(0, Math.round((scale - 1) * 500) / 1000);
+}
+
+/**
+ * The outline scale (`edge.outlineScale`, the line's widths across) for a selection band's scale: the band was
+ * `scale` times twice the line's width across, whatever that width.
+ * @param scale - The band's width, as a multiple of twice the line's width.
+ * @returns The outline scale, never below 0.
+ */
+function outlineScaleOfBand(scale: number): number {
+    return Math.max(0, 2 * scale);
+}
+
+/**
+ * What the Peeked row starts drawing on what `session.selection.peek` shows: a slate ring outside the node's
+ * border and a slate outline along the edge, in no hue the data draws with, dark enough to read on the element's
+ * light canvas.
  */
 const STARTING_PEEK_LOOK = {
-    "node.haloColor": "#334155",
-    "node.haloScale": 1.6,
-    "node.haloOpacity": 1,
-    "edge.bandColor": "#334155",
-    "edge.bandWidth": 2.5,
-    "edge.bandOpacity": 1,
+    "node.outerBorderColor": "#334155",
+    "node.outerBorderWidth": ringWidthOfScale(1.6),
+    "node.outerBorderOpacity": 1,
+    "edge.outlineColor": "#334155",
+    "edge.outlineScale": outlineScaleOfBand(2.5),
+    "edge.outlineOpacity": 1,
 } as const;
 
 /**
@@ -317,17 +341,23 @@ const STARTING_PEEK_LOOK = {
  * `hovered`, `peeked`, `pinned`, `outsideWindow`), and nothing keeps it in step with a setting
  * afterwards.
  * @param look - What the rows are written with.
- * @param look.selection - The selection settings' node halo and edge band, which Selected draws.
+ * @param look.selection - The selection settings' node halo and edge band. Selected draws the
+ *   halo as a ring outside the node's border (`node.outerBorder*`) of the same color, (scale - 1) / 2
+ *   wide (see {@link ringWidthOfScale}), so a border a lower row gives the node stays in view and edges still stop
+ *   where they did (the halo itself is drawn only by the selection settings).
  * @param look.selection.color - The halo's color.
  * @param look.selection.scale - The halo's size, as a multiple of the node's drawn radius.
- * @param look.selection.edgeColor - The band's color.
- * @param look.selection.edgeScale - The band's width, as a multiple of twice the line's width.
+ * @param look.selection.edgeColor - The selected edge's outline color.
+ * @param look.selection.edgeScale - The selected edge's casing width, as a multiple of twice the line's width
+ *   (see {@link outlineScaleOfBand}).
  * @param look.everything - The values Everything holds (the base look).
- * @param look.pinned - The halo Pinned draws; no Pinned row when absent.
+ * @param look.pinned - The pinned settings' halo, which Pinned draws as a ring outside the node's
+ *   border the same way; no Pinned row when absent.
  * @param look.pinned.color - The halo's color.
  * @param look.pinned.scale - The halo's size.
  * @param look.pinned.opacity - How solid the halo is.
- * @param look.hovered - The halo Hovered draws; Hovered writes nothing when absent.
+ * @param look.hovered - The hovered settings' halo, which Hovered draws as a ring outside the node's border
+ *   (`node.outerBorder*`), as Pinned does; Hovered writes nothing when absent.
  * @param look.hovered.color - The halo's color.
  * @param look.hovered.scale - The halo's size.
  * @param look.hovered.opacity - How solid the halo is.
@@ -411,9 +441,9 @@ export function startingRows(
                           target: "node",
                           selector: { match: "state", state: "pinned" },
                           set: {
-                              "node.haloColor": pinned.color,
-                              "node.haloScale": pinned.scale,
-                              "node.haloOpacity": pinned.opacity,
+                              "node.outerBorderColor": pinned.color,
+                              "node.outerBorderWidth": ringWidthOfScale(pinned.scale),
+                              "node.outerBorderOpacity": pinned.opacity,
                           },
                           source: source(PINNED_ROW_ID),
                       },
@@ -427,12 +457,12 @@ export function startingRows(
                 target: "both",
                 selector: { match: "state", state: "selected" },
                 set: {
-                    "node.haloColor": selection.color,
-                    "node.haloScale": selection.scale,
-                    "node.haloOpacity": 1,
-                    "edge.bandColor": selection.edgeColor,
-                    "edge.bandWidth": selection.edgeScale,
-                    "edge.bandOpacity": 1,
+                    "node.outerBorderColor": selection.color,
+                    "node.outerBorderWidth": ringWidthOfScale(selection.scale),
+                    "node.outerBorderOpacity": 1,
+                    "edge.outlineColor": selection.edgeColor,
+                    "edge.outlineScale": outlineScaleOfBand(selection.edgeScale),
+                    "edge.outlineOpacity": 1,
                 },
                 source: source("graphty:starting-selected"),
             },
@@ -448,9 +478,9 @@ export function startingRows(
                     ? {}
                     : {
                           set: {
-                              "node.haloColor": hovered.color,
-                              "node.haloScale": hovered.scale,
-                              "node.haloOpacity": hovered.opacity,
+                              "node.outerBorderColor": hovered.color,
+                              "node.outerBorderWidth": ringWidthOfScale(hovered.scale),
+                              "node.outerBorderOpacity": hovered.opacity,
                           },
                       }),
                 source: source("graphty:starting-hovered"),

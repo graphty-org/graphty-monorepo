@@ -3,7 +3,8 @@ import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
@@ -18,7 +19,7 @@ import {
     isPlainPaint,
     type NodePaint,
     shaderPartOf,
-    withoutHalo,
+    withoutBatchedRing,
 } from "../managers/StylePainter";
 import type { Node } from "../Node";
 import type { RowMeasure } from "../render/RowTable";
@@ -34,8 +35,8 @@ import {
     repaintEffect,
     roundRadiusOf,
 } from "./nodeMeasures";
-import { NodeMesh, paintedBodyOpacity } from "./NodeMesh";
-import { attachRowPull, glowRowsInPlace, isHaloRowBatch } from "./RowPullPlugin";
+import { NodeMesh, paintedBodyOpacity, watchRingRows } from "./NodeMesh";
+import { attachRowPull, glowRowsInPlace, isUnpickedRowBatch } from "./RowPullPlugin";
 import { isFlatShape, type Point2 } from "./shapeOutlines";
 
 /**
@@ -87,6 +88,20 @@ const TO_BATCH = new Matrix();
 const SCALE = new Matrix();
 const WORLD = new Matrix();
 const OWN = new Matrix();
+/** Scratch for {@link NodeBatches.faceRing}. */
+const RING_LOCAL = new Matrix();
+const RING_SCALED = new Matrix();
+const RING_VIEW = new Matrix();
+const RING_UNVIEW = new Matrix();
+const RING_WORLD = new Matrix();
+const RING_UNROOT = new Matrix();
+const RING_OUT = new Matrix();
+const RING_GROWTH = new Vector3();
+const RING_ROOT_SCALE = new Vector3();
+/** What a right-handed scene's view is multiplied by before its turn is undone, as Babylon's billboard does. */
+const RH_RESTORE = Matrix.Scaling(1, 1, -1);
+/** The world rows are drawn under with no root. */
+const NO_ROOT = Matrix.Identity();
 
 /** The last few pairs {@link sameDeep} compared, and its answer for each. */
 const SAME_DEEP: { a: unknown; b: unknown; same: boolean }[] = [];
@@ -988,9 +1003,9 @@ export class ColumnRow implements RowMeasure {
             (shape?.sizeSpace ?? view.sizeSpace) === "scene" &&
             // A plain paint is the fallback past an object budget: under 3D flat lighting, which batches nothing
             // else, it is still drawn by a batch, without the outline only a `Node` draws.
-            // A halo is drawn by a batch of its own over the row's place (`NodeBatches.syncHalo`), as a `Node`'s
-            // halo is an instance beside its body: 5,000 selected rows built 5,000 `Node`s in one frame.
-            batchableOf({ style: withoutHalo(paint.style) }, isPlainPaint(paint) ? UNLIT_VIEW : view)
+            // A solid ring is drawn by a ring batch over the row's place (`NodeBatches.syncRing`), as a `Node`'s ring
+            // is an instance beside its body: a select-all built a `Node` for every selected row (issue #10622).
+            batchableOf({ style: withoutBatchedRing(paint.style) }, isPlainPaint(paint) ? UNLIT_VIEW : view)
         );
     }
 
@@ -1253,6 +1268,8 @@ export interface NodeBatchHost {
         readonly rows: number;
         /** Each row's x, y, z and w, in the root's space. */
         readonly rowPosition: Float32Array;
+        /** Counts every write that changed where or how a row is drawn (`RowTable.drawnWrites`). */
+        readonly drawnWrites?: number;
         measure(row: RowMeasure): void;
         /** {@link NodeBatchHost.places}' `measure` for rows that all measure as one does, measured once. */
         measureAll?(like: RowMeasure, rows: readonly number[]): void;
@@ -1282,12 +1299,12 @@ export interface NodeBatchHost {
     /** Rows drawn with no `Node` that a new view no longer batches: each is to be painted again. */
     repaint?(rows: readonly number[]): void;
     /**
-     * The halo a row drawn with no `Node` carries, as a `Node` of its paint would draw it: the halo source mesh,
-     * and the halo's matrix against the row's place.
+     * The ring (`node.outerBorder*`) a row drawn with no `Node` carries, as a `Node` of its paint would build it: an
+     * instance of the ring's source mesh, which the batches keep hidden while a ring batch draws from that source.
      * @param row - The row.
-     * @returns The two, or null when it draws none.
+     * @returns The instance, or null when the row draws no ring.
      */
-    haloOf?(row: ColumnRow): { readonly source: Mesh; readonly matrix: ArrayLike<number> } | null;
+    ringOf?(row: ColumnRow): InstancedMesh | null;
     /**
      * The border source a row drawn with no `Node` carries, the one a `Node` of its paint would draw an instance
      * of, drawn at the row's place as it is.
@@ -1309,27 +1326,30 @@ export class NodeBatches {
      */
     private readonly nodeGroups = new Map<Node, RowGroup>();
     private readonly objectRows = new Set<BatchRow>();
-    /**
-     * The halo each row style draws around each source (the source carries the view), found once for all its rows:
-     * found per row, a halo restyle of 50,000 rows found 50,000 alike, each a look, a source lookup, a repaint of
-     * that source and a matrix, and their garbage (issue #11205). Forgotten when the selection style changes.
-     */
-    private rowHalos = new WeakMap<object, Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>>();
     /** Of the rows drawn with no `Node`, those drawn from a plain paint ({@link plainRowCount}). */
     private plainRows = 0;
     /** The rows drawn with no `Node`, by row: an array slot each, not a Map entry (G11). */
     private readonly columnRows = new RowMap<ColumnRow>();
+    /** Of the rows drawn with no `Node`, each whose ring a ring batch draws, and that batch. */
+    private readonly ringRows = new RowMap<NodeBatch>();
+    /** The ring batches written since the last flush. */
+    private readonly ringFlushes = new Set<NodeBatch>();
+    /**
+     * A hidden instance of each ring source a ring batch draws from, by body source and paint key, keeping the source
+     * cached: null for a paint that draws no ring.
+     * ponytail: kept until the batches go, one per ring look ever drawn; drop them with their body source if a graph
+     * cycles through unbounded ring looks.
+     */
+    private readonly ringKeepers = new Map<string, InstancedMesh | null>();
+    /** Counts every row a ring batch took or let go, which turns the rows again ({@link RingRows}). */
+    private ringChanges = 0;
     /**
      * What each row a style hides was drawn as ({@link NodeBatches.hideRow}), read for its size when it is shown
      * again: a hidden `Node` keeps its mesh and size, so showing it is no resize, and a row shown at the same size
      * does not wake a `nodeGap` layout (issue #10730).
      */
     private readonly hiddenLooks = new RowMap<ColumnRow>();
-    /** Of the rows drawn with no `Node`, each whose halo a batch draws, and that batch. */
-    private readonly haloRows = new RowMap<NodeBatch>();
-    /** The halo batches written since the last flush. */
-    private readonly haloFlushes = new Set<NodeBatch>();
-    /** Of the rows drawn with no `Node`, each whose border a batch draws, and that batch; flushed with the halos. */
+    /** Of the rows drawn with no `Node`, each whose border a batch draws, and that batch; flushed with the rings. */
     private readonly borderRows = new RowMap<NodeBatch>();
 
     /**
@@ -1542,7 +1562,8 @@ export class NodeBatches {
      * @internal
      */
     drawsBuilt(paint: NodePaint): boolean {
-        return batchableOf(paint, this.view);
+        // a `Node`'s ring is an instance of its own beside its anchor (`Node.syncOuterBorder`)
+        return batchableOf({ ...paint, style: withoutBatchedRing(paint.style) }, this.view);
     }
 
     /**
@@ -1595,7 +1616,7 @@ export class NodeBatches {
             this.draw(node, null);
         }
 
-        this.syncRowHalo(node, group, object);
+        this.syncRowRing(node, group, object);
     }
 
     /**
@@ -1618,109 +1639,193 @@ export class NodeBatches {
     }
 
     /**
-     * {@link NodeBatches.syncHalo} for a row just synced: drawn while its group is batched and it is no object row.
+     * {@link NodeBatches.syncRing} for a row just synced: drawn while its group is batched and it is no object row.
      * @param node - The row.
      * @param group - Its group.
      * @param object - Whether the batch cannot draw it.
      */
-    private syncRowHalo(node: BatchRow, group: RowGroup, object: boolean): void {
+    private syncRowRing(node: BatchRow, group: RowGroup, object: boolean): void {
         if (node instanceof ColumnRow) {
-            this.syncHalo(node, group.batched && !object);
+            this.syncRing(node, group.batched && !object);
         }
     }
 
     /**
-     * Draw a row's halo from a halo batch while the row's own batch draws it, or take it down. A `Node` draws its
-     * own halo (`Node.syncHalo`); a row with no `Node` has its halo drawn here, from the source a `Node`'s halo
-     * would be an instance of, at the place the row table gives the row.
+     * Draw a row's ring from a ring batch while the row's own batch draws it, or take it down. A `Node` draws its own
+     * ring (`Node.syncBorder`); a row with no `Node` has its ring drawn here, from the source a `Node`'s ring would be
+     * an instance of, at the place the row table gives the row, turned and grown as that instance would be
+     * (`NodeMesh.followView`, which counts the batch's rows as drawings).
      * @param row - The row.
      * @param drawn - Whether the row is drawn by its batch.
      */
-    private syncHalo(row: ColumnRow, drawn: boolean): void {
-        const had = this.haloRows.get(row.index);
-        const halo = drawn && row.paint.style.effect?.halo !== undefined ? this.haloOf(row) : null;
-        const batch =
-            halo === null ? undefined : this.host.cache.batchFor(halo.source, this.host.places, this.host.root());
+    private syncRing(row: ColumnRow, drawn: boolean): void {
+        const source = drawn && row.paint.style.outerBorder !== undefined ? this.ringSourceOf(row) : null;
+        const { had, batch } = this.partBatch(this.ringRows, row.index, source);
         if (had !== undefined && had !== batch) {
-            had.free(row.index);
-            this.haloFlushes.add(had);
-            this.haloRows.delete(row.index);
+            this.ringChanges++;
         }
 
-        if (batch !== undefined && halo !== null) {
-            if (!isHaloRowBatch(batch.mesh)) {
-                batch.mesh.metadata = { ...(batch.mesh.metadata as object), rowHalo: true };
+        if (batch !== undefined && source !== null && had !== batch) {
+            // no click selects a ring, so the node ID target leaves its batch out (#11214)
+            if (!isUnpickedRowBatch(batch.mesh)) {
+                batch.mesh.metadata = { ...(batch.mesh.metadata as object), rowUnpicked: true };
             }
-
-            batch.put(row.index, null, 1, 0, halo.matrix);
-            this.haloRows.set(row.index, batch);
-            this.haloFlushes.add(batch);
+            // unturned until the view's next pass turns it; a 2D or flat ring needs no turn
+            batch.put(row.index, null);
+            this.ringRows.set(row.index, batch);
+            this.ringFlushes.add(batch);
+            this.ringChanges++;
+            this.watchRing(source, batch);
         }
 
         this.syncBorder(row, drawn);
     }
 
     /**
+     * The batch that draws one part of a row (its ring, its border) from a source, after taking the row out of the
+     * batch that drew that part before when it is another one, or none now.
+     * @param rows - The rows whose part a batch draws, and that batch.
+     * @param row - The row.
+     * @param source - The part's source, or null when the row draws no such part now.
+     * @returns The batch that drew the part, and the one that draws it now.
+     */
+    private partBatch(
+        rows: RowMap<NodeBatch>,
+        row: number,
+        source: Mesh | null,
+    ): { had: NodeBatch | undefined; batch: NodeBatch | undefined } {
+        const had = rows.get(row);
+        const batch =
+            source === null ? undefined : this.host.cache.batchFor(source, this.host.places, this.host.root());
+        if (had !== undefined && had !== batch) {
+            had.free(row);
+            this.ringFlushes.add(had);
+            rows.delete(row);
+        }
+        return { had, batch };
+    }
+
+    /**
      * Draw a row's border from a border batch while the row's own batch draws it, or take it down, as
-     * {@link NodeBatches.syncHalo} draws its halo: from the source a `Node`'s border would be an instance of, at the
+     * {@link NodeBatches.syncRing} draws its ring: from the source a `Node`'s border would be an instance of, at the
      * row's place (issue #10928).
      * @param row - The row.
      * @param drawn - Whether the row is drawn by its batch.
      */
     private syncBorder(row: ColumnRow, drawn: boolean): void {
-        const had = this.borderRows.get(row.index);
         const source = drawn && row.paint.style.border !== undefined ? (this.host.borderOf?.(row) ?? null) : null;
-        const batch =
-            source === null ? undefined : this.host.cache.batchFor(source, this.host.places, this.host.root());
-        if (had !== undefined && had !== batch) {
-            had.free(row.index);
-            this.haloFlushes.add(had);
-            this.borderRows.delete(row.index);
-        }
+        const { batch } = this.partBatch(this.borderRows, row.index, source);
 
         if (batch !== undefined) {
             batch.put(row.index, null);
             this.borderRows.set(row.index, batch);
-            this.haloFlushes.add(batch);
+            this.ringFlushes.add(batch);
         }
     }
 
     /**
-     * Draw every halo of the rows with no `Node` again: the selection style they take their look from changed.
-     * @internal
-     */
-    refreshHalos(): void {
-        this.rowHalos = new WeakMap();
-        for (const [, row] of this.columnRows) {
-            this.syncHalo(row, this.groupOf(row)?.batched === true && !this.objectRows.has(row));
-        }
-    }
-
-    /**
-     * The halo a row carries ({@link NodeBatchHost.haloOf}), found once for every row of its style and source.
+     * The ring source a row draws its ring from, kept cached by a hidden instance of it.
      * @param row - The row.
-     * @returns Its halo, or null when it draws none.
+     * @returns The source, or null when the row draws no ring.
      */
-    private haloOf(row: ColumnRow): ReturnType<NonNullable<NodeBatchHost["haloOf"]>> {
-        const bySource =
-            this.rowHalos.get(row.paint.style) ?? new Map<Mesh, ReturnType<NonNullable<NodeBatchHost["haloOf"]>>>();
-        this.rowHalos.set(row.paint.style, bySource);
-        let halo = bySource.get(row.paintedSourceMesh);
-        if (halo === undefined || halo?.source.isDisposed() === true) {
-            halo = this.host.haloOf?.(row) ?? null;
-            bySource.set(row.paintedSourceMesh, halo);
+    private ringSourceOf(row: ColumnRow): Mesh | null {
+        // the ring's look is no part of the mesh key (its channels are `content`)
+        const key = `${String(row.paintedSourceMesh.uniqueId)}|${row.paint.meshKey}|${JSON.stringify(row.paint.style.outerBorder)}`;
+        let keeper = this.ringKeepers.get(key);
+        if (keeper === undefined || keeper?.isDisposed() === true) {
+            keeper = this.host.ringOf?.(row) ?? null;
+            keeper?.setEnabled(false);
+            this.ringKeepers.set(key, keeper);
         }
 
-        return halo;
+        return keeper?.sourceMesh ?? null;
     }
 
     /**
-     * The rows drawn with no `Node` whose halo a batch draws, each with the batch mesh that draws it.
-     * @returns Row number and mesh pairs.
-     * @internal
+     * Have the view's pass over a ring source (`NodeMesh.followView`) count a ring batch's rows as drawings.
+     * @param source - The ring source.
+     * @param batch - The ring batch drawing from it.
      */
-    haloMeshes(): [number, Mesh][] {
-        return [...this.haloRows].map(([row, batch]) => [row, batch.mesh]);
+    private watchRing(source: Mesh, batch: NodeBatch): void {
+        const { places } = this.host;
+        const world = (): Matrix => this.host.root()?.getWorldMatrix() ?? NO_ROOT;
+        const middle = new Vector3();
+        // the rows that join, leave or move turn the rows again, as does a new world
+        const version = (): string =>
+            `${String(places.drawnWrites ?? 0)}|${String(world().updateFlag)}|${String(this.ringChanges)}`;
+        watchRingRows(source, () => ({
+            get version(): string {
+                return version();
+            },
+            forEach: (visit) => {
+                const root = world();
+                const scale = this.host.root()?.absoluteScaling.x ?? 1;
+                const positions = places.rowPosition;
+                for (const [row, drawing] of this.ringRows) {
+                    const at = row * ROW_POSITION_FLOATS;
+                    // a hidden row (w 0) draws nothing, as a disabled instance does not
+                    if (drawing !== batch || (positions[at + 3] ?? 0) <= 0) {
+                        continue;
+                    }
+
+                    Vector3.TransformCoordinatesFromFloatsToRef(
+                        positions[at] ?? 0,
+                        positions[at + 1] ?? 0,
+                        positions[at + 2] ?? 0,
+                        root,
+                        middle,
+                    );
+                    visit(row, middle, scale);
+                }
+            },
+            world,
+            face: (row, view, turn, growth) => {
+                this.faceRing(batch, row, view, turn, growth);
+            },
+            faced: () => {
+                if (batch.flush()) {
+                    this.host.meshesChanged();
+                }
+            },
+            rebuilt: (data) => {
+                if (!batch.mesh.isDisposed()) {
+                    data.applyToMesh(batch.mesh, true);
+                }
+            },
+        }));
+    }
+
+    /**
+     * Draw a row's ring as a billboarded instance of it under the row's anchor would be drawn: turned by `turn` in
+     * the camera's view and grown by `growth` (`faceEachNode`), then turned to face the camera, written against the
+     * world the batch is drawn under.
+     * @param batch - The ring batch.
+     * @param row - The row.
+     * @param view - The camera's view matrix.
+     * @param turn - The turn in the camera's view, or null for none.
+     * @param growth - How much larger the ring is drawn.
+     */
+    private faceRing(batch: NodeBatch, row: number, view: Matrix, turn: Quaternion | null, growth: number): void {
+        const root = this.host.root()?.getWorldMatrix() ?? Matrix.IdentityReadOnly;
+        root.decompose(RING_ROOT_SCALE);
+        RING_GROWTH.setAll(growth);
+        Matrix.ComposeToRef(RING_GROWTH, turn ?? Quaternion.Identity(), Vector3.ZeroReadOnly, RING_LOCAL);
+        Matrix.ScalingToRef(RING_ROOT_SCALE.x, RING_ROOT_SCALE.y, RING_ROOT_SCALE.z, RING_WORLD);
+        RING_LOCAL.multiplyToRef(RING_WORLD, RING_SCALED);
+        RING_VIEW.copyFrom(view);
+        if (batch.mesh.getScene().useRightHandedSystem) {
+            RING_VIEW.multiplyToRef(RH_RESTORE, RING_VIEW);
+        }
+
+        RING_VIEW.setTranslationFromFloats(0, 0, 0);
+        RING_VIEW.invertToRef(RING_UNVIEW);
+        RING_SCALED.multiplyToRef(RING_UNVIEW, RING_LOCAL);
+        // the batch's own world is the root's: undo its turn and scale, which the shader applies after the row's matrix
+        RING_WORLD.copyFrom(root);
+        RING_WORLD.setTranslationFromFloats(0, 0, 0);
+        RING_WORLD.invertToRef(RING_UNROOT);
+        RING_LOCAL.multiplyToRef(RING_UNROOT, RING_OUT);
+        batch.put(row, null, 1, 0, RING_OUT.m);
     }
 
     /**
@@ -1735,18 +1840,18 @@ export class NodeBatches {
     }
 
     /**
-     * Upload the halo batches written since the last flush.
+     * Upload the ring batches written since the last flush.
      * @returns Whether one started or stopped drawing.
      */
-    private flushHalos(): boolean {
+    private flushRings(): boolean {
         let changed = false;
-        for (const batch of this.haloFlushes) {
+        for (const batch of this.ringFlushes) {
             if (!batch.mesh.isDisposed()) {
                 changed = batch.flush() || changed;
             }
         }
 
-        this.haloFlushes.clear();
+        this.ringFlushes.clear();
         return changed;
     }
 
@@ -1782,7 +1887,7 @@ export class NodeBatches {
         group.members.delete(node);
         if (node instanceof ColumnRow) {
             group.columns--;
-            this.syncHalo(node, false);
+            this.syncRing(node, false);
         } else {
             this.nodeGroups.delete(node);
             this.held.delete(node);
@@ -2034,7 +2139,7 @@ export class NodeBatches {
 
             for (const row of group.members) {
                 this.objectRows.delete(row);
-                this.syncHalo(row as ColumnRow, false);
+                this.syncRing(row as ColumnRow, false);
             }
         }
     }
@@ -2351,15 +2456,16 @@ export class NodeBatches {
             // ponytail: a moved hidden row is reported resized when shown, as before; remap these if that matters
             this.hiddenLooks.clear();
             // keyed by the old rows: each stale group's settle draws them again at the new ones
-            for (const [index, batch] of this.haloRows) {
+            for (const [index, batch] of this.ringRows) {
                 batch.free(index);
-                this.haloFlushes.add(batch);
+                this.ringFlushes.add(batch);
             }
 
-            this.haloRows.clear();
+            this.ringRows.clear();
+            this.ringChanges++;
             for (const [index, batch] of this.borderRows) {
                 batch.free(index);
-                this.haloFlushes.add(batch);
+                this.ringFlushes.add(batch);
             }
 
             this.borderRows.clear();
@@ -2394,7 +2500,12 @@ export class NodeBatches {
             this.refill(family);
         }
 
-        this.flushHalos();
+        this.flushRings();
+        for (const keeper of this.ringKeepers.values()) {
+            keeper?.dispose();
+        }
+
+        this.ringKeepers.clear();
         this.host.meshesChanged();
     }
 
@@ -2500,7 +2611,7 @@ export class NodeBatches {
 
         this.meshless.clear();
         const drained = this.drain(flushes);
-        if (this.flushHalos() || drained || changed) {
+        if (this.flushRings() || drained || changed) {
             this.host.meshesChanged();
         }
     }
@@ -2674,7 +2785,7 @@ export class NodeBatches {
         const nodes: Node[] = [];
         for (const member of group.members) {
             if (member instanceof ColumnRow) {
-                this.syncHalo(member, batched && !this.objectRows.has(member));
+                this.syncRing(member, batched && !this.objectRows.has(member));
             } else {
                 nodes.push(member);
             }
@@ -2839,7 +2950,7 @@ export class NodeBatches {
             this.objectRows.delete(node);
             if (node instanceof ColumnRow) {
                 // ponytail: its source is gone, so the row draws nothing until it is painted again.
-                this.syncHalo(node, false);
+                this.syncRing(node, false);
                 this.columnRows.delete(node.index);
                 this.plainRows -= isPlainPaint(node.paint) ? 1 : 0;
             } else {

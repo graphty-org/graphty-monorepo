@@ -1,8 +1,7 @@
 /**
  * The Style panel on the REAL graphty-element and Les Miserables, driven by real clicks: the base
  * layer (Everything) is never narrowed, another layer's "add a condition" line is not a warning,
- * nodes picked by hand read as such and take a condition beside them, the only kind's checkbox says
- * why it stays on, a reason shared by several menu rows is drawn once, and several layers say how
+ * nodes picked by hand read as such and take a condition beside them, a reason shared by several menu rows is drawn once, and several layers say how
  * many they are once.
  */
 
@@ -72,7 +71,7 @@ describe("the Style panel", () => {
     it("edits Everything's selection like any layer's", async () => {
         await openScene();
         await clickRow("Everything");
-        await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+        await userEvent.click(page.getByRole("button", { name: /^Select nodes\.\.\./ }));
         const done = await screen.findByRole("button", { name: "Done" });
         assert.isNotNull(done.closest(".sel-ws"), "it opens in the selection editor");
         assert.isNotNull(screen.queryByRole("button", { name: "Value" }), "a step can be added");
@@ -105,9 +104,9 @@ describe("the Style panel", () => {
         });
         await session.styles.settled();
         await clickRow("Plain");
-        // At rest the layer's row and the canvas key say its count; the Style Nodes... line does not.
-        const row = await screen.findByRole("button", { name: "Style Nodes..." });
-        assert.isNull(row.querySelector(".sel-count"), "no count at rest");
+        // The Select nodes... line says how many the layer holds, "All" with nothing selected (owner, 2026-11-23).
+        const row = await screen.findByRole("button", { name: "Select nodes... all 77 nodes" });
+        assert.strictEqual(row.querySelector("[data-count]")?.textContent, "All");
         assert.notInclude(row.textContent ?? "", "add a condition");
         assert.isNull(document.querySelector("[data-warn]"), "no warning outline");
     });
@@ -151,26 +150,6 @@ describe("the Style panel", () => {
         const both = selectorOf([picked, other]);
         assert.strictEqual(both.match, "rule");
         assert.strictEqual(both.match === "rule" ? both.where.kind : "", "all");
-    });
-
-    it("says why the only kind's checkbox cannot be turned off, in its tooltip, not on the panel", async () => {
-        const { session } = await openScene();
-        await session.styles.add({
-            name: "Nodes only",
-            target: "node",
-            selector: { match: "everything" },
-            set: { "node.color": "#009e73" },
-        });
-        await session.styles.settled();
-        await clickRow("Nodes only");
-        const box = await screen.findByRole("checkbox", { name: "Style nodes" });
-        assert.isTrue((box as HTMLInputElement).disabled);
-        const reason = "Stays on: style edges first to stop styling nodes";
-        assert.strictEqual(box.getAttribute("aria-description"), reason, "a screen reader hears why");
-        assert.strictEqual(box.closest(".ws-kind-switch")?.textContent, "Style nodes", "no lines under the box");
-        await userEvent.hover(box.closest(".ws-kind-switch-tip") ?? box);
-        // The tooltip opens after the theme's open delay.
-        assert.strictEqual((await screen.findByRole("tooltip", {})).textContent, reason);
     });
 
     it("offers Everything's menu as any row's: it moves, unpins and deletes", async () => {

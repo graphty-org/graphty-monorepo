@@ -67,10 +67,11 @@ async function inspectPageRank(
 const tab = (canvasElement: HTMLElement): ReturnType<typeof within> =>
     within(within(canvasElement).getByTestId("style-tab"));
 /**
- * A field's vary glyph, which shows while the field is hovered or holds focus.
+ * A field's "by attribute" link, on its line in its row's "..." settings pop-over (Style panel v2), the row
+ * hovered and the pop-over opened as a reader reaches it.
  * @param canvasElement - the story's root.
  * @param field - the field's name, as "Node size".
- * @returns the glyph's button.
+ * @returns the link's button.
  */
 async function varyGlyph(canvasElement: HTMLElement, field: string): Promise<HTMLElement> {
     const box = within(canvasElement)
@@ -80,9 +81,30 @@ async function varyGlyph(canvasElement: HTMLElement, field: string): Promise<HTM
     if (box === null || box === undefined) {
         throw new Error(`no ${field} field`);
     }
-    // The glyph shows while the field holds focus (a story's pointer events move no CSS hover).
-    box.querySelector<HTMLElement>("input")?.focus();
-    return within(box).findByRole("button", { name: `${field} by attribute` });
+    await userEvent.hover(box);
+    await userEvent.click(within(box).getByRole("button", { name: / settings$/ }));
+    const popover = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>("[data-thing-popover]");
+        expect(found).not.toBeNull();
+        return found as HTMLElement;
+    });
+    const link = await within(popover).findByRole("button", { name: `${field} by attribute` });
+    const line = link.closest<HTMLElement>(".ws-row");
+    if (line !== null) {
+        await userEvent.hover(line);
+    }
+    return link;
+}
+
+/**
+ * Text's "+" > Label, then the label's "by data" link: its source list open.
+ * @param canvasElement - the story's root.
+ */
+async function openLabelSource(canvasElement: HTMLElement): Promise<void> {
+    await userEvent.click(nodes(canvasElement).getByRole("button", { name: "Add to node text" }));
+    await userEvent.click(await body().findByRole("menuitem", { name: /^Label/ }));
+    await userEvent.click(await nodes(canvasElement).findByRole("button", { name: "Node label by data" }));
+    await body().findByRole("combobox", { name: "Find an attribute" });
 }
 
 /** The Style tab's Nodes group: both groups draw a label entry. */
@@ -101,7 +123,7 @@ const meta: Meta<typeof Workspace> = {
     component: Workspace,
     parameters: { layout: "fullscreen" },
     // A run row's header shows when the run started, to the second: start runs on a fixed clock.
-    beforeEach: fixWallClock,
+    beforeEach: [fixWallClock],
 };
 
 export default meta;
@@ -200,18 +222,14 @@ export const BindingUnknownPath: Story = styleStory(async (canvasElement, elemen
     await openStyleTab(canvasElement);
 });
 
-/** Text "+", then Label: the source list open, nothing written yet (`#/style-pickers/label-new-line`). */
+/** Text "+", then Label and its "by data" link: the source list open (`#/style-pickers/label-new-line`). */
 export const LabelNewLine: Story = styleStory(async (canvasElement) => {
-    await userEvent.click(nodes(canvasElement).getByRole("button", { name: "Add to node text" }));
-    await userEvent.click(await body().findByRole("menuitem", { name: /^Label/ }));
-    await body().findByRole("combobox", { name: "Find an attribute" });
+    await openLabelSource(canvasElement);
 });
 
-/** Esc on the source list: no entry is left behind (`#/inspector-group-set-path-row/label-empty`). */
+/** Esc on the source list: the list closes, the label keeps its typed words (`#/inspector-group-set-path-row/label-empty`). */
 export const LabelEmpty: Story = styleStory(async (canvasElement) => {
-    await userEvent.click(nodes(canvasElement).getByRole("button", { name: "Add to node text" }));
-    await userEvent.click(await body().findByRole("menuitem", { name: /^Label/ }));
-    await body().findByRole("combobox", { name: "Find an attribute" });
+    await openLabelSource(canvasElement);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => {
         expect(body().queryByRole("combobox", { name: "Find an attribute" })).toBeNull();
@@ -223,9 +241,8 @@ export const LabelEmpty: Story = styleStory(async (canvasElement) => {
 
 /** A label entry reading the name, with the element's count (`#/inspector-group-set-path-row/label-two`). */
 export const LabelBound: Story = styleStory(async (canvasElement, element) => {
-    await userEvent.click(nodes(canvasElement).getByRole("button", { name: "Add to node text" }));
-    await userEvent.click(await body().findByRole("menuitem", { name: /^Label/ }));
+    await openLabelSource(canvasElement);
     await userEvent.click(await body().findByRole("option", { name: /^name(,|$)/ }));
-    await nodes(canvasElement).findByRole("button", { name: /^Label source: / });
+    await nodes(canvasElement).findByRole("button", { name: /^Node label source, name/ });
     await element.waitForStableFrame();
 });

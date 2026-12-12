@@ -187,8 +187,8 @@ describe("the find box", () => {
         await userEvent.click(page.getByRole("menuitem", { name: /New layer from selection/ }));
         const tab = await screen.findByTestId("style-tab", {});
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node fill", exact: true }));
-        // Fill lists its paints, so its "+" opens a menu: Solid is the color.
-        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
+        // Fill lists its things, so its "+" opens a menu: Fill is the color.
+        await userEvent.click(page.getByRole("menuitem", { name: "Fill", exact: true }));
         const field = page.getByRole("textbox", { name: /^Node color(,|$)/ });
         await userEvent.clear(field);
         await userEvent.type(field, "00AA55{Enter}");

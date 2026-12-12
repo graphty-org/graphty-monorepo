@@ -194,7 +194,7 @@ function paperCitations(): object {
                     (1 + (paper.year - papers[j].year) / 8),
             );
             let r = rand() * score.reduce((a, b) => a + b, 0);
-            let pick = older[older.length - 1];
+            let pick = older.at(-1);
             for (let s = 0; s < older.length; s++) {
                 r -= score[s];
                 if (r <= 0) {

@@ -87,7 +87,7 @@ async function openStep(
     await session.styles.settled();
     const tree = await screen.findByRole("tree", { name: "Style layers" });
     await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Calm, / }));
-    await userEvent.click(page.getByRole("button", { name: /^Style (Nodes|Edges)\.\.\./ }));
+    await userEvent.click(page.getByRole("button", { name: /^Select (nodes|edges)\.\.\./ }));
     const modal = await waitFor(() => {
         const found = document.querySelector<HTMLElement>(".sel-ws");
         assert.isNotNull(found, "the workspace is open");

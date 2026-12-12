@@ -1,19 +1,19 @@
-import { ContextMenu } from "@graphty/compact-mantine";
+import { ContextMenu, SearchInput, TileButton } from "@graphty/compact-mantine";
 import { shaderAnimates, type ShaderDescriptor, type ShaderPlace } from "@graphty/graphty-element/catalog";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Chip, Group, Menu, Text, TextInput, Tooltip, UnstyledButton, VisuallyHidden } from "@mantine/core";
+import { Menu, Text, Tooltip, VisuallyHidden } from "@mantine/core";
 import React, { useId, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { useKeptEntry } from "../state/useKeptEntry";
 import { roveTiles } from "./tileRoving";
+import { shaderHidden } from "./v2/drawn";
+import { IconAction } from "./v2/IconAction";
 import {
     GALLERY_WORDS,
     layersWord,
     matchesWordStart,
     OPTION_TILE_WORDS,
-    ORIGIN_FILTERS,
-    placeWords,
     SHADER_FACT_WORDS,
     shaderMatches,
     shaderProblemWords,
@@ -23,7 +23,7 @@ import {
 /** The gallery's columns, which Up and Down move across. */
 const COLUMNS = 2;
 
-/** A tile for one of the tab's own style options (Outline, Glow, Halo, Wireframe, Band), found by search. */
+/** A tile for one of the tab's own style options (Ring, Glow, Wireframe, Band), found by search. */
 export interface OptionTile {
     /** What a pick hands back: the option's key in its section's "+". */
     readonly key: string;
@@ -86,16 +86,6 @@ export function PlaceDiagram({
                     </>
                 );
                 break;
-            case "group":
-                body = (
-                    <>
-                        <rect x={1.5} y={2.5} width={13} height={11} rx={5} fill="none" stroke={ink} />
-                        <circle cx={5} cy={6.5} r={1.5} fill={ink} />
-                        <circle cx={10.5} cy={6} r={1.5} fill={ink} />
-                        <circle cx={8} cy={10.5} r={1.5} fill={ink} />
-                    </>
-                );
-                break;
             default:
                 body = <circle cx={8} cy={8} r={5} fill={ink} />;
         }
@@ -144,28 +134,14 @@ function factsOf(descriptor: ShaderDescriptor): { key: string; icon: (typeof GLY
 }
 
 /**
- * The shaders a tab's gallery lists: node and group-outline shaders on the Node tab, edge shaders
- * on the Edge tab, background shaders on the Background.
+ * The shaders a tab's gallery lists: node shaders on the Node tab, edge shaders on the Edge tab,
+ * background shaders on the Background.
  * @param descriptor - the catalog's entry.
  * @param tab - the tab.
  * @returns true when the tab lists it.
  */
 function onTab(descriptor: ShaderDescriptor, tab: ShaderTab): boolean {
-    return tab === "node" ? descriptor.target === "node" || descriptor.target === "group" : descriptor.target === tab;
-}
-
-/**
- * Whether a shader passes the origin filter.
- * @param descriptor - the catalog's entry.
- * @param origin - the chip picked.
- * @returns true when it shows.
- */
-function inOrigin(descriptor: ShaderDescriptor, origin: string): boolean {
-    const catalogId = catalogIdOf(descriptor);
-    if (origin === "builtIn") {
-        return catalogId !== undefined && !catalogId.includes("/");
-    }
-    return origin === "project" ? catalogId === undefined : true;
+    return descriptor.target === tab;
 }
 
 /**
@@ -176,20 +152,6 @@ function inOrigin(descriptor: ShaderDescriptor, origin: string): boolean {
  */
 function catalogIdOf(descriptor: ShaderDescriptor): string | undefined {
     return descriptor.copyOf ?? (descriptor.origin === "pasted" ? undefined : descriptor.id);
-}
-
-/**
- * Where a shader that is not built in came from: "This project", or its registrant's namespace (a
- * registered id is `<namespace>/<name>`, a preset's is bare).
- * @param descriptor - the catalog's entry.
- * @returns the words, or undefined for a built-in shader.
- */
-function originWords(descriptor: ShaderDescriptor): string | undefined {
-    const catalogId = catalogIdOf(descriptor);
-    if (catalogId === undefined) {
-        return GALLERY_WORDS.project;
-    }
-    return catalogId.includes("/") ? catalogId.split("/")[0] : undefined;
 }
 
 /** Props for ShaderGallery. */
@@ -209,7 +171,13 @@ interface ShaderGalleryProps {
     readonly onNew?: () => void;
     /** Deletes a project shader from the project; absent: no Delete from project. */
     readonly onDelete?: (id: string) => void;
-    /** Where the search and the origin picked are kept; absent: under the list's own name. */
+    /** A place it leaves out (Style panel v2: a shader in the shapes' place is Shape's Switch to). */
+    readonly exclude?: ShaderPlace;
+    /** Tiles of a picture and a name only, every other fact in their tooltip and description (#8739). */
+    readonly bare?: boolean;
+    /** The places it lists, when not every one (Style panel v2's "+": Around, Material, Along). */
+    readonly places?: readonly ShaderPlace[];
+    /** Where the search is kept; absent: under the list's own name. */
     readonly keptAs?: string;
 }
 
@@ -217,9 +185,9 @@ interface ShaderGalleryProps {
  * The one shader gallery (decisions-v2, section 2.2), the same from the Node tab, the Edge tab and
  * the Background: "New shader..." first, at the top of the box; a search field with focus; under it
  * the origin filter, a row of chips that wraps; then the tiles, buttons the arrows move through,
- * each its picture, name, place badge and the animates, cost and light facts. Choosing a shader
+ * each its picture, name and the animates, cost and light facts. Choosing a shader shows and
  * asks no place: each shader draws at its own, and the place is asked only by New shader. A search
- * also finds the tab's own style options (Outline, Glow, Halo, Wireframe; Band), shown as tiles marked as Shape or Line options, so a reader who types "glow"
+ * also finds the tab's own style options (Ring, Glow, Wireframe; Band), shown as tiles marked as Shape or Line options, so a reader who types "glow"
  * learns it is an option. Enter in the search picks the tile whose name the search names, else
  * the first. Hovering a tile changes nothing on the canvas: only a pick writes.
  * @param props - Component props
@@ -231,7 +199,10 @@ interface ShaderGalleryProps {
  * @param props.onOption - picks a style option
  * @param props.onNew - opens the code dialog
  * @param props.onDelete - deletes a project shader, from its tile's context menu
- * @param props.keptAs - where the search and the origin picked are kept
+ * @param props.exclude - a place it leaves out
+ * @param props.bare - tiles of a picture and a name only
+ * @param props.places - the places it lists, when not every one
+ * @param props.keptAs - where the search is kept
  * @returns The gallery
  */
 export function ShaderGallery({
@@ -243,28 +214,30 @@ export function ShaderGallery({
     onOption,
     onNew,
     onDelete,
+    exclude,
+    bare = false,
+    places,
     keptAs = `${tab}:gallery:search`,
 }: Readonly<ShaderGalleryProps>): React.JSX.Element {
-    // The search typed (as words) and the origin picked (as typing), kept in the workspace store
-    // while the gallery is open, so a reload opens it on them.
+    // The search typed, kept in the workspace store while the gallery is open, so a reload opens it on it.
     const [kept, keep] = useKeptEntry("textDrafts", keptAs);
     const query = kept?.words ?? "";
-    const origin = kept?.typing ?? "all";
     const setQuery = (words: string): void => {
-        keep((was) => ({ ...was, words: words === "" ? undefined : words }));
-    };
-    const setOrigin = (picked: string): void => {
-        keep((was) => ({ ...was, typing: picked === "all" ? undefined : picked }));
+        keep(words === "" ? undefined : { words });
     };
     const root = useRef<HTMLDivElement>(null);
     // The tile that is the gallery's one Tab stop: the last one focused, else the first.
     // on reload: fresh: pointer: the tile Tab reaches, moved by focus
     const [stop, setStop] = useState<string | null>(null);
-    const shaders = session.catalog
-        .shaders()
-        .filter(
-            (descriptor) => onTab(descriptor, tab) && inOrigin(descriptor, origin) && shaderMatches(descriptor, query),
-        );
+    const shaders = session.catalog.shaders().filter(
+        (descriptor) =>
+            onTab(descriptor, tab) &&
+            (exclude === undefined || descriptor.place !== exclude) &&
+            (places === undefined || (descriptor.place !== undefined && places.includes(descriptor.place))) &&
+            // Style panel v2 lists no shader drawn only in the other view (design "Input rules", 2026-11-27).
+            !(bare && shaderHidden(session, descriptor.views)) &&
+            shaderMatches(descriptor, query),
+    );
     const found = query.trim() === "" ? [] : options.filter((option) => matchesWordStart(option.label, query));
     const reasons = new Map(
         shaders.map((descriptor) => {
@@ -311,9 +284,7 @@ export function ShaderGallery({
         const description = [
             reason,
             used ? GALLERY_WORDS.inUse : undefined,
-            tab === "background" ? undefined : placeWords(descriptor.place, tab),
             ...factsOf(descriptor).map((fact) => fact.words),
-            reason === undefined ? originWords(descriptor) : undefined,
         ]
             .filter((part) => part !== undefined)
             .join(", ");
@@ -323,16 +294,10 @@ export function ShaderGallery({
                 id={descriptor.id}
                 name={descriptor.plainName}
                 picture={descriptor.thumbnail}
-                badge={
-                    tab === "background" ? undefined : (
-                        <span className="ws-place-badge">
-                            <PlaceDiagram place={descriptor.place} tab={tab} />
-                            <span>{placeWords(descriptor.place, tab)}</span>
-                        </span>
-                    )
-                }
-                facts={<ShaderFacts descriptor={descriptor} />}
-                second={reason ?? originWords(descriptor)}
+                // No place on a tile: a place is chosen only when creating a shader, never when choosing one (E368).
+                facts={bare ? undefined : <ShaderFacts descriptor={descriptor} />}
+                second={bare ? undefined : reason}
+                quiet={bare}
                 description={description}
                 disabled={reason !== undefined}
                 marked={used}
@@ -376,18 +341,16 @@ export function ShaderGallery({
             }}
         >
             {onNew !== undefined && (
-                <UnstyledButton className="ws-gallery-paste" onClick={onNew}>
-                    <Text size="xs">{GALLERY_WORDS.newShader}</Text>
-                </UnstyledButton>
+                // Layout rule 10: an icon, named by its tooltip.
+                <IconAction label={GALLERY_WORDS.newShader} glyph="add" onClick={onNew} />
             )}
-            <TextInput
-                size="xs"
+            <SearchInput
                 aria-label={GALLERY_WORDS.search(tab)}
                 placeholder="Search"
                 data-autofocus
                 value={query}
-                onChange={(event) => {
-                    setQuery(event.currentTarget.value);
+                onChange={(next) => {
+                    setQuery(next);
                 }}
                 onKeyDown={(event) => {
                     if (event.key === "ArrowDown") {
@@ -402,20 +365,6 @@ export function ShaderGallery({
                     }
                 }}
             />
-            <Chip.Group
-                value={origin}
-                onChange={(value) => {
-                    setOrigin(typeof value === "string" ? value : "all");
-                }}
-            >
-                <Group gap={4} wrap="wrap" role="radiogroup" aria-label={GALLERY_WORDS.origin} data-filter="origin">
-                    {ORIGIN_FILTERS.map((each) => (
-                        <Chip key={each.key} value={each.key} size="xs" variant="outline">
-                            {each.label}
-                        </Chip>
-                    ))}
-                </Group>
-            </Chip.Group>
             <div // eslint-disable-line jsx-a11y/prefer-tag-over-role -- an ARIA group naming a two-column grid of tile buttons; a fieldset would draw its own border and legend
                 className="ws-gallery-grid"
                 role="group"
@@ -426,7 +375,7 @@ export function ShaderGallery({
                         key={option.key}
                         id={`option:${option.key}`}
                         name={option.label}
-                        second={tab === "background" ? undefined : (option.where ?? OPTION_TILE_WORDS[tab])}
+                        second={tab === "background" || bare ? undefined : (option.where ?? OPTION_TILE_WORDS[tab])}
                         description={tab === "background" ? undefined : (option.where ?? OPTION_TILE_WORDS[tab])}
                         marked={false}
                         stop={tabStop === `option:${option.key}`}
@@ -445,29 +394,27 @@ export function ShaderGallery({
 }
 
 /**
- * One gallery tile, a button that adds what it shows: the picture, the name, the place badge and
- * the facts, and a second line when there is one (its origin, an option's section, or why it cannot
- * be picked). Its name is the shader's name; everything else it shows, and whether it is already in
+ * One gallery tile, a button that adds what it shows: the picture, the name and the facts, and a
+ * second line when there is one (its origin, an option's section, or why it cannot be picked). Its name is the shader's name; everything else it shows, and whether it is already in
  * use, is its description, so a screen reader hears it all and not only the name.
  * @param props - Component props
  * @param props.id - what a pick hands back
  * @param props.name - the name
  * @param props.picture - the still picture, if any
- * @param props.badge - the place badge
  * @param props.facts - the facts' icons
  * @param props.second - the second line
- * @param props.description - what it says after its name: its place, facts, origin, whether in use
+ * @param props.description - what it says after its name: its facts, origin, whether in use
  * @param props.disabled - whether it cannot be picked here
  * @param props.marked - whether it is already in the list
  * @param props.stop - whether it is the gallery's one Tab stop
  * @param props.onPick - picks it
+ * @param props.quiet - its second line only in its tooltip
  * @returns The tile
  */
 function GalleryTile({
     id,
     name,
     picture,
-    badge,
     facts,
     second,
     description,
@@ -475,6 +422,7 @@ function GalleryTile({
     marked,
     stop,
     onPick,
+    quiet = false,
     ...handlers
 }: Readonly<
     // A context menu's handlers, on the tile.
@@ -482,7 +430,6 @@ function GalleryTile({
         id: string;
         name: string;
         picture?: string;
-        badge?: React.ReactNode;
         facts?: React.ReactNode;
         second?: string;
         description?: string;
@@ -490,14 +437,17 @@ function GalleryTile({
         marked: boolean;
         stop: boolean;
         onPick: (id: string) => void;
+        /** Its second line only in its tooltip, never under its name (#8739). */
+        quiet?: boolean;
     }
 >): React.JSX.Element {
     const describedBy = useId();
     const button = (
-        <UnstyledButton
+        <TileButton
             {...handlers}
             className="ws-gallery-tile"
-            aria-label={name}
+            name={name}
+            src={picture}
             aria-describedby={description === undefined || description === "" ? undefined : describedBy}
             data-shader={id}
             data-marked={marked ? "" : undefined}
@@ -522,17 +472,8 @@ function GalleryTile({
                 }
             }}
         >
-            {picture === undefined ? (
-                <span className="ws-gallery-picture" aria-hidden />
-            ) : (
-                <img className="ws-gallery-picture" src={picture} alt="" />
-            )}
-            <Text size="xs" truncate>
-                {name}
-            </Text>
-            {badge}
             {facts}
-            {second !== undefined && (
+            {second !== undefined && !quiet && (
                 <Text size="xs" c="dimmed" truncate>
                     {second}
                 </Text>
@@ -540,7 +481,7 @@ function GalleryTile({
             {description !== undefined && description !== "" && (
                 <VisuallyHidden id={describedBy}>{description}</VisuallyHidden>
             )}
-        </UnstyledButton>
+        </TileButton>
     );
     return disabled && second !== undefined ? <Tooltip label={second}>{button}</Tooltip> : button;
 }

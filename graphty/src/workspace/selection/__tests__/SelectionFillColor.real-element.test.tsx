@@ -1,7 +1,7 @@
 /**
- * The selection workspace's empty Fill color box on the REAL graphty-element and Les Miserables,
- * driven by real clicks and keys: it says what it takes, and its picker stays open over the first
- * pick.
+ * The selection workspace's new Fill color box on the REAL graphty-element and Les Miserables,
+ * driven by real clicks and keys: Fill's "+" writes a color at once, shown in the box, and its picker
+ * stays open over the first pick.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -71,20 +71,24 @@ async function openLayer(
     return id;
 }
 
-describe("the empty Fill color box", () => {
+describe("the new Fill color box", () => {
     // Insight 5: an empty box with no cue, whose picker closed on its first click.
-    it("says what it takes, and its picker stays open over the first pick", async () => {
+    it("shows the color Fill's '+' wrote, and its picker stays open over the first pick", async () => {
         const session = await openSample();
         const id = await openLayer(session, "Unpainted", { "node.size": 2 });
         await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
-        // Fill lists its paints in a menu: Solid is the color.
-        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
+        // Fill lists its things in a menu: Fill is the color.
+        await userEvent.click(page.getByRole("menuitem", { name: "Fill", exact: true }));
         const box = await waitFor(() => {
             const found = document.querySelector<HTMLInputElement>('[data-line="node.color"] input');
             assert.isNotNull(found);
             return found;
         });
-        assert.strictEqual(box?.placeholder, "Pick or type");
+        const added = session.styles.get(id)?.set?.["node.color"];
+        if (typeof added !== "string") {
+            throw new TypeError("Fill's '+' writes a color at once");
+        }
+        assert.include(added.toUpperCase(), box?.value.toUpperCase() ?? "-", "the box shows it");
         await userEvent.click(page.getByRole("button", { name: /^Pick node color/ }));
         const field = await screen.findByTestId("color-picker-saturation");
         const at = field.getBoundingClientRect();
@@ -92,7 +96,7 @@ describe("the empty Fill color box", () => {
             position: { x: at.width * 0.8, y: at.height * 0.3 },
         });
         await waitFor(() => {
-            assert.isString(session.styles.get(id)?.set?.["node.color"], "the pick is written");
+            assert.notEqual(session.styles.get(id)?.set?.["node.color"], added, "the pick is written");
         });
         assert.isNotNull(screen.queryByTestId("color-picker-saturation"), "the picker is still open");
     });

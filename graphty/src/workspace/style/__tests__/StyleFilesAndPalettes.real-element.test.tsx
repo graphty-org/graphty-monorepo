@@ -18,6 +18,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { choose } from "./modelHarness";
+import { clickLineLink } from "./v2Harness";
 
 /**
  * Les Miserables in the workspace, laid out before its first frame; or ten nodes with a score.
@@ -198,7 +199,7 @@ describe("the Style layers header", () => {
 });
 
 describe("several layers edited together", () => {
-    it("binds another property to the field last picked for them with one click on its vary glyph", async () => {
+    it("binds another property to the field last picked for them with one click on its link", async () => {
         // Ten nodes with a score: a number both a color and a size can follow.
         const session = await openSample(true);
         const layers = await folderOfThree(session);
@@ -213,9 +214,10 @@ describe("several layers edited together", () => {
             assert.isTrue(allBound(session, layers, "node.color"), "each layer's color reads score");
         });
 
-        // Size, the same on every layer: its vary glyph opens straight on score, no list to pick from.
-        const size = await line("node.size");
-        await userEvent.click(page.elementLocator(size).getByRole("button", { name: / by attribute$/ }));
+        // Size, the same on every layer: its link opens straight on score, no list to pick from.
+        await line("node.size");
+        // The Size row's link is on its line in the row's "..." settings (design 2.6).
+        await clickLineLink("node.size", "Node size by attribute", "Node size");
         const bySize = await screen.findByRole("dialog", { name: /by score$/i });
         assert.isNull(screen.queryByRole("option", { name: /^score\b/i }), "no list of fields to pick from");
         await close(bySize);

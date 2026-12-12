@@ -37,15 +37,14 @@ const PROPERTY_WORDS: Partial<Record<Channel, string>> = {
     "node.size": "Size",
     "node.shape": "Shape",
     "node.opacity": "Opacity",
-    "node.outline": "Outline",
     "node.glow": "Glow",
     "node.label": "Label",
-    "node.haloColor": "Halo",
+    "node.outerBorderColor": "Ring",
     "edge.color": "Edge color",
     "edge.width": "Edge width",
     "edge.opacity": "Edge opacity",
     "edge.style": "Edge line",
-    "edge.bandColor": "Edge band",
+    "edge.outlineColor": "Edge outline",
 };
 
 /** The channels whose swatches carry a size. */
@@ -53,16 +52,16 @@ const SIZE_CHANNELS: ReadonlySet<Channel> = new Set<Channel>(["node.size", "edge
 
 /**
  * The channels whose key would be a bare number beside a name ("Key people 72", "Selected 0.4"):
- * a ring's or a band's width and opacity, a text's size, how fast an edge's motion runs, and which
+ * a ring's or an outline's width and opacity, a text's size, how fast an edge's motion runs, and which
  * node is drawn over which. Their row is drawn, not read.
  */
 const NUMBER_CHANNELS: ReadonlySet<Channel> = new Set<Channel>([
     "node.drawOrder",
     "node.zIndex",
-    "node.haloScale",
-    "node.haloOpacity",
-    "edge.bandWidth",
-    "edge.bandOpacity",
+    "node.outerBorderWidth",
+    "node.outerBorderOpacity",
+    "edge.outlineWidth",
+    "edge.outlineOpacity",
     "node.labelSize",
     "edge.labelSize",
     "node.tooltipSize",

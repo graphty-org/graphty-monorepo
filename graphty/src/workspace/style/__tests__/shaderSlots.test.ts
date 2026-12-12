@@ -1,7 +1,7 @@
 /**
  * The Shaders section's writes over a real headless session: a shader added with its parameters,
  * a second use of the same shader removed without its bindings, a move to the same place doing
- * nothing, a group outline grouped by a path and back, a parameter cleared back to its default, a
+ * nothing, a parameter cleared back to its default, a
  * row with no layer yet given a wireframe, the Everything row writing its own layer, and a pasted
  * shader picked under its own id.
  */
@@ -17,7 +17,6 @@ import {
     pickedShader,
     removeShader,
     shaderEntries,
-    writeGroupBy,
     writeParam,
     writeWireframe,
 } from "../shaderSlots";
@@ -126,20 +125,6 @@ describe("the Shaders section's writes, on a real session", () => {
             usesOn(session, id)?.map((use) => use.shader),
             ["lock-on-reticle", "uncertainty-aura"],
         );
-    });
-
-    it("groups a group outline by a path and back to one outline, touching only that use", async () => {
-        const session = await twoNodes();
-        const id = await layerWith(session, [{ shader: "metaball-hull" }, { shader: "uncertainty-aura" }]);
-        const [hull] = shaderEntries(nodeRow(session, [id]));
-        await writeGroupBy(nodeRow(session, [id]), hull, "team");
-        assert.deepEqual(usesOn(session, id), [
-            { shader: "metaball-hull", groupBy: "team" },
-            { shader: "uncertainty-aura" },
-        ]);
-        const [grouped] = shaderEntries(nodeRow(session, [id]));
-        await writeGroupBy(nodeRow(session, [id]), grouped, undefined);
-        assert.deepEqual(usesOn(session, id), [{ shader: "metaball-hull" }, { shader: "uncertainty-aura" }]);
     });
 
     it("clears a row's only parameter back to its default, leaving the use bare", async () => {

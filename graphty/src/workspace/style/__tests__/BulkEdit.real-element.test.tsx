@@ -94,13 +94,22 @@ async function clickRow(name: string): Promise<void> {
 }
 
 /**
- * Give every layer that sets a property one value: the field's "One value for all" detach.
+ * Give every layer that sets a property one value: the "One value for all" detach on its line in the row's "..."
+ * settings pop-over (the row's own slot holds the "...").
  * @param row - The property row, showing each layer's value.
  */
 async function oneValueForAll(row: HTMLElement): Promise<void> {
     within(row).getByRole("button", { name: /: from each layer, / });
-    await userEvent.hover(row);
-    await userEvent.click(page.elementLocator(row).getByRole("button", { name: /^Give all \d+ layers one / }));
+    const channel = row.dataset.line ?? "";
+    await userEvent.hover(page.getByCss(`[data-testid="style-tab"] .ws-row[data-line="${channel}"]`).first());
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: / settings/ }));
+    const line = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(`[data-thing-popover] .ws-row[data-line="${channel}"]`);
+        assert.isNotNull(found, "the pop-over's line");
+        return found;
+    });
+    await userEvent.hover(page.getByCss(`[data-thing-popover] .ws-row[data-line="${channel}"]`).first());
+    await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Give all \d+ layers one / }));
 }
 
 describe("bulk editing a folder", () => {

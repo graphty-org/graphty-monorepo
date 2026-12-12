@@ -16,16 +16,33 @@ import { modelName, pictureName, useModelStates } from "../canvas/models";
 import { GLYPHS } from "../glyphs";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { CustomModelDialog, type ModelDraft } from "./CustomModelDialog";
+import { ImageField } from "./ImageField";
 import { ModelProblems } from "./ModelProblems";
 import { ModelSettings } from "./ModelSettings";
 import { ModelsPopover } from "./ModelsPopover";
 import { modelProblemLines } from "./modelWords";
-import { PictureField, PicturePopover } from "./PicturePopover";
+import { ValueListbox } from "./parts/ValueListbox";
 import type { RowContext } from "./PropertyRow";
 import { layerWord, lineIn, removeLine, without, writeIn, writeLine } from "./row";
+import { ShaderEditorDialog } from "./ShaderEditorDialog";
 import { focusSectionNext } from "./useFocusLine";
+import { shaderHidden } from "./v2/drawn";
+import { currentMember, familyOf, membersOf, pickReplace, replaceUse, switchMember } from "./v2/families";
 import { ModelValueField, ValueField } from "./ValueField";
-import { CUSTOM_MODEL, fieldName, MODEL_CHANNELS, MODEL_PICK, MODEL_TILE, PICTURE_WORD, valueWords } from "./words";
+import {
+    CUSTOM_MODEL,
+    failureWords,
+    fieldName,
+    GALLERY_WORDS,
+    MODEL_CHANNELS,
+    MODEL_PICK,
+    MODEL_TILE,
+    NEW_REPLACE_PICK,
+    PICTURE_WORD,
+    REPLACE_PICK,
+    SHAPE_LIST_SECTIONS,
+    valueWords,
+} from "./words";
 
 /** The Model settings pop-over's width, as every Style panel pop-over. */
 const POPOUT_WIDTH = 240;
@@ -36,7 +53,10 @@ export interface AssetLine {
     readonly name?: string;
     /** The label column's word, when not the property's own ("Picture"). */
     readonly label?: string;
-    /** What the Shape line's own layer names as its model, if anything. */
+    /**
+     * What the Shape line draws in place of a built-in shape, if anything: the model its own layer names, or (Style
+     * panel v2) the shader drawn in the shapes' place.
+     */
     readonly model?: string;
     /** The Shape list's Model... entry. */
     readonly extraChoices?: React.ComponentProps<typeof ValueField>["extraChoices"];
@@ -138,14 +158,19 @@ export function useAssetLine(args: AssetLineArgs): AssetLine | undefined {
     // Fill's Picture line, added with "+": its pop-over opens at once.
     // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [pictureOpen, setPictureOpen] = useState(() => channel === "node.texture" && pending);
+    // Style panel v2's Shape list: its New shader... opens the code dialog, set to the shapes' place.
+    // on reload: fresh: request: a one-time open of the code dialog
+    const [replaceCode, setReplaceCode] = useState(false);
     // Focus back on the field, once the pop-over that took its place has gone.
     const focusField = useCallback(() => {
         requestAnimationFrame(() => {
-            box.current?.querySelector<HTMLElement>(".ws-field-control input")?.focus();
+            // The field's box, or Style panel v2's value list button.
+            box.current?.querySelector<HTMLElement>(".ws-field-control input, [data-value-listbox]")?.focus();
         });
     }, [box]);
+    const listed = channel === "node.shape" && ctx.listSections !== undefined;
     if (channel === "node.shape") {
-        return shapeLine(line, {
+        const base = shapeLine(line, {
             model,
             modelsOpen,
             setModelsOpen,
@@ -156,11 +181,162 @@ export function useAssetLine(args: AssetLineArgs): AssetLine | undefined {
             setCustomOpen,
             focusField,
         });
+        return listed ? shapeList(line, base, { replaceCode, setReplaceCode }) : base;
+    }
+    if (listed) {
+        return shapeList(line, undefined, { replaceCode, setReplaceCode });
     }
     if (channel === "node.texture") {
         return pictureLine(line, { pictureOpen, setPictureOpen, focusField });
     }
     return undefined;
+}
+
+/** What a shader member's key starts with in the Shape family (families.ts). */
+const SHADER_MEMBER = "replace:";
+
+/** The Shape family's basic shape member. */
+const BASIC_MEMBER = "basic";
+
+/** What the Shape list's entry for the model drawn now starts with: picked, it changes nothing. */
+const CURRENT_MODEL = "+model:";
+
+/** What Style panel v2's Shape list needs of `useAssetLine`'s state. */
+interface ShapeListState {
+    readonly replaceCode: boolean;
+    readonly setReplaceCode: (open: boolean) => void;
+}
+
+/**
+ * Style panel v2's Shape list (E378, E381): after the shapes, a Models section (with the node-models
+ * experiment on: Model..., opening the Models gallery beside the list) and a Shaders section, "New shader..." first and then every
+ * shader that declares it draws in the node's place, built-in and custom alike, by the catalog's place. It is the
+ * one control choosing a basic shape, a model or a shader (owner, 2026-11-24: one path to any control): while a model
+ * or a shader draws, the list names it and picks any other, the row's family switching with it.
+ * @param args - the line.
+ * @param base - what the node-models experiment draws for the line, if on.
+ * @param state - the list's state.
+ * @returns what it draws.
+ */
+function shapeList(args: LineHelpers, base: AssetLine | undefined, state: ShapeListState): AssetLine {
+    const { ctx, store } = args;
+    const family = familyOf(ctx.side, "shape");
+    // Model... alone: the Models gallery it opens holds Add custom model... (owner, 2026-11-24: one path to any control).
+    const models = (base?.extraChoices ?? []).map((choice) => ({ ...choice, section: SHAPE_LIST_SECTIONS.models }));
+    // A shader drawn in the shapes' place: its list choice is the value shown.
+    const members = family === undefined ? [] : membersOf(ctx, family);
+    const now = family === undefined ? undefined : currentMember(ctx, family, members);
+    const shader = now?.startsWith(SHADER_MEMBER) === true ? now.slice(SHADER_MEMBER.length) : undefined;
+    // Picking a shader writes through the Shape family, so with no family the list offers none. A shader drawn only in
+    // the other view is not listed, unless it is the one drawn now (design "Input rules", 2026-11-27).
+    const shaders =
+        family === undefined
+            ? []
+            : [
+                  { value: NEW_REPLACE_PICK, label: GALLERY_WORDS.newShader, section: SHAPE_LIST_SECTIONS.shaders },
+                  ...ctx.session.catalog
+                      .shaders({ target: "node", place: "replace" })
+                      .filter((each) => each.id === shader || !shaderHidden(ctx.session, each.views))
+                      .map((each) => ({
+                          value: `${REPLACE_PICK}${each.id}`,
+                          label: each.plainName,
+                          section: SHAPE_LIST_SECTIONS.shaders,
+                      })),
+              ];
+    const fail = (error: unknown): void => {
+        store.set({ notice: { message: failureWords("Shape", "changed", error), error: true } });
+    };
+    // A model: listed first in Models, so the list names it.
+    const model = base?.model;
+    const named =
+        model === undefined
+            ? []
+            : [
+                  {
+                      value: `${CURRENT_MODEL}${model}`,
+                      label: modelName(ctx.session, model),
+                      section: SHAPE_LIST_SECTIONS.models,
+                      glyph: <GLYPHS.model size={14} aria-hidden />,
+                  },
+              ];
+    const choices = [...named, ...models, ...shaders];
+    const pick = (value: ChannelValue): boolean => {
+        if (typeof value === "string" && value.startsWith(CURRENT_MODEL)) {
+            return true;
+        }
+        if (value === NEW_REPLACE_PICK) {
+            state.setReplaceCode(true);
+            return true;
+        }
+        if (typeof value === "string" && value.startsWith(REPLACE_PICK) && family !== undefined) {
+            const id = value.slice(REPLACE_PICK.length);
+            // From a basic shape or a model, a family switch, which holds what the row left for a switch back; from
+            // another shader, only the shader changes.
+            const done =
+                shader === undefined && now !== undefined
+                    ? switchMember(ctx, family, members, now, `${SHADER_MEMBER}${id}`, id)
+                    : pickReplace(ctx, family, id);
+            done.catch(fail);
+            return true;
+        }
+        if (base?.pick(value) === true) {
+            return true;
+        }
+        if (shader !== undefined && family !== undefined && now !== undefined) {
+            // A basic shape picked while a shader draws: back to the basic member, with the shape picked.
+            switchMember(ctx, family, members, now, BASIC_MEMBER, undefined, { "node.shape": value }).catch(fail);
+            return true;
+        }
+        return false;
+    };
+    let current: string | undefined;
+    if (shader !== undefined) {
+        current = `${REPLACE_PICK}${shader}`;
+    } else if (model !== undefined) {
+        current = `${CURRENT_MODEL}${model}`;
+    }
+    const code =
+        state.replaceCode && family !== undefined ? (
+            <ShaderEditorDialog
+                session={ctx.session}
+                tab="node"
+                put={(scope, id, params) => pickReplace(ctx, family, id, params, scope)}
+                init={{ place: "replace" }}
+                onClose={() => {
+                    state.setReplaceCode(false);
+                }}
+            />
+        ) : null;
+    return {
+        ...base,
+        model: model ?? shader,
+        extraChoices: choices,
+        pick,
+        // The list naming the model or shader drawn, as it names a basic shape.
+        control:
+            current === undefined ? undefined : (
+                <ValueListbox
+                    session={ctx.session}
+                    descriptor={args.descriptor}
+                    label={fieldName(args.descriptor.channel)}
+                    value={current}
+                    shown={undefined}
+                    extraChoices={choices}
+                    sections={ctx.listSections?.(args.descriptor.channel)}
+                    counts={false}
+                    onPick={(value) => {
+                        pick(value);
+                    }}
+                />
+            ),
+        ownsVary: base?.ownsVary ?? false,
+        extras: (
+            <>
+                {base?.extras}
+                {code}
+            </>
+        ),
+    };
 }
 
 /** The Shape line's state, held by `useAssetLine`. */
@@ -204,9 +380,6 @@ function shapeLine(args: LineHelpers, state: ShapeState): AssetLine {
     const { model, setModelsOpen, focusField } = state;
     const { line: modelLine } = modelOf(ctx, channel);
     const name = fieldName(channel);
-    // Model... is one more row of the list, not a trailing action under a rule line, until
-    // compact-mantine's select has one (issue #6233).
-    const extraChoices = [{ value: MODEL_PICK, label: MODEL_TILE, glyph: <GLYPHS.model size={14} aria-hidden /> }];
     const own = lineIn(ctx, channel);
     // A built-in shape picked while the field holds a model: the model and its settings go, in one undo step.
     const shapeOverModel = (value: ChannelValue): void => {
@@ -248,7 +421,18 @@ function shapeLine(args: LineHelpers, state: ShapeState): AssetLine {
         focusField();
         // The model, the layer's settings from the dialog and the model's own, in one undo step.
         let done: Promise<unknown>;
-        if (saveDefaults === undefined) {
+        const family = familyOf(ctx.side, "shape");
+        if (into === "node.model" && family !== undefined && replaceUse(ctx) !== undefined) {
+            // A shader draws in the shapes' place (Style panel v2): the Shape family switches to the model.
+            const members = membersOf(ctx, family);
+            const now = currentMember(ctx, family, members);
+            // ponytail: the model's saved defaults are a second undo step here, after the switch.
+            done = switchMember(ctx, family, members, now, "model", ref, { ...settings, "node.model": ref }).then(() =>
+                saveDefaults === undefined
+                    ? undefined
+                    : session.transaction(`changing ${name.toLowerCase()}`, saveDefaults),
+            );
+        } else if (saveDefaults === undefined) {
             done = writeIn(ctx, into, { value: ref }, settings);
         } else if (ctx.many === undefined) {
             done = session.transaction(`changing ${name.toLowerCase()}`, async (tx) => {
@@ -322,7 +506,38 @@ function shapeLine(args: LineHelpers, state: ShapeState): AssetLine {
         }
         return false;
     };
-    const popover = (
+    // Style panel v2's Shape list: Model... opens the Models gallery beside the list, which stays open (design "Input
+    // rules", "Nesting": no pop-over in place, no back button). Its Add custom model... is the one way to the Load
+    // custom model dialog (owner, 2026-11-24: one path to any control).
+    const listed = ctx.listSections !== undefined;
+    const gallery = (closeSelf: () => void, closeList: () => void): React.ReactNode => (
+        <ModelsPopover
+            opened
+            beside
+            anchor={box}
+            current={model}
+            onPick={(ref) => {
+                closeList();
+                pickModel(ref, "node.model");
+            }}
+            onCustom={() => {
+                closeList();
+                state.setCustomOpen(true);
+            }}
+            onClose={closeSelf}
+        />
+    );
+    // Model... is one more row of the list, not a trailing action under a rule line, until
+    // compact-mantine's select has one (issue #6233).
+    const extraChoices = [
+        {
+            value: MODEL_PICK,
+            label: MODEL_TILE,
+            glyph: <GLYPHS.model size={14} aria-hidden />,
+            ...(listed ? { beside: gallery } : {}),
+        },
+    ];
+    const popover = listed ? null : (
         <ModelsPopover
             opened={state.modelsOpen}
             anchor={box}
@@ -472,27 +687,17 @@ function pictureLine(args: LineHelpers, state: PictureState): AssetLine {
         ownsVary: true,
         varySlot: null,
         control: (
-            <PictureField
+            <ImageField
                 label={name}
-                pictureRef={ref}
-                expanded={pictureOpen}
-                onOpen={() => {
-                    setPictureOpen(true);
-                }}
-            />
-        ),
-        extras: (
-            <PicturePopover
-                opened={pictureOpen}
-                anchor={box}
-                current={ref}
+                value={ref}
+                defaultOpened={pictureOpen}
                 onPick={(value) => {
                     write(value, "node.texture");
                 }}
                 onModel={(value) => {
                     write(value, "node.model");
                 }}
-                onClose={() => {
+                onDismiss={() => {
                     setPictureOpen(false);
                     if (pending && ref === undefined) {
                         // Just added with "+" and holding nothing: taken back, focus on the "+".
@@ -507,5 +712,6 @@ function pictureLine(args: LineHelpers, state: PictureState): AssetLine {
                 }}
             />
         ),
+        extras: null,
     };
 }

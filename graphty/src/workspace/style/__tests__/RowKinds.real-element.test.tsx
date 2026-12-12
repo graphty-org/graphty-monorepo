@@ -152,9 +152,7 @@ describe("folders, several rows and the draft on the real element", () => {
         assert.match(pill.getAttribute("aria-label") ?? "", /\b3\b/);
         assert.match(pill.getAttribute("aria-label") ?? "", /\b1\b/);
 
-        await userEvent.click(
-            page.elementLocator(size).getByRole("button", { name: "Remove node size from every layer", exact: true }),
-        );
+        await userEvent.click(page.elementLocator(size).getByRole("button", { name: "Remove node size", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(session, key, "node.size"));
             assert.isUndefined(written(session, degree, "node.size"));
@@ -190,14 +188,12 @@ describe("folders, several rows and the draft on the real element", () => {
         const glow = effects.querySelector<HTMLElement>('.ws-row[data-line="node.glow"]');
         assert.equal(
             glow?.querySelector("[data-notes]")?.getAttribute("data-notes"),
-            // Under the Glow heading the glow's line is named by what it takes: its color.
-            "1 layer sets color; not set: Degree",
+            // The line is named by its row, Glow (design 2.4: a row's name is its thing's).
+            "1 layer sets glow; not set: Degree",
         );
 
         await userEvent.click(
-            page
-                .elementLocator(effects)
-                .getByRole("button", { name: "Remove node glow from every layer", exact: true }),
+            page.elementLocator(effects).getByRole("button", { name: "Remove node glow", exact: true }),
         );
         await waitFor(() => {
             assert.isUndefined(written(session, key, "node.glow"));
@@ -221,7 +217,7 @@ describe("folders, several rows and the draft on the real element", () => {
             );
         }
         // A new layer draws its selection outline, Which nodes, with its Edit button.
-        await within(tab).findByRole("button", { name: /^Style Nodes\.\.\./ });
+        await within(tab).findByRole("button", { name: /^Select nodes\.\.\./ });
         assert.equal(session.styles.list().length, before + 2, "one row, a node part and an edge part");
 
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
@@ -243,21 +239,5 @@ describe("folders, several rows and the draft on the real element", () => {
                 ["Layer 1"],
             );
         });
-    });
-
-    it("two rows that each style only nodes keep the Style nodes switch on, saying why (#9685)", async () => {
-        const { session, key, degree } = await openProject();
-        await userEvent.click(await row("Key people"));
-        await userEvent.keyboard("{Control>}");
-        await userEvent.click(await row("Degree"));
-        await userEvent.keyboard("{/Control}");
-        await screen.findByRole("heading", { level: 2, name: "2 layers" });
-
-        const nodes = await screen.findByRole("checkbox", { name: "Style nodes" });
-        assert.isTrue((nodes as HTMLInputElement).checked);
-        assert.isTrue((nodes as HTMLInputElement).disabled, "no layer can drop its only kind");
-        assert.equal(nodes.getAttribute("aria-description"), "Stays on: style edges first to stop styling nodes");
-        assert.isDefined(session.styles.parts(key)?.node);
-        assert.isDefined(session.styles.parts(degree)?.node);
     });
 });

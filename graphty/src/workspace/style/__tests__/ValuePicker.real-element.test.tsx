@@ -18,6 +18,7 @@ import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { findValuePicker, queryValuePicker, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { clickLineLink } from "./v2Harness";
 
 /**
  * Renders the workspace on the Everything row and loads the nodes.
@@ -118,8 +119,8 @@ describe("the value picker on the real element", () => {
                 .map((o) => (o.getAttribute("aria-label") ?? o.textContent ?? "").split(", ")[0]),
             "score",
         );
-        // The fact on the row's line is part of its name.
-        within(picker).getByRole("option", { name: "age, 20 to 40" });
+        // A row is named by its value alone: the Style panel's lists carry no facts or counts (design, rules).
+        within(picker).getByRole("option", { name: "age" });
 
         const refused = refusedForSize(session);
         assert.isAbove(refused, 0, "the fixture has columns size cannot take");
@@ -169,7 +170,7 @@ describe("the value picker on the real element", () => {
         assert.isNull(queryValuePicker(), "picking closes it");
     });
 
-    it("on Les Miserables after Degree: the element's list, its facts, Used elsewhere first, Escape back to the button", async () => {
+    it("on Les Miserables after Degree: the element's list, by name, Used elsewhere first, Escape back to the button", async () => {
         await page.viewport(1440, 900);
         const session = await openEverything([]);
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
@@ -178,13 +179,12 @@ describe("the value picker on the real element", () => {
         assert.strictEqual(session.data.statistics().directedness, "undirected");
 
         const tab = await screen.findByTestId("style-tab", {});
-        // The default look's Everything row already sets a size, an ordinary line of the row; its
-        // vary glyph opens the picker.
+        // The default look's Everything row already sets a size, an ordinary row; its link opens the picker.
         await waitFor(() => {
             assert.isNotNull(tab.querySelector('.ws-row[data-line="node.size"]'), "Everything sets a size");
         });
-        const button = await screen.findByRole("button", { name: "Node size by attribute" });
-        await userEvent.click(page.getByRole("button", { name: "Node size by attribute", exact: true }));
+        await clickLineLink("node.size", "Node size by attribute", "Node size");
+        const button = screen.getByRole("button", { name: "Node size by attribute" });
         const picker = await findValuePicker();
         assert.equal(picker.getAttribute("aria-label"), "Node size by attribute", "named by its pop-out's title");
         const dialog = picker.closest("[role=dialog]");
@@ -196,8 +196,8 @@ describe("the value picker on the real element", () => {
 
         const inUse = within(picker).getByRole("group", { name: "Used elsewhere" });
         const degree = within(inUse).getAllByRole("option")[0];
-        // Read by the run's own layer, by its algorithm's name, with its range in the name.
-        assert.match(degree.getAttribute("aria-label") ?? "", /^Degree, \d+ to \d+$/);
+        // Read by the run's own layer, by its algorithm's name alone (no facts or counts in the panel's lists).
+        assert.strictEqual(degree, within(inUse).getByRole("option", { name: "Degree" }), "Degree first, by name");
         assert.isFalse(
             optionNames(picker).some((name) => /\b(in|out) ?degree|incoming|outgoing/i.test(name)),
             `no incoming or outgoing connections on an undirected graph: ${optionNames(picker).join(", ")}`,

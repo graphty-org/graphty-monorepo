@@ -12,7 +12,12 @@ import {
     EDGE_LINE_DESCRIPTORS,
     type GlyphDescriptor,
     type KNOWN_PALETTE_IDS,
+    LABEL_STYLE_DESCRIPTORS,
+    type LabelFieldAddress,
+    type ListItemAddress,
     NODE_SHAPE_DESCRIPTORS,
+    parseLabelFieldAddress,
+    parseListItemAddress,
     type ShaderDescriptor,
     type ShaderInput,
     shaderParamChannel,
@@ -20,7 +25,7 @@ import {
     type ShaderProblem,
     toColorValue,
 } from "@graphty/graphty-element/catalog";
-import type { Channel, LabelStyle, ShaderParamAddress } from "@graphty/graphty-element/schema";
+import type { Channel, CombineMode, LabelStyle, ShaderParamAddress } from "@graphty/graphty-element/schema";
 import {
     type CodedFact,
     type GraphSession,
@@ -34,6 +39,7 @@ import {
     renamePaths,
     rulePath,
 } from "@graphty/graphty-element/session";
+import type React from "react";
 
 import { wordsFor } from "../analyze/words";
 import { sourceName } from "../data-place/words";
@@ -41,6 +47,7 @@ import { formatNumber } from "../inspector/words";
 import { runName } from "../runWords";
 import { formatCount } from "../settings/numberFormat";
 import { isSplatRefusal, megabytes } from "./modelWords";
+import type { ShaderEntry } from "./shaderSlots";
 
 /** Where a label sits, as the element names it. */
 type LabelLocation = NonNullable<LabelStyle["location"]>;
@@ -62,6 +69,15 @@ export interface SectionSpec {
     readonly channels: readonly Channel[];
     /** The section is the tab's Shaders list: its rows are the layer's shader uses, its "+" opens the gallery. */
     readonly shaders?: boolean;
+    /**
+     * Style panel v2's Shaders list: a shader in the shapes' place is the Shape row's, so it is
+     * neither listed nor offered here, and the gallery's tiles show a picture and a name only.
+     */
+    readonly shapeOwnsReplace?: boolean;
+    /** Which of the layer's shader uses the Shaders list draws; absent, every one. */
+    readonly listed?: (entry: ShaderEntry) => boolean;
+    /** Draws one use's row in place of today's shader row (Style panel v2's thing row). */
+    readonly renderRow?: (entry: ShaderEntry, onRemoved: () => void) => React.ReactNode;
     /**
      * Properties the section sets from inside one of its lines (the Shape field's Model... and Model
      * settings), never a "+" item of their own.
@@ -107,7 +123,7 @@ export const MODEL_CHANNELS: readonly Channel[] = [
  * value can vary (size, text color, background). A label, a node's tooltip and an edge's two end
  * captions are the same entry, each on its own channels (tier3 design, section 2.3).
  */
-export interface TextKindSpec {
+interface TextKindSpec {
     /** Stable id. */
     readonly id: string;
     /** Its name in the "+" menu and on its entry's controls ("Label", "Tooltip"). */
@@ -141,7 +157,7 @@ function textKind(id: string, name: string, base: Channel): TextKindSpec {
 }
 
 /** The kinds of text each group's Text list adds, in its "+" menu's order. */
-export const TEXT_KINDS: Readonly<Record<Kind, readonly TextKindSpec[]>> = {
+const TEXT_KINDS: Readonly<Record<Kind, readonly TextKindSpec[]>> = {
     node: [textKind("label", "Label", "node.label"), textKind("tooltip", "Tooltip", "node.tooltip")],
     edge: [
         textKind("label", "Label", "edge.label"),
@@ -168,7 +184,8 @@ export const SECTIONS: Readonly<Record<Kind, readonly SectionSpec[]>> = {
         {
             id: "shape",
             title: "Shape",
-            // Wireframe, Outline, Glow and Halo are style options of the shape, never shaders.
+            // Wireframe, Glow and the outer border are style options of the shape, never shaders.
+            // The outer border is here because the Selected and Pinned starting rows draw their ring with it.
             channels: [
                 "node.shape",
                 "node.size",
@@ -177,13 +194,11 @@ export const SECTIONS: Readonly<Record<Kind, readonly SectionSpec[]>> = {
                 "node.depth",
                 "node.relativeExtents",
                 "node.wireframe",
-                "node.outline",
-                "node.outlineWidth",
                 "node.glow",
                 "node.glowStrength",
-                "node.haloColor",
-                "node.haloScale",
-                "node.haloOpacity",
+                "node.outerBorderColor",
+                "node.outerBorderWidth",
+                "node.outerBorderOpacity",
             ],
         },
         { id: "visibility", title: "Visibility", channels: ["node.visible"] },
@@ -197,7 +212,7 @@ export const SECTIONS: Readonly<Record<Kind, readonly SectionSpec[]>> = {
         {
             id: "line",
             title: "Line",
-            // Band is a line option, a flat stripe under the line, never a shader.
+            // Outline is a line option, a flat stripe under the line, never a shader.
             channels: [
                 "edge.color",
                 "edge.opacity",
@@ -209,9 +224,9 @@ export const SECTIONS: Readonly<Record<Kind, readonly SectionSpec[]>> = {
                 "edge.taper",
                 "edge.taperSource",
                 "edge.lift",
-                "edge.bandColor",
-                "edge.bandWidth",
-                "edge.bandOpacity",
+                "edge.outlineColor",
+                "edge.outlineWidth",
+                "edge.outlineOpacity",
                 // The long-edge fade and blending (issue #3247).
                 "edge.fadeEnd",
                 "edge.fadeStart",
@@ -256,15 +271,6 @@ const NODE_MODELS_SECTIONS: readonly SectionSpec[] = SECTIONS.node.map((section)
 export function sectionsFor(kind: Kind): readonly SectionSpec[] {
     return kind === "edge" ? SECTIONS.edge : NODE_MODELS_SECTIONS;
 }
-
-/**
- * The opacity a color field carries in its opacity box: Fill's and Line's. Opacity has one source,
- * the opacity channel, so the color stays six digits and a row that set Opacity keeps it.
- */
-export const OPACITY_OF: Partial<Readonly<Record<Channel, Channel>>> = {
-    "node.color": "node.opacity",
-    "edge.color": "edge.opacity",
-};
 
 /**
  * The two words of each yes-or-no property, in the order its select lists them. Empty means not
@@ -318,10 +324,29 @@ export function listWords(names: readonly string[]): string {
 
 /** How a number a layer writes meets what lies beneath: its field's prefix and its menu word. */
 export const COMBINE_WORDS = {
-    replace: { prefix: undefined, word: "Replace" },
-    multiply: { prefix: "x", word: "Multiply" },
-    add: { prefix: "+", word: "Add" },
+    replace: { prefix: undefined, word: "Set", glyph: "opSet" },
+    add: { prefix: "+", word: "Add", glyph: "opAdd" },
+    subtract: { prefix: "-", word: "Subtract", glyph: "opSubtract" },
+    multiply: { prefix: "x", word: "Multiply", glyph: "opMultiply" },
+    divide: { prefix: "/", word: "Divide", glyph: "opDivide" },
 } as const;
+
+/** The combine modes as segments, in the owner's order: Set, Add, Subtract, Multiply, Divide. */
+export const COMBINE_OPTIONS = (Object.keys(COMBINE_WORDS) as CombineMode[]).map((value) => ({
+    value,
+    name: COMBINE_WORDS[value].word,
+    glyph: COMBINE_WORDS[value].glyph,
+}));
+
+/**
+ * What a picked combine segment writes: nothing for Set (graphty-element's default), else the mode.
+ * @param mode - the segment picked.
+ * @returns the binding's `combine`.
+ */
+export function combineOf(mode: string): Exclude<CombineMode, "replace"> | undefined {
+    const found = COMBINE_OPTIONS.find((option) => option.value === mode)?.value;
+    return found === undefined || found === "replace" ? undefined : found;
+}
 
 /**
  * Whether a field draws the vary glyph: its channel takes a binding (tier3 design, decision 1.12).
@@ -392,19 +417,12 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.tooltip": "Tooltip",
     "node.tooltipStyle": "Tooltip style",
     "node.opacity": "Opacity",
-    "node.outline": "Outline",
-    "node.outlineWidth": "Outline width",
     "node.glow": "Glow",
     "node.glowStrength": "Glow strength",
-    "node.halo": "Halo",
-    "node.haloScale": "Halo size",
     "node.wireframe": "Wireframe",
     "node.meshDetail": "Mesh detail",
     "node.flat": "Flat shading",
     "node.unlit": "Unlit",
-    "node.marker": "Marker",
-    "node.haloColor": "Halo",
-    "node.haloOpacity": "Halo opacity",
     "node.visible": "Show",
     "node.labelBackground": "Label background",
     "node.tooltipSize": "Tooltip size",
@@ -439,9 +457,6 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.colorFrom": "Color from node",
     "edge.width": "Width",
     "edge.opacity": "Opacity",
-    "edge.bandColor": "Band",
-    "edge.bandWidth": "Band width",
-    "edge.bandOpacity": "Band opacity",
     "edge.visible": "Show",
     "edge.style": "Pattern",
     "edge.patternCount": "Pattern count",
@@ -469,7 +484,7 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.arrowTailOpacity": "Source end opacity",
     "edge.arrowTailText": "Label at source end",
     "edge.arrowTailTextStyle": "Label at source end style",
-    "edge.animationSpeed": "Dash motion",
+    "edge.animationSpeed": "Animation",
     "edge.label": "Label",
     "edge.labelStyle": "Label style",
     "edge.tooltip": "Tooltip",
@@ -492,6 +507,8 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.labelUnderline": "Label underline",
     "node.shaders": "Shaders",
     "edge.shaders": "Shaders",
+    "node.labels": "Labels",
+    "edge.labels": "Labels",
     "edge.taper": "Taper",
     "edge.taperSource": "Source taper",
     "edge.lift": "Lift",
@@ -603,6 +620,10 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "node.glyphWeight": "Glyph weight",
     "node.glyphColor": "Glyph color",
     "node.pieColors": "Pie colors",
+    "node.pieData": "Pie data",
+    "node.stripeData": "Stripe data",
+    "node.chartData": "Chart data",
+    "node.recordData": "Record data",
     "node.pieSizes": "Pie sizes",
     "node.pieOpacities": "Pie opacities",
     "node.pieRadius": "Pie radius",
@@ -661,11 +682,9 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.blending": "Blending",
     "edge.outlineColor": "Outline color",
     "edge.outlineWidth": "Outline width",
+    "edge.outlineScale": "Outline scale",
     "edge.outlineOpacity": "Outline opacity",
     "edge.outlineStyle": "Outline pattern",
-    "edge.underlayColor": "Underlay color",
-    "edge.underlayOpacity": "Underlay opacity",
-    "edge.underlayPadding": "Underlay padding",
     "edge.overlayColor": "Overlay color",
     "edge.overlayOpacity": "Overlay opacity",
     "edge.overlayPadding": "Overlay padding",
@@ -683,6 +702,8 @@ const CHANNEL_WORDS: Readonly<Record<Channel, string>> = {
     "edge.arcRadius": "Arc radius",
     "edge.route": "Route",
     "edge.arcHeight": "Arc height",
+    "edge.bundleStrength": "Bundle strength",
+    "edge.bundleIterations": "Bundle iterations",
     "edge.nodeGap": "Node gap",
     "edge.arrowHeadSide": "Target end side",
     "edge.arrowHeadOutlineWidth": "Target end outline width",
@@ -809,7 +830,7 @@ export function channelWord(channel: Channel): string {
 
 /**
  * A style's setting named on its own line under the style's row, where the style is already said:
- * "Size" under Halo for "Halo size", "Count" under Pattern for "Pattern count".
+ * "Strength" under Glow for "Glow strength", "Count" under Pattern for "Pattern count".
  * @param style - the style's channel (graphty-element's `modifies`).
  * @param setting - the setting's channel.
  * @returns the words.
@@ -824,8 +845,11 @@ export function settingWord(style: Channel, setting: Channel): string {
     return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
-/** What a binding is written under in a layer's `encode`: a channel, or a shader parameter's address. */
-export type EncodeKey = Channel | ShaderParamAddress;
+/**
+ * What a binding is written under in a layer's `encode`: a channel, a shader parameter's address, one
+ * item of a list channel (`node.pieColors.1`), or one field of one label of a label list (`node.labels.top.color`).
+ */
+export type EncodeKey = Channel | ShaderParamAddress | ListItemAddress | LabelFieldAddress;
 
 /**
  * Whether a key is a shader parameter's address (`node.shaders.<shader>.<parameter>`); every
@@ -834,6 +858,34 @@ export type EncodeKey = Channel | ShaderParamAddress;
  * @returns whether it is an address.
  */
 export function isShaderParam(key: EncodeKey): key is ShaderParamAddress {
+    return key.split(".").length > 2 && !isListItem(key) && !isLabelField(key);
+}
+
+/**
+ * Whether a key is one field of one label of a label list (`node.labels.top.color`).
+ * @param key - the key.
+ * @returns whether it is.
+ */
+export function isLabelField(key: EncodeKey): key is LabelFieldAddress {
+    return parseLabelFieldAddress(key) !== null;
+}
+
+/**
+ * Whether a key is one item of a list channel (`node.pieColors.1`).
+ * @param key - the key.
+ * @returns whether it is.
+ */
+export function isListItem(key: EncodeKey): key is ListItemAddress {
+    return parseListItemAddress(key) !== null;
+}
+
+/**
+ * Whether a key is an address (a shader parameter's or a list item's), which a layer holds only in its
+ * `encode`; every channel id has one dot.
+ * @param key - the key.
+ * @returns whether it is an address.
+ */
+export function isAddress(key: EncodeKey): key is ShaderParamAddress | ListItemAddress | LabelFieldAddress {
     return key.split(".").length > 2;
 }
 
@@ -845,6 +897,16 @@ export function isShaderParam(key: EncodeKey): key is ShaderParamAddress {
  */
 export function channelPhrase(channel: EncodeKey): string {
     // A shader parameter goes by the element's name for it ("Glass marble spin").
+    if (isListItem(channel)) {
+        const item = parseListItemAddress(channel);
+        return item === null ? channel : `${channelPhrase(item.channel)} ${String(item.index + 1)}`;
+    }
+    // One field of a further label goes by its kind and the field ("node label color").
+    if (isLabelField(channel)) {
+        const [target, , , field] = channel.split(".");
+        const word = LABEL_STYLE_DESCRIPTORS.find((each) => each.field === field)?.plainName ?? field;
+        return `${target} label ${word.toLowerCase()}`;
+    }
     const name = isShaderParam(channel) ? shaderParamChannel(channel).plainName : fieldName(channel);
     return name.charAt(0).toLowerCase() + name.slice(1);
 }
@@ -882,6 +944,19 @@ const PALETTE_WORDS: Readonly<Record<(typeof KNOWN_PALETTE_IDS)[number], string>
 export function paletteWord(id: string, plainName?: string): string {
     const word = (PALETTE_WORDS as Readonly<Record<string, string | undefined>>)[id];
     return word ?? plainName ?? enumWords(id);
+}
+
+/**
+ * The palettes a color picker's Palettes tab offers: graphty-element's, each by the app's name for it.
+ * @param session - the element's session, if any.
+ * @returns the palettes, for CompactColorInput's `palettes`.
+ */
+export function colorPalettes(
+    session: {
+        readonly catalog: { palettes(): readonly { readonly id: string; readonly colors: readonly string[] }[] };
+    } | null,
+): { id: string; name: string; colors: readonly string[] }[] {
+    return (session?.catalog.palettes() ?? []).map((p) => ({ id: p.id, name: paletteWord(p.id), colors: p.colors }));
 }
 
 /**
@@ -985,6 +1060,10 @@ function sourceValue(session: GraphSession, path: string, value: unknown): strin
  * @returns the words.
  */
 export function enumWords(value: string): string {
+    // An axis read the other way ("-y", a model's up axis) keeps its minus: "-Y".
+    if (/^-[a-z]$/i.test(value)) {
+        return value.toUpperCase();
+    }
     const spaced = value
         .replaceAll(/[-_]/g, " ")
         .replaceAll(/([a-z])([A-Z])/g, "$1 $2")
@@ -1503,8 +1582,6 @@ export function placeWords(place: ShaderPlace | undefined, tab: ShaderTab = "nod
             return "Behind";
         case "along":
             return "Along the line";
-        case "group":
-            return "Around the group";
         case "paint":
         case "over":
         case undefined:
@@ -1515,13 +1592,6 @@ export function placeWords(place: ShaderPlace | undefined, tab: ShaderTab = "nod
     }
 }
 
-/** The gallery's origin filter: every shader, the element's own, or those added to this project. */
-export const ORIGIN_FILTERS = [
-    { key: "all", label: "All" },
-    { key: "builtIn", label: "Built in" },
-    { key: "project", label: "This project" },
-] as const;
-
 /** The place a tab's "New shader..." starts at: the tab's first place. */
 export const FIRST_PLACE: Readonly<Record<ShaderTab, ShaderPlace | undefined>> = {
     node: "paint",
@@ -1531,9 +1601,18 @@ export const FIRST_PLACE: Readonly<Record<ShaderTab, ShaderPlace | undefined>> =
 
 /** The places the code dialog's Place field lists on a tab, in its order. */
 export const DIALOG_PLACES: Readonly<Record<ShaderTab, readonly ShaderPlace[]>> = {
-    node: ["paint", "over", "replace", "around", "behind", "group"],
+    node: ["paint", "over", "replace", "around", "behind"],
     edge: ["paint", "along"],
     background: [],
+};
+
+/**
+ * Style panel v2's one Shaders list per tab: every place a shader is created at in the code dialog, but the
+ * shapes' place (those are the Shape menu's, design 4.1). Built-in and custom shaders alike (E381).
+ */
+export const LISTED_PLACES: Readonly<Record<"node" | "edge", readonly ShaderPlace[]>> = {
+    node: DIALOG_PLACES.node.filter((place) => place !== "replace"),
+    edge: DIALOG_PLACES.edge.filter((place) => place !== "replace"),
 };
 
 /**
@@ -1545,22 +1624,6 @@ export const DIALOG_PLACES: Readonly<Record<ShaderTab, readonly ShaderPlace[]>> 
  */
 export function dialogPlaceWords(place: ShaderPlace, tab: ShaderTab): string {
     return place === "over" ? "On the node, over its paint" : placeWords(place, tab);
-}
-
-/**
- * The target a tab's shaders draw on: a group outline's on the Node tab is the group.
- * @param tab - the tab.
- * @param place - the place.
- * @returns the target.
- */
-export function targetOfPlace(
-    tab: ShaderTab,
-    place: ShaderPlace | undefined,
-): "node" | "edge" | "group" | "background" {
-    if (tab === "background") {
-        return "background";
-    }
-    return place === "group" ? "group" : tab;
 }
 
 /**
@@ -1595,13 +1658,6 @@ export const OPTION_TILE_WORDS: Readonly<Record<"node" | "edge", string>> = {
     node: "Shape option",
     edge: "Line option",
 };
-
-/**
- * What a tile from the tab's own style options says it is, by the section it is added in.
- * @param section - the section's title, such as "Effects".
- * @returns the words: "Effects option".
- */
-export const optionTileWord = (section: string): string => `${section} option`;
 
 /** The shader editor's words, each as a reader sees it. */
 export const EDITOR_WORDS = {
@@ -1737,7 +1793,6 @@ const INPUT_WORDS: Readonly<Record<ShaderInput, string>> = {
     hovered: "hover",
     pinned: "pin",
     times: "changes",
-    members: "group members",
     light: "light",
 };
 
@@ -1924,9 +1979,6 @@ export function layersWord(count: number): string {
     return count === 1 ? "1 layer" : `${String(count)} layers`;
 }
 
-/** The Background row's paint types, as Figma's fill. */
-export const BACKGROUND_WORDS = { color: "Color", image: "Image", shader: "Shader" } as const;
-
 /**
  * The Background section's words: its "+" (Color, Image and Shader, one of each), the reason a
  * kind already there is disabled in its menu, each row's minus, and the caption that names the
@@ -2009,23 +2061,20 @@ export function usedByWords(count: number): string {
     return `Used by ${String(count)}`;
 }
 
-/** A group outline's Group by line: "Group by Louvain", or "Group by None" for one outline around all. */
-export const GROUP_BY_WORDS = {
-    title: "Group by",
-    /**
-     * The line under the outline.
-     * @param value - what it groups by.
-     * @returns the words.
-     */
-    line: (value: string): string => `Group by ${value}`,
-    none: "None",
-} as const;
-
 /** The Shape list's last entry, which opens the Models pop-over. */
 export const MODEL_TILE = "Model...";
 
 /** The value the Shape list's Model... entry carries: never written, it opens the Models pop-over. */
 export const MODEL_PICK = "+model";
+
+/** The value the Shape list's New shader... carries: it opens the code dialog at the shapes' place. */
+export const NEW_REPLACE_PICK = "+new-shader";
+
+/** What a Shape list entry for a shader drawn in the node's place carries before the shader's id. */
+export const REPLACE_PICK = "+shader:";
+
+/** Style panel v2's Shape list's sections after the shapes' own (E378). */
+export const SHAPE_LIST_SECTIONS = { models: "Models", shaders: "Shaders" } as const;
 
 /**
  * What a refused file should be instead: "choose a GLB, GLTF, OBJ, STL file".
@@ -2582,4 +2631,114 @@ export function shownRule(session: GraphSession, rule: string): string {
     } catch {
         return plainRule(rule);
     }
+}
+
+/**
+ * The letter in a number field's scrub slot when it has no glyph of its own: the initial of the last word of its
+ * name ("Node label size" -> "S"), as Figma's "W" and "H" (design/ui/figma, "Scrubbable number input").
+ * @param name - the field's name.
+ * @returns the letter.
+ */
+export function scrubLetter(name: string): string {
+    // ponytail: the last word names the quantity in every field name here; a caller with a better letter passes it.
+    const words = name.trim().split(/\s+/);
+    return (words.at(-1) ?? "").charAt(0).toUpperCase();
+}
+
+/** A coded fact as graphty-element reports one: a code and its params. */
+interface CodedWords {
+    readonly code: string;
+    readonly params: Readonly<Record<string, unknown>>;
+}
+
+/** A Graph value's definition, as much as its sentence reads. */
+interface GraphWords {
+    readonly over: string;
+    readonly measure: string;
+    readonly direction?: string;
+    readonly of?: { readonly path: string };
+    readonly groupBy?: { readonly by: string; readonly path?: string; readonly period?: string };
+}
+
+/**
+ * Why a node draws nothing from a pie, chart or record data spec (graphty-element's `DataFacts.undrawn`), in words.
+ * @param fact - the code and its params.
+ * @returns the words.
+ */
+export function dataUndrawnWords(fact: CodedWords): string {
+    const { params } = fact;
+    switch (fact.code) {
+        case "data.noEntries":
+            return "nothing picked";
+        case "data.noValues":
+            return "no values";
+        case "data.notNumbers":
+            return `${String(params.path).replace(/^data\./u, "")} holds words, not amounts`;
+        case "data.zeroTotal":
+            return "the values add up to 0";
+        case "data.nothingOver":
+            return `no ${String(params.over)}`;
+        case "data.patternEmpty":
+            return `no column starts with "${String(params.pattern)}"`;
+        case "data.paintedOver":
+            return "a layer above draws over it";
+        case "data.notPainted":
+            return "the layer is hidden";
+        default:
+            return "draws nothing";
+    }
+}
+
+/**
+ * Why a value cannot go in a pie or chart (graphty-element's `dataFit`), in words.
+ * @param code - the fit code.
+ * @returns the words.
+ */
+export function dataFitWords(code: string): string {
+    return code === "data.wrongHalf" ? "An edge value" : "Holds words, not amounts";
+}
+
+/** What each Graph value measure is called. */
+const MEASURE_WORDS: Readonly<Record<string, string>> = {
+    count: "Count",
+    sum: "Sum",
+    mean: "Mean",
+    min: "Min",
+    max: "Max",
+    mode: "Most common",
+};
+
+/**
+ * A path's plain last name ("data.amount" -> "amount").
+ * @param path - the path.
+ * @returns the name.
+ */
+function lastName(path: string): string {
+    return (
+        path
+            .replace(/^data\./u, "")
+            .split(".")
+            .at(-1) ?? path
+    );
+}
+
+/**
+ * A Graph value's sentence ("Count of neighbors by community", "Sum of amount, out edges"), from its definition.
+ * @param graph - the Graph value.
+ * @returns the sentence.
+ */
+export function graphValueWords(graph: GraphWords): string {
+    const what = graph.of === undefined ? graph.over : lastName(graph.of.path);
+    const directed = graph.direction !== undefined && graph.direction !== "both";
+    const where = directed ? `, ${graph.direction ?? ""} ${graph.over}` : "";
+    const from = graph.of === undefined || (graph.over === "edges" && directed) ? "" : `, ${graph.over}`;
+    const by = graph.groupBy;
+    let group = "";
+    if (by?.by === "direction") {
+        group = " by direction";
+    } else if (by?.path !== undefined) {
+        const period = by.by === "time" ? ` per ${String(by.period)}` : "";
+        group = ` by ${lastName(by.path)}${period}`;
+    }
+    return `${MEASURE_WORDS[graph.measure] ?? graph.measure} of ${what}${from}${where}${group}`;
 }

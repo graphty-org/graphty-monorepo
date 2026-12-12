@@ -424,8 +424,9 @@ describe("source-steps drafts: a step changed or taken out", () => {
             await draft.display(true);
             await session.styles.settled();
         });
-        // One paint of the graph once After landed (about 22,600), not another racing the write (39,700).
-        assert.isBelow(visits, 30_000);
+        // One paint of the graph once After landed (about 30,400 with the draft view's ring written as three
+        // node.outerBorder* channels), not another racing the write, which doubles it.
+        assert.isBelow(visits, 40_000);
         assert.strictEqual(session.data.nodes().length, 60);
         assert.deepStrictEqual(failed, []);
         session.dispose();

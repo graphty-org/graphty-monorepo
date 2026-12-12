@@ -55,12 +55,14 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
+import type { DataChannel, PieData } from "../../catalog/data-lists";
+import { LABEL_STYLE_DEFAULTS } from "../../catalog/label-style";
 import type { ShaderUse } from "../../catalog/shaders";
-import type { Binding, Channel, GraphtyErrorCode, LabelStyle, LayerId, Path } from "../../catalog/types";
+import type { Binding, Channel, CombineMode, GraphtyErrorCode, LabelStyle, LayerId, Path } from "../../catalog/types";
 import { isGraphtyError } from "../../errors";
 import { nextTask } from "../nextTask";
 import { isNotePath } from "../notes/paths";
-import { withLabelLook } from "./carried";
+import { resolvePalette, withLabelLook } from "./carried";
 import {
     asColorValue,
     type ChannelDescriptor,
@@ -71,9 +73,12 @@ import {
     labelFieldOf,
     labelPatchOf,
     mergeChannelValue,
+    parseLabelFieldAddress,
+    parseListItemAddress,
     parseShaderParamAddress,
     placeOfUse,
 } from "./channels";
+import { dataBindings, type DataGraph, isDataChannel, prepareData } from "./dataLists";
 import { overflowHalf, prepareBinding, type PreparedBinding } from "./encoding";
 import { createStyleInterner, meshChannelsFor, type StyleInterner } from "./intern";
 import type {
@@ -206,6 +211,26 @@ export interface RepaintSources {
      * @param problem - The layer and why.
      */
     readonly onProblem?: (problem: RepaintProblem) => void;
+    /**
+     * Every column one kind of element carries (data columns and finished runs' fields), which a data
+     * spec's pattern entries match. Absent, a pattern matches nothing.
+     * @param target - Nodes or edges.
+     * @returns The paths.
+     */
+    readonly columns?: (target: SelectorTarget) => readonly Path[];
+    /**
+     * A column's plain name, which names a data spec's parts. Absent, a part is named by its path's last name.
+     * @param path - The path.
+     * @param target - Nodes or edges.
+     * @returns The name, or undefined.
+     */
+    readonly plainName?: (path: Path, target: SelectorTarget) => string | undefined;
+    /**
+     * The structure a data spec's Graph values walk (edges, neighbors, members), read once per preparation; the
+     * pass adds the edge values. Absent, every Graph value is missing.
+     * @returns The structure, or null.
+     */
+    readonly dataGraph?: () => Omit<DataGraph, "edgeValue"> | null;
 }
 
 /**
@@ -626,7 +651,13 @@ function kindFor(channel: Channel): ChannelColumn["kind"] {
         return "number";
     }
 
-    if (accepts === "labelStyle" || accepts === "shaderUses") {
+    // A list merges too: a list item's address changes one item of what the layers beneath resolve.
+    if (
+        accepts === "labelStyle" ||
+        accepts === "shaderUses" ||
+        accepts === "labelEntries" ||
+        channelDescriptor(channel)?.listOf !== undefined
+    ) {
         return "merge";
     }
 
@@ -1226,17 +1257,19 @@ interface PreparedChannel {
     readonly plainText: boolean;
     /**
      * How a number it writes meets what lies beneath, or null to write over it. Set only on a
-     * number channel whose binding asked for multiply or add.
+     * number channel whose binding asked for a mode other than replace.
      */
     readonly combine: Combine | null;
     /** Whether it is a template, whose binding reads the element through a function. */
     readonly template: boolean;
+    /** The label style field it writes, for a label field channel (`node.labelSize`); null otherwise. */
+    readonly labelField: LabelFieldName | null;
 }
 
 /** A number channel's combine mode, with what to combine with where nothing beneath painted. */
 interface Combine {
-    /** Multiply or add. */
-    readonly mode: "multiply" | "add";
+    /** Every mode but replace. */
+    readonly mode: Exclude<CombineMode, "replace">;
     /** The channel's own default, or the mode's identity when it states none. */
     readonly fallback: number;
     /** The smallest value the channel draws. */
@@ -1254,7 +1287,22 @@ interface Combine {
  */
 function combined(combine: Combine, beneath: number, painted: number): number {
     const base = Number.isNaN(beneath) ? combine.fallback : beneath;
-    const value = combine.mode === "multiply" ? base * painted : base + painted;
+    let value: number;
+    switch (combine.mode) {
+        case "multiply":
+            value = base * painted;
+            break;
+        case "add":
+            value = base + painted;
+            break;
+        case "subtract":
+            value = base - painted;
+            break;
+        default:
+            // Divide. Dividing by 0 leaves what lies beneath (CombineMode's documented rule).
+            value = painted === 0 ? base : base / painted;
+            break;
+    }
 
     return Math.min(combine.max, Math.max(combine.min, value));
 }
@@ -1285,11 +1333,11 @@ function dropReplaceUnderShape(shaders: ChannelColumn, index: number): void {
 function combineOf(descriptor: ChannelDescriptor, binding: Binding): Combine | null {
     const mode = "combine" in binding ? binding.combine : undefined;
 
-    if (descriptor.accepts !== "number" || (mode !== "multiply" && mode !== "add")) {
+    if (descriptor.accepts !== "number" || mode === undefined || mode === "replace") {
         return null;
     }
 
-    const identity = mode === "multiply" ? 1 : 0;
+    const identity = mode === "multiply" || mode === "divide" ? 1 : 0;
 
     return {
         mode,
@@ -1307,9 +1355,21 @@ function combineOf(descriptor: ChannelDescriptor, binding: Binding): Combine | n
  * @param painted - What the channel painted (never undefined).
  */
 function writeChannel(channel: PreparedChannel, index: number, painted: unknown): void {
-    const { column, combine } = channel;
+    const { column, combine, labelField } = channel;
     if (combine !== null && column.kind === "number" && typeof painted === "number") {
         column.values[index] = combined(combine, column.values[index], painted);
+        return;
+    }
+
+    // A label field combines with the same field of the label style beneath, which its column holds: written over
+    // it, "label size x 1.5" drew every label 1.5 pixels tall. Where nothing beneath sets the field, it combines
+    // with what is drawn then, the field's default.
+    if (combine !== null && labelField !== null && typeof painted === "number") {
+        const set = (readColumn(column, index) as Record<string, unknown> | undefined)?.[labelField];
+        const drawn: unknown = LABEL_STYLE_DEFAULTS[labelField];
+        const beneath = typeof set === "number" ? set : drawn;
+        const value = combined(combine, typeof beneath === "number" ? beneath : Number.NaN, painted);
+        writeColumn(column, index, channel.toColumn === null ? value : channel.toColumn(value), channel.plainText);
         return;
     }
 
@@ -1751,7 +1811,13 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
          */
         const add = (name: string, path: Path | null, binding: Binding): void => {
             // A shader parameter's address paints into its shader map.
-            const descriptor = channelDescriptor(parseShaderParamAddress(name)?.channel ?? name);
+            // A shader parameter's address paints into its shader map, a list item's into its list.
+            const descriptor = channelDescriptor(
+                parseShaderParamAddress(name)?.channel ??
+                    parseListItemAddress(name)?.channel ??
+                    parseLabelFieldAddress(name)?.channel ??
+                    name,
+            );
 
             // A channel of the wrong target, a channel the element cannot draw and a name that is
             // not a channel are all refused by the layer check before a layer is accepted. Here
@@ -1777,6 +1843,7 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
                 path,
                 plainText: path !== null && isNotePath(path),
                 combine: combineOf(descriptor, binding),
+                labelField: labelField?.field ?? null,
                 template: "template" in binding,
                 binding: prepareBinding({
                     channel: name as Channel,
@@ -1795,9 +1862,63 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
             touchesMesh = touchesMesh || meshChannelsFor(layer.target).includes(channel);
         };
 
+        /**
+         * Prepare a data spec: one channel per list it fills, each resolving the node once.
+         * @param name - The data channel.
+         * @param spec - Its spec.
+         */
+        const addData = (name: DataChannel, spec: unknown): void => {
+            const { test } = entry.selector;
+            const data = prepareData(
+                name,
+                spec as PieData,
+                {
+                    count: () => store.count,
+                    value: (index, path) => store.elements.value(index, path),
+                    covers: (index) => test === null || test(index),
+                    columns: () => sources.columns?.(layer.target) ?? [],
+                    plainName: (path) => sources.plainName?.(path, layer.target),
+                    palette: (id) => resolvePalette(scales.carried, id),
+                    graph: () => {
+                        const structure = sources.dataGraph?.() ?? null;
+                        return structure === null
+                            ? null
+                            : { ...structure, edgeValue: (edge, path) => stores.edge.elements.value(edge, path) };
+                    },
+                },
+                layer.set ?? {},
+            );
+            for (const binding of dataBindings(data, spec)) {
+                channels.push({
+                    column: columnFor(store, binding.channel),
+                    toColumn: null,
+                    path: null,
+                    plainText: false,
+                    combine: null,
+                    labelField: null,
+                    template: false,
+                    binding,
+                });
+                touchesMesh = touchesMesh || meshChannelsFor(layer.target).includes(binding.channel);
+            }
+        };
+
+        /**
+         * Prepare one fixed value: a data spec fills its lists, anything else is written as given.
+         * @param name - The channel.
+         * @param value - The value.
+         */
+        const addSet = (name: string, value: unknown): void => {
+            if (isDataChannel(name)) {
+                addData(name, value);
+            } else {
+                add(name, null, { value } as Binding);
+            }
+        };
+
         try {
             for (const [name, value] of Object.entries(layer.set ?? {})) {
-                add(name, null, { value });
+                addSet(name, value);
             }
 
             for (const [name, binding] of Object.entries(layer.encode ?? {})) {
@@ -2118,6 +2239,11 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
         // One reader for the whole pass, pointed at each element in turn, so none is allocated per element.
         let current = 0;
         const readCurrent = (path: Path): unknown => elements.value(current, path);
+        // What the layers beneath painted a channel on the element being painted, for a data spec's fills.
+        const beneathCurrent = (channel: Channel): unknown => {
+            const column = store.columns.get(channel);
+            return column === undefined ? undefined : readColumn(column, current);
+        };
         // A `replace` use and a shape follow "the topmost layer wins" (see dropReplaceUnderShape).
         const shapes = store.columns.get("node.shape");
         const shaders = store.columns.get("node.shaders");
@@ -2153,7 +2279,9 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
                     read = valueAt(which, index, channel.path);
                 }
 
-                const painted = channel.binding.paint(read);
+                const { binding } = channel;
+                const painted =
+                    binding.paintAt === undefined ? binding.paint(read) : binding.paintAt(index, beneathCurrent);
 
                 // Undefined means this layer has nothing to say about this element, so what
                 // the layers below it painted stands. That is what stops an algorithm

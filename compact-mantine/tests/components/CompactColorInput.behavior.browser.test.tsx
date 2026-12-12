@@ -1,10 +1,10 @@
-import { DirectionProvider, MantineProvider } from "@mantine/core";
+import { DirectionProvider, MantineProvider, Menu } from "@mantine/core";
 import { render, screen } from "@testing-library/react";
 import React, { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { CompactColorInput, compactTheme, PopoutManager } from "../../src";
+import { ColorInputAddProvider, CompactColorInput, compactTheme, PopoutManager } from "../../src";
 import { LabelsProvider } from "../../src/i18n";
 
 /**
@@ -919,6 +919,59 @@ describe("CompactColorInput", () => {
             );
             expect(swatch).not.toHaveAttribute("data-empty");
             expect(swatch.firstElementChild).not.toBeNull();
+        });
+    });
+
+    describe("the picker header's + menu", () => {
+        const palettes = [{ id: "warm", name: "Warm", colors: ["#FF0000", "#FFAA00"] }];
+
+        it("draws no + when nothing offers one", async () => {
+            render(
+                <TestWrapper>
+                    <CompactColorInput defaultColor="#FF0000" label="Fill" />
+                </TestWrapper>,
+            );
+            await userEvent.click(screen.getByRole("button", { name: "Pick fill color" }));
+            await screen.findByRole("dialog");
+            expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ["a title header", undefined],
+            ["a tabbed header", palettes],
+        ])("offers the provider's menu from a + in %s, and runs a pick", async (_shape, shown) => {
+            const onShader = vi.fn();
+            render(
+                <TestWrapper>
+                    <ColorInputAddProvider
+                        value={{ label: "Add", children: <Menu.Item onClick={onShader}>New shader...</Menu.Item> }}
+                    >
+                        <CompactColorInput defaultColor="#FF0000" label="Fill" palettes={shown} />
+                    </ColorInputAddProvider>
+                </TestWrapper>,
+            );
+            await userEvent.click(screen.getByRole("button", { name: "Pick fill color" }));
+            await userEvent.click(await screen.findByRole("button", { name: "Add" }));
+            await userEvent.click(await screen.findByRole("menuitem", { name: "New shader..." }));
+            expect(onShader).toHaveBeenCalledTimes(1);
+        });
+
+        it("takes a field's own menu over the provider's", async () => {
+            render(
+                <TestWrapper>
+                    <ColorInputAddProvider value={{ label: "Add", children: <Menu.Item>Shared</Menu.Item> }}>
+                        <CompactColorInput
+                            defaultColor="#FF0000"
+                            label="Fill"
+                            add={{ label: "Add style", children: <Menu.Item>Own</Menu.Item> }}
+                        />
+                    </ColorInputAddProvider>
+                </TestWrapper>,
+            );
+            await userEvent.click(screen.getByRole("button", { name: "Pick fill color" }));
+            await userEvent.click(await screen.findByRole("button", { name: "Add style" }));
+            expect(await screen.findByRole("menuitem", { name: "Own" })).toBeInTheDocument();
+            expect(screen.queryByRole("menuitem", { name: "Shared" })).not.toBeInTheDocument();
         });
     });
 });

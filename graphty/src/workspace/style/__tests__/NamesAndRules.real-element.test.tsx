@@ -2,8 +2,8 @@
  * One name per value, rules in words, on the REAL graphty-element and Les Miserables with Degree,
  * Louvain, Edge betweenness and a route run, driven by real clicks and keys: no Which row prints
  * a raw expression and the route's opens on a yes-or-no card; each run's value has one name in the
- * Style tab, the Values tab and the key; turning a kind on by the keyboard keeps focus on its
- * switch and says so; a new layer counts what its cards match before any value is set; Louvain's Values tab names its groups as the key does, in the key's order.
+ * Style tab, the Values tab and the key; starting a kind from its Select line by the keyboard
+ * says so; a new layer counts what its cards match before any value is set; Louvain's Values tab names its groups as the key does, in the key's order.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -89,7 +89,7 @@ async function openRow(name: string, tab: "Style" | "Values"): Promise<HTMLEleme
 }
 
 /**
- * The open Style tab's Which nodes (or edges): at rest, its Style Nodes... line.
+ * The open Style tab's Which nodes (or edges): at rest, its Select nodes... line.
  * @returns the picker.
  */
 async function whichLine(): Promise<HTMLElement> {
@@ -106,9 +106,10 @@ describe("one name per value, rules in words", () => {
         }
         await openRow(rows.route, "Style");
         const line = await whichLine();
-        // At rest the line is Style Edges... alone (issue #6810); the rule is read in its workspace.
-        assert.strictEqual(line.textContent, "Style Edges...");
-        await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Style Edges\.\.\./ }));
+        // At rest the line is Select edges... and how many the layer holds (issue #6810, owner 2026-11-23); the rule
+        // is read in its workspace.
+        assert.strictEqual(line.textContent, "Select edges...2 of 254");
+        await userEvent.click(page.elementLocator(line).getByRole("button", { name: /^Select edges\.\.\./ }));
         const card = await screen.findByRole("group", { name: /^On the route(,|$)/ });
         const match = within(card).getByRole<HTMLInputElement>("combobox", { name: "On the route is" });
         assert.equal(match.value, "Yes");
@@ -135,23 +136,22 @@ describe("one name per value, rules in words", () => {
         assert.notMatch(key.textContent ?? "", /\b(Connections|Bridge edges|Communities)\b/, "the key names the runs");
     });
 
-    it("Style edges by the keyboard on Degree keeps focus on the switch, says so, keeps the name", async () => {
+    it("Select edges... by the keyboard on Degree starts its edges, says so, keeps the name", async () => {
         const { session, store, rows } = await openScene();
         await openRow(rows.degree, "Style");
         const kinds = await screen.findByRole("tablist", { name: "Style for" });
         await userEvent.click(page.elementLocator(kinds).getByRole("tab", { name: /^Edge/ }));
-        const edges = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Style edges" });
-        assert.isFalse(edges.checked);
+        // A kind the layer does not style yet is its Select edges... line (owner, 2026-11-23: no Style edges box).
+        const edges = await screen.findByRole("button", { name: "Select edges... none" });
         edges.focus();
-        await userEvent.keyboard(" ");
+        await userEvent.keyboard("{Enter}");
+        // The line starts the kind on every edge and opens its selection, saying so.
         await waitFor(() => {
-            assert.equal(store.get().announcement, `${rows.degree} now styles edges`);
+            assert.equal(store.get().announcement, `Editing Which edges, ${rows.degree}`);
         });
-        await waitFor(() => {
-            const active = document.activeElement as HTMLInputElement | null;
-            assert.strictEqual(active, screen.getByRole("checkbox", { name: "Style edges" }), "focus stays on it");
-            assert.isTrue(active?.checked);
-        });
+        const row = session.styles.tree().find((each) => each.name === rows.degree);
+        assert.isDefined(row);
+        assert.isDefined(session.styles.parts(row.id)?.edge, "the row now styles edges");
         const names = session.styles.tree().map((row) => row.name);
         assert.include(names, rows.degree, "the row keeps its name");
     });
@@ -163,7 +163,7 @@ describe("one name per value, rules in words", () => {
         await screen.findByRole("textbox", { name: "Layer name" });
         await userEvent.keyboard("{Escape}");
         // A new layer's Which nodes is edited in the selection workspace: its first step's value.
-        await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+        await userEvent.click(page.getByRole("button", { name: /^Select nodes\.\.\./ }));
         await userEvent.click(page.getByRole("button", { name: "Value", exact: true }));
         await screen.findByRole("combobox", { name: "Find attributes, results" });
         await userEvent.keyboard("name{Enter}");

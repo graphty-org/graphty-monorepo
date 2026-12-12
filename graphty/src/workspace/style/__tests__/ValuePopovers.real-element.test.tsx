@@ -16,6 +16,7 @@ import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { findTreeRow } from "../../graph-place/rows";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { pressSegment } from "./v2Harness";
 
 /**
  * Les Miserables with the starting rows, Degree, Louvain and Closeness, at the given window size.
@@ -99,7 +100,9 @@ describe("value popovers", () => {
         const dialog = await openColorFromData(rows.closeness);
         const before = dialog.getBoundingClientRect();
 
-        await userEvent.click(page.elementLocator(dialog).getByRole("switch", { name: "Clamp outliers", exact: true }));
+        await userEvent.click(
+            page.elementLocator(dialog).getByRole("checkbox", { name: "Clamp outliers", exact: true }),
+        );
         await within(dialog).findByRole("group", { name: "Clamp at percentiles" });
         await waitFor(() => {
             assert.isAbove(dialog.getBoundingClientRect().height, before.height);
@@ -118,13 +121,13 @@ describe("value popovers", () => {
         assert.isAtMost(after.top, before.top + 0.5, "never moves down");
     });
 
-    it("keeps the popover's width and place when No value becomes Use one value", async () => {
+    it("keeps the popover's width and place when No value becomes One value", async () => {
         const rows = await openScene(1440, 900);
         const dialog = await openColorFromData(rows.louvain);
         const before = dialog.getBoundingClientRect();
 
-        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: /^No value/ }));
-        await userEvent.click(page.getByRole("option", { name: "Use one value", exact: true }));
+        // No value's two choices are grouped buttons.
+        await pressSegment(dialog, "One value");
         await within(dialog).findByTestId("compact-color-input");
         await settled(dialog);
         const after = dialog.getBoundingClientRect();

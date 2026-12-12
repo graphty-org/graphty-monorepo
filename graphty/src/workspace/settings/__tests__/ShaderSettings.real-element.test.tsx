@@ -83,17 +83,17 @@ async function openGraphSettings(): Promise<Element> {
     await element.session.data.addNodes([{ id: "a" }, { id: "b" }]);
     await element.session.data.addEdges([{ source: "a", target: "b" }]);
     await userEvent.click(page.getByRole("tab", { name: "Style", exact: true }));
-    await screen.findByRole("combobox", { name: "Quality" });
+    await screen.findByRole("combobox", { name: /^Quality/ });
     return element;
 }
 
 /**
- * Picks an option of a select in the panel.
- * @param name - the select's name.
+ * Picks an option of a drop-down in the panel.
+ * @param name - the drop-down's name, or how it starts.
  * @param option - the option's name.
  */
 async function choose(name: string, option: string): Promise<void> {
-    await userEvent.click(page.getByRole("combobox", { name, exact: true }));
+    await userEvent.click(page.getByRole("combobox", { name: new RegExp(`^${name}`) }));
     await userEvent.click(page.getByRole("option", { name: option, exact: true }));
 }
 
@@ -102,7 +102,6 @@ async function choose(name: string, option: string): Promise<void> {
  */
 async function pickNebula(): Promise<void> {
     await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
-    await userEvent.click(page.getByRole("menuitem", { name: /^Shader/ }));
     const gallery = await screen.findByTestId("shader-gallery", {});
     await userEvent.click(page.elementLocator(gallery).getByRole("button", { name: "Nebula", exact: true }));
 }
@@ -187,10 +186,9 @@ describe("the graph's shader settings", () => {
         });
     });
 
-    it("Background + then Shader opens the shared gallery listing only background shaders, with no place filter", async () => {
+    it("Background + opens the shared gallery listing only background shaders, with no place filter", async () => {
         const element = await openGraphSettings();
         await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: /^Shader/ }));
         const gallery = await screen.findByTestId("shader-gallery", {});
         assert.strictEqual(gallery.dataset.tab, "background", "the one gallery, opened for the background");
         assert.isNull(within(gallery).queryByRole("radiogroup", { name: "Place" }), "the background has no place");
@@ -217,7 +215,6 @@ describe("the graph's shader settings", () => {
             '"user/pasted-background"',
         );
         await userEvent.click(page.getByRole("button", { name: "Add to background", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: /^Shader/ }));
         const gallery = await screen.findByTestId("shader-gallery", {});
         await userEvent.click(page.elementLocator(gallery).getByRole("button", { name: "New shader...", exact: true }));
         const dialog = await screen.findByRole("dialog", { name: "New shader" });
@@ -372,7 +369,8 @@ describe("the graph's shader settings", () => {
         await waitFor(() => {
             assert.strictEqual(element.renderQuality.level, "high");
         });
-        assert.isNull(screen.queryByText(/^Now /));
+        // While the guard draws at the reader's quality, the line is named Quality alone.
+        assert.isNotNull(screen.queryByRole("combobox", { name: "Quality" }));
         await pickNebula();
 
         // A GPU that takes 80 ms per frame, at the one place the element learns about the GPU:
@@ -403,15 +401,14 @@ describe("the graph's shader settings", () => {
             // Over the slow-frame line the guard steps to Medium; a software rasterizer slow enough
             // to cross the long-frame line on the nebula alone steps heavy shaders off first.
             // Either way the line says what it stepped to.
-            const line = await screen.findByText(/^Now /, {});
-            assert.isTrue(
-                screen.getByRole("combobox", { name: "Quality" }).getAttribute("aria-describedby")?.includes(line.id),
-            );
-            // The guard may step again while the slow frames go on: the line follows it.
+            // The guard may step again while the slow frames go on: the line's name follows it.
             await waitFor(() => {
                 const quality = element.renderQuality;
                 assert.isTrue(quality.level !== "high" || quality.heavy === "off", "the guard stepped down");
-                assert.strictEqual(screen.getByText(/^Now /).textContent, `Now ${renderQualityWords(quality)}`);
+                assert.isNotNull(
+                    screen.queryByRole("combobox", { name: `Quality, now ${renderQualityWords(quality)}` }),
+                    "the Quality line says what it stepped to",
+                );
             });
             await userEvent.click(page.getByRole("tab", { name: "Values", exact: true }));
             assert.isNull(screen.queryByText("Shader quality"), "not among the statistics");

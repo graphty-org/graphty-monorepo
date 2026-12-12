@@ -14,6 +14,7 @@ import { type Locator, page, userEvent } from "vitest/browser";
 
 import { act, render, screen, waitFor, type Within, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
+import { clickLineLink } from "../../style/__tests__/v2Harness";
 import { Workspace } from "../../Workspace";
 
 /** Two rings of six joined by one bridge; each node labeled and weighed. */
@@ -293,8 +294,7 @@ describe("F6 and Tab order, on the real element", () => {
         const { session } = await openRings();
         await userEvent.click(await treeRow("Everything"));
         await userEvent.click(await inspector().findByRole("tab", { name: /^Node/ }));
-        const vary = await inspector().findByRole("button", { name: "Node size by attribute" });
-        await userEvent.click(vary);
+        await clickLineLink("node.size", "Node size by attribute", "Node size");
         const find = await screen.findByRole("combobox", { name: /^Find an? / });
         await waitFor(() => {
             assert.strictEqual(document.activeElement, find);

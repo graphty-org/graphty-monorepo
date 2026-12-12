@@ -27,11 +27,12 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failureOf, fileStem, type ModelLive, modelName, useModelPreview } from "../canvas/models";
 import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
+import { ImageField } from "./ImageField";
 import { SettingRows } from "./ModelSettings";
 import { chipLine, isSplatRefusal, middleCut, PART_CODES, roleWord } from "./modelWords";
 import { PartRow, RoleGlyph } from "./PartsPopover";
-import { PictureField, PicturePopover } from "./PicturePopover";
 import { useStillOpen } from "./useStillOpen";
+import { LineFrame } from "./v2/RubricLine";
 import { CUSTOM_MODEL, logUnexpected, MODEL_SETTING_ROWS, PICTURE_WORD } from "./words";
 
 /**
@@ -613,21 +614,18 @@ function Preview({
  * @param props.value - what the draft's `node.texture` names, or undefined
  * @param props.write - sets it
  * @param props.remove - takes it back
- * @param props.open - whether the Picture pop-over is open
- * @param props.setOpen - opens or closes it
+ * @param props.setOpen - told when the Picture pop-over opens or closes
  * @returns The row
  */
 function PictureRow({
     value,
     write,
     remove,
-    open,
     setOpen,
 }: Readonly<{
     value: string | undefined;
     write: (ref: string) => void;
     remove: () => void;
-    open: boolean;
     setOpen: (open: boolean) => void;
 }>): React.JSX.Element {
     // A row that goes (the model cleared) takes its open pop-over with it, and Escape back.
@@ -637,53 +635,27 @@ function PictureRow({
         },
         [setOpen],
     );
-    const box = useRef<HTMLDivElement>(null);
     const removeName = `Remove model ${PICTURE_WORD.toLowerCase()}`;
     return (
-        <div className="ws-row" data-line="node.texture" ref={box}>
-            <div className="ws-field" data-named="">
-                <span className="ws-field-label">
-                    <span className="ws-field-name" title={PICTURE_WORD} aria-hidden>
-                        {PICTURE_WORD}
-                    </span>
-                </span>
-                <div className="ws-field-control">
-                    <PictureField
-                        label={`Model ${PICTURE_WORD.toLowerCase()}`}
-                        pictureRef={value}
-                        expanded={open}
-                        onOpen={() => {
-                            setOpen(true);
-                        }}
-                    />
-                </div>
-                <span className="ws-slot">
-                    {value === undefined ? null : (
-                        <Tooltip label={removeName}>
-                            <ActionIcon variant="subtle" size="sm" aria-label={removeName} onClick={remove}>
-                                <GLYPHS.remove size={14} aria-hidden />
-                            </ActionIcon>
-                        </Tooltip>
-                    )}
-                </span>
-            </div>
-            <PicturePopover
-                opened={open}
-                anchor={box}
-                current={value}
-                onPick={(ref) => {
-                    setOpen(false);
-                    write(ref);
-                }}
-                // A model chosen here is not this model's picture: the pop-over just closes.
-                onModel={() => {
-                    setOpen(false);
-                }}
-                onClose={() => {
-                    setOpen(false);
-                }}
-            />
-        </div>
+        <LineFrame
+            line="node.texture"
+            name={PICTURE_WORD}
+            set={value !== undefined}
+            rule="R12"
+            modifier={null}
+            removeName={value === undefined ? undefined : removeName}
+            onRemove={remove}
+            control={
+                <ImageField
+                    label={`Model ${PICTURE_WORD.toLowerCase()}`}
+                    value={value}
+                    onPick={write}
+                    // A model chosen here is not this model's picture: the pop-over just closes.
+                    onModel={() => undefined}
+                    onOpenChange={setOpen}
+                />
+            }
+        />
     );
 }
 
@@ -1030,10 +1002,10 @@ export function CustomModelDialog({
     // the reader turns it, poses it or takes its pictures away.
     // on reload: fresh: pointer: a pop-over opened for a look
     const [settingsOpen, setSettingsOpen] = useState(false);
-    // on reload: fresh: pointer: where that pop-over lies
-    const [settingsOver, setSettingsOver] = useState<DOMRect | null>(null);
     // on reload: fresh: pointer: a pop-over opened for a look
     const [pictureOpen, setPictureOpen] = useState(false);
+    // on reload: fresh: pointer: where that pop-over lies
+    const [settingsOver, setSettingsOver] = useState<DOMRect | null>(null);
     // What this dialog added, by what names it: let go on Cancel when no layer uses it.
     const added = useRef(new Set<string>(kept?.added));
     const nameField = useRef<HTMLInputElement | null>(null);
@@ -2005,7 +1977,8 @@ export function CustomModelDialog({
             // A cue that it scrolls: a tall model's settings (a clip's rows, many pictures) run past
             // the pop-over, and an overlay scrollbar shows nothing until the reader scrolls.
             <ScrollArea className="ws-model-settings-scroll" scrollbars="y" scrollCue>
-                <Stack gap={6} data-testid="model-settings">
+                {/* Rule 5: the lines touch, so their controls sit 8 apart, as in every Style pop-over. */}
+                <Stack gap={0} data-testid="model-settings">
                     <RotateButtons values={values} detected={detectedUp(summary)} write={write} />
                     <SettingRows
                         channels={MODEL_DEFAULT_CHANNELS}
@@ -2021,12 +1994,10 @@ export function CustomModelDialog({
                     )}
                     <TextureRows pictures={summary.pictures} hidden={hidden} onChange={hide} />
                     {forLayer ? (
-                        <Stack gap={4} data-testid="model-layer-settings">
-                            <Text size="xs" c="dimmed">
-                                {CUSTOM_MODEL.forThisLayer}
-                            </Text>
+                        // Rule 6: one level of names, so no heading over the layer's own captions.
+                        <Stack gap={0} data-testid="model-layer-settings">
                             <SettingRows channels={LAYER_CHANNELS} values={draft} write={write} remove={unset} />
-                            <div className="ws-model-settings">
+                            <div data-thing-popover="">
                                 <PictureRow
                                     value={
                                         typeof draft["node.texture"] === "string" ? draft["node.texture"] : undefined
@@ -2037,7 +2008,6 @@ export function CustomModelDialog({
                                     remove={() => {
                                         unset("node.texture");
                                     }}
-                                    open={pictureOpen}
                                     setOpen={setPictureOpen}
                                 />
                             </div>

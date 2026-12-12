@@ -1,7 +1,7 @@
 import { assert, describe, it } from "vitest";
 
-import { LABEL_STYLE_FIELDS } from "../../../src/catalog/label-style";
-import type { Binding, EdgeLinePattern } from "../../../src/catalog/types";
+import { LABEL_STYLE_DESCRIPTORS, LABEL_STYLE_FIELDS } from "../../../src/catalog/label-style";
+import type { Binding, Channel, EdgeLinePattern } from "../../../src/catalog/types";
 import { defaultEdgeStyle } from "../../../src/config/EdgeStyle";
 import { defaultNodeStyle, NodeShapes } from "../../../src/config/NodeStyle";
 import {
@@ -9,7 +9,6 @@ import {
     asColorValue,
     type AuthoredValue,
     CHANNEL_DESCRIPTORS,
-    type ChannelDescriptor,
     channelDescriptor,
     CHANNELS,
     channelsFor,
@@ -18,12 +17,13 @@ import {
     COLOR_CHANNELS,
     type ColorChannel,
     DEFAULT_GLOW_COLOR,
-    DEFAULT_OUTLINE_COLOR,
     type EdgeLineValue,
     isChannel,
+    labelFieldOf,
     modelBindingProblem,
     type NodeShapeValue,
     type PaintedValue,
+    textFieldOf,
     toColorValue,
 } from "../../../src/session/styles/channels";
 
@@ -92,19 +92,12 @@ const DECLARED = [
     "node.tooltip",
     "node.tooltipStyle",
     "node.opacity",
-    "node.outline",
-    "node.outlineWidth",
     "node.glow",
     "node.glowStrength",
-    "node.halo",
-    "node.haloColor",
-    "node.haloScale",
-    "node.haloOpacity",
     "node.wireframe",
     "node.meshDetail",
     "node.flat",
     "node.unlit",
-    "node.marker",
     "node.width",
     "node.height",
     "node.depth",
@@ -217,6 +210,10 @@ const DECLARED = [
     "node.shapeLines",
     "node.shapeTexts",
     "node.labelTable",
+    "node.pieData",
+    "node.stripeData",
+    "node.chartData",
+    "node.recordData",
     "node.shapeLineWidth",
     "node.shapeLineHaloColor",
     "node.shapeLineHaloWidth",
@@ -257,16 +254,11 @@ const DECLARED = [
     "edge.fadeStart",
     "edge.fadeOpacity",
     "edge.blending",
-    "edge.bandColor",
-    "edge.bandWidth",
-    "edge.bandOpacity",
     "edge.outlineColor",
     "edge.outlineWidth",
+    "edge.outlineScale",
     "edge.outlineOpacity",
     "edge.outlineStyle",
-    "edge.underlayColor",
-    "edge.underlayOpacity",
-    "edge.underlayPadding",
     "edge.overlayColor",
     "edge.overlayOpacity",
     "edge.overlayPadding",
@@ -298,6 +290,8 @@ const DECLARED = [
     "edge.supportUnit",
     "edge.supportScale",
     "edge.route",
+    "edge.bundleStrength",
+    "edge.bundleIterations",
     "edge.arcHeight",
     "edge.nodeGap",
     "edge.sourceNodeGap",
@@ -440,6 +434,8 @@ const DECLARED = [
     "edge.labelBox",
     "node.shaders",
     "edge.shaders",
+    "node.labels",
+    "edge.labels",
     "edge.taper",
     "edge.taperSource",
     "edge.lift",
@@ -485,9 +481,9 @@ describe("the channel set", () => {
         }
     });
 
-    it("splits into two hundred and thirty-three node channels and one hundred and ninety-seven edge channels", () => {
-        assert.strictEqual(channelsFor("node").length, 233);
-        assert.strictEqual(channelsFor("edge").length, 197);
+    it("splits into two hundred and thirty-one node channels and one hundred and ninety-five edge channels", () => {
+        assert.strictEqual(channelsFor("node").length, 231);
+        assert.strictEqual(channelsFor("edge").length, 195);
         assert.deepEqual(
             channelsFor("edge").map((descriptor) => descriptor.channel),
             DECLARED.filter((channel) => channel.startsWith("edge.")),
@@ -513,26 +509,16 @@ describe("the channel set", () => {
 });
 
 describe("what the element can really draw", () => {
-    it("draws every channel but the marker", () => {
+    it("draws every channel it publishes", () => {
         const unrenderable = CHANNELS.filter((channel) => !CHANNEL_DESCRIPTORS[channel].renderable);
 
-        assert.deepEqual(unrenderable, ["node.marker"]);
-    });
-
-    it("says why the marker draws nothing, rather than accepting a value and dropping it", () => {
-        const marker = CHANNEL_DESCRIPTORS["node.marker"];
-
-        assert.strictEqual(marker.accepts, "nothing");
-        assert.isDefined(marker.caveat);
+        assert.deepEqual(unrenderable, []);
     });
 
     it("records what the renderer narrows, on the channels it narrows", () => {
         // A curvature is a switch, not an amount.
         assert.isDefined(CHANNEL_DESCRIPTORS["edge.curvature"].caveat);
         assert.strictEqual(CHANNEL_DESCRIPTORS["edge.curvature"].accepts, "boolean");
-        // An outline's width is set per layer by `node.outlineWidth`, so the outline carries no caveat.
-        assert.isUndefined(CHANNEL_DESCRIPTORS["node.outline"].caveat);
-        assert.isUndefined(CHANNEL_DESCRIPTORS["node.outline"].caveatCode);
         // A glow's strength is drawn per style (one source mesh per strength), so it carries no
         // caveat: the old one said two glowing styles shared whichever strength landed last.
         assert.isUndefined(CHANNEL_DESCRIPTORS["node.glowStrength"].caveat);
@@ -573,6 +559,10 @@ describe("what the element can really draw", () => {
             assert.strictEqual(CHANNEL_DESCRIPTORS[`${target}.tooltip`].stylePath, "tooltip.text");
             assert.strictEqual(CHANNEL_DESCRIPTORS[`${target}.tooltipStyle`].stylePath, "tooltip");
             assert.strictEqual(CHANNEL_DESCRIPTORS[`${target}.tooltipStyle`].accepts, "labelStyle");
+            // the same size, color and background channels as a node's tooltip
+            for (const look of ["Size", "Color", "Background"] as const) {
+                assert.isTrue(isChannel(`${target}.tooltip${look}`), `${target}.tooltip${look}`);
+            }
         }
     });
 
@@ -695,9 +685,8 @@ describe("what the element can really draw", () => {
         assert.strictEqual(CHANNEL_DESCRIPTORS["node.glowStrength"].min, 0);
     });
 
-    it("states the colour a switched-on outline or glow is drawn in when none is named", () => {
+    it("states the colour a switched-on glow is drawn in when none is named", () => {
         assert.strictEqual(CHANNEL_DESCRIPTORS["node.glow"].default, DEFAULT_GLOW_COLOR);
-        assert.strictEqual(CHANNEL_DESCRIPTORS["node.outline"].default, DEFAULT_OUTLINE_COLOR);
     });
 });
 
@@ -716,6 +705,11 @@ describe("what a style editor needs to draw a row", () => {
         "node.shapeTexts",
         "node.labelTable",
         "edge.labelTable",
+        // A data spec draws nothing unset: the lists it fills keep what the layers beneath give.
+        "node.pieData",
+        "node.stripeData",
+        "node.chartData",
+        "node.recordData",
         "node.shapeLineWidth",
         "node.shapeLineHaloColor",
         "node.shapeLineHaloWidth",
@@ -727,7 +721,6 @@ describe("what a style editor needs to draw a row", () => {
         // Unset, a node has no external label, and one that has sits at its corner or where the layout put it.
         "node.xlabel",
         "node.xlabelStyle",
-        "node.xlabelLocation",
         "node.xlabelOffsetX",
         "node.xlabelOffsetY",
         "node.xlabelTextAlign",
@@ -738,12 +731,12 @@ describe("what a style editor needs to draw a row", () => {
         // Unset, an edge has no external label, and one that has sits beside its middle or where the layout put it.
         "edge.xlabel",
         "edge.xlabelStyle",
-        "edge.xlabelLocation",
         "edge.xlabelOffsetX",
         "edge.xlabelOffsetY",
         "node.tooltipStyle",
-        // Unset, a node is highlighted when it is selected and not otherwise.
-        "node.halo",
+        // Unset, an edge has no tooltip.
+        "edge.tooltip",
+        "edge.tooltipStyle",
         "node.marker",
         // Unset, a node's width, height and depth follow its size and its shape's proportions.
         "node.width",
@@ -769,9 +762,8 @@ describe("what a style editor needs to draw a row", () => {
         "node.imageWidth",
         "node.imageHeight",
         "node.imagePixelSize",
-        // Unset, a node draws no glyph; its font and size follow from the rest.
+        // Unset, a node draws no glyph; its size follows from the rest (its font is sans-serif).
         "node.glyph",
-        "node.glyphFont",
         "node.glyphSize",
         "node.pieColors",
         "node.pieSizes",
@@ -848,7 +840,6 @@ describe("what a style editor needs to draw a row", () => {
         "edge.supportRepulsion",
         "edge.supportCentralGravity",
         "edge.supportUnit",
-        "edge.supportScale",
         // Unset, the layout decides the route: straight but on a geographic map.
         "edge.route",
         "edge.sourcePort",
@@ -862,7 +853,6 @@ describe("what a style editor needs to draw a row", () => {
         "edge.arrowHeadTextStyle",
         "edge.arrowHeadTextLetterSize",
         "edge.arrowHeadTextFont",
-        "edge.arrowHeadTextWeight",
         "edge.arrowHeadTextOpacity",
         "edge.arrowHeadTextDistance",
         "edge.arrowHeadTextRotation",
@@ -872,7 +862,6 @@ describe("what a style editor needs to draw a row", () => {
         "edge.arrowTailTextStyle",
         "edge.arrowTailTextLetterSize",
         "edge.arrowTailTextFont",
-        "edge.arrowTailTextWeight",
         "edge.arrowTailTextOpacity",
         "edge.arrowTailTextDistance",
         "edge.arrowTailTextRotation",
@@ -889,18 +878,19 @@ describe("what a style editor needs to draw a row", () => {
         "edge.arrowHeadTextBackground",
         "edge.arrowTailTextBackground",
         // A label's size and color state what an unset label is drawn with (48 per world unit,
-        // black), so a style editor's line starts there; font, weight and italic do not.
+        // black), so a style editor's line starts there; font and italic do not (weight is "normal").
         "node.labelFont",
-        "node.labelWeight",
         "node.labelItalic",
         "node.labelUnderline",
         "edge.labelFont",
-        "edge.labelWeight",
         "edge.labelItalic",
         "edge.labelUnderline",
         // Unset, no shader parameter is set and no effect is drawn.
         "node.shaders",
         "edge.shaders",
+        // Unset, no further label is drawn.
+        "node.labels",
+        "edge.labels",
         "node.labelLetterSize",
         "node.labelWrapWidth",
         "node.labelWrapTrailingSpace",
@@ -911,12 +901,9 @@ describe("what a style editor needs to draw a row", () => {
         "node.labelWrapSpaceCount",
         "node.labelMaxLines",
         "node.labelMaxLinesEllipsis",
-        "node.labelRunAlign",
         "node.labelMinScreenSize",
         "node.labelOnTop",
         "node.labelDeclutter",
-        "node.labelTextAlign",
-        "node.labelLocation",
         "node.labelRotation",
         "node.labelOutline",
         "node.labelOutlineWidth",
@@ -929,10 +916,6 @@ describe("what a style editor needs to draw a row", () => {
         "node.labelPadding",
         "node.labelCornerRadius",
         "node.labelLineHeight",
-        "node.labelLineBox",
-        "node.labelBorderAlign",
-        "node.labelBorderStyle",
-        "node.labelBackgroundShape",
         "node.labelImage",
         "node.labelImageWidth",
         "node.labelImageHeight",
@@ -942,13 +925,8 @@ describe("what a style editor needs to draw a row", () => {
         "node.labelOffsetY",
         "node.labelShiftX",
         "node.labelShiftY",
-        "node.labelShiftOf",
-        "node.labelGapOf",
         "node.labelTurnFirst",
-        "node.labelBox",
         "edge.labelLetterSize",
-        "edge.labelTextAlign",
-        "edge.labelLocation",
         "edge.labelWrapWidth",
         "edge.labelWrapTrailingSpace",
         "edge.labelWrapSkipEndSpace",
@@ -958,7 +936,6 @@ describe("what a style editor needs to draw a row", () => {
         "edge.labelWrapSpaceCount",
         "edge.labelMaxLines",
         "edge.labelMaxLinesEllipsis",
-        "edge.labelRunAlign",
         "edge.labelMinScreenSize",
         "edge.labelOnTop",
         "edge.labelRotation",
@@ -973,10 +950,6 @@ describe("what a style editor needs to draw a row", () => {
         "edge.labelPadding",
         "edge.labelCornerRadius",
         "edge.labelLineHeight",
-        "edge.labelLineBox",
-        "edge.labelBorderAlign",
-        "edge.labelBorderStyle",
-        "edge.labelBackgroundShape",
         "edge.labelImage",
         "edge.labelImageWidth",
         "edge.labelImageHeight",
@@ -986,10 +959,7 @@ describe("what a style editor needs to draw a row", () => {
         "edge.labelOffsetY",
         "edge.labelShiftX",
         "edge.labelShiftY",
-        "edge.labelShiftOf",
-        "edge.labelGapOf",
         "edge.labelTurnFirst",
-        "edge.labelBox",
     ]);
 
     /** The JavaScript type a default must have, per value kind. */
@@ -1017,6 +987,12 @@ describe("what a style editor needs to draw a row", () => {
 
             if (NO_DEFAULT.has(channel)) {
                 assert.isUndefined(descriptor.default, `${channel} draws nothing unset`);
+                continue;
+            }
+
+            // Words name a default only where one is drawn unset (a glyph's font).
+            if (descriptor.accepts === "text" && descriptor.default !== undefined) {
+                assert.isString(descriptor.default, channel);
                 continue;
             }
 
@@ -1070,22 +1046,18 @@ describe("what a style editor needs to draw a row", () => {
             assert.notProperty(CHANNEL_DESCRIPTORS[channel], "unsupportedReason", channel);
             assert.strictEqual(unsupported !== undefined, !renderable, channel);
         }
-
-        assert.deepEqual(CHANNEL_DESCRIPTORS["node.marker"].unsupported, { code: "channel.not-drawn", params: {} });
     });
 });
 
 describe("colour channels", () => {
-    it("are the forty-three that carry a colour, and the type says the same forty-three", () => {
+    it("are the ones that carry a colour, and the type says the same ones", () => {
         const fromTheType: readonly ColorChannel[] = [
             "node.color",
             "node.labelColor",
             "node.labelBackground",
             "node.labelOutline",
             "node.labelBorder",
-            "node.outline",
             "node.glow",
-            "node.haloColor",
             "node.borderColor",
             "node.outerBorderColor",
             "node.raisedBorderLightColor",
@@ -1099,9 +1071,7 @@ describe("colour channels", () => {
             "node.shapeLineHaloColor",
             "node.gradientColor",
             "edge.color",
-            "edge.bandColor",
             "edge.outlineColor",
-            "edge.underlayColor",
             "edge.overlayColor",
             "edge.arrowHeadColor",
             "edge.arrowHeadFillColor",
@@ -1163,23 +1133,12 @@ describe("what each channel carries", () => {
         };
 
         assert.strictEqual(style["node.size"], 3);
-        assert.isUndefined(style["node.marker"]);
-    });
-
-    it("makes the marker unwritable rather than writable and ignored", () => {
-        // This line compiles only while the marker's value type is `never`, which is how a
-        // channel the element cannot draw stays unreachable instead of silently doing nothing.
-        const nothingFits: [PaintedValue<"node.marker">] extends [never] ? true : false = true;
-
-        assert.isTrue(nothingFits);
     });
 
     it("gives every descriptor a value kind a control can be built from", () => {
         const kinds: readonly ChannelValueKind[] = CHANNELS.map((channel) => CHANNEL_DESCRIPTORS[channel].accepts);
-        const drawn = (descriptor: ChannelDescriptor): boolean => descriptor.renderable;
 
-        assert.strictEqual(kinds.filter((kind) => kind === "nothing").length, 1);
-        assert.isFalse(drawn(CHANNEL_DESCRIPTORS["node.marker"]));
+        assert.strictEqual(kinds.filter((kind) => kind === "nothing").length, 0);
     });
 });
 
@@ -1334,15 +1293,574 @@ describe("which drawn part a channel adjusts", () => {
         }
     });
 
-    it("folds a band, a halo, an arrowhead and a label's look into their parts", () => {
-        assert.strictEqual(CHANNEL_DESCRIPTORS["edge.bandWidth"].modifies, "edge.bandColor");
-        assert.strictEqual(CHANNEL_DESCRIPTORS["node.haloOpacity"].modifies, "node.haloColor");
+    it("folds an outline, an arrowhead and a label's look into their parts", () => {
+        assert.strictEqual(CHANNEL_DESCRIPTORS["edge.outlineWidth"].modifies, "edge.outlineColor");
         assert.strictEqual(CHANNEL_DESCRIPTORS["edge.arrowTailSize"].modifies, "edge.arrowTail");
         assert.strictEqual(CHANNEL_DESCRIPTORS["edge.arrowHeadTextColor"].modifies, "edge.arrowHeadText");
         assert.strictEqual(CHANNEL_DESCRIPTORS["node.labelSize"].modifies, "node.label");
         assert.isUndefined(CHANNEL_DESCRIPTORS["edge.arrowHeadText"].modifies, "an end label is a part of its own");
-        assert.isUndefined(CHANNEL_DESCRIPTORS["node.outline"].modifies);
-        assert.strictEqual(CHANNEL_DESCRIPTORS["node.outlineWidth"].modifies, "node.outline");
-        assert.strictEqual(CHANNEL_DESCRIPTORS["node.outlineWidth"].stylePath, "effect.outline.width");
+    });
+});
+
+describe("ChannelDescriptor.appliesWhen", () => {
+    it("names an enum channel of the same target and only values it accepts", () => {
+        const gated = Object.values(CHANNEL_DESCRIPTORS).filter((descriptor) => descriptor.appliesWhen !== undefined);
+        assert.isAbove(gated.length, 0);
+        for (const descriptor of gated) {
+            const when = descriptor.appliesWhen;
+            const on = when === undefined ? undefined : CHANNEL_DESCRIPTORS[when.channel];
+            assert.strictEqual(on?.accepts, "enum", descriptor.channel);
+            assert.strictEqual(on?.target, descriptor.target, descriptor.channel);
+            for (const value of when?.values ?? []) {
+                assert.include(on?.values ?? [], value, `${descriptor.channel}: ${value}`);
+            }
+        }
+    });
+
+    it("draws a gradient's direction only on a linear one and its center only on a radial one", () => {
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.gradientDirection"].appliesWhen, {
+            channel: "node.gradientKind",
+            values: ["linear"],
+        });
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.gradientRadius"].appliesWhen?.values, ["radial"]);
+    });
+
+    it("draws a dash array only on a dashed, dotted or dash-dot line", () => {
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["edge.dashArray"].appliesWhen, {
+            channel: "edge.style",
+            values: ["dash", "dot", "dash-dot"],
+        });
+    });
+});
+
+describe("ChannelDescriptor.drawnWhen", () => {
+    /** Whether a condition value is one a channel takes. */
+    const takes = (channel: Channel, value: string): boolean => {
+        const descriptor = CHANNEL_DESCRIPTORS[channel];
+        if (descriptor.accepts === "boolean") {
+            return value === "true" || value === "false";
+        }
+
+        return descriptor.values?.includes(value) === true;
+    };
+
+    it("starts with appliesWhen, where a channel has one", () => {
+        for (const descriptor of Object.values(CHANNEL_DESCRIPTORS)) {
+            if (descriptor.appliesWhen === undefined) {
+                continue;
+            }
+
+            const first = descriptor.drawnWhen?.find((condition) => "channel" in condition && "values" in condition);
+            assert.deepStrictEqual(first, descriptor.appliesWhen, descriptor.channel);
+        }
+    });
+
+    it("names channels that exist, by values they take", () => {
+        for (const descriptor of Object.values(CHANNEL_DESCRIPTORS)) {
+            const all = (descriptor.drawnWhen ?? []).flatMap((condition) =>
+                "anyOf" in condition ? condition.anyOf.flat() : [condition],
+            );
+            for (const condition of all) {
+                if ("dimension" in condition) {
+                    assert.include(["2d", "3d"], condition.dimension, descriptor.channel);
+                    continue;
+                }
+                if ("arranged" in condition) {
+                    assert.include(["2d", "3d"], condition.arranged, descriptor.channel);
+                    continue;
+                }
+                if ("anyOf" in condition) {
+                    assert.fail(`${descriptor.channel}: an anyOf nested in an anyOf`);
+                }
+
+                assert.isDefined(CHANNEL_DESCRIPTORS[condition.channel], `${descriptor.channel}: ${condition.channel}`);
+                assert.notStrictEqual(condition.channel, descriptor.channel, `${descriptor.channel} names itself`);
+                if ("values" in condition) {
+                    assert.isAbove(condition.values.length, 0, descriptor.channel);
+                    for (const value of condition.values) {
+                        assert.isTrue(
+                            takes(condition.channel, value),
+                            `${descriptor.channel}: ${condition.channel} ${value}`,
+                        );
+                    }
+                }
+            }
+        }
+    });
+
+    it("names label fields that exist, by values they take", () => {
+        const fields = new Map(LABEL_STYLE_DESCRIPTORS.map((descriptor) => [descriptor.field, descriptor]));
+        for (const descriptor of LABEL_STYLE_DESCRIPTORS) {
+            for (const condition of descriptor.drawnWhen ?? []) {
+                if ("dimension" in condition) {
+                    continue;
+                }
+
+                const other = fields.get(condition.field);
+                assert.isDefined(other, `${descriptor.field}: ${condition.field}`);
+                assert.notStrictEqual(condition.field, descriptor.field);
+                if ("values" in condition) {
+                    for (const value of condition.values) {
+                        const ok =
+                            other.accepts === "boolean"
+                                ? value === "true" || value === "false"
+                                : other.values?.includes(value);
+                        assert.isTrue(ok, `${descriptor.field}: ${condition.field} ${value}`);
+                    }
+                }
+            }
+        }
+    });
+
+    /**
+     * Channels whose caveat says they are ignored somewhere, and why that is not a drawn-when
+     * condition: what the sentence describes is not a value of another channel or the view.
+     */
+    const CAVEAT_ALLOWED: Readonly<Record<string, string>> = {
+        "node.tooltip": "drawn on hover: the condition is the pointer, not a channel",
+        "node.tooltipStyle": "drawn on hover: the condition is the pointer, not a channel",
+        "node.tooltipSize": "drawn on hover: the condition is the pointer, not a channel",
+        "node.tooltipColor": "drawn on hover: the condition is the pointer, not a channel",
+        "node.tooltipBackground": "drawn on hover: the condition is the pointer, not a channel",
+        "edge.tooltip": "drawn on hover: the condition is the pointer, not a channel",
+        "edge.tooltipStyle": "drawn on hover: the condition is the pointer, not a channel",
+        "edge.tooltipSize": "drawn on hover: the condition is the pointer, not a channel",
+        "edge.tooltipColor": "drawn on hover: the condition is the pointer, not a channel",
+        "edge.tooltipBackground": "drawn on hover: the condition is the pointer, not a channel",
+        "node.borderColor": "turns to face the camera in 3D; drawn in both views",
+        "node.borderWidth": "turns to face the camera in 3D; drawn in both views",
+        "node.borderOpacity": "turns to face the camera in 3D; drawn in both views",
+        "node.borderStyle": "turns to face the camera in 3D; drawn in both views",
+        "node.texture": "replaces a model's base color texture; drawn on every node",
+        "node.onTop": "says it is drawn in 2D and 3D views alike",
+        "edge.nodeGap": "a self-loop ignores it: a fact of the edge's ends, not a channel",
+        "edge.sourceNodeGap": "a self-loop ignores it: a fact of the edge's ends, not a channel",
+        "edge.targetNodeGap": "a self-loop ignores it: a fact of the edge's ends, not a channel",
+    };
+
+    it("covers every caveat that says a channel is ignored somewhere", () => {
+        const says = /in 2D|3D view|Solids ignore|Other shapes ignore|ignores it|changes nothing|replaces/;
+        const missing = Object.values(CHANNEL_DESCRIPTORS)
+            .filter((descriptor) => says.test(descriptor.caveat ?? ""))
+            .filter(
+                (descriptor) => descriptor.drawnWhen === undefined && CAVEAT_ALLOWED[descriptor.channel] === undefined,
+            )
+            .map((descriptor) => descriptor.channel);
+        assert.deepStrictEqual(missing, []);
+        for (const channel of Object.keys(CAVEAT_ALLOWED)) {
+            assert.isUndefined(
+                CHANNEL_DESCRIPTORS[channel as Channel].drawnWhen,
+                `${channel} needs no allow-list entry`,
+            );
+        }
+    });
+
+    it("says which numbers are angles, on channels and on the label style's fields", () => {
+        const angles = CHANNELS.filter((channel) => CHANNEL_DESCRIPTORS[channel].angle === true).sort();
+        assert.deepStrictEqual(angles, [
+            "edge.arrowHeadTextRotation",
+            "edge.arrowTailTextRotation",
+            "edge.labelRotation",
+            "node.gradientDirection",
+            "node.labelRotation",
+            "node.modelTurn",
+            "node.pieRotation",
+            "node.shapeRotation",
+        ]);
+        assert.deepStrictEqual(
+            LABEL_STYLE_DESCRIPTORS.filter((each) => each.angle === true).map((each) => each.field),
+            ["rotation"],
+        );
+    });
+
+    it("says which list items are fractions, and which are shares of the whole", () => {
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.pieSizes"].listItems, { min: 0, max: 1, share: true });
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.stripeSizes"].listItems, { min: 0, max: 1, share: true });
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.stripeOpacities"].listItems, { min: 0, max: 1 });
+        assert.isUndefined(CHANNEL_DESCRIPTORS["node.chartValues"].listItems, "a chart's values are any numbers");
+    });
+
+    it("says which channels draw in one view only, and that an animated edge is a straight solid line", () => {
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.zIndex"].drawnWhen, [{ dimension: "2d" }]);
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.unlit"].drawnWhen, [{ dimension: "3d" }]);
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["edge.animationSpeed"].drawnWhen, [
+            { channel: "edge.style", values: ["solid"] },
+            { channel: "edge.curvature", values: ["false"] },
+        ]);
+        // a stored route (bends, ports) is drawn through its own points and wins over the support point
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["edge.supportModel"].drawnWhen, [
+            { channel: "edge.curvature", values: ["true"] },
+            { channel: "edge.bends", unset: true },
+            { channel: "edge.sourcePort", unset: true },
+            { channel: "edge.targetPort", unset: true },
+        ]);
+        for (const kind of ["underlay", "overlay"] as const) {
+            const [view, condition] = CHANNEL_DESCRIPTORS[`node.${kind}CornerRadius`].drawnWhen ?? [];
+            assert.deepStrictEqual(view, { dimension: "2d" }, "a plate is drawn in 2D only (E669)");
+            assert.strictEqual(
+                condition !== undefined && "channel" in condition ? condition.channel : undefined,
+                `node.${kind}Shape`,
+            );
+            assert.deepStrictEqual(CHANNEL_DESCRIPTORS[`node.${kind}Color`].drawnWhen, [{ dimension: "2d" }]);
+        }
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["edge.overlayColor"].drawnWhen, [{ dimension: "2d" }]);
+        // the band beneath the line is the outline, drawn in both views (E677)
+        assert.isUndefined(CHANNEL_DESCRIPTORS["edge.outlineColor"].drawnWhen);
+    });
+});
+
+describe("ChannelDescriptor.needs and start", () => {
+    /**
+     * Whether a value is one a channel takes.
+     * @param channel - The channel.
+     * @param value - The value.
+     * @returns True when the channel takes it.
+     */
+    const valid = (channel: Channel, value: unknown): boolean => {
+        const descriptor = CHANNEL_DESCRIPTORS[channel];
+        switch (descriptor.accepts) {
+            case "color":
+                return typeof value === "string" && toColorValue(value) !== null;
+            case "number":
+                return (
+                    typeof value === "number" &&
+                    (descriptor.min === undefined || value >= descriptor.min) &&
+                    (descriptor.max === undefined || value <= descriptor.max)
+                );
+            case "boolean":
+                return typeof value === "boolean";
+            case "enum":
+                return typeof value === "string" && descriptor.values?.includes(value) === true;
+            case "text":
+                return (
+                    typeof value === "string" &&
+                    (descriptor.listOf !== "color" || value.split(" ").every((item) => toColorValue(item) !== null))
+                );
+            default:
+                return false;
+        }
+    };
+
+    it("names partners that exist, never itself, with values they take", () => {
+        for (const descriptor of Object.values(CHANNEL_DESCRIPTORS)) {
+            for (const need of descriptor.needs ?? []) {
+                assert.isDefined(CHANNEL_DESCRIPTORS[need.channel], `${descriptor.channel}: ${need.channel}`);
+                assert.notStrictEqual(need.channel, descriptor.channel);
+                assert.strictEqual(CHANNEL_DESCRIPTORS[need.channel].target, descriptor.target, descriptor.channel);
+                assert.isTrue(
+                    valid(need.channel, need.value),
+                    `${descriptor.channel}: ${need.channel} ${String(need.value)}`,
+                );
+            }
+        }
+    });
+
+    it("starts a channel on a value it takes, never on the value that draws nothing", () => {
+        const started = Object.values(CHANNEL_DESCRIPTORS).filter((descriptor) => descriptor.start !== undefined);
+        assert.isAbove(started.length, 0);
+        for (const descriptor of started) {
+            assert.isTrue(valid(descriptor.channel, descriptor.start), descriptor.channel);
+            assert.notStrictEqual(descriptor.start, descriptor.off, descriptor.channel);
+        }
+
+        assert.strictEqual(CHANNEL_DESCRIPTORS["edge.patternCount"].start, 10);
+        assert.strictEqual(CHANNEL_DESCRIPTORS["edge.style"].start, "dash", "a pattern starts as one that shows");
+        assert.strictEqual(CHANNEL_DESCRIPTORS["edge.animationSpeed"].start, 1);
+        assert.strictEqual(CHANNEL_DESCRIPTORS["node.wireframe"].start, true, "a wireframe starts on");
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.wireframe"].needs, [
+            { channel: "node.meshDetail", value: "low" },
+        ]);
+    });
+
+    it("starts a ring thin and off the rim and a plate over the node translucent (ia-design 2)", () => {
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.outerBorderColor"].needs, [
+            { channel: "node.outerBorderWidth", value: 0.2 },
+            { channel: "node.outerBorderOffset", value: 0.1 },
+        ]);
+        assert.deepInclude(CHANNEL_DESCRIPTORS["node.overlayColor"].needs ?? [], {
+            channel: "node.overlayOpacity",
+            value: 0.3,
+        });
+    });
+
+    it("starts a plate behind the node as a rounded card, beside what it needs, with values its partners take", () => {
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.underlayColor"].startsWith, [
+            { channel: "node.underlayShape", value: "round-rectangle" },
+        ]);
+        assert.deepInclude(CHANNEL_DESCRIPTORS["node.underlayColor"].needs ?? [], {
+            channel: "node.underlayPadding",
+            value: 0.2,
+        });
+        // a plate over the node draws at padding 0, so its padding is a start, not a need
+        assert.deepStrictEqual(CHANNEL_DESCRIPTORS["node.overlayColor"].startsWith, [
+            { channel: "node.overlayPadding", value: 0.1 },
+        ]);
+        for (const descriptor of Object.values(CHANNEL_DESCRIPTORS)) {
+            for (const partner of descriptor.startsWith ?? []) {
+                assert.strictEqual(CHANNEL_DESCRIPTORS[partner.channel].target, descriptor.target, descriptor.channel);
+                assert.isTrue(valid(partner.channel, partner.value), `${descriptor.channel}: ${partner.channel}`);
+                assert.notInclude(
+                    (descriptor.needs ?? []).map((need) => need.channel),
+                    partner.channel,
+                    "a start is not also a need",
+                );
+            }
+        }
+    });
+
+    it("starts a new label at the default size, one node size tall, with no start value over it", () => {
+        const size = LABEL_STYLE_DESCRIPTORS.find((descriptor) => descriptor.field === "size");
+        assert.isUndefined(size?.start);
+    });
+});
+
+describe("every sub-setting names its part", () => {
+    it("is a part head, or names a head that exists and is not itself a sub-setting", () => {
+        for (const descriptor of Object.values(CHANNEL_DESCRIPTORS)) {
+            if (descriptor.modifies === undefined) {
+                continue;
+            }
+
+            const head = CHANNEL_DESCRIPTORS[descriptor.modifies];
+            assert.isDefined(head, `${descriptor.channel} names ${descriptor.modifies}`);
+            assert.isUndefined(head.modifies, `${descriptor.channel}: ${descriptor.modifies} is a head`);
+            assert.strictEqual(head.target, descriptor.target, descriptor.channel);
+        }
+    });
+
+    it("lists the heads that have a value drawing nothing", () => {
+        const heads = Object.values(CHANNEL_DESCRIPTORS)
+            .filter((descriptor) => descriptor.modifies === undefined && descriptor.off !== undefined)
+            .map((descriptor) => descriptor.channel)
+            .sort();
+        assert.deepStrictEqual(heads, ["edge.animationSpeed", "node.glow"]);
+    });
+
+    it("groups each part's settings under the channel that switches it on", () => {
+        const of = (channel: Channel): Channel | undefined => CHANNEL_DESCRIPTORS[channel].modifies;
+        assert.strictEqual(of("node.borderWidth"), "node.borderColor");
+        assert.strictEqual(of("node.outerBorderOffset"), "node.outerBorderColor");
+        assert.strictEqual(of("node.raisedBorderDarkColor"), "node.raisedBorderWidth");
+        assert.strictEqual(of("node.shadowBlur"), "node.shadowColor");
+        assert.strictEqual(of("node.pieHole"), "node.pieColors");
+        assert.strictEqual(of("node.chartKind"), "node.chartValues");
+        assert.strictEqual(of("node.modelTurn"), "node.model");
+        assert.strictEqual(of("node.xlabelLocation"), "node.xlabel");
+        assert.strictEqual(of("node.labelFont"), "node.label");
+        assert.strictEqual(of("edge.arrowHeadGap"), "edge.arrowHead");
+        assert.strictEqual(of("edge.arrowHeadTextFont"), "edge.arrowHeadText");
+        assert.isUndefined(of("edge.arrowHeadText"), "a caption is a part of its own");
+        assert.isUndefined(of("node.labelFit"), "fitting the node to its label sizes the node, not the label");
+    });
+});
+
+describe("a channel's range", () => {
+    /** Every declared max at the start of style panel round 5: a max refuses values, so none may move. */
+    const MAX_SNAPSHOT: Readonly<Record<string, number>> = {
+        "edge.bundleIterations": 500,
+        "edge.bundleStrength": 1,
+        "edge.drawOrder": 100,
+        "edge.arrowHeadOpacity": 1,
+        "edge.arrowHeadPosition": 1,
+        "edge.arrowHeadTextOpacity": 1,
+        "edge.arrowMiddleHeadOpacity": 1,
+        "edge.arrowMiddleHeadPosition": 1,
+        "edge.arrowMiddleTailOpacity": 1,
+        "edge.arrowMiddleTailPosition": 1,
+        "edge.arrowTailOpacity": 1,
+        "edge.arrowTailPosition": 1,
+        "edge.arrowTailTextOpacity": 1,
+        "edge.fadeOpacity": 1,
+        "edge.labelBackgroundOpacity": 1,
+        "edge.labelBorderOpacity": 1,
+        "edge.labelOpacity": 1,
+        "edge.labelOutlineOpacity": 1,
+        "edge.opacity": 1,
+        "edge.outlineOpacity": 1,
+        "edge.overlayOpacity": 1,
+        "edge.taper": 4,
+        "edge.taperSource": 4,
+        "node.borderOpacity": 1,
+        "node.chartBackgroundOpacity": 1,
+        "node.chartGap": 1,
+        "node.cornerFraction": 0.5,
+        "node.drawOrder": 100,
+        "node.glyphWeight": 1000,
+        "node.gradientDirection": 360,
+        "node.groupMinHeightBiasTop": 1,
+        "node.groupMinWidthBiasLeft": 1,
+        "node.imageOpacity": 1,
+        "node.labelBackgroundOpacity": 1,
+        "node.labelBorderOpacity": 1,
+        "node.labelOpacity": 1,
+        "node.labelOutlineOpacity": 1,
+        "node.modelAnimationSpeed": 16,
+        "node.modelTurn": 360,
+        "node.opacity": 1,
+        "node.outerBorderOpacity": 1,
+        "node.overlayOpacity": 1,
+        "node.pieHole": 1,
+        "node.shadowOpacity": 1,
+        "node.underlayOpacity": 1,
+        "node.zIndex": 0,
+    };
+
+    it("keeps every declared max", () => {
+        const now = Object.fromEntries(
+            Object.values(CHANNEL_DESCRIPTORS)
+                .filter((descriptor) => descriptor.max !== undefined)
+                .map((descriptor) => [descriptor.channel, descriptor.max]),
+        );
+        assert.deepStrictEqual(now, MAX_SNAPSHOT);
+    });
+
+    /** Why an unbounded number channel has no top for a control, by channel. */
+    const NO_TOP_REASON = (channel: string): string | undefined => {
+        if (
+            /(size|width|height|depth|padding|radius|gap|length|offset|spacing|blur|quantum|period|amplitude|image|paddingx|paddingy)$/i.test(
+                channel,
+            )
+        ) {
+            return "a length in scene or screen units: as large as the graph or the screen it is drawn on";
+        }
+
+        if (/(MaxLines|SpaceCount|ScreenSize|Count)$/.test(channel)) {
+            return "a count or a screen threshold with no natural ceiling";
+        }
+
+        if (
+            /(fadeEnd|fadeStart|arcHeight|groupPaddingRatio|supportSpringConstant|supportRepulsion|supportCentralGravity|supportUnit|AnimationOffset|minScreenWidth)$/.test(
+                channel,
+            )
+        ) {
+            return "a distance, a share or a force constant whose useful range depends on the graph";
+        }
+
+        return undefined;
+    };
+
+    it("gives each unbounded number channel a control top, or says why it has none", () => {
+        const missing = Object.values(CHANNEL_DESCRIPTORS)
+            .filter((descriptor) => descriptor.accepts === "number" && descriptor.min !== undefined)
+            .filter((descriptor) => descriptor.max === undefined && descriptor.suggestedMax === undefined)
+            .filter((descriptor) => NO_TOP_REASON(descriptor.channel) === undefined)
+            .map((descriptor) => descriptor.channel);
+        assert.deepStrictEqual(missing, []);
+        assert.strictEqual(CHANNEL_DESCRIPTORS["node.glowStrength"].suggestedMax, 4);
+        assert.strictEqual(CHANNEL_DESCRIPTORS["node.glowStrength"].step, 0.1);
+        for (const descriptor of Object.values(CHANNEL_DESCRIPTORS)) {
+            if (descriptor.suggestedMax !== undefined) {
+                assert.isUndefined(descriptor.max, `${descriptor.channel}: a suggested top never sits beside a max`);
+                assert.isAbove(descriptor.suggestedMax, descriptor.min ?? 0, descriptor.channel);
+            }
+        }
+    });
+
+    /** Enum channels with no value drawn while unset, and what unset draws instead. */
+    const NO_ENUM_DEFAULT: Readonly<Record<string, string>> = {
+        "node.labelDeclutter": "unset, only the graph-wide declutter hides labels",
+        "node.underlayShape": "unset, the node's own shape",
+        "node.overlayShape": "unset, the node's own shape",
+        "node.labelFit": "unset, the node is not fitted to its label",
+        "edge.supportModel": "unset, no support point",
+        "edge.route": "unset, the layout chooses the route",
+        "edge.arrowHeadSide": "unset, the whole cap",
+        "edge.arrowTailSide": "unset, the whole cap",
+        "edge.arrowMiddleHeadSide": "unset, the whole cap",
+        "edge.arrowMiddleTailSide": "unset, the whole cap",
+        "node.xlabelTextAlign": "unset, the label's own",
+        "node.xlabelWeight": "unset, the label's own",
+    };
+
+    it("declares the value every enum channel draws while unset, or says what unset draws", () => {
+        for (const descriptor of Object.values(CHANNEL_DESCRIPTORS)) {
+            if (descriptor.accepts !== "enum") {
+                continue;
+            }
+
+            if (NO_ENUM_DEFAULT[descriptor.channel] !== undefined) {
+                assert.isUndefined(descriptor.default, `${descriptor.channel} needs no allow-list entry`);
+                continue;
+            }
+
+            assert.include(descriptor.values ?? [], String(descriptor.default), descriptor.channel);
+        }
+    });
+});
+
+describe("textFieldOf", () => {
+    /** Each text kind's channel: its field channels start with it. */
+    const KINDS = [
+        "node.label",
+        "node.tooltip",
+        "node.xlabel",
+        "edge.xlabel",
+        "edge.label",
+        "edge.tooltip",
+        "edge.arrowHeadText",
+        "edge.arrowTailText",
+    ] as const;
+
+    /** Channels under a text kind's name that set no field of its style, and why. */
+    const NOT_A_FIELD: Readonly<Record<string, string>> = {
+        "node.labelTable": "a table of label rows, not a field",
+        "edge.labelTable": "a table of label rows, not a field",
+        "node.labelFit": "sizes the node to its label",
+        "node.labelPaddingX": "sizes the node to its label",
+        "node.labelPaddingY": "sizes the node to its label",
+        "node.labelFitSquare": "sizes the node to its label",
+        "node.labelFitQuantum": "sizes the node to its label",
+        "node.labelFitImage": "sizes the node to its label",
+        "node.labelFitImagePadding": "sizes the node to its label",
+        "node.labels": "a list of labels, each with its own fields",
+        "edge.labels": "a list of labels, each with its own fields",
+        "edge.arrowHeadTextDistance": "where the caption sits along the edge, not a text field",
+        "edge.arrowTailTextDistance": "where the caption sits along the edge, not a text field",
+    };
+
+    it("maps every field channel of all seven text kinds to its style head and a real field", () => {
+        const fields = new Set<string>(LABEL_STYLE_FIELDS);
+        let mapped = 0;
+        for (const channel of CHANNELS) {
+            const kind = KINDS.filter((each) => channel.startsWith(each)).sort((a, b) => b.length - a.length)[0];
+            if (kind === undefined || channel === kind || channel === `${kind}Style` || NOT_A_FIELD[channel]) {
+                continue;
+            }
+
+            const field = textFieldOf(channel);
+            assert.isDefined(field, channel);
+            assert.strictEqual(field?.into, `${kind}Style`, channel);
+            assert.isTrue(fields.has(field?.field ?? ""), `${channel}: ${field?.field}`);
+            if (kind === "node.label" || kind === "edge.label") {
+                assert.deepStrictEqual(labelFieldOf(channel), field, channel);
+            } else {
+                // labelFieldOf answers only for the label kinds, and the external label's own look the repaint
+                // paints through it: the graph-io gate leans on it.
+                if (!/^node\.xlabel(Color|Font|Weight|Italic)$/.test(channel)) {
+                    assert.isUndefined(labelFieldOf(channel), channel);
+                }
+            }
+            mapped += 1;
+        }
+        assert.isAbove(mapped, 100);
+    });
+});
+
+describe("supersededBy", () => {
+    it("names a live channel of the same target, and marks the node gradient's two-color spelling", () => {
+        assert.strictEqual(CHANNEL_DESCRIPTORS["node.gradientColor"].supersededBy, "node.gradientColors");
+        for (const descriptor of Object.values(CHANNEL_DESCRIPTORS)) {
+            const by = descriptor.supersededBy;
+            if (by === undefined) {
+                continue;
+            }
+            const replacement = CHANNEL_DESCRIPTORS[by];
+            assert.strictEqual(replacement.target, descriptor.target, descriptor.channel);
+            assert.isTrue(replacement.renderable, descriptor.channel);
+            assert.isUndefined(
+                replacement.supersededBy,
+                `${descriptor.channel} is replaced by a channel replaced itself`,
+            );
+        }
     });
 });

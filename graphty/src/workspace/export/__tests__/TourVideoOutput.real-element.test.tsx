@@ -48,6 +48,9 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+/** The workspace rendered last. */
+let view: ReturnType<typeof render> | undefined;
+
 /**
  * Mounts a new project with a small ring, a saved camera and the given tours.
  * @param tours - the tours to save, each a stop on the Overview camera held so long.
@@ -55,7 +58,7 @@ afterEach(() => {
  */
 async function openWithTours(tours: readonly (readonly [string, number])[]): Promise<GraphSession> {
     await page.viewport(1440, 900);
-    render(<Workspace initialState={{ project: { name: "Untitled", id: 1 } }} />);
+    view = render(<Workspace initialState={{ project: { name: "Untitled", id: 1 } }} />);
     let session: GraphSession | undefined;
     await waitFor(() => {
         session = document.querySelector("graphty-element")?.session;
@@ -218,6 +221,36 @@ describe("Export video", () => {
             assert.isNull(within(dialog).queryByRole("progressbar", { name: "Recording" }));
         });
         assert.isNull(within(dialog).queryByRole("alert"), "a stop is not a failure");
+        assert.lengthOf(saved, 0);
+    });
+
+    it("says why a recording stopped when its tour is deleted under it, and saves nothing", async () => {
+        const saved = catchDownloads();
+        const session = await openWithTours([["Long", 600_000]]);
+        const dialog = await exportVideo("Long");
+        await userEvent.click(recordButton(dialog));
+        await within(dialog).findByText("Stop 1 of 1");
+
+        await session.tours.remove(["Long"]);
+        const alert = await within(dialog).findByRole("alert");
+        assert.equal(alert.textContent, "The tour was deleted, so the recording stopped.");
+        assert.isNull(within(dialog).queryByRole("progressbar", { name: "Recording" }));
+        assert.lengthOf(saved, 0);
+    });
+
+    it("stops a recording when the workspace closes under it, so nothing records unseen", async () => {
+        const saved = catchDownloads();
+        await openWithTours([["Long", 600_000]]);
+        const element = document.querySelector("graphty-element");
+        const dialog = await exportVideo("Long");
+        await userEvent.click(recordButton(dialog));
+        await within(dialog).findByText("Stop 1 of 1");
+        assert.isTrue(element?.isAnimationCapturing());
+
+        view?.unmount();
+        await waitFor(() => {
+            assert.isFalse(element?.isAnimationCapturing());
+        });
         assert.lengthOf(saved, 0);
     });
 });

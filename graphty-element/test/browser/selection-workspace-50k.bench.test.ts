@@ -29,6 +29,7 @@ import { afterAll, assert, beforeAll, describe, it } from "vitest";
 
 import type { StepsWatch, UnionLeaf } from "../../session";
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { meshAnnouncementsDelivered } from "../helpers/mesh-announcements";
 
 const GPU = ((import.meta.env as Record<string, string | undefined>).GRAPHTY_BROWSER_GPU ?? "") !== "";
 /** A fifth of the nodes on the software renderer: see the file comment. */
@@ -90,6 +91,10 @@ describe(`the selection workspace on ${String(NODES)} nodes`, () => {
         await session.data.setType({ kind: "node", name: "community" }, "category");
         await operationQueueOf(graph).waitForCompletion();
         await graph.waitForPainted();
+        // Babylon announces a new mesh from a timer after adding it: on a slow runner the load's
+        // 12,003 announcements were heard by the first step's counter and read as nodes rebuilt
+        // twice (#11193).
+        await meshAnnouncementsDelivered();
         console.log(`[selection-workspace-50k] renderer: ${graph.engine.getInfo().renderer}`);
     });
 
@@ -126,6 +131,8 @@ describe(`the selection workspace on ${String(NODES)} nodes`, () => {
             const settledMs = performance.now() - start;
             await graph.waitForPainted();
             const paintedMs = performance.now() - start;
+            // the step's own announcements, so none is heard by the next step instead
+            await meshAnnouncementsDelivered();
             return { settledMs, paintedMs, frames, longestFrameMs, meshesAdded };
         } finally {
             graph.scene.onAfterRenderObservable.remove(observer);

@@ -186,7 +186,7 @@ import { RecordMap, recordsSource, rowsView } from "./project/recordMap";
 import type { GraphRecord, GraphSlice, RunEntry, VisibilityState } from "./project/state";
 import type { SearchAnswer, SearchRequest } from "./query";
 import { readableValues } from "./readable";
-import { pairKey, planReplace, rejoined, type ReplaceInput, type ReplacePlan } from "./replace";
+import { edgeKeyOf, pairKey, planReplace, rejoined, type ReplaceInput, type ReplacePlan } from "./replace";
 import {
     primaryResultColumn,
     type ResolvedResult,
@@ -6340,6 +6340,9 @@ export class SessionData implements SessionDataApi {
                 : [{ id, source: record.source, target: record.target, data: this.records?.edgeAttributes(row) ?? {} }];
         });
         const known = this.readConfig().knownFields;
+        // The edge id path the copy is read under: the one its config step sets, else the one in force.
+        const chosen = config?.op === "config.set" ? config.values.data?.knownFields?.edgeIdPath : undefined;
+        const edgeIdPath = chosen === undefined ? known.edgeIdPath : chosen;
         const plan = planReplace({
             nodes,
             edges,
@@ -6354,7 +6357,14 @@ export class SessionData implements SessionDataApi {
                 () => this.oldCopy(key, entry),
             )),
             graphPairs: new Set(
-                this.edges({ scope: "graph" }).map((each) => pairKey(each.source, each.target, snapshot.directed)),
+                this.edges({ scope: "graph" }).map((each) =>
+                    edgeKeyOf(
+                        this.records?.edgeAttributes(space.indexOf(each.id)) ?? {},
+                        each,
+                        snapshot.directed,
+                        edgeIdPath,
+                    ),
+                ),
             ),
             hasNode: (id) => rowOfEitherSpelling(snapshot.ids, id) !== INVALID_INDEX,
             directed: snapshot.directed,
@@ -6363,6 +6373,7 @@ export class SessionData implements SessionDataApi {
                 nodeId: known.nodeIdPath ?? "id",
                 source: known.edgeSrcIdPath ?? "source",
                 target: known.edgeDstIdPath ?? "target",
+                edgeId: edgeIdPath,
             },
             repeated: known.repeatedEdges,
             ...(captured.unmatched === undefined ? {} : { unmatched: captured.unmatched }),

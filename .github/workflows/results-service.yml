@@ -1,9 +1,9 @@
 name: Results service
 
 # Deploys the Cloudflare Workers from master: the test results store (tools/results-service/, with its D1
-# database and migrations), the release scheduler (tools/release-scheduler/) and the nx remote cache
-# (tools/nx-cache-worker/, with its R2 bucket). Each Worker's tests run
-# first; a red test deploys nothing. The first run creates the D1 database graphty-results (location enam).
+# database and migrations) and the nx remote cache (tools/nx-cache-worker/, with its R2 bucket). Each Worker's
+# tests run first; a red test deploys nothing. It also deletes the retired release scheduler Worker, whose job the
+# graphty-health stack's ReleaseScheduler Lambda took over (#3608). The first run creates the D1 database graphty-results (location enam).
 # Secrets: CLOUDFLARE_API_TOKEN (Workers Scripts, D1 and R2 edit only) and CLOUDFLARE_ACCOUNT_ID.
 # Design: design/ci/channels-pipeline/results-service.md, section 2.
 
@@ -12,7 +12,6 @@ on:
         branches: [master]
         paths:
             - "tools/results-service/**"
-            - "tools/release-scheduler/**"
             - "tools/nx-cache-worker/**"
             - ".github/workflows/results-service.yml"
     workflow_dispatch:
@@ -40,10 +39,8 @@ jobs:
             - uses: actions/setup-node@v7
               with: { node-version: 22.x }
 
-            - name: Test both Workers
-              run: |
-                  node tools/results-service/test/index.test.mjs
-                  node tools/release-scheduler/test/index.test.mjs
+            - name: Test the Worker
+              run: node tools/results-service/test/index.test.mjs
 
             - name: Find or create the D1 database
               working-directory: tools/results-service
@@ -91,10 +88,6 @@ jobs:
                     [ "$batches" -lt 1000 ] || { echo "::error::the summary backfill did not finish in 1000 batches"; exit 1; }
                   done
 
-            - name: Deploy the release scheduler
-              working-directory: tools/release-scheduler
-              run: $WRANGLER deploy
-
             - name: Check /v1/health
               env:
                   RESULTS_URL: ${{ vars.RESULTS_URL }}
@@ -106,6 +99,32 @@ jobs:
                     exit 0
                   fi
                   curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$url/v1/health"
+
+    # The release scheduler moved to AWS (#3608): its Worker's crons would dispatch release.yml a second time each
+    # slot, so it goes as soon as the change that switched the Lambda live reaches master. Gone already passes.
+    # ponytail: one-shot; delete this job once a run of it has passed.
+    retire-release-scheduler:
+        name: Delete the retired release scheduler Worker
+        if: github.ref == 'refs/heads/master'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        env:
+            CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+            CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+            WRANGLER: npx --yes wrangler@4.149.0
+        steps:
+            - name: Delete graphty-release-scheduler
+              run: |
+                  if out="$($WRANGLER delete graphty-release-scheduler --force 2>&1)"; then
+                    echo "$out"
+                  elif grep -qiE "10007|not found|does not exist" <<< "$out"; then
+                    echo "$out"
+                    echo "graphty-release-scheduler is already gone"
+                  else
+                    echo "$out"
+                    echo "::error::could not delete the release scheduler Worker; until it is gone it and the ReleaseScheduler Lambda both dispatch release.yml"
+                    exit 1
+                  fi
 
     nx-cache:
         name: Test and deploy the nx cache Worker

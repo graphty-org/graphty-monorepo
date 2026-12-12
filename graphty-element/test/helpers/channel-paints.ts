@@ -1018,7 +1018,23 @@ export async function mountGroupGraph(
         await graph.setViewMode(view);
     }
     await operationQueueOf(graph).waitForCompletion();
-    return { container, graph, session: graph.getSession() };
+    // Framed round the largest box a measurement draws, so every box's edges are on screen. Left to the element's own
+    // framing, the camera fits whatever box is drawn when that framing lands: the members' box if it lands before the
+    // first measurement, so the larger boxes overflow the view alike and draw the same picture, or a padded box if a
+    // measurement's style arrives first.
+    const session = graph.getSession();
+    const largest = await session.styles.add({
+        name: "group probe framing",
+        target: "node",
+        selector: { match: "everything" },
+        set: { "node.groupPaddingRatio": 1, "node.groupPaddingOf": "max" },
+    } as never);
+    await graph.waitForStableFrame();
+    graph.zoomToFit();
+    await graph.waitForStableFrame();
+    await session.styles.remove(largest.id);
+    await graph.waitForStableFrame();
+    return { container, graph, session };
 }
 
 /**

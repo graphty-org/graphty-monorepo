@@ -929,7 +929,7 @@ jobs:
                       echo "nx remote cache: off (HTTP ${code:-none} from $NX_CACHE_URL)" >> "$GITHUB_STEP_SUMMARY"
                   fi
 
-            # The eight Storybooks, three at a time: one after another they took about 3.2 minutes on a pull
+            # The nine Storybooks, three at a time: one after another they took about 3.2 minutes on a pull
             # request (run 40364181619: graph-io-fidelity 51 s, graphty-element 47 s, graphty 47 s, the other
             # four 49 s together), and every Stories job waits for this job. Each build reads only
             # the package builds downloaded above, so none waits on another. A Storybook whose nx inputs
@@ -938,7 +938,7 @@ jobs:
               if: steps.reuse-build.outputs.artifacts-run == ''
               run: >-
                   pnpm exec nx run-many -t build-storybook --parallel=3
-                  --projects=graphty-element,graphty,compact-mantine,algorithms,layout,cytoscape-extensions,babylonjs-models,graph-io
+                  --projects=graphty-element,graphty,compact-mantine,algorithms,layout,cytoscape-extensions,babylonjs-map,babylonjs-models,graph-io
 
             # nx prints a task only when it ends, so a slow or stalled remote-cache request left no trace (#11524);
             # the cache proxy logs every request that stalled, failed or ran out of time.
@@ -1046,6 +1046,13 @@ jobs:
               with:
                   name: build-storybook-cytoscape-extensions
                   path: cytoscape-extensions/storybook-static/
+                  retention-days: ${{ github.event_name == 'push' && !inputs.ref && 14 || 1 }}
+
+            - name: Upload Storybook build (babylonjs-map)
+              uses: actions/upload-artifact@v7
+              with:
+                  name: build-storybook-babylonjs-map
+                  path: babylonjs-map/storybook-static/
                   retention-days: ${{ github.event_name == 'push' && !inputs.ref && 14 || 1 }}
 
             - name: Upload Storybook build (babylonjs-models)
@@ -2320,6 +2327,12 @@ jobs:
               with:
                   name: build-storybook-cytoscape-extensions
                   path: cytoscape-extensions/storybook-static/
+
+            - name: Download Storybook build (babylonjs-map)
+              uses: actions/download-artifact@v8
+              with:
+                  name: build-storybook-babylonjs-map
+                  path: babylonjs-map/storybook-static/
 
             - name: Download Storybook build (babylonjs-models)
               uses: actions/download-artifact@v8

@@ -2429,14 +2429,16 @@ async function hoverLineOf(button: HTMLElement, outside: string): Promise<void> 
 async function clickSettings(button: HTMLElement, outside: string): Promise<HTMLElement> {
     const named = namedCss(button);
     assert.isNotNull(named, "the settings button has a name");
-    // A value just set may have drawn the row anew: its button as drawn now, once it is.
-    const current = await waitFor(() => {
+    // A value just set may have drawn the row anew: its button as drawn now, once it is, and its place among the
+    // buttons of that name (which stays as hovering draws the row anew), read together: a redraw between the two
+    // would leave the place -1, and `nth(-1)` clicks the last such button while the pop-out is never found.
+    const { current, at } = await waitFor(() => {
         const now = button.isConnected ? button : document.querySelector(outside)?.querySelector<HTMLElement>(named);
         assert.isDefined(now ?? undefined, "the settings button is drawn");
-        return now as HTMLElement;
+        const place = [...document.querySelectorAll(named)].indexOf(now as HTMLElement);
+        assert.isAtLeast(place, 0, "the settings button is among the buttons of its name");
+        return { current: now as HTMLElement, at: place };
     });
-    // Its place among the buttons of that name, which stays as hovering draws the row anew.
-    const at = [...document.querySelectorAll(named)].indexOf(current);
     await hoverLineOf(current, outside);
     await userEvent.click(page.getByCss(named).nth(at));
     // The pop-out it opened, read from the button as drawn now: a value set draws the row anew.

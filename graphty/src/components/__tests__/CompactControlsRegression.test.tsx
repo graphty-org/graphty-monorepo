@@ -22,13 +22,7 @@ import { render, screen } from "../../test/test-utils";
 describe("Compact Controls Style Regression", () => {
     describe("SegmentedControl compact styles", () => {
         it("SegmentedControl has correct compact CSS variables", () => {
-            render(
-                <SegmentedControl
-                    size="compact"
-                    data={["Option 1", "Option 2", "Option 3"]}
-                    data-testid="test-segmented"
-                />,
-            );
+            render(<SegmentedControl data={["Option 1", "Option 2", "Option 3"]} data-testid="test-segmented" />);
 
             // Find the root element which has the CSS variables
             const root = document.querySelector(".mantine-SegmentedControl-root");
@@ -43,7 +37,7 @@ describe("Compact Controls Style Regression", () => {
         });
 
         it("SegmentedControl label has correct compact font size", () => {
-            render(<SegmentedControl size="compact" data={["Option 1", "Option 2", "Option 3"]} />);
+            render(<SegmentedControl data={["Option 1", "Option 2", "Option 3"]} />);
 
             // Find a label element
             const label = document.querySelector(".mantine-SegmentedControl-label");
@@ -58,7 +52,7 @@ describe("Compact Controls Style Regression", () => {
 
     describe("Checkbox compact styles", () => {
         it("Checkbox has correct compact size", () => {
-            render(<Checkbox label="Test checkbox" aria-label="Test checkbox" size="compact" />);
+            render(<Checkbox label="Test checkbox" aria-label="Test checkbox" />);
 
             const checkbox = screen.getByRole("checkbox");
             const computed = window.getComputedStyle(checkbox);
@@ -75,7 +69,7 @@ describe("Compact Controls Style Regression", () => {
 
     describe("Switch compact styles", () => {
         it("Switch has correct compact CSS variables", () => {
-            render(<Switch label="Test switch" aria-label="Test switch" size="compact" data-testid="test-switch" />);
+            render(<Switch label="Test switch" aria-label="Test switch" data-testid="test-switch" />);
 
             // Find the root element which has the CSS variables
             const root = document.querySelector(".mantine-Switch-root");
@@ -97,7 +91,7 @@ describe("Compact Controls Style Regression", () => {
 
     describe("Slider compact styles", () => {
         it("Slider track has correct compact height", () => {
-            render(<Slider aria-label="Test slider" defaultValue={50} size="compact" />);
+            render(<Slider aria-label="Test slider" defaultValue={50} />);
 
             const slider = screen.getByRole("slider");
             const track = slider.closest(".mantine-Slider-root")?.querySelector(".mantine-Slider-track");
@@ -110,7 +104,7 @@ describe("Compact Controls Style Regression", () => {
         });
 
         it("Slider thumb has correct compact size", () => {
-            render(<Slider aria-label="Test slider" defaultValue={50} size="compact" />);
+            render(<Slider aria-label="Test slider" defaultValue={50} />);
 
             const slider = screen.getByRole("slider");
             const thumb = slider.closest(".mantine-Slider-root")?.querySelector(".mantine-Slider-thumb");
@@ -126,11 +120,7 @@ describe("Compact Controls Style Regression", () => {
 
     describe("Button compact styles", () => {
         it("Button has correct compact height", () => {
-            render(
-                <Button size="compact" data-testid="test-button">
-                    Test Button
-                </Button>,
-            );
+            render(<Button data-testid="test-button">Test Button</Button>);
 
             const button = screen.getByTestId("test-button");
             const computed = window.getComputedStyle(button);
@@ -139,11 +129,7 @@ describe("Compact Controls Style Regression", () => {
         });
 
         it("Button has correct compact font size", () => {
-            render(
-                <Button size="compact" data-testid="test-button">
-                    Test Button
-                </Button>,
-            );
+            render(<Button data-testid="test-button">Test Button</Button>);
 
             const button = screen.getByTestId("test-button");
             const computed = window.getComputedStyle(button);
@@ -152,11 +138,7 @@ describe("Compact Controls Style Regression", () => {
         });
 
         it("Button has correct compact padding", () => {
-            render(
-                <Button size="compact" data-testid="test-button">
-                    Test Button
-                </Button>,
-            );
+            render(<Button data-testid="test-button">Test Button</Button>);
 
             const button = screen.getByTestId("test-button");
             const computed = window.getComputedStyle(button);
@@ -169,7 +151,7 @@ describe("Compact Controls Style Regression", () => {
     describe("ActionIcon compact styles", () => {
         it("ActionIcon has correct compact size", () => {
             render(
-                <ActionIcon size="compact" aria-label="Test action" data-testid="test-action-icon">
+                <ActionIcon aria-label="Test action" data-testid="test-action-icon">
                     <Check size={14} />
                 </ActionIcon>,
             );
@@ -189,10 +171,8 @@ describe("Compact Controls Style Regression", () => {
         it("All compact height-based controls have consistent 24px height", () => {
             render(
                 <>
-                    <Button size="compact" data-testid="button">
-                        Button
-                    </Button>
-                    <ActionIcon size="compact" aria-label="Action" data-testid="action">
+                    <Button data-testid="button">Button</Button>
+                    <ActionIcon aria-label="Action" data-testid="action">
                         <Check size={14} />
                     </ActionIcon>
                 </>,

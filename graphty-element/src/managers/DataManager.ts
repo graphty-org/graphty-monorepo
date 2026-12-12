@@ -475,6 +475,8 @@ export const dataManagerInternals = {} as {
      * of design/rendering/row-renderer.md drives toward zero under `"batched"`.
      */
     nodesBuilt(manager: DataManager): number;
+    /** How many nodes the graph holds once the write being stored is in; see `DataManager.nodesOnceStored`. */
+    nodesOnceStored(manager: DataManager): number;
     /**
      * How many `Edge` render objects this manager has built, ever: the count the lazy-edge stage
      * of design/rendering/row-renderer.md drives toward zero under `"batched"`.
@@ -961,6 +963,7 @@ export class DataManager implements Manager {
 
     static {
         dataManagerInternals.nodesBuilt = (manager) => manager.builtNodes;
+        dataManagerInternals.nodesOnceStored = (manager) => manager.nodesOnceStored;
         dataManagerInternals.loadIds = (manager) => manager.loadIds;
         dataManagerInternals.styles = (manager) => manager.styles;
         dataManagerInternals.edgesBuilt = (manager) => manager.builtEdges;
@@ -1359,6 +1362,25 @@ export class DataManager implements Manager {
      * batch is built at the detail the pass after it paints the whole graph at, or that pass rebuilds every one.
      */
     private nodesOnceArrived = 0;
+
+    /**
+     * How many nodes the graph holds once the load being read is in, as its reader announced before its first chunk
+     * (`nodesAhead`), which {@link nodesOnceArrived}, one chunk at a time, does not know; 0 outside a load. Without it
+     * a load whose first chunk was under `limits.fullDetailTriangleBudget` built that chunk at full detail, and the
+     * first pass after the load rebuilt every one of its nodes at low detail: 3,000 of 10,000 LFR nodes built twice
+     * (issue #12019).
+     */
+    private nodesAnnounced = 0;
+
+    /**
+     * How many nodes the graph will hold once the write being stored is in: what decides whether a node is drawn at
+     * low detail (`limits.fullDetailTriangleBudget`), for a node built now and for the pass that paints it, so the two
+     * agree and the pass rebuilds none of them.
+     * @returns The node count.
+     */
+    private get nodesOnceStored(): number {
+        return Math.max(this.nodes.size, this.nodesOnceArrived, this.nodesAnnounced);
+    }
 
     /**
      * The graph primitives every write goes through. A data manager on its own has nothing to
@@ -2505,6 +2527,9 @@ export class DataManager implements Manager {
                     armPoolReserve(this.graphContext.getScene(), count, ["caps"]);
                 }
             },
+            nodesAhead: (total) => {
+                this.nodesAnnounced = total;
+            },
             nodesArriving: (count) => {
                 this.nodesOnceArrived = this.nodes.size + count;
             },
@@ -3300,7 +3325,7 @@ export class DataManager implements Manager {
      */
     private arrivesAtLowDetail(): boolean {
         const budget = this.renderLimits?.fullDetailTriangleBudget?.();
-        return budget !== undefined && fullDetailOverBudget(Math.max(this.nodes.size, this.nodesOnceArrived), budget);
+        return budget !== undefined && fullDetailOverBudget(this.nodesOnceStored, budget);
     }
 
     /**

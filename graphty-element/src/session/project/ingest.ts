@@ -562,6 +562,11 @@ export interface IngestHost<K extends KnownEdge> {
     edgesArriving?(count: number): void;
     /** A batch adding this many nodes is about to be stored, so whatever draws them can draw them as the whole graph will be. */
     nodesArriving?(count: number): void;
+    /**
+     * The load being read will bring the graph to this many nodes, as its reader counted them before its first chunk,
+     * so whatever draws the first chunk can draw it as the whole graph will be; 0 once the load's reading ends.
+     */
+    nodesAhead?(total: number): void;
     /** Rows have been removed from the store; whatever draws them goes. */
     rowsRemoved(nodes: readonly NodeIdType[], edges: readonly EdgeId[]): void;
     /** The graph has been emptied. */
@@ -2965,6 +2970,27 @@ export class Ingest<K extends KnownEdge> {
         },
         start: LoadProgress,
     ): Promise<void> {
+        // The caller writes the late records once the reader ends (writeLateRecords), so the
+        // reader may yield its first nodes before it has read the whole file.
+        allowEarlyRecords(reader);
+        try {
+            await this.readEachChunk(reader, load, start);
+        } finally {
+            this.host.nodesAhead?.(0);
+        }
+    }
+
+    /**
+     * {@link Ingest.readChunks}' loop over the reader's chunks.
+     * @param reader - As for {@link Ingest.readChunks}.
+     * @param load - As for {@link Ingest.readChunks}.
+     * @param start - As for {@link Ingest.readChunks}.
+     */
+    private async readEachChunk(
+        reader: ChunkReader,
+        load: Parameters<Ingest<K>["readChunks"]>[1],
+        start: LoadProgress,
+    ): Promise<void> {
         const { type, signal, writer } = load;
         let progress = start;
         // Whether the file's own direction has been dealt with, so the work and the log
@@ -2972,10 +2998,6 @@ export class Ingest<K extends KnownEdge> {
         let directionSettled = false;
         // Whether the pause before this chunk was taken already, after the chunk before it.
         let paused = false;
-        // The caller writes the late records once the reader ends (writeLateRecords), so the
-        // reader may yield its first nodes before it has read the whole file.
-        allowEarlyRecords(reader);
-
         for await (const chunk of untilAborted(reader.getData(), signal)) {
             // Nothing is written once the load has been canceled: its writes are being
             // taken back, and a chunk written after that would outlive them.
@@ -3038,7 +3060,9 @@ export class Ingest<K extends KnownEdge> {
         }
 
         const query = idPath ?? this.host.dataConfig().knownFields.nodeIdPath;
-        this.host.nodesComing?.(this.heldCounts().nodes + this.freshNodeIds(ahead, query).fresh.size);
+        const total = this.heldCounts().nodes + this.freshNodeIds(ahead, query).fresh.size;
+        this.host.nodesComing?.(total);
+        this.host.nodesAhead?.(total);
     }
 
     /**

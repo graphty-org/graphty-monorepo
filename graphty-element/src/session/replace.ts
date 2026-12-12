@@ -156,6 +156,8 @@ function differs(
 interface Copy {
     readonly newNodes: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
     readonly newEdges: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+    /** The ends each of {@link Copy.newEdges} names, by {@link pairKey}. */
+    readonly newPairs: ReadonlyMap<string, string>;
     readonly named: ReadonlySet<string>;
 }
 
@@ -201,6 +203,7 @@ function readCopy(
     }
 
     const newEdges = new Map<string, Readonly<Record<string, unknown>>>();
+    const newPairs = new Map<string, string>();
     // The rule the ingest folds a repeat by: only a rule that replaces the record keeps the later row.
     const decision = decideRepeat(repeated, 0, 0);
     const later = decision.kind === "merge" && decision.replaceRecord;
@@ -219,24 +222,28 @@ function readCopy(
         const key = edgeKeyOf(row, { source, target }, directed, paths.edgeIdPath);
         if (later || !newEdges.has(key)) {
             newEdges.set(key, row);
+            newPairs.set(key, pairKey(source, target, directed));
         }
     }
 
-    return { newNodes, newEdges, named };
+    return { newNodes, newEdges, newPairs, named };
 }
 
 /**
- * The load's edges: gone, changed or kept, and how many of the copy's edges are new.
+ * The load's edges: gone, moved, changed or kept, and how many of the copy's edges are new. An edge
+ * whose row keeps its id but names other ends is moved: it goes, and the merge that follows adds it
+ * at the new ends (#12000), so it counts as changed, not as removed and added.
  * @param input - the load's rows, the graph and the newer copy
  * @param copy - the copy as read
  * @param ends - the columns that name an edge's ends
- * @returns the edges to remove, the rows to update and the count added
+ * @returns the edges to remove (the moved ones among them), the rows to update, the count added and the count moved
  */
 function planEdges(
     input: ReplaceInput,
     copy: Copy,
     ends: ReadonlySet<string>,
-): { removeEdges: EdgeId[]; edgeRows: RowUpdate<EdgeId>[]; edgesAdded: number } {
+): { removeEdges: EdgeId[]; edgeRows: RowUpdate<EdgeId>[]; edgesAdded: number; edgesMoved: number } {
+    let edgesMoved = 0;
     const removeEdges: EdgeId[] = [];
     const edgeRows: RowUpdate<EdgeId>[] = [];
     const oldPairs = new Set<string>();
@@ -248,6 +255,12 @@ function planEdges(
             if (!input.shared.edges.has(edge.id)) {
                 removeEdges.push(edge.id);
             }
+        } else if (
+            !input.shared.edges.has(edge.id) &&
+            copy.newPairs.get(key) !== pairKey(edge.source, edge.target, input.directed)
+        ) {
+            removeEdges.push(edge.id);
+            edgesMoved++;
         } else if (differs(row, edge.data, ends)) {
             edgeRows.push({ id: edge.id, values: row });
         }
@@ -256,7 +269,7 @@ function planEdges(
     const edgesAdded = [...copy.newEdges.keys()].filter(
         (key) => !oldPairs.has(key) && !input.graphPairs.has(key),
     ).length;
-    return { removeEdges, edgeRows, edgesAdded };
+    return { removeEdges, edgeRows, edgesAdded, edgesMoved };
 }
 
 /**
@@ -318,7 +331,7 @@ export function planReplace(input: ReplaceInput): ReplacePlan {
             hasNode: (id) => !own.has(String(id)) && input.hasNode(id),
         },
     );
-    const { removeEdges, edgeRows, edgesAdded } = planEdges(
+    const { removeEdges, edgeRows, edgesAdded, edgesMoved } = planEdges(
         input,
         copy,
         new Set([columnOf(sourcePath), columnOf(targetPath)]),
@@ -334,7 +347,7 @@ export function planReplace(input: ReplaceInput): ReplacePlan {
         nodeRows,
         edgeRows,
         nodes: { added: nodesAdded, removed: removeNodes.length, changed: nodeRows.length },
-        edges: { added: edgesAdded, removed: removeEdges.length, changed: edgeRows.length },
+        edges: { added: edgesAdded, removed: removeEdges.length - edgesMoved, changed: edgeRows.length + edgesMoved },
     };
 }
 

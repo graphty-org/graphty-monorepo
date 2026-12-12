@@ -93,3 +93,94 @@ describe("replacing a load another source joined values onto", () => {
         session.dispose();
     });
 });
+
+/**
+ * A session holding a, b, c and d, with a table of who sponsored which bill joined onto it as
+ * links between the nodes sharing two or more bills.
+ * @param rows - the table's rows after its header
+ * @returns the session and the join's load key
+ */
+async function linked(rows: string): Promise<{ session: GraphSession; key: string }> {
+    const session = createGraphSession({ workingGraph: false });
+    await session.data.addNodes([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }]);
+    const draft = await session.data.prepare(
+        { ...file(`member,bill\n${rows}`, "cosponsor-117.csv"), name: "cosponsor-117.csv" },
+        { onto: "graph" },
+    );
+    await draft.load({
+        join: { keys: [{ file: "member", graph: "id" }], shape: "link", link: { columns: ["bill"], minShared: 2 } },
+    });
+    return { session, key: session.data.joins()[0].source };
+}
+
+/**
+ * The links, as sorted end pairs with their shared count.
+ * @param session - the session
+ * @returns the links
+ */
+function links(session: GraphSession): string[] {
+    return session.data
+        .edges()
+        .map((edge) => `${[String(edge.source), String(edge.target)].sort().join("-")}:${String(edge.shared)}`)
+        .sort();
+}
+
+describe("replacing a table joined as links with a newer copy (issue #11501)", () => {
+    it("joins the copy again with the recorded link join, as one undoable step", async () => {
+        const { session, key } = await linked("a,x\nb,x\na,y\nb,y\nc,z\n");
+        assert.deepEqual(links(session), ["a-b:2"]);
+
+        const report = await session.data.replaceSource(key, {
+            ...file("member,bill\nc,x\nd,x\nc,y\nd,y\nc,w\nd,w\na,z\n", "cosponsor-118.csv"),
+            name: "cosponsor-118.csv",
+        });
+        assert.deepEqual(links(session), ["c-d:3"]);
+        assert.deepEqual(
+            session.data.nodes().map((node) => String(node.id)),
+            ["a", "b", "c", "d"],
+        );
+        assert.strictEqual(session.data.sources().find((each) => each.key === key)?.name, "cosponsor-118.csv");
+        assert.lengthOf(session.data.joins(), 1);
+        assert.strictEqual(session.data.joins()[0].source, key);
+        assert.deepInclude(report.edges, { added: 1, removed: 1 });
+        assert.deepInclude(report.nodes, { added: 0, removed: 0 });
+        assert.strictEqual(session.history.steps.at(-1)?.fact.code, "data.replace-source");
+
+        await session.undo();
+        assert.deepEqual(links(session), ["a-b:2"]);
+        assert.strictEqual(session.data.sources().find((each) => each.key === key)?.name, "cosponsor-117.csv");
+        await session.redo();
+        assert.deepEqual(links(session), ["c-d:3"]);
+        session.dispose();
+    });
+});
+
+describe("replacing a table joined as values with a newer copy under the source-steps experiment", () => {
+    it("joins the copy again with the recorded join, as one undoable step", async () => {
+        const session = createGraphSession({ features: ["source-steps"] });
+        await session.data.import({ type: "csv", config: { data: "source,target\na,b\na,c\n" }, name: "one.csv" });
+        const draft = await session.data.prepare(
+            { type: "csv", config: { data: "id,score\na,1\nb,2\n" }, name: "scores-1.csv" },
+            { onto: "graph" },
+        );
+        await draft.load({ join: { keys: [{ file: "id", graph: "id" }] } });
+        draft.dispose();
+        const key = session.data.joins()[0].source;
+        const scores = (): unknown[] => ["a", "b", "c"].map((id) => session.data.node(id)?.score);
+        assert.deepEqual(scores(), [1, 2, undefined]);
+
+        const report = await session.data.replaceSource(key, {
+            type: "csv",
+            config: { data: "id,score\na,5\nc,3\n" },
+            name: "scores-2.csv",
+        });
+        assert.deepEqual(scores(), [5, undefined, 3]);
+        assert.strictEqual(session.history.steps.at(-1)?.fact.code, "data.replace-source");
+        assert.strictEqual(session.data.sources().find((each) => each.key === key)?.name, "scores-2.csv");
+        assert.deepInclude(report.nodes, { added: 0, removed: 0 });
+
+        await session.undo();
+        assert.deepEqual(scores(), [1, 2, undefined]);
+        session.dispose();
+    });
+});

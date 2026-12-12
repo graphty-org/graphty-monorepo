@@ -1293,7 +1293,7 @@ export class Draft implements LoadDraft {
     private joinTable(verb: string, choices: JoinChoices): { table: JoinedTable; shape: JoinShape } {
         const read = this.live(verb);
         const shape = choices.shape ?? this.suggestJoin().shape;
-        return { table: tableOf(read, joinedHeld(read)), shape };
+        return { table: joinedTableOf(read), shape };
     }
 
     /**
@@ -1627,6 +1627,15 @@ const NO_GRAPH: JoinGraph = { nodes: [], edges: [], table: () => undefined, dire
 function joinedHeld(read: ReadSource): HeldTable {
     const tables = [...read.tables].sort((a, b) => Number(a.table.fixed) - Number(b.table.fixed));
     return tables.find((held) => held.rows.length > 0) ?? tables[0];
+}
+
+/**
+ * The table a join of a source's rows reads: its first table holding rows.
+ * @param read - The rows.
+ * @returns The table.
+ */
+export function joinedTableOf(read: ReadSource): JoinedTable {
+    return tableOf(read, joinedHeld(read));
 }
 
 /**

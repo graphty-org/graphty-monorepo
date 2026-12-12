@@ -119,7 +119,7 @@
 <p class="doc-intro">
   Every piece of chrome the mocks are built from, in every state, in light and dark. Measurements
   come from the Figma study in design/ui/figma/ (components.md and tokens/tokens.json). Each item
-  is labelled with its size and the class that draws it. States that need a pointer (hover,
+  is labeled with its size and the class that draws it. States that need a pointer (hover,
   pressed, focus) are shown with a state class (.is-hover, .is-pressed, .is-focus) so they render
   without one. The stylesheet is kit.css; the icon sprite at the top of this page is copied into
   each mock. No external fonts: Inter if installed, otherwise the system UI font.
@@ -128,7 +128,7 @@
 <!-- ============================================================ -->
 <section class="doc-section">
   <h2>1. Tokens</h2>
-  <p>Colour roles (light value shown in the light theme, dark in dark), the type scale, spacing, radii and shadows. Names are CSS custom properties with a "--k-" prefix.</p>
+  <p>Color roles (light value shown in the light theme, dark in dark), the type scale, spacing, radii and shadows. Names are CSS custom properties with a "--k-" prefix.</p>
 
   <div class="doc-grid" style="margin-bottom:24px">
     <div class="doc-item"><div class="spec">type: --k-text-body        450 11/16, letter-spacing 0.055px</div><div class="sample">Body: menu items, tooltips, values, buttons, rows</div></div>
@@ -137,7 +137,7 @@
     <div class="doc-item"><div class="spec">type: --k-text-heading-md  550 15/25</div><div class="sample k-heading-md">Empty-state heading</div></div>
     <div class="doc-item"><div class="spec">type: --k-text-caption     500 9/14, +0.27px, secondary</div><div class="sample k-caption">Caption above a field</div></div>
     <div class="doc-item"><div class="spec">type: --k-text-rail        450 9/14</div><div class="sample" style="font:var(--k-text-rail)">Rail label</div></div>
-    <div class="doc-item"><div class="spec">text colours: --k-text / -secondary / -tertiary / -brand / -danger</div><div class="sample"><span>Primary</span><span class="k-secondary">Secondary</span><span class="k-tertiary">Tertiary</span><span class="k-brand">Brand</span><span style="color:var(--k-text-danger)">Danger</span><span style="color:var(--k-text-success)">Success</span><span style="color:var(--k-text-warning)">Warning</span><span style="color:var(--k-text-component)">Component</span></div></div>
+    <div class="doc-item"><div class="spec">text colors: --k-text / -secondary / -tertiary / -brand / -danger</div><div class="sample"><span>Primary</span><span class="k-secondary">Secondary</span><span class="k-tertiary">Tertiary</span><span class="k-brand">Brand</span><span style="color:var(--k-text-danger)">Danger</span><span style="color:var(--k-text-success)">Success</span><span style="color:var(--k-text-warning)">Warning</span><span style="color:var(--k-text-component)">Component</span></div></div>
   </div>
 
   <div class="doc-swatches" id="swatches"></div>
@@ -175,7 +175,7 @@
 <!-- ============================================================ -->
 <section class="doc-section">
   <h2>2. App frame</h2>
-  <p>.k-app: rail 56 | left panel 240 | canvas | right panel 240, with an optional 24px status bar (.has-statusbar). Panels have no shadow; 1px lines separate them. The floating toolbar is centred on the window, 12px above the bottom. Shown at 1200 x 560.</p>
+  <p>.k-app: rail 56 | left panel 240 | canvas | right panel 240, with an optional 24px status bar (.has-statusbar). Panels have no shadow; 1px lines separate them. The floating toolbar is centered on the window, 12px above the bottom. Shown at 1200 x 560.</p>
   <div class="doc-frame">
     <div class="k-app has-statusbar">
       <nav class="k-rail">
@@ -455,7 +455,7 @@
 <!-- ============================================================ -->
 <section class="doc-section">
   <h2>10. Bottom floating toolbar</h2>
-  <p>48 tall, radius 13, padding 8, gap 8 between groups, centred on the window 12px above the bottom. A tool is 32 x 32 with a 24px icon; its 16 x 32 chevron opens a flyout and sits 1px away. The selected tool is brand blue with a white icon. A 1px full-height divider separates the tools from the mode switch, whose selected option is a white thumb with a small shadow.</p>
+  <p>48 tall, radius 13, padding 8, gap 8 between groups, centered on the window 12px above the bottom. A tool is 32 x 32 with a 24px icon; its 16 x 32 chevron opens a flyout and sits 1px away. The selected tool is brand blue with a white icon. A 1px full-height divider separates the tools from the mode switch, whose selected option is a white thumb with a small shadow.</p>
   <div class="doc-menubg" style="flex-direction:column">
     <div class="doc-item"><div class="spec">.k-toolbar  default: selected tool, hovered tool, hovered chevron, open chevron, mode switch (.k-mode)</div>
       <div class="k-toolbar">
@@ -476,7 +476,7 @@
         <button class="k-tool is-focus"><svg class="k-icon"><use href="#i-hand"/></svg></button>
       </div>
     </div>
-    <div class="doc-item"><div class="spec">.k-toolbar.k-toolbar-secondary  contextual bar 40 tall (8px above the main one): 24px buttons, labelled buttons, selected blue</div>
+    <div class="doc-item"><div class="spec">.k-toolbar.k-toolbar-secondary  contextual bar 40 tall (8px above the main one): 24px buttons, labeled buttons, selected blue</div>
       <div class="k-toolbar k-toolbar-secondary">
         <button class="k-btn k-btn-ghost" style="padding-left:0"><svg class="k-icon" style="margin:0"><use href="#i-node"/></svg>Valjean</button>
         <div class="k-toolbar-divider"></div>
@@ -509,7 +509,7 @@
         </div>
       </div>
     </div>
-    <div class="doc-item"><div class="spec">.k-popover with pill tabs in the header slot (colour picker style)</div>
+    <div class="doc-item"><div class="spec">.k-popover with pill tabs in the header slot (color picker style)</div>
       <div class="k-popover">
         <div class="k-popover-header" style="padding-left:8px"><div class="k-tabs"><button class="k-tab is-selected">Custom</button><button class="k-tab">Palettes</button></div><span class="k-title"></span><button class="k-icon-btn"><svg class="k-icon"><use href="#i-plus"/></svg></button><button class="k-icon-btn"><svg class="k-icon"><use href="#i-close"/></svg></button></div>
         <div style="padding:16px 16px 8px"><div style="height:120px;border-radius:5px;background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,#0d99ff)"></div></div>
@@ -542,7 +542,7 @@
 <!-- ============================================================ -->
 <section class="doc-section">
   <h2>12. Toast</h2>
-  <p>A 40px pill, radius 13, #2c2c2c in both themes, centred over the toolbar 16px above it. Message 11px weight 550 with 8px padding and an optional 16px icon. An action button is 24 tall with a 10% white outline; a dismiss X is a 33px segment with a left border. Short messages last about 3 s, long ones 6 s, toasts with an action never auto-dismiss. Only one exists at a time.</p>
+  <p>A 40px pill, radius 13, #2c2c2c in both themes, centered over the toolbar 16px above it. Message 11px weight 550 with 8px padding and an optional 16px icon. An action button is 24 tall with a 10% white outline; a dismiss X is a 33px segment with a left border. Short messages last about 3 s, long ones 6 s, toasts with an action never auto-dismiss. Only one exists at a time.</p>
   <div class="doc-menubg">
     <div class="doc-item"><div class="spec">.k-toast</div><span class="k-toast"><span class="k-toast-msg">Zoom to selection</span></span></div>
     <div class="doc-item"><div class="spec">with 16px icon</div><span class="k-toast"><span class="k-toast-msg"><svg class="k-icon-16"><use href="#i-check-16"/></svg>Louvain finished in 1.2 s</span></span></div>
@@ -565,7 +565,7 @@
 <!-- ============================================================ -->
 <section class="doc-section">
   <h2>14. Status chips and dots</h2>
-  <p>A chip is 16 tall with 4px side padding, radius 5 and a 1px border in the divider colour (the "Beta" badge). Tinted variants use a role's light background with its strong text and no border. .k-chip-md is 24 tall with 8px padding for a status bar. A notification dot is 5px brand with a 2px ring of the surface.</p>
+  <p>A chip is 16 tall with 4px side padding, radius 5 and a 1px border in the divider color (the "Beta" badge). Tinted variants use a role's light background with its strong text and no border. .k-chip-md is 24 tall with 8px padding for a status bar. A notification dot is 5px brand with a 2px ring of the surface.</p>
   <div class="doc-grid">
     <div class="doc-item"><div class="spec">.k-chip  outline / -brand / -success / -warning / -danger / -component / -solid</div><div class="sample"><span class="k-chip">Beta</span><span class="k-chip k-chip-brand">Live</span><span class="k-chip k-chip-success">Done</span><span class="k-chip k-chip-warning">Stale</span><span class="k-chip k-chip-danger">Failed</span><span class="k-chip k-chip-component">Saved</span><span class="k-chip k-chip-solid">GPU</span></div></div>
     <div class="doc-item"><div class="spec">with .k-chip-dot 6px</div><div class="sample"><span class="k-chip k-chip-success"><span class="k-chip-dot"></span>Done</span><span class="k-chip k-chip-warning"><span class="k-chip-dot"></span>Running</span><span class="k-chip"><span class="k-chip-dot"></span>Idle</span></div></div>
@@ -578,7 +578,7 @@
 <!-- ============================================================ -->
 <section class="doc-section">
   <h2>15. Progress and loading</h2>
-  <p>Figma has no progress bar (its chrome is instant), so this one follows the field track: 4px tall, radius full, the pressed grey behind a brand fill. Set --value for a determinate bar; .is-indeterminate slides a 40% segment. The spinner is a 16px ring; a loading button keeps its size and colours and fades its label out.</p>
+  <p>Figma has no progress bar (its chrome is instant), so this one follows the field track: 4px tall, radius full, the pressed gray behind a brand fill. Set --value for a determinate bar; .is-indeterminate slides a 40% segment. The spinner is a 16px ring; a loading button keeps its size and colors and fades its label out.</p>
   <div class="doc-grid">
     <div class="doc-item"><div class="spec">.k-progress  --value: 35%</div><div class="sample" style="width:208px"><div class="k-progress"><div class="k-progress-bar" style="--value:35%"></div></div></div></div>
     <div class="doc-item"><div class="spec">.k-progress.is-indeterminate</div><div class="sample" style="width:208px"><div class="k-progress is-indeterminate"><div class="k-progress-bar"></div></div></div></div>
@@ -610,7 +610,7 @@
     }
   })();
 
-  // Colour token swatches: every colour token in kit.css, shown with its
+  // Color token swatches: every color token in kit.css, shown with its
   // current (light or dark) value. The list is written out because a page
   // opened from file:// cannot read a linked stylesheet's rules.
   (function () {

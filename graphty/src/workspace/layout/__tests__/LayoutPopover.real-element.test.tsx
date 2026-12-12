@@ -365,3 +365,68 @@ describe("the Layout popover", () => {
         assert.isAbove(opened, 5, "the forms were opened");
     });
 });
+
+describe("the layout form's Flat, against what is drawn", () => {
+    beforeAll(async () => {
+        await page.viewport(1024, 768);
+    });
+
+    /**
+     * Opens the Layout popover on Force's form.
+     * @returns the popover.
+     */
+    async function forceForm(): Promise<HTMLElement> {
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
+        const popover = await screen.findByRole("dialog", { name: "Layout" });
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^Force(?!Atlas)/ }));
+        return popover;
+    }
+
+    it("is Applied again when Flat is ticked and unticked, and Enter then applies nothing", async () => {
+        const session = await openK5();
+        const steps = session.history.steps.length;
+        const popover = await forceForm();
+        const form = within(popover).getByRole("form", { name: /^Force/ });
+        assert.isTrue(within(form).getByRole("button", { name: "Applied" }).hasAttribute("disabled"));
+
+        await userEvent.click(page.elementLocator(form).getByRole("checkbox", { name: "Flat" }));
+        assert.isNotNull(within(form).queryByRole("button", { name: "Apply" }));
+        await userEvent.click(page.elementLocator(form).getByRole("checkbox", { name: "Flat" }));
+        assert.isTrue(within(form).getByRole("button", { name: "Applied" }).hasAttribute("disabled"));
+
+        // Enter in a field of a form drawn so already runs nothing.
+        await userEvent.click(page.elementLocator(form).getByRole("spinbutton", { name: "Seed", exact: true }));
+        await userEvent.keyboard("{Enter}");
+        assert.isTrue(form.isConnected, "the form stays open");
+        assert.lengthOf(session.history.steps, steps, "nothing was laid out");
+        assert.strictEqual(session.layout.arrangedDimension, "3d");
+    });
+
+    it("drawn flat, unticking Flat asks for 3D, and ticking it again is what is drawn", async () => {
+        const session = await openK5();
+        let popover = await forceForm();
+        await userEvent.click(page.elementLocator(popover).getByRole("checkbox", { name: "Flat" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
+        await waitFor(() => {
+            assert.strictEqual(session.layout.arrangedDimension, "2d");
+        });
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Layout" }));
+        });
+
+        popover = await forceForm();
+        const flat = within(popover).getByRole<HTMLInputElement>("checkbox", { name: "Flat" });
+        assert.isTrue(flat.checked);
+        await userEvent.click(page.elementLocator(popover).getByRole("checkbox", { name: "Flat" }));
+        assert.isFalse(flat.checked);
+        await userEvent.click(page.elementLocator(popover).getByRole("checkbox", { name: "Flat" }));
+        assert.isTrue(within(popover).getByRole("button", { name: "Applied" }).hasAttribute("disabled"));
+
+        await userEvent.click(page.elementLocator(popover).getByRole("checkbox", { name: "Flat" }));
+        await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
+        await waitFor(() => {
+            assert.strictEqual(session.layout.arrangedDimension, "3d");
+        });
+        assert.strictEqual(session.layout.options.dim, 3);
+    });
+});

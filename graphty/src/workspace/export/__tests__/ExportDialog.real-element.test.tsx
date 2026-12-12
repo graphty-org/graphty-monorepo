@@ -259,6 +259,41 @@ describe("Export: save a picture and the numbers (task T13)", () => {
         }
     });
 
+    it("counts a layer the recipe leaves out, and saves the whole project with its counts", async () => {
+        const saved = catchDownloads();
+        const session = await openScoredGraph();
+        // A layer that names its nodes one by one: a recipe names columns, never nodes.
+        await session.styles.add({
+            name: "Picked",
+            target: "node",
+            selector: { match: "ids", nodes: ["n0"] },
+            set: { "node.color": "#d55e00" },
+        });
+        await session.styles.settled();
+
+        // Recipe: the layer is counted as left out.
+        let dialog = await openExport();
+        await pick(dialog, "Recipe");
+        await within(dialog).findByText("Left out 1");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Cancel", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Export" }));
+        });
+
+        // Project: its node, edge and layer counts, no preview, and the whole project file.
+        dialog = await openExport();
+        await pick(dialog, "Project");
+        await within(dialog).findByText("Nodes 6");
+        assert.isNotNull(within(dialog).getByText("Edges 7"));
+        assert.isNotNull(within(dialog).getByText(`Layers ${String(session.styles.list().length)}`));
+        assert.isNull(within(dialog).queryByLabelText("Preview of the project file"), "a project has no preview");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Export", exact: true }));
+        await screen.findByText("Exported untitled.graphty.json", TOAST);
+        const file = saved.find(({ name }) => name === "untitled.graphty.json");
+        assert.isDefined(file, "the project file is saved");
+        assert.include((await file?.blob.text()) ?? "", '"Picked"', "the file holds the layer the recipe left out");
+    });
+
     it("closes only the format's settings on Escape, leaving the dialog open", async () => {
         await openScoredGraph();
         const dialog = await openExport();

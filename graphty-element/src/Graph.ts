@@ -4031,6 +4031,7 @@ export class Graph implements GraphContext {
                 ),
             },
             node: { ...current.node, ...behavior.node },
+            edge: { ...current.edge, ...behavior.edge },
             labels: { ...current.labels, ...behavior.labels },
             rendering: { ...current.rendering, ...behavior.rendering },
             camera: { ...current.camera, ...behavior.camera },
@@ -6288,6 +6289,7 @@ export class Graph implements GraphContext {
                     this.renderManager.requestFrame();
                 },
                 settled: () => !this.isRunning() || this.layoutManager.layoutEngine?.isSettled !== false,
+                sizesArrowsOnScreen: () => this.styles.config.behavior.edge.arrowMinPixels !== undefined,
                 outside: (row, centre) => {
                     // a row a `Node` draws (one dragged, read or hovered) is measured by that `Node`, building none
                     const measure =

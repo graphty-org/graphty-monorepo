@@ -114,7 +114,7 @@ function countWalks(edgeMap: Map<unknown, unknown>): { visited: () => number; st
 
                 if (name === "forEach") {
                     const [callback, thisArg] = args as [(...a: unknown[]) => void, unknown];
-                    walk.call(this, (...each: unknown[]) => {
+                    (walk as Map<unknown, unknown>["forEach"]).call(this, (...each: unknown[]) => {
                         visited++;
                         callback.apply(thisArg, each);
                     });

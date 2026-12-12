@@ -118,7 +118,9 @@ export class LabelPropagationAlgorithm extends DeclaredAlgorithm<LabelPropagatio
             return null;
         }
 
-        const { maxIterations, randomSeed } = this.schemaOptions;
+        const { maxIterations } = this.schemaOptions;
+        // A run's seed, given none here, asks for the seeded (asynchronous) definition too.
+        const randomSeed = this.schemaOptions.randomSeed ?? context.seed ?? null;
 
         const synchronous = randomSeed === null;
         // Undirected: a label spreads across an edge in either direction. Only the synchronous

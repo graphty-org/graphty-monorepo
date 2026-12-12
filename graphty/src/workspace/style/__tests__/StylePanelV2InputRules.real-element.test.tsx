@@ -1925,12 +1925,13 @@ describe("Style panel v2's input rules (owner, 2026-11-23)", () => {
             const bound = session.styles.get(nodes)?.encode?.["node.color"];
             assert.isTrue(bound !== undefined && "by" in bound, "the fill color is bound");
         });
-        const open = document.querySelector<HTMLElement>("[data-thing-popover]") ?? (await openSettings());
-        const panel = open.closest<HTMLElement>('[id^="popout-panel"]') ?? open;
-        // The bound line's link dialog: its pill opens it, beside the pop-over.
-        const pill = panel.querySelector<HTMLElement>(".ws-varied button");
-        assert.isNotNull(pill, "the bound line's pill");
-        await userEvent.click(page.elementLocator(panel).getByCss(".ws-varied button").first());
+        // The bound line's link dialog: its pill opens it, beside the pop-over. The binding is in session.styles
+        // before the pop-over draws the bound line again, so the pill is waited for, as a reader waits to see it.
+        await waitFor(() => {
+            const pill = document.querySelector<HTMLElement>("[data-thing-popover] .ws-varied button");
+            assert.isNotNull(pill, "the bound line's pill");
+        });
+        await userEvent.click(page.getByCss("[data-thing-popover] .ws-varied button").first());
         const dialog = await waitFor(() => {
             const found = document.querySelector<HTMLElement>('[role="group"][aria-label$=" binding"]');
             assert.isNotNull(found, "the link dialog is open");

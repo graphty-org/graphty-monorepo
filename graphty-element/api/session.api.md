@@ -4105,6 +4105,7 @@ export interface LoadedSource extends DataSourceDescriptor {
     readonly delimiter?: DraftTable["delimiter"];
     readonly endNodes?: number;
     readonly features?: SourceFeatures;
+    readonly fixedTables?: readonly string[];
     readonly issues?: readonly SourceSpaceOverlap[];
     readonly join?: JoinRecord;
     readonly joinedOnto?: SourceKey;

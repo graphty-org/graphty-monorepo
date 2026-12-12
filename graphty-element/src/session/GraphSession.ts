@@ -5140,23 +5140,25 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     let digesting: object | null = null;
     const live = (): boolean =>
         !teardown.signal.aborted && !(store.store as { readonly isDisposed?: boolean }).isDisposed;
+    // The passes waiting for the layout to rest, woken by the one listener the session holds from the start
+    // (below). A listener taken per wait made the first wait of the session add the event's entry to the session's
+    // listeners, in whichever edit a slice happened to find the layout running (issue #12012).
+    let waitingForRest: (() => void)[] = [];
+    const wakeWaitingForRest = (): void => {
+        const woken = waitingForRest;
+        waitingForRest = [];
+        for (const wake of woken) {
+            wake();
+        }
+    };
+    teardown.signal.addEventListener("abort", wakeWaitingForRest);
     const layoutStill = async (): Promise<void> => {
-        if (session.layout.motion !== "running") {
+        if (session.layout.motion !== "running" || teardown.signal.aborted) {
             return;
         }
 
         await new Promise<void>((resolve) => {
-            const done = (): void => {
-                off();
-                teardown.signal.removeEventListener("abort", done);
-                resolve();
-            };
-            const off = session.on("layout:motion-changed", ({ motion }) => {
-                if (motion !== "running") {
-                    done();
-                }
-            });
-            teardown.signal.addEventListener("abort", done);
+            waitingForRest.push(resolve);
         });
         // The layout comes to rest inside a frame: the next slice waits for a task of its own, never that frame's.
         await nextTask();
@@ -6742,6 +6744,11 @@ function buildSession(options: ElementSessionOptions, internals: SessionInternal
     // told before the run's own "end" (that waits for the run's layers to repaint): the tick moves
     // there, before the change is told, so a reading taken in between is never kept under the tick
     // of the graph without the result, nor taken again when "end" is told (issue #11696).
+    session.on("layout:motion-changed", ({ motion }) => {
+        if (motion !== "running") {
+            wakeWaitingForRest();
+        }
+    });
     const toldProject = dispatcher.events.project;
     dispatcher.events.project = (change) => {
         if (change.slices.includes("runs")) {

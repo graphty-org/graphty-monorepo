@@ -1,8 +1,10 @@
 /**
  * How data opens, the cases no other test reaches, on the REAL graphty-element: a tab reloaded
  * before its project's first write opens one of the app's own samples again; a dataset the element
- * cannot download, added from Samples..., leaves the graph as it was with a notice; and a file the
- * element refuses, opened into a project that holds data, says why and adds nothing.
+ * cannot download, added from Samples..., leaves the graph as it was with a notice; a file the
+ * element refuses, opened into a project that holds data, says why and adds nothing; three files
+ * chosen at once open the first two and name the third; the same data pasted again replaces itself;
+ * and one of the app's own samples added to a project that holds a file opens the join screen.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -15,6 +17,7 @@ import { commands, page, userEvent } from "vitest/browser";
 
 import { START_SAMPLES } from "../../../data/sampleManifest";
 import { withoutFeatures } from "../../../test/features";
+import { copyText } from "../../../test/hostile-input";
 import { openBy } from "../../../test/open";
 import { forgetAutosave } from "../../../test/reload";
 import { render, screen, waitFor } from "../../../test/test-utils";
@@ -135,5 +138,62 @@ describe("a file opened into a project that holds data", () => {
         await screen.findByText(/^broken\.json could not be read as /);
         assert.equal(store.get().project?.name, "friends", "the project stays open");
         assert.lengthOf(session.data.sources(), 1);
+    });
+});
+
+describe("three files chosen on the start screen", () => {
+    it("opens the first two as a node file and an edge file, and names the one not added", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        const file = (name: string, text: string): { name: string; mimeType: string; base64: string } => ({
+            name,
+            mimeType: "text/csv",
+            base64: btoa(text),
+        });
+        await commands.chooseNextFiles([
+            file("people.csv", "id,name\nann,Ann\nbob,Bob\ncy,Cy\n"),
+            file("ties.csv", "source,target\nann,bob\nbob,cy\n"),
+            file("extra.csv", "id\nzed\n"),
+        ]);
+        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+        // Named after both, its last extension dropped as for any file.
+        assert.equal(store.get().project?.name, "people.csv + ties");
+        assert.equal(session.data.statistics().nodeCount, 3);
+        await screen.findByText("Not added: extra.csv");
+    });
+});
+
+describe("the same data pasted again", () => {
+    it("replaces the pasted source in place, with no join screen", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await copyText(FRIENDS_CSV);
+        const session = await openBy(store, () => userEvent.keyboard("{Control>}v{/Control}"));
+        assert.equal(session.data.sources().at(0)?.name, "Pasted data");
+        const before = session.history.steps.length;
+
+        await copyText(FRIENDS_CSV);
+        await userEvent.keyboard("{Control>}v{/Control}");
+        await waitFor(() => {
+            assert.isAbove(session.history.steps.length, before, "the replace is a step of its own");
+        });
+        assert.isNull(store.get().joining, "the same data needs no join screen");
+        assert.lengthOf(session.data.sources(), 1);
+        assert.equal(session.data.statistics().nodeCount, 3);
+    });
+});
+
+describe("one of the app's own samples added to a project that holds a file", () => {
+    it("opens the join screen on the sample", async () => {
+        const karate = START_SAMPLES.find((sample) => sample.id === "karate");
+        assert.isDefined(karate);
+        const { store, session } = await projectWithFriends();
+        await openSamples();
+        await userEvent.click(
+            page.getByRole("dialog", { name: "Samples" }).getByRole("button", { name: new RegExp(`^${karate.name}`) }),
+        );
+        await screen.findByLabelText(`Join ${karate.name}`);
+        assert.equal(store.get().joining?.name, karate.name);
+        assert.lengthOf(session.data.sources(), 1, "nothing is added until the join");
     });
 });

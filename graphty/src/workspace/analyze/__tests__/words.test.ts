@@ -1,5 +1,5 @@
 import { BUILT_IN_ALGORITHMS, RESULT_SHAPES } from "@graphty/graphty-element/catalog";
-import type { GraphSession, Run } from "@graphty/graphty-element/session";
+import type { CostEstimate, GraphSession, Run } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 
 import { runName } from "../../runWords";
@@ -15,6 +15,7 @@ import {
     optionWords,
     pathWords,
     ranOptionWords,
+    runRefusalWords,
     weightName,
     weightRead,
     wordsFor,
@@ -42,6 +43,35 @@ describe("the Analyze popover's words", () => {
         const weighted = pathRun({ attribute: "minutes", meaning: "distance" });
         assert.deepEqual(pathWords(names, weighted), { from: "Depot", to: "Stadium", length: "minutes 14" });
         assert.deepEqual(pathWords(names, pathRun(null)), { from: "Depot", to: "Stadium", length: "4 hops" });
+    });
+
+    it("words a one-hop path, a path with no hop count, and ends that are not ids", () => {
+        const oneHop = {
+            shape: "path",
+            params: { source: 1, target: 2 },
+            caveats: { weight: null },
+            result: { graph: { length: 2, hops: 1 } },
+        } as unknown as Run;
+        assert.deepEqual(pathWords(names, oneHop), { from: "1", to: "2", length: "1 hop" });
+        const bare = {
+            shape: "path",
+            params: { source: "Depot" },
+            caveats: {},
+            result: { graph: { length: 3 } },
+        } as unknown as Run;
+        assert.deepEqual(pathWords(names, bare), { from: "Depot", to: "", length: "0 hops" });
+    });
+
+    it("words each coded refusal, and one it has no words for", () => {
+        const refused = (refusal?: { code: string; params: Record<string, unknown> }): string =>
+            runRefusalWords({ available: false, ...(refusal === undefined ? {} : { refusal }) } as CostEstimate);
+        assert.equal(refused({ code: "algorithm.needs-connected", params: {} }), "Needs a connected graph");
+        assert.equal(
+            refused({ code: "estimate.scope-unresolved", params: {} }),
+            "The nodes to run on could not be found",
+        );
+        assert.equal(refused({ code: "algorithm.something-new", params: {} }), "Cannot run on this graph");
+        assert.equal(refused(), "Cannot run on this graph");
     });
 
     it("puts every result shape the element declares under exactly one heading", () => {
@@ -134,6 +164,12 @@ describe("the Analyze popover's words", () => {
         });
         assert.equal(words.label, "Linkage");
         assert.equal(words.choice("avg"), "Average");
+        // A value the element offers no label for reads as itself.
+        assert.equal(words.choice("max"), "max");
+        const bare = optionWords("plugin-x", { name: "zeta", plainName: "Zeta", type: "number" });
+        assert.equal(bare.label, "Zeta");
+        assert.equal(bare.choice("3"), "3");
+        assert.isUndefined(bare.empty);
     });
 
     it("says a sample size left empty means every node, never a number the run would not use", () => {
@@ -232,6 +268,15 @@ describe("the Analyze popover's words", () => {
             },
         });
         assert.equal(unset.note, 'Each edge counts as 1; "w" has no meaning set.');
+        // An analysis reading a kind the app has no words for yet.
+        const other = weightRead({
+            weight: null,
+            weightSkipped: {
+                code: "weight.meaning-mismatch",
+                params: { attribute: "km", meaning: "distance", reads: "something-new" },
+            },
+        });
+        assert.equal(other.note, 'Each edge counts as 1. This analysis reads another kind, and "km" means farther.');
         // A meaning nobody set: the value says how it was read, the note that it was assumed,
         // never "meaning not set" and "closer" in one value.
         const assumed = weightRead({ weight: { attribute: "w", meaning: "strength", assumed: true } });

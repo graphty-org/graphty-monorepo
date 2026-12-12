@@ -18,6 +18,7 @@ import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { withFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { REGISTRATIONS } from "../../registrations";
+import { runName } from "../../runWords";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 
@@ -292,5 +293,53 @@ describe("a result row's Pin to report", () => {
         assert.isNotNull(within(left).getByRole("menuitemcheckbox", { name: "Pinned items (0)" }));
         await userEvent.click(page.elementLocator(again).getByRole("button", { name: /^Report settings/ }));
         assert.isNull(screen.queryByRole("menuitem", { name: "Pinned items" }), "nothing pinned, no entry");
+    });
+});
+
+describe("two results pinned to the report", () => {
+    it("keeps each pin's own note, and unpinning one leaves the other with its note", async () => {
+        const { session, id } = await withResult("pagerank");
+        const degree = session.runs.start("degree", {});
+        await degree;
+        await pick(id, "Pin to report");
+        await screen.findByText("Pinned to report");
+        await pick(degree.id, "Pin to report");
+
+        await userEvent.keyboard("{Control>}e{/Control}");
+        const dialog = await screen.findByRole("dialog", { name: "Export" });
+        await userEvent.click(
+            page
+                .elementLocator(dialog)
+                .getByRole("grid", { name: "What to export", exact: true })
+                .getByText("Report", { exact: true }),
+        );
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Sections, \d+ of \d+$/ }));
+        const sections = await screen.findByRole("menu", { name: /^Sections/ });
+        await within(sections).findByRole("menuitemcheckbox", { name: "Pinned items (2)" });
+        // The Sections button again closes its menu; Esc would close the dialog too.
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Sections, \d+ of \d+$/ }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("menu", { name: /^Sections/ }));
+        });
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Report settings/ }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Pinned items", exact: true }));
+        const pinned = await screen.findByRole("dialog", { name: "Pinned items" });
+        const degreeRun = session.runs.get(degree.id);
+        assert.isDefined(degreeRun);
+        if (degreeRun === undefined) {
+            return;
+        }
+        const degreeName = runName(session, degreeRun);
+        const first = page.elementLocator(pinned).getByRole("textbox", { name: "PageRank", exact: true });
+        const second = page.elementLocator(pinned).getByRole("textbox", { name: degreeName, exact: true });
+        await userEvent.type(second, "a second note");
+        assert.strictEqual((second.element() as HTMLInputElement).value, "a second note");
+        assert.strictEqual((first.element() as HTMLInputElement).value, "", "the other pin's note is untouched");
+
+        await userEvent.click(page.elementLocator(pinned).getByRole("button", { name: "Unpin PageRank", exact: true }));
+        await waitFor(() => {
+            assert.lengthOf(within(pinned).getAllByRole("textbox"), 1);
+        });
+        assert.strictEqual((second.element() as HTMLInputElement).value, "a second note");
     });
 });

@@ -240,7 +240,7 @@
                 },
                 "title": "No full test run in {ms:release.since_slot_ms}: release scheduler may be down",
                 "text": "The release scheduler starts a full test run every 6 h; none has started in {ms:release.since_slot_ms}, so nightly and npm next are frozen and master has gone untested for {value}.",
-                "action": "Ask any Claude session to find out why the release scheduler stopped. If its Cloudflare Worker or GitHub App credential has lapsed, make the new one the session names and give it to the session to store."
+                "action": "Ask any Claude session to find out why the release scheduler stopped. If its AWS Lambda (ReleaseScheduler) or GitHub App credential has lapsed, make the new one the session names and give it to the session to store."
             }
         },
         {
@@ -1260,7 +1260,7 @@
                 "daytime": true,
                 "repeatMs": 604800000,
                 "title": "Cloudflare {value} forecast for {mon}, over its {limit} plan",
-                "text": "Cloudflare (the results service, nx cache and release scheduler Workers): {mtd} so far, {value} forecast by {end}; the plan is {limit}. Its usage rows on Costs show what grew.",
+                "text": "Cloudflare (the results service and nx cache Workers): {mtd} so far, {value} forecast by {end}; the plan is {limit}. Its usage rows on Costs show what grew.",
                 "action": "Pick one: accept the overrun, or have the agents find and cut the usage that grew.",
                 "then": "Tell any Claude session your choice; it applies it."
             }

@@ -1,8 +1,8 @@
 // The release scheduler on AWS (#3608): EventBridge Scheduler invokes this at 00:00, 06:00, 12:00 and 18:00 UTC to
 // start release.yml as the graphty-release-scheduler App, and at 03:17 UTC to check the repository's write deploy
-// keys, as tools/release-scheduler/ (the Cloudflare Worker) does. It runs in dry run beside the Worker -- logging the
-// dispatch it would make and the issue it would open, dispatching and filing nothing -- until it has fired every slot
-// for two weeks; RELEASE_DISPATCH=live switches it on, in the change that deletes the Worker.
+// keys. It replaced the Cloudflare Worker that did both until 2026-12 (tools/release-scheduler/, deleted). With
+// RELEASE_DISPATCH unset or "dry-run" it only logs the dispatch it would make and the issue it would open; the stack
+// sets it "live" (health-stack.ts, RELEASE_DISPATCH_MODE).
 
 import { ssmGetParams } from "../collector/aws.js";
 import { DISPATCH_APP_PARAMS, type Fetch, GitHub, installationToken, readAppConfig } from "../collector/github.js";
@@ -15,7 +15,7 @@ export const RELEASE_DISPATCH = {
     body: { ref: "master", inputs: { scheduled: "true", mode: "full" } },
 } as const;
 
-/** The Worker's issue titles, so the Lambda comments on the same open issue the Worker opened. */
+/** The issue titles, the same the retired Worker used, so the open issue it filed (#3628) is the one commented on. */
 export const ISSUE_TITLE = "Release scheduler could not start a release train";
 export const DEPLOY_KEY_ISSUE_TITLE = "graphty-monorepo's write deploy keys are not exactly the release key";
 /**
@@ -42,6 +42,13 @@ export interface Issue {
     labels: string[];
 }
 export type FileIssue = (issue: Issue) => Promise<void>;
+/** An open issue as GitHub's issue search returns it. */
+interface OpenIssue {
+    number: number;
+    title: string;
+    body: string | null;
+    comments: number;
+}
 
 const log = (line: unknown): void => {
     process.stdout.write(`${JSON.stringify(line)}\n`);
@@ -97,8 +104,10 @@ export async function runSlot(
 
 /**
  * Files issues as the release-scheduler App. In dry run it logs the issue it would file as one JSON line
- * (`wouldFileIssue`) and calls GitHub for nothing. Live, it comments on the open issue with the same title or opens
- * one; a failed search files nothing, since it cannot tell "none open" from an outage.
+ * (`wouldFileIssue`) and calls GitHub for nothing. Live, it opens the issue when none with its title is open; when one
+ * is, it comments only if the report differs from the issue's newest text (its last comment, or its body), so a
+ * standing problem such as an extra deploy key is reported once, not every day. A failed search files nothing, since
+ * it cannot tell "none open" from an outage.
  * @param live - true only when RELEASE_DISPATCH is "live"
  * @param github - returns the App's client (called only when live)
  * @returns the filer
@@ -110,13 +119,28 @@ export function issueFiler(live: boolean, github: () => Promise<GitHub>): FileIs
             return;
         }
         const gh = await github();
-        let open: { number: number; title: string } | undefined;
+        let open: OpenIssue | undefined;
+        let newest: string | null | undefined;
         try {
             const q = encodeURIComponent(`repo:${REPO} is:issue is:open in:title "${issue.title}"`);
-            const found = await gh.rest<{ items: { number: number; title: string }[] }>(`search/issues?q=${q}`);
+            const found = await gh.rest<{ items: OpenIssue[] }>(`search/issues?q=${q}`);
             open = found?.items.find((i) => i.title === issue.title);
+            if (open) {
+                newest =
+                    open.comments > 0
+                        ? (
+                              await gh.rest<{ body: string }[]>(
+                                  `repos/${REPO}/issues/${open.number}/comments?per_page=1&page=${open.comments}`,
+                              )
+                          )?.[0]?.body
+                        : open.body;
+            }
         } catch (error) {
             console.error(`could not file issue "${issue.title}": issue search failed: ${message(error)}`);
+            return;
+        }
+        if (open && newest?.trim() === issue.body.trim()) {
+            log({ issueUnchanged: open.number, title: issue.title });
             return;
         }
         try {

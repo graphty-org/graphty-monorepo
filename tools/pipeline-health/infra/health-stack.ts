@@ -46,10 +46,10 @@ export const READ_THROTTLE = { rate: 5, burst: 20 };
 export const WRITE_THROTTLE = { rate: 20, burst: 100 };
 export const MONTHLY_BUDGET_USD = 50;
 /** The release scheduler's switch: "dry-run" logs the dispatch it would make, "live" makes it (#3608). */
-export const RELEASE_DISPATCH_MODE: "dry-run" | "live" = "dry-run";
-/** The release slots, in EventBridge Scheduler cron syntax (UTC): the Worker's four crons. */
+export const RELEASE_DISPATCH_MODE: "dry-run" | "live" = "live";
+/** The release slots, in EventBridge Scheduler cron syntax (UTC): the full run's four slots. */
 export const RELEASE_SLOTS = "cron(0 0,6,12,18 * * ? *)";
-/** The daily deploy key check (UTC): the Worker's KEY_CHECK_CRON. */
+/** The daily deploy key check (UTC). */
 export const DEPLOY_KEY_CHECK = "cron(17 3 * * ? *)";
 /**
  * The tag on every resource of the stack. The Budget cannot filter on it: this project's account is
@@ -277,8 +277,8 @@ export class HealthStack extends Stack {
             stage.node.addDependency(route);
         }
 
-        // The release scheduler (#3608), in dry run beside the Cloudflare Worker (tools/release-scheduler/): it logs the
-        // release.yml dispatch it would make and dispatches nothing until RELEASE_DISPATCH is "live".
+        // The release scheduler (#3608): it starts release.yml at each slot, the only clock that does (the Cloudflare
+        // Worker it replaced is deleted). RELEASE_DISPATCH "dry-run" would log the dispatch and make none.
         const releaseScheduler = fn("ReleaseScheduler", 1, 30, 256, "release-scheduler");
         releaseScheduler.addEnvironment("RELEASE_DISPATCH", RELEASE_DISPATCH_MODE);
         readParams(releaseScheduler, ["ssm:GetParameters"], appParams("release-scheduler"));
@@ -288,7 +288,7 @@ export class HealthStack extends Stack {
                 retryAttempts: 0,
                 input: scheduler.ScheduleTargetInput.fromObject({ slot: scheduler.ContextAttribute.scheduledTime }),
             }),
-            description: "Start release.yml at 00:00, 06:00, 12:00 and 18:00 UTC (dry run until RELEASE_DISPATCH=live)",
+            description: "Start release.yml at 00:00, 06:00, 12:00 and 18:00 UTC",
         });
         new scheduler.Schedule(this, "DeployKeyCheckSchedule", {
             schedule: scheduler.ScheduleExpression.expression(DEPLOY_KEY_CHECK),
@@ -296,8 +296,7 @@ export class HealthStack extends Stack {
                 retryAttempts: 0,
                 input: scheduler.ScheduleTargetInput.fromObject({ check: "deploy-keys" }),
             }),
-            description:
-                "Check that the release key is graphty-monorepo's only write deploy key (files nothing in dry run)",
+            description: "Check that the release key is graphty-monorepo's only write deploy key",
         });
 
         new scheduler.Schedule(this, "CollectorSchedule", {

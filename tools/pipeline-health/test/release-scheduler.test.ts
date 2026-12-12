@@ -127,15 +127,49 @@ describe("release scheduler issues (#3608)", () => {
         expect(JSON.parse(f.mock.calls[1][1].body as string)).toEqual(ISSUE);
     });
 
-    it("live comments on the open issue with the same title", async () => {
+    it("live comments on the open issue with the same title when its report changed", async () => {
         const items = [
-            { number: 5, title: `${ISSUE_TITLE} (old)` },
-            { number: 9, title: ISSUE_TITLE },
+            { number: 5, title: `${ISSUE_TITLE} (old)`, body: "b", comments: 0 },
+            { number: 9, title: ISSUE_TITLE, body: "first", comments: 3 },
         ];
-        const { gh, f } = fakeGitHub((m) => (m === "GET" ? Response.json({ items }) : new Response("{}")));
+        const { gh, f } = fakeGitHub((m, url) =>
+            m === "POST"
+                ? new Response("{}")
+                : Response.json(url.includes("/comments") ? [{ body: "older report" }] : { items }),
+        );
         await issueFiler(true, () => Promise.resolve(gh))(ISSUE);
-        expect(calls(f)).toEqual(["GET /search/issues", "POST /repos/graphty-org/graphty-monorepo/issues/9/comments"]);
-        expect(JSON.parse(f.mock.calls[1][1].body as string)).toEqual({ body: "b" });
+        expect(calls(f)).toEqual([
+            "GET /search/issues",
+            "GET /repos/graphty-org/graphty-monorepo/issues/9/comments",
+            "POST /repos/graphty-org/graphty-monorepo/issues/9/comments",
+        ]);
+        // The newest comment is the last one: one per page, page = the comment count.
+        expect(new URL(f.mock.calls[1][0] as string).search).toBe("?per_page=1&page=3");
+        expect(JSON.parse(f.mock.calls[2][1].body as string)).toEqual({ body: "b" });
+    });
+
+    it("live files nothing when the open issue's newest comment already says the same", async () => {
+        const log = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        const items = [{ number: 3628, title: ISSUE_TITLE, body: "first", comments: 2 }];
+        const { gh, f } = fakeGitHub((_m, url) =>
+            Response.json(url.includes("/comments") ? [{ body: "b\n" }] : { items }),
+        );
+        await issueFiler(true, () => Promise.resolve(gh))(ISSUE);
+        expect(calls(f)).toEqual([
+            "GET /search/issues",
+            "GET /repos/graphty-org/graphty-monorepo/issues/3628/comments",
+        ]);
+        expect(JSON.parse(log.mock.calls[0][0] as string)).toEqual({ issueUnchanged: 3628, title: ISSUE_TITLE });
+        log.mockRestore();
+    });
+
+    it("live files nothing when the open issue has no comments and its body already says the same", async () => {
+        const log = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+        const items = [{ number: 7, title: ISSUE_TITLE, body: "b", comments: 0 }];
+        const { gh, f } = fakeGitHub(() => Response.json({ items }));
+        await issueFiler(true, () => Promise.resolve(gh))(ISSUE);
+        expect(calls(f)).toEqual(["GET /search/issues"]);
+        log.mockRestore();
     });
 
     it("live files nothing when the search fails, since it cannot tell none open from an outage", async () => {

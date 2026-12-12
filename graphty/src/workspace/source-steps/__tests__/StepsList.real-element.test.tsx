@@ -240,6 +240,45 @@ describe("steps and reader edits in the join workspace (source-steps)", () => {
         assert.strictEqual(session.data.statistics({ scope: "all" }).nodeCount, nodes, "every node is back");
     });
 
+    it("Remove on hr.csv names the later join whose edges it moves, the reference it unbinds and the edit it loses", async () => {
+        const { session } = await withPeople();
+        // HR's list adds B4, a person only HR names, and picks HR's dept on every row.
+        const hr = await session.data.stage(
+            { type: "csv", config: { data: `${HR}\nB4,Ops` }, name: "hr.csv" },
+            { key: "badge" },
+        );
+        const merge = session.data.draft();
+        merge.merge({ from: { source: hr, field: "badge" }, into: { space: "person" }, clash: { dept: "keep" } });
+        merge.pickAll({ column: "dept", source: hr, only: "all" });
+        merge.pick({ space: "person", key: "B4" }, "dept", hr);
+        await merge.commit();
+        // E7 badges B4, so one entered edge ends on HR's node.
+        const entries = await session.data.stage(
+            { type: "csv", config: { data: `${ENTRIES}\nE7,B4,D1` }, name: "entries.csv" },
+            { key: "entry", type: "entry" },
+        );
+        const connect = session.data.draft();
+        connect.connect({ from: { source: entries, field: "badge" }, into: { space: "person" }, edgeType: "entered" });
+        await connect.commit();
+        const edits = session.data.edits().length;
+        assert.isAbove(edits, 0, "the picks are reader edits");
+
+        const row = await screen.findByRole("listitem", { name: "hr.csv" });
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "hr.csv menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Remove", exact: true }));
+        const modal = await screen.findByRole("dialog", { name: "Join" });
+        const strip = await within(modal).findByRole("region", { name: "Remove hr" });
+        const later = within(strip).getByRole("group", { name: "Other joins" });
+        assert.strictEqual(
+            later.textContent,
+            "Other joins 1people + entries: 6 edges -> 5 edges",
+            "the entries' join stays, one edge fewer: E7's end goes with HR's B4",
+        );
+        assert.strictEqual(within(strip).getByLabelText("References after").textContent, "1");
+        assert.strictEqual(within(strip).getByLabelText("Reader edits after").textContent, "2 apply, 1 lost");
+        assert.lengthOf(session.data.edits(), edits, "nothing removed yet");
+    });
+
     it("Remove on a source from a file saved with the experiment off takes its nodes out", async () => {
         const off = createGraphSession({ features: [] });
         await off.data.import({ type: "csv", config: { data: "source,target\na,b\nb,c" }, name: "links.csv" });

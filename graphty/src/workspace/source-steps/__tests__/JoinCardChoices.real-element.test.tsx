@@ -92,6 +92,15 @@ async function match(modal: HTMLElement, other: string, field = "badge", named =
 }
 
 /**
+ * How many committed steps join (act, link or extract), as joinsOf counts the draft's.
+ * @param session - the session.
+ * @returns the count.
+ */
+function committedJoins(session: GraphSession): number {
+    return session.data.steps().filter((row) => row.act !== null || row.link !== null || row.extract !== null).length;
+}
+
+/**
  * Picks one way of a segmented choice of the open card.
  * @param modal - the workspace.
  * @param name - the choice.
@@ -555,6 +564,35 @@ describe("a join card's choices (source-steps)", () => {
         assert.lengthOf(session.data.staged(), 1, "buildings.csv is not staged");
         assert.isNotNull(screen.queryByRole("dialog", { name: "Join" }));
     });
+
+    for (const [answer, kept] of [
+        ["Discard", 0],
+        ["Commit", 1],
+    ] as const) {
+        it(`a file dropped while the workspace is open is added after ${answer}`, async () => {
+            const { session, modal } = await opened(["hr.csv", HR]);
+            await match(modal, "hr");
+            await joinAs(modal, "Fields of hr on people");
+            await newest(session, (step) => step.act !== null, "the card has its step");
+            const joinsBefore = committedJoins(session);
+            drop("buildings.csv", "door,building\nD1,North");
+            const dialog = await screen.findByRole("dialog", { name: "Draft open" });
+            await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: answer, exact: true }));
+            await waitFor(() => {
+                assert.isTrue(
+                    session.data.sources().some((each) => each.name === "buildings.csv"),
+                    "the dropped file is made again and drawn",
+                );
+            });
+            assert.isNull(screen.queryByRole("dialog", { name: "Draft open" }));
+            assert.isNull(session.data.currentDraft(), "no draft is open");
+            assert.strictEqual(
+                committedJoins(session),
+                joinsBefore + kept,
+                `${answer} ${kept === 0 ? "drops" : "keeps"} the card's join`,
+            );
+        });
+    }
 
     it("asks Unmatched rows and Missing end in fixed words, each choice doing what it says (#10394)", async () => {
         const { session, modal } = await opened(["entries.csv", ENTRIES]);

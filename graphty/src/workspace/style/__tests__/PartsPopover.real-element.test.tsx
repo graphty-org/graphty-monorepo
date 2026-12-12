@@ -52,7 +52,8 @@ function layerNamingSet(
  */
 async function openParts(tab: HTMLElement): Promise<HTMLElement> {
     const parts = await within(tab).findByRole("button", { name: /: / });
-    assert.equal(parts.textContent, "Parts");
+    // Style panel v2: an icon button named by its tooltip, no words beside it (layout rule 10, owner 2026-12-03).
+    assert.equal(parts.textContent.trim(), "");
     await userEvent.click(page.elementLocator(tab).getByRole("button", { name: /: / }));
     return screen.findByTestId("parts-popover");
 }

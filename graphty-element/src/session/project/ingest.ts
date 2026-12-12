@@ -908,8 +908,8 @@ export class Ingest<K extends KnownEdge> {
      */
     private readonly edgesByRecordId = new Map<string | number, number>();
 
-    /** The `edgeIdPath` {@link Ingest.edgesByRecordId} was filled under. */
-    private recordIdPath: string | null = null;
+    /** The replacing re-import {@link Ingest.edgesByRecordId} was last filled from the held edges for. */
+    private indexedFor: object | null = null;
 
     /**
      * On the "batched" render path, every ordered pair the batch (or the load) in progress stored,
@@ -1060,7 +1060,7 @@ export class Ingest<K extends KnownEdge> {
     /** Forget everything about the graph that was: called when the host discards its store. */
     reset(): void {
         this.edgesByRecordId.clear();
-        this.recordIdPath = null;
+        this.indexedFor = null;
         this.storedPairs = null;
     }
 
@@ -1955,7 +1955,9 @@ export class Ingest<K extends KnownEdge> {
         const endpoints = this.endpointsFor(edges, options);
         const policy = options?.repeated ?? knownFields.repeatedEdges;
         const recordIdPath = knownFields.edgeIdPath;
-        this.indexRecordIds(recordIdPath, writer);
+        if (options?.repeatedScope === "held") {
+            this.indexRecordIds(recordIdPath, writer);
+        }
         const weightPath = options?.weight === undefined ? knownFields.edgeWeightPath : options.weight;
         const legacyFallback = options?.weight === undefined;
         const tally = this.loadTally ?? newImportTally();
@@ -2204,6 +2206,10 @@ export class Ingest<K extends KnownEdge> {
             tally.repeatedSeen++;
             const own = batch.ownEdges?.has(known.edgeIndex) === true;
             if (this.mergeRepeat(known, repeat, own ? batch.ownPolicy : policy, batch, writer)) {
+                if (!own) {
+                    this.keptByReimport(known.edgeIndex, recordId, batch, writer);
+                }
+
                 // The edge it repeats is one this load supplied too.
                 this.noteSupplied(edgeIdOf(writer.store.edgeIdAt(known.edgeIndex)), repeat.sourceId, repeat.targetId, {
                     record: repeat.record,
@@ -2505,28 +2511,46 @@ export class Ingest<K extends KnownEdge> {
     }
 
     /**
-     * Key the held edges by the record id path in force, when it is not the one they were keyed
-     * by: an edge added before an id column was chosen is found by its id, and takes it as its
-     * stable identity, as one added under that column has (#11997).
+     * A replacing re-import keeps a held edge: it takes the identity its row names under the id path
+     * in force, the only place a changed path reaches identity (#11997). Any other ingest leaves it.
+     * @param edgeIndex - the held edge's row
+     * @param recordId - the row's own id, when the batch reads one
+     * @param batch - the batch, a replacing re-import when it keeps its own edges apart
+     * @param writer - the graph primitives
+     */
+    private keptByReimport(edgeIndex: number, recordId: unknown, batch: EdgeBatch, writer: GraphWriter): void {
+        if (batch.ownEdges !== undefined) {
+            writer.rekeyEdge(edgeIndex, isStorableRecordId(recordId) ? recordId : undefined);
+        }
+    }
+
+    /**
+     * Index the held edges by the record id path in force, once per replacing re-import, so a row of
+     * the newer copy finds the held edge its id names even when that edge was ingested under another
+     * path (#11997). It re-keys nothing: only the edges the re-import keeps take the new identity,
+     * in {@link Ingest.repeatConsumed}, so configuring `edgeIdPath` alone never moves an identity.
      * @param path - `knownFields.edgeIdPath` now
-     * @param writer - the graph primitives, to read and re-key the held edges
+     * @param writer - the graph primitives, to read the held edges
      */
     private indexRecordIds(path: string | null, writer: GraphWriter): void {
-        if (path === this.recordIdPath) {
+        // A load's chunks share its tally; a lone call has none and is indexed on its own.
+        const owner = this.loadTally ?? {};
+        if (owner === this.indexedFor) {
             return;
         }
 
-        this.recordIdPath = path;
+        // With no id path the re-import's rows name no id, so the index is left as it is.
+        if (path === null) {
+            return;
+        }
+
+        this.indexedFor = owner;
         this.edgesByRecordId.clear();
         for (const [id, record] of writer.heldEdges()) {
-            const edgeIndex = writer.store.edgeIndexOf(edgeCounterOf(id));
-            const recordId = path === null ? undefined : readEndpoint(record, path);
-            const storable = isStorableRecordId(recordId);
-            if (storable && !this.edgesByRecordId.has(recordId)) {
-                this.edgesByRecordId.set(recordId, edgeIndex);
+            const recordId = readEndpoint(record, path);
+            if (isStorableRecordId(recordId) && !this.edgesByRecordId.has(recordId)) {
+                this.edgesByRecordId.set(recordId, writer.store.edgeIndexOf(edgeCounterOf(id)));
             }
-
-            writer.rekeyEdge(edgeIndex, storable ? recordId : undefined);
         }
     }
 

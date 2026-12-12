@@ -4,6 +4,7 @@ import {
     MenuShortcut,
     PanelField,
     PanelLabelsProvider,
+    Popout,
     TargetTooltip,
     ToggleIconButton,
     ToggleRow,
@@ -22,6 +23,7 @@ import { ControlLabel } from "./ControlLabel";
 import { offeredChannel } from "./offered";
 import { type DataBinding, type LayerBinding, sourceName, startingValue } from "./row";
 import { focusLineNext } from "./useFocusLine";
+import { IconAction } from "./v2/IconAction";
 import { ValueField } from "./ValueField";
 import {
     channelWord,
@@ -207,7 +209,8 @@ function lookWords(
         .flatMap(([channel, values]) => {
             const descriptor = channel === except ? undefined : descriptorOf(target, channel);
             const paint = values.get(key);
-            return descriptor === undefined || paint === undefined
+            // A group the property draws nothing for (null: a model by data before it is mapped) says nothing.
+            return descriptor === undefined || paint === undefined || paint === null
                 ? []
                 : [`${channelWord(channel).toLowerCase()} ${valueWords(descriptor, paint)}`];
         })
@@ -294,6 +297,13 @@ interface GroupsProps {
     readonly source: string;
     /** Where the list's state is kept in the workspace store (`groups:<layer ids>:<channel>`). */
     readonly keptAs: string;
+    /** Told when a group's detail opens in the list's place, or closes. */
+    readonly onDetailChange?: (open: boolean) => void;
+    /**
+     * Style panel v2: a group's detail opens in a pop-out of its own beside the list, never in its place (owner,
+     * 2026-11-24: "do not use in-place pop-overs").
+     */
+    readonly beside?: boolean;
     /**
      * Several layers: the binding is held, written to none of them yet. The groups come from the
      * element's preview of it, and a group's own value or eye changes the held binding.
@@ -335,7 +345,7 @@ interface GroupSource {
     /** Folding small groups into Other; absent where groups never fold. */
     readonly fold?: { readonly below: number | undefined; readonly set: (below: number | undefined) => void };
     /** A group's detail ("Set properties for <group>"); absent where it has none. */
-    readonly detail?: (keys: readonly string[], onBack: () => void) => React.JSX.Element;
+    readonly detail?: (keys: readonly string[], onBack?: () => void) => React.JSX.Element;
 }
 
 /**
@@ -348,6 +358,8 @@ interface GroupSource {
  * @param props.binding - the binding
  * @param props.source - what it reads, in words
  * @param props.keptAs - where the list's state is kept
+ * @param props.onDetailChange - told when a group's detail opens or closes
+ * @param props.beside - Style panel v2: a group's detail opens beside the list
  * @param props.onHeld - several layers: keeps a changed held binding
  * @returns The list, or one group's detail
  */
@@ -358,6 +370,8 @@ export function GroupList({
     binding,
     source,
     keptAs,
+    onDetailChange,
+    beside = false,
     onHeld,
 }: GroupsProps): React.JSX.Element | null {
     const { store } = useWorkspace();
@@ -417,7 +431,25 @@ export function GroupList({
         },
         detail: detailOf(session, layer, path, source),
     };
-    return <GroupRows descriptor={descriptor} from={from} keptAs={keptAs} />;
+    return (
+        <GroupRows
+            descriptor={descriptor}
+            from={from}
+            keptAs={keptAs}
+            onDetailChange={onDetailChange}
+            beside={beside}
+        />
+    );
+}
+
+/**
+ * The groups a detail is for, in words: one group's name, or how many.
+ * @param from - where the groups come from.
+ * @param keys - the groups.
+ * @returns the words.
+ */
+function groupTitle(from: GroupSource, keys: readonly string[]): string {
+    return keys.length === 1 ? (from.names.get(keys[0] ?? "") ?? keys[0]) : `${String(keys.length)} groups`;
 }
 
 /**
@@ -827,10 +859,13 @@ function GroupNameCell({
                 />
             ) : (
                 <ControlLabel size="xs" truncate data-group-name title={[row.name, ...more].join(" ")}>
-                    {row.name}
-                    {/* What a screen reader hears after the name: what it has, whether it is in Other, its size
-                        and every other property (the row's own field already says this list's property). */}
+                    {/* The name as drawn is hidden from a screen reader, which hears it in the words below as one
+                        run of text: a hidden box after a visible name is read with a space before its comma. */}
+                    <span aria-hidden>{row.name}</span>
+                    {/* What a screen reader hears: the name, what it has, whether it is in Other, its size and
+                        every other property (the row's own field already says this list's property). */}
                     <span style={VISUALLY_HIDDEN}>
+                        {row.name}
                         {more.length === 0 ? "" : ` ${more.join(" ")}`}
                         {`, ${[countOf(row.group.count, target), lookWords(target, from.paints, row.key, channel)]
                             .filter((part) => part !== "")
@@ -1026,7 +1061,7 @@ function groupRowLabel(descriptor: ChannelDescriptor, paints: GroupSource["paint
     const folded = row.group.folded === true ? " in Other" : "";
     return [
         `${row.name}${has}${folded}`,
-        ...(painted === undefined ? [] : [valueWords(descriptor, painted)]),
+        ...(painted === undefined || painted === null ? [] : [valueWords(descriptor, painted)]),
         countOf(row.group.count, target),
         lookWords(target, paints, row.key, channel),
     ]
@@ -1197,16 +1232,22 @@ function clickedGroups(
  * @param props.descriptor - the property
  * @param props.from - where the groups come from
  * @param props.keptAs - where the list's state is kept in the workspace store, so a reload shows it again
+ * @param props.onDetailChange - told when a group's detail opens or closes
+ * @param props.beside - Style panel v2: the detail opens in a pop-out beside the list, not in its place
  * @returns The list, or one group's detail
  */
 function GroupRows({
     descriptor,
     from,
     keptAs,
+    onDetailChange,
+    beside = false,
 }: Readonly<{
     descriptor: ChannelDescriptor;
     from: GroupSource;
     keptAs: string;
+    onDetailChange?: (open: boolean) => void;
+    beside?: boolean;
 }>): React.JSX.Element {
     const [kept, keep] = useKeptEntry("groupLists", keptAs);
     const { opened, all = false, search = "", sort = "given", selected = [], renaming, name } = kept ?? {};
@@ -1222,9 +1263,10 @@ function GroupRows({
     const { source, groups, paints, detail } = from;
 
     const keys = opened?.filter((key) => groups.some((g) => String(g.value) === key)) ?? [];
-    if (detail !== undefined && keys.length > 0) {
+    if (detail !== undefined && keys.length > 0 && !beside) {
         return detail(keys, () => {
             change({ opened: undefined });
+            onDetailChange?.(false);
             requestAnimationFrame(() => {
                 focusRowOf(listRef.current, keys[0]);
             });
@@ -1234,7 +1276,33 @@ function GroupRows({
     const { shown, pinned, more } = shownRows(from, all, search, sort);
     const open = (picked: readonly string[]): void => {
         change({ opened: picked });
+        if (!beside) {
+            onDetailChange?.(true);
+        }
     };
+    // v2: the detail in a pop-out of its own beside the list, with no back button (its close button closes it).
+    const besideDetail =
+        beside && detail !== undefined && keys.length > 0 ? (
+            <Popout
+                opened
+                onOpenChange={(next) => {
+                    if (!next) {
+                        change({ opened: undefined });
+                    }
+                }}
+            >
+                <Popout.Panel
+                    width={264}
+                    placement="left"
+                    alignment="start"
+                    anchorY="parent"
+                    header={{ variant: "title", title: `Set properties for ${groupTitle(from, keys)}` }}
+                    closeLabel="Close the group's properties"
+                >
+                    <Popout.Content>{detail(keys)}</Popout.Content>
+                </Popout.Panel>
+            </Popout>
+        ) : null;
     const columns = groupColumns({
         descriptor,
         from,
@@ -1253,6 +1321,7 @@ function GroupRows({
     const pinnedCount = pinned === undefined ? 0 : 1;
     return (
         <Stack gap={6} ref={setMenuHost} pos="relative" data-group-list="">
+            {besideDetail}
             {all ? (
                 <GroupListTools
                     from={from}
@@ -1312,16 +1381,15 @@ function GroupRows({
                 />
             </div>
             {groups.length > GROUPS_SHOWN + pinnedCount ? (
-                <Button
-                    size="compact-xs"
-                    variant="subtle"
+                // Layout rule 10: an icon, named by its tooltip.
+                <IconAction
+                    label={all ? `Show the first ${String(GROUPS_SHOWN)}` : `${String(more)} more`}
+                    glyph={all ? "moveUp" : "expand"}
                     style={{ alignSelf: "flex-start" }}
                     onClick={() => {
                         change({ all: all ? undefined : true });
                     }}
-                >
-                    {all ? `Show the first ${String(GROUPS_SHOWN)}` : `${String(more)} more`}
-                </Button>
+                />
             ) : null}
         </Stack>
     );

@@ -421,7 +421,7 @@ describe("one data edit on a large graph", () => {
         await session.selection.apply({ nodes: ["n20"] });
         await settle(element);
         const halo = (id: string): unknown =>
-            session.paint.styleOf("node", session.snapshot().ids.indexOf(id))["node.haloOpacity"];
+            session.paint.styleOf("node", session.snapshot().ids.indexOf(id))["node.outerBorderOpacity"];
         assert.strictEqual(halo("n20"), 1);
         assert.notStrictEqual(halo("n21"), 1);
 

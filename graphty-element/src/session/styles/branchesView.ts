@@ -269,7 +269,7 @@ function idLayers(
  * @returns The channels.
  */
 function mergedLook(color: string): LayerSpec["set"] {
-    return { "node.haloColor": color, "node.haloScale": 1.4, "node.haloOpacity": 1 };
+    return { "node.outerBorderColor": color, "node.outerBorderWidth": 0.2, "node.outerBorderOpacity": 1 };
 }
 
 /**
@@ -277,6 +277,16 @@ function mergedLook(color: string): LayerSpec["set"] {
  * nodes an earlier one merged (a watchlist after the identifiers) shows which, even in the same color.
  */
 const MERGED_AGAIN_SCALE = 2;
+
+/**
+ * The outer border's width that draws a ring reaching `scale` times the node's size: the merged
+ * ring reaches 1.4 at a width of 0.2.
+ * @param scale - The ring's reach, a multiple of the node's size.
+ * @returns The width.
+ */
+function ringWidth(scale: number): number {
+    return (scale - 1) / 2;
+}
 
 /**
  * The nodes more than one of some steps merge.
@@ -420,7 +430,10 @@ function focusLayers(view: DraftView, ids: DraftIds): LayerSpec[] {
     const { focused, reached } = focusReach(view, ids);
     return focused.flatMap(({ step, merged }) => {
         const color = view.steps?.find((each) => each.step === step)?.color ?? view.merged;
-        const ring = { ...mergedLook(color), "node.haloScale": view.focus?.ring ?? MERGED_AGAIN_SCALE };
+        const ring = {
+            ...mergedLook(color),
+            "node.outerBorderWidth": ringWidth(view.focus?.ring ?? MERGED_AGAIN_SCALE),
+        };
         return idLayers("Focus", { nodes: merged.filter((node) => reached.has(node)), edges: [] }, ring);
     });
 }
@@ -550,7 +563,7 @@ function changeLayers(view: DraftView, ids: DraftIds): LayerSpec[] {
     }
     specs.push(
         ...idLayers("Merged", mergedAgain((view.steps ?? []).map(({ step }) => ids({ step, buckets: ["merged"] }))), {
-            "node.haloScale": MERGED_AGAIN_SCALE,
+            "node.outerBorderWidth": ringWidth(MERGED_AGAIN_SCALE),
         }),
         ...focusLayers(view, ids),
     );

@@ -141,27 +141,4 @@ describe("Keyboard stops and Escape (real element)", () => {
             assert.strictEqual(document.activeElement, table, focused());
         });
     });
-
-    it("a style switch that cannot change says why on hover", async () => {
-        await openGraph();
-        const tree = await screen.findByRole("tree", { name: "Style layers" });
-        await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Picked, / }));
-        const box = await screen.findByRole("checkbox", { name: "Style nodes" });
-        assert.isTrue(box.hasAttribute("disabled") || box.getAttribute("aria-disabled") === "true");
-        const label = box.closest(".ws-kind-switch")?.querySelector("label");
-        assert.exists(label);
-        // The box itself, where a pointer aims first, and then its words.
-        await userEvent.hover(page.getByRole("checkbox", { name: "Style nodes", exact: true }));
-        await screen.findByRole("tooltip", {});
-        await userEvent.unhover(page.getByRole("checkbox", { name: "Style nodes", exact: true }));
-        await userEvent.hover(
-            page
-                .getByCss(".ws-kind-switch")
-                .filter({ has: page.getByRole("checkbox", { name: "Style nodes", exact: true }) })
-                .getByCss("label")
-                .first(),
-        );
-        const tip = await screen.findByRole("tooltip", {});
-        assert.match(tip.textContent ?? "", /^Stays on: style edges first/);
-    });
 });

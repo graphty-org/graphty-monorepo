@@ -93,7 +93,7 @@ async function opened(): Promise<HTMLElement> {
 
 /** Opens the layer's workspace with the sidebar's Edit. */
 async function edit(): Promise<HTMLElement> {
-    await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+    await userEvent.click(page.getByRole("button", { name: /^Select nodes\.\.\./ }));
     return opened();
 }
 

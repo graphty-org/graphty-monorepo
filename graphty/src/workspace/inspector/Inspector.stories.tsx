@@ -108,7 +108,7 @@ const meta: Meta<typeof Workspace> = {
         },
     ],
     // Its cleanup puts the real clock back when the story ends.
-    beforeEach: fixWallClock,
+    beforeEach: [fixWallClock],
 };
 
 export default meta;

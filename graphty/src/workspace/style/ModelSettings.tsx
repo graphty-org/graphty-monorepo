@@ -2,15 +2,16 @@ import { ComboInput, DataRow, PanelField, Slider, ToggleRow } from "@graphty/com
 import { type ChannelDescriptor, channelsFor } from "@graphty/graphty-element/catalog";
 import type { Channel, ChannelValue } from "@graphty/graphty-element/schema";
 import type { CodedFact, GraphSession, ModelSummary } from "@graphty/graphty-element/session";
-import { ActionIcon, Group, Stack, Text, Tooltip } from "@mantine/core";
+import { Group, Stack, Text } from "@mantine/core";
 import React from "react";
 
 import { useModelStates } from "../canvas/models";
-import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { modelChip, PART_CODES } from "./modelWords";
 import type { RowContext } from "./PropertyRow";
 import { lineIn, removeLine, writeIn } from "./row";
+import { channelHidden } from "./v2/drawn";
+import { LineFrame } from "./v2/RubricLine";
 import { ANIMATION_CHANNELS, CUSTOM_MODEL, failureWords, MODEL_SETTING_ROWS } from "./words";
 
 /** A model's clip, as graphty-element's summary lists it. */
@@ -168,37 +169,37 @@ function PoseRow({
     value,
     write,
 }: Readonly<{ seconds: number; value: number; write: (next: number) => void }>): React.JSX.Element {
+    const shown = `${Math.min(value, seconds).toFixed(2)} s`;
     return (
-        <div className="ws-row" data-line="pose">
-            <div className="ws-field" data-named="">
-                <span className="ws-field-label">
-                    <span className="ws-field-name" aria-hidden>
-                        {CUSTOM_MODEL.pose}
-                    </span>
-                </span>
-                <div className="ws-field-control">
-                    <Group gap={6} wrap="nowrap">
-                        <Slider
-                            size="xs"
-                            style={{ flex: 1 }}
-                            min={0}
-                            max={Math.max(seconds, 0.01)}
-                            step={0.01}
-                            value={Math.min(value, seconds)}
-                            // The time is written beside the slider: a label over the thumb covered the Animation row.
-                            label={null}
-                            thumbLabel={CUSTOM_MODEL.pose}
-                            thumbProps={{ "aria-valuetext": `${Math.min(value, seconds).toFixed(2)} s` }}
-                            onChange={write}
-                        />
-                        <Text size="xs" c="dimmed" aria-hidden>
-                            {`${Math.min(value, seconds).toFixed(2)} s`}
-                        </Text>
-                    </Group>
-                </div>
-                <span className="ws-slot" />
-            </div>
-        </div>
+        <LineFrame
+            line="pose"
+            name={CUSTOM_MODEL.pose}
+            set={false}
+            rule="R12"
+            modifier={null}
+            removeName={undefined}
+            onRemove={() => undefined}
+            control={
+                <Group gap={8} wrap="nowrap">
+                    <Slider
+                        size="xs"
+                        style={{ flex: 1 }}
+                        min={0}
+                        max={Math.max(seconds, 0.01)}
+                        step={0.01}
+                        value={Math.min(value, seconds)}
+                        // The time is written beside the slider: a label over the thumb covered the Animation row.
+                        label={null}
+                        thumbLabel={CUSTOM_MODEL.pose}
+                        thumbProps={{ "aria-valuetext": shown }}
+                        onChange={write}
+                    />
+                    <Text size="xs" c="dimmed" aria-hidden>
+                        {shown}
+                    </Text>
+                </Group>
+            }
+        />
     );
 }
 
@@ -240,8 +241,12 @@ export function SettingRows({
     clips = [],
     inherited = {},
 }: Readonly<SettingRowsProps>): React.JSX.Element {
+    const { session } = useWorkspace();
     const animated = clips.length > 0 && channels.includes("node.modelAnimation");
-    const shown = MODEL_SETTING_ROWS.filter((row) => channels.includes(row.channel));
+    // A row graphty-element draws only in the other view (Light: 3D only) is hidden; its value stays.
+    const shown = MODEL_SETTING_ROWS.filter(
+        (row) => channels.includes(row.channel) && (session === null || !channelHidden(session, row.channel)),
+    );
     const own = (channel: Channel): unknown => values[channel] ?? inherited[channel];
     const clip = clips.find((c) => c.name === own("node.modelAnimation"));
     // The held pose, the layer's own or the model's (a model added still keeps its pose as its own).
@@ -253,51 +258,38 @@ export function SettingRows({
         const removeName = `Remove model ${word.toLowerCase()}`;
         const listed = choicesOf(channel, choices, clips);
         return (
-            <div key={channel} className="ws-row" data-line={channel}>
-                <div className="ws-field" data-named="">
-                    <span className="ws-field-label">
-                        <span className="ws-field-name" title={word} aria-hidden>
-                            {word}
-                        </span>
-                    </span>
-                    <div className="ws-field-control">
-                        <SettingControl
-                            descriptor={channelsFor("node").find((d) => d.channel === channel)}
-                            word={word}
-                            // Playing, the menu offers only clips: Still is the switch's off.
-                            choices={playing ? listed?.filter(([key]) => key !== STILL) : listed}
-                            unit={unit}
-                            step={step}
-                            value={value}
-                            inherited={inherited[channel]}
-                            write={(next) => {
-                                write(channel, next);
-                                // A clip chosen while off holds its first moment, still.
-                                if (channel === "node.modelAnimation" && next !== "" && !playing) {
-                                    write("node.modelAnimationSpeed", 0);
-                                    write("node.modelAnimationOffset", 0);
-                                }
-                            }}
-                        />
-                    </div>
-                    <span className="ws-slot">
-                        {value === undefined ? null : (
-                            <Tooltip label={removeName}>
-                                <ActionIcon
-                                    variant="subtle"
-                                    size="sm"
-                                    aria-label={removeName}
-                                    onClick={() => {
-                                        remove(channel);
-                                    }}
-                                >
-                                    <GLYPHS.remove size={14} aria-hidden />
-                                </ActionIcon>
-                            </Tooltip>
-                        )}
-                    </span>
-                </div>
-            </div>
+            <LineFrame
+                key={channel}
+                line={channel}
+                name={word}
+                set={value !== undefined}
+                rule="R12"
+                modifier={null}
+                removeName={value === undefined ? undefined : removeName}
+                onRemove={() => {
+                    remove(channel);
+                }}
+                control={
+                    <SettingControl
+                        descriptor={channelsFor("node").find((d) => d.channel === channel)}
+                        word={word}
+                        // Playing, the menu offers only clips: Still is the switch's off.
+                        choices={playing ? listed?.filter(([key]) => key !== STILL) : listed}
+                        unit={unit}
+                        step={step}
+                        value={value}
+                        inherited={inherited[channel]}
+                        write={(next) => {
+                            write(channel, next);
+                            // A clip chosen while off holds its first moment, still.
+                            if (channel === "node.modelAnimation" && next !== "" && !playing) {
+                                write("node.modelAnimationSpeed", 0);
+                                write("node.modelAnimationOffset", 0);
+                            }
+                        }}
+                    />
+                }
+            />
         );
     };
     const rowOf = (channel: Channel): React.JSX.Element | null => {
@@ -366,12 +358,14 @@ export function SettingRows({
         </AnimationGroup>
     );
     return (
-        <Stack gap={4} className="ws-model-settings">
+        // Rule 5: in a pop-over the lines take the beat every Style pop-over's do (style.css): 32 px, 48 with a caption,
+        // 8 px between controls.
+        <Stack gap={0} data-testid="model-setting-rows">
             {shown.map((r) => {
-                if (!ANIMATION_CHANNELS.has(r.channel)) {
-                    return row(r);
+                if (ANIMATION_CHANNELS.has(r.channel)) {
+                    return r.channel === "node.modelAnimation" && animated ? animation : null;
                 }
-                return r.channel === "node.modelAnimation" && animated ? animation : null;
+                return row(r);
             })}
         </Stack>
     );
@@ -408,6 +402,39 @@ function AnimationGroup({
 }
 
 /**
+ * What is wrong with a layer's model, as plain rows (a refusal, a part it did not need), never a pill: Model settings
+ * shows them above its rows, and Style panel v2's Shape pop-over above its own.
+ * @param props - Component props
+ * @param props.ctx - the row
+ * @param props.model - what the layer's `node.model` names
+ * @returns The rows, or nothing when nothing is wrong
+ */
+export function ModelNotes({ ctx, model }: Readonly<{ ctx: RowContext; model: string }>): React.JSX.Element | null {
+    const { session } = ctx;
+    const states = useModelStates(session);
+    const problems: readonly CodedFact[] = [
+        ...(states.find((change) => change.ref === model)?.problems ?? []),
+        ...(session.assets.find(model)?.problems ?? []),
+    ];
+    // What is wrong with the model is said here, never in the Style panel's Shape field: a refusal
+    // (a missing part is the Parts pop-over's), and a part given that it did not need.
+    const notes = problems.filter(
+        (p) => (p.code.startsWith("E_") && !PART_CODES.has(p.code)) || p.code === "W_MODEL_PART_UNUSED",
+    );
+    if (notes.length === 0) {
+        return null;
+    }
+    return (
+        <div data-testid="model-notes">
+            {notes.map((fact) => {
+                const { word, tip } = modelChip(fact);
+                return <DataRow key={`${fact.code}:${JSON.stringify(fact.params)}`} stat name={word} value={tip} />;
+            })}
+        </div>
+    );
+}
+
+/**
  * Model settings (node-models design 13.3): Up, Turn, Color, Fit, Center, the Animation group for a
  * model with clips, Sides and Light, opened by the Shape
  * line's Model settings button while the field holds a model, written to the line's layer. Above
@@ -421,20 +448,10 @@ function AnimationGroup({
 export function ModelSettings({ ctx, model }: Readonly<{ ctx: RowContext; model: string }>): React.JSX.Element {
     const { store } = useWorkspace();
     const { session } = ctx;
-    const states = useModelStates(session);
-    const problems: readonly CodedFact[] = [
-        ...(states.find((change) => change.ref === model)?.problems ?? []),
-        ...(session.assets.find(model)?.problems ?? []),
-    ];
     const fail = (error: unknown): void => {
         store.set({ notice: { message: failureWords("Model setting", "changed", error), error: true } });
     };
     const owned = (channel: Channel): ReturnType<typeof lineIn> => lineIn(ctx, channel);
-    // What is wrong with the model is said here, never in the Style panel's Shape field: a refusal
-    // (a missing part is the Parts pop-over's), and a part given that it did not need.
-    const notes = problems.filter(
-        (p) => (p.code.startsWith("E_") && !PART_CODES.has(p.code)) || p.code === "W_MODEL_PART_UNUSED",
-    );
     const rows = (
         <SettingRows
             channels={MODEL_SETTING_ROWS.map((row) => row.channel)}
@@ -453,17 +470,9 @@ export function ModelSettings({ ctx, model }: Readonly<{ ctx: RowContext; model:
             inherited={session.assets.find(model)?.defaults?.style}
         />
     );
-    if (notes.length === 0) {
-        return rows;
-    }
     return (
-        <Stack gap={6}>
-            <div data-testid="model-notes">
-                {notes.map((fact) => {
-                    const { word, tip } = modelChip(fact);
-                    return <DataRow key={`${fact.code}:${JSON.stringify(fact.params)}`} stat name={word} value={tip} />;
-                })}
-            </div>
+        <Stack gap={8}>
+            <ModelNotes ctx={ctx} model={model} />
             {rows}
         </Stack>
     );

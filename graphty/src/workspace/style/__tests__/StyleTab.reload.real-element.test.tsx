@@ -1,8 +1,6 @@
 /**
- * A reload of this tab puts back the Style tab as the reader left it: the words typed in a label
- * card's row and not yet written, the label's settings page open on the page picked, Find a
- * setting's words, a label setting's words not yet written, the Shaders gallery open on its search
- * and origin, and a shader parameter's name typed in the shader editor and not yet written. Safari ends a background tab and loads it again, often with its session storage
+ * A reload of this tab puts back the Style tab as the reader left it: the Shaders gallery open on its search
+ * (Style panel v2's one list has no origin filter), and a shader parameter's name typed in the shader editor and not yet written. Safari ends a background tab and loads it again, often with its session storage
  * emptied, so each case runs with that storage kept and with it emptied. Real element, real
  * autosave, real input.
  */
@@ -16,6 +14,8 @@ import { page, userEvent } from "vitest/browser";
 
 import { forgetAutosave, openAutosaved, reload } from "../../../test/reload";
 import { screen, waitFor, within } from "../../../test/test-utils";
+import { showKind } from "./kindTab";
+import { openShaderList } from "./v2Harness";
 
 /** Starts with nothing kept: no autosaved work, nothing in this tab's session storage. */
 async function forget(): Promise<void> {
@@ -55,44 +55,19 @@ async function openBusy(): Promise<HTMLElement> {
     await session.styles.settled();
     const tree = await screen.findByRole("tree", { name: "Style layers" });
     await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Busy, / }));
-    return screen.findByTestId("style-tab");
+    const tab = await screen.findByTestId("style-tab");
+    await showKind("node");
+    return tab;
 }
 
 /**
- * The label style the Busy layer writes.
- * @param session - the element's session.
- * @returns it, if any.
- */
-function labelStyle(session: GraphSession): Record<string, unknown> | undefined {
-    return session.styles.list().find((each) => each.name === "Busy")?.set?.["node.labelStyle"] as
-        Record<string, unknown> | undefined;
-}
-
-/**
- * Opens the Busy layer's Shaders gallery from its "+".
+ * Opens the Busy layer's Shaders gallery from its Effects "+" > Shader.
  * @param tab - the Style tab.
  * @returns the gallery.
  */
 async function openGallery(tab: HTMLElement): Promise<HTMLElement> {
-    const shaders = await waitFor(() => {
-        const found = tab.querySelector<HTMLElement>('[data-section="node-shaders"]');
-        assert.isNotNull(found);
-        return found;
-    });
-    await userEvent.click(
-        page.elementLocator(shaders).getByRole("button", { name: "Add to node shaders", exact: true }),
-    );
+    await openShaderList(tab, "node");
     return screen.findByTestId("shader-gallery");
-}
-
-/**
- * The card's lines, as the Busy layer writes them.
- * @param session - the element's session.
- * @returns them, if any.
- */
-function cardLines(session: GraphSession): readonly string[] | undefined {
-    const bound = session.styles.list().find((each) => each.name === "Busy")?.encode?.["node.label"];
-    return bound !== undefined && "template" in bound ? bound.template : undefined;
 }
 
 describe.each([{ lostSession: false }, { lostSession: true }])(
@@ -104,114 +79,18 @@ describe.each([{ lostSession: false }, { lostSession: true }])(
         beforeEach(forget);
         afterEach(forget);
 
-        it("reopens a card row on the words the reader was typing, which Enter still writes", async () => {
-            const before = await openAutosaved("Paper citations");
-            const tab = await openBusy();
-            const text = within(tab).getByRole("group", { name: "Text" });
-            await userEvent.click(
-                page.elementLocator(text).getByRole("button", { name: "Node label settings", exact: true }),
-            );
-            const settings = await screen.findByRole("dialog", { name: "Label settings" });
-            await userEvent.click(
-                page.elementLocator(settings).getByRole("textbox", { name: "Card row 1 words", exact: true }),
-            );
-            await userEvent.keyboard("Year ");
-
-            const after = await reload(before, { lostSession });
-            const back = await screen.findByRole("dialog", { name: "Label settings" });
-            const words = within(back).getByRole<HTMLInputElement>("textbox", { name: "Card row 1 words" });
-            assert.strictEqual(words.value, "Year ");
-            const reopened = await sessionNow();
-            assert.deepEqual(cardLines(reopened), ["{data.year}"], "nothing is written before Enter");
-            await userEvent.click(page.elementLocator(back).getByRole("textbox", { name: "Card row 1 words" }));
-            await userEvent.keyboard("{Enter}");
-            await waitFor(() => {
-                assert.deepEqual(cardLines(reopened), ["Year {data.year}"]);
-            });
-            after.view.unmount();
-        });
-
-        it("reopens the text settings page on the page the reader picked", async () => {
-            const before = await openAutosaved("Paper citations");
-            const tab = await openBusy();
-            await userEvent.click(
-                page.elementLocator(tab).getByRole("button", { name: "Node text settings", exact: true }),
-            );
-            const pane = await screen.findByRole("dialog", { name: "Node text" });
-            const pages = within(pane).getByRole("radiogroup", { name: "Label settings page" });
-            await userEvent.click(page.elementLocator(pages).getByText("Place", { exact: true }));
-            await waitFor(() => {
-                assert.isNotNull(pane.querySelector('[data-unset-line="node.labelOffsetX"]'));
-            });
-
-            // reload() itself checks that the page comes back open on the same page.
-            const after = await reload(before, { lostSession });
-            const again = await screen.findByRole("dialog", { name: "Node text" });
-            const picked = within(again).getByRole<HTMLInputElement>("radio", { name: "Place" });
-            assert.isTrue(picked.checked);
-            assert.isNotNull(again.querySelector('[data-unset-line="node.labelOffsetX"]'));
-            after.view.unmount();
-        });
-
-        it("reopens Find a setting on the words the reader typed", async () => {
-            const before = await openAutosaved("Paper citations");
-            const tab = await openBusy();
-            await userEvent.click(
-                page.elementLocator(tab).getByRole("searchbox", { name: "Find a setting", exact: true }),
-            );
-            await userEvent.keyboard("stroke");
-            await waitFor(() => {
-                assert.isNotNull(tab.querySelector("[data-find-results]"));
-            });
-
-            const after = await reload(before, { lostSession });
-            const again = await screen.findByTestId("style-tab");
-            const box = within(again).getByRole<HTMLInputElement>("searchbox", { name: "Find a setting" });
-            assert.strictEqual(box.value, "stroke");
-            assert.isNotNull(again.querySelector("[data-find-results]"));
-            after.view.unmount();
-        });
-
-        it("reopens a label setting on the words the reader was typing, which Enter still writes", async () => {
-            const before = await openAutosaved("Paper citations");
-            const tab = await openBusy();
-            const text = within(tab).getByRole("group", { name: "Text" });
-            await userEvent.click(
-                page.elementLocator(text).getByRole("button", { name: "Node label settings", exact: true }),
-            );
-            const settings = await screen.findByRole("dialog", { name: "Label settings" });
-            await userEvent.click(page.elementLocator(settings).getByRole("textbox", { name: "Icon", exact: true }));
-            await userEvent.keyboard("star");
-
-            const after = await reload(before, { lostSession });
-            const back = await screen.findByRole("dialog", { name: "Label settings" });
-            const icon = within(back).getByRole<HTMLInputElement>("textbox", { name: "Icon" });
-            assert.strictEqual(icon.value, "star");
-            const reopened = await sessionNow();
-            assert.isUndefined(labelStyle(reopened)?.icon, "nothing is written before Enter");
-            await userEvent.click(page.elementLocator(back).getByRole("textbox", { name: "Icon", exact: true }));
-            await userEvent.keyboard("{Enter}");
-            await waitFor(() => {
-                assert.strictEqual(labelStyle(reopened)?.icon, "star");
-            });
-            after.view.unmount();
-        });
-
-        it("reopens the Shaders gallery on the search typed and the origin picked", async () => {
+        it("reopens the Shaders gallery on the search typed", async () => {
             const before = await openAutosaved("Paper citations");
             const gallery = await openGallery(await openBusy());
-            await userEvent.click(page.elementLocator(gallery).getByText("Built in", { exact: true }));
             await userEvent.click(
-                page.elementLocator(gallery).getByRole("textbox", { name: "Find node shader", exact: true }),
+                page.elementLocator(gallery).getByRole("searchbox", { name: "Find node shader", exact: true }),
             );
             await userEvent.keyboard("glo");
 
             const after = await reload(before, { lostSession });
             const again = await screen.findByTestId("shader-gallery");
-            const search = within(again).getByRole<HTMLInputElement>("textbox", { name: "Find node shader" });
+            const search = within(again).getByRole<HTMLInputElement>("searchbox", { name: "Find node shader" });
             assert.strictEqual(search.value, "glo");
-            const origin = within(again).getByRole<HTMLInputElement>("radio", { name: "Built in" });
-            assert.isTrue(origin.checked);
             after.view.unmount();
         });
 

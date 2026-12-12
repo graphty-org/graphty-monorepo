@@ -638,7 +638,7 @@ export class EdgeRowLines implements StraightPieceHolder {
     }
 
     /**
-     * Whether a paint is one a row line draws: a shown, plain solid straight line with no cap, words or band,
+     * Whether a paint is one a row line draws: a shown, plain solid straight line with no cap or words,
      * while lines do not fade by age. A hidden paint is refused: an `Edge` hides its line.
      * @param style - The resolved style.
      * @returns True when no `Edge` is needed.
@@ -656,6 +656,8 @@ export class EdgeRowLines implements StraightPieceHolder {
         const line = style.line ?? {};
         return (
             style.visible !== false &&
+            // a force-directed bundle follows its placed route, which a row line never draws (`Edge.pullsLine`)
+            line.route !== "bundled" &&
             (line.width ?? EDGE_CONSTANTS.DEFAULT_LINE_WIDTH) > 0 &&
             setsOnly(style, ROW_STYLE_KEYS) &&
             setsOnly(line, ROW_LINE_KEYS) &&
@@ -664,8 +666,7 @@ export class EdgeRowLines implements StraightPieceHolder {
             (!EdgeMesh.pullsCurve(style) || EdgeRowLines.drawsCurve(style)) &&
             drawnText(style.label) === undefined &&
             (EdgeMesh.drawsNoCap(style.arrowHead) || pulledHeadOf(style) !== null) &&
-            EdgeMesh.drawsNoCap(style.arrowTail) &&
-            style.band?.color === undefined
+            EdgeMesh.drawsNoCap(style.arrowTail)
         );
     }
 

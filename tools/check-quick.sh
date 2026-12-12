@@ -24,7 +24,8 @@
 #    committed images and the Figma lock;
 #    tools/check-quick.test.mjs fails when the Checks job gains a `pnpm run` step this script lacks;
 # 9. only with --with-dry-run: the graphty app's build, then its dry run (graphty/acceptance/run.mjs, every
-#    route, on this machine's NVIDIA card), its canvas test and the selection workspace's test. Never by default: the agent that owns a long-lived branch
+#    route, on this machine's NVIDIA card), its canvas test and the selection workspace's test. Never by default: the
+#    agent that owns a long-lived branch
 #    asks for it before opening the pull request (CLAUDE.md, "Shipping a change", step 2; issue #3269).
 #
 # Left to CI, which runs them on every pull request that needs them (issue #8052): the documentation site

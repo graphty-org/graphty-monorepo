@@ -77,7 +77,7 @@ function offDefault(descriptor: ShaderDescriptor): Record<string, number> {
 }
 
 /**
- * Use every shader preset: one layer per node, edge and group preset with one parameter off its
+ * Use every shader preset: one layer per node and edge preset with one parameter off its
  * default, an `off: true` use, an encode binding on a `varies` parameter, and one save per
  * background preset.
  * @param session - The session.
@@ -90,10 +90,7 @@ async function useEveryShader(session: GraphSession): Promise<UsedEvery> {
     let encoded = false;
     for (const preset of presets.filter((each) => each.target !== "background")) {
         const target = preset.target === "edge" ? "edge" : "node";
-        const use =
-            preset.target === "group"
-                ? { shader: preset.id, groupBy: "data.grp", params: offDefault(preset) }
-                : { shader: preset.id, params: offDefault(preset) };
+        const use = { shader: preset.id, params: offDefault(preset) };
         const varies: ShaderDescriptor["params"][number] | undefined =
             preset.target === "node" && !encoded ? preset.params.find((p) => p.varies === true) : undefined;
         encoded ||= varies !== undefined;
@@ -155,6 +152,13 @@ async function useEveryPalette(session: GraphSession): Promise<UsedEvery> {
             target: "node",
             selector: { match: "everything" },
             encode: { "node.color": { by: "data.weight", palette: palette.id } },
+        });
+        // A pie's categories colored through its data spec carry the palette the same way.
+        await session.styles.add({
+            name: `Pie palette ${at}`,
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.pieData": { entries: [{ field: "data.weight" }], palette: palette.id } },
         });
     }
 
@@ -239,6 +243,8 @@ export const SELF_CONTAINED_KINDS: readonly SelfContainedKind[] = [
                 LABEL_LOOKS: [],
                 labelLook: () => undefined,
                 labelLookChanges: () => [],
+                // no built-in look to leave: the style beneath stays as it is
+                leavingLook: (held: Readonly<Record<string, unknown>>) => held,
                 builtInIdsForTesting: () => ({ kind: "labelLooks", ids: [] }),
             },
         },

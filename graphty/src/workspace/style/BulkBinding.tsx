@@ -4,7 +4,9 @@ import type { LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import React, { useEffect, useRef, useState } from "react";
 
+import { GLYPHS } from "../glyphs";
 import { BindingPopover } from "./BindingPopover";
+import { useChangeSource } from "./changeSource";
 import {
     bulkHeld,
     type DataBinding,
@@ -154,10 +156,6 @@ export function BulkBinding({
         onKeep({ ...kept, held: next, changed: true });
         apply(next, false);
     };
-    if (ids.length === 0) {
-        return null;
-    }
-    const source = held.kind === "layers" ? undefined : (sourceName(session, held.binding) ?? held.binding.by);
     const change = (choice: DataChoice): void => {
         const next = bulkHeld(session, descriptor, ids.length, choice, opened);
         if (next !== null) {
@@ -165,17 +163,6 @@ export function BulkBinding({
             setHeld(next);
         }
     };
-    // From each layer's own values, the field last picked for these layers is one click away.
-    const proposal = remembered === undefined ? undefined : propose(session, remembered, channel);
-    const rememberedField =
-        remembered === undefined || proposal?.ok !== true || !("by" in proposal.binding)
-            ? undefined
-            : {
-                  name: sourceName(session, proposal.binding) ?? proposal.binding.by,
-                  onPick: () => {
-                      change(remembered);
-                  },
-              };
     // Back to each layer's own value, when the popover kept them.
     const byLayer =
         opened === undefined
@@ -187,6 +174,29 @@ export function BulkBinding({
                       if (next !== null) {
                           setHeld(next);
                       }
+                  },
+              };
+    // v2: Change source is the dialog's header button, its list beside the dialog; back on a value of the data, it
+    // offers each layer's own value again.
+    const changeSource = useChangeSource({
+        descriptor,
+        inUse: held.kind === "data" ? [held.binding.by] : [],
+        onSource: change,
+        byLayer: held.kind === "data" ? byLayer : undefined,
+    });
+    if (ids.length === 0) {
+        return null;
+    }
+    const source = held.kind === "layers" ? undefined : (sourceName(session, held.binding) ?? held.binding.by);
+    // From each layer's own values, the field last picked for these layers is one click away.
+    const proposal = remembered === undefined ? undefined : propose(session, remembered, channel);
+    const rememberedField =
+        remembered === undefined || proposal?.ok !== true || !("by" in proposal.binding)
+            ? undefined
+            : {
+                  name: sourceName(session, proposal.binding) ?? proposal.binding.by,
+                  onPick: () => {
+                      change(remembered);
                   },
               };
     return (
@@ -213,8 +223,23 @@ export function BulkBinding({
                 anchorY={anchor}
                 header={{ variant: "title", title: bindingTitle(channel, source) }}
                 closeLabel={`Close ${bindingTitle(channel, source)}`}
+                actions={[
+                    changeSource.action,
+                    // On each layer's own values, the field last picked for these layers: one click in the header.
+                    ...(held.kind === "layers" && rememberedField !== undefined
+                        ? [
+                              {
+                                  id: "remembered-field",
+                                  label: `By ${rememberedField.name}`,
+                                  icon: <GLYPHS.attribute size={14} aria-hidden />,
+                                  onClick: rememberedField.onPick,
+                              },
+                          ]
+                        : []),
+                ]}
             >
                 <Popout.Content>
+                    {changeSource.picker}
                     {held.kind === "layers" ? (
                         <BindingPopover
                             descriptor={descriptor}

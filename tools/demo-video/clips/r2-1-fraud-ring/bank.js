@@ -19,11 +19,8 @@ export const RING_COLOR = "red";
 
 /**
  * Every bank clip says the data is made up, in the caption band's corner.
- * The file-styles experiment is left off: on a plain JSON file it adds stray "Draw order",
- * "Drawing", "Defaults" and "Corners" layers and opens the legend on the draw order (an element
- * defect; README.md, "Known app defects").
  */
-export const BANK_CLIP = { chapter: 1, tag: "Synthetic data", featuresOff: ["file-styles"] };
+export const BANK_CLIP = { chapter: 1, tag: "Synthetic data" };
 
 /**
  * Setup: the bank opened (through Open a file and the browser's chooser) and settled flat, framed.

@@ -1,5 +1,5 @@
-import { Popout } from "@graphty/compact-mantine";
-import { ActionIcon, Button, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { Popout, TileButton } from "@graphty/compact-mantine";
+import { ActionIcon, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useState } from "react";
 
 import { modelName, useModelPicture } from "../canvas/models";
@@ -7,6 +7,7 @@ import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { closedBy } from "./closedBy";
 import { roveTiles, tileStop } from "./tileRoving";
+import { IconAction } from "./v2/IconAction";
 import { CUSTOM_MODEL } from "./words";
 
 /** The pop-over's width: the Shape list's, which it replaces. */
@@ -15,8 +16,8 @@ const WIDTH = 240;
 /** The tile grids' columns (`.ws-gallery-grid`). */
 const COLUMNS = 2;
 
-/** A tile picture's width in CSS pixels: half the pop-over. */
-const TILE_PX = 104;
+/** A tile picture's width in CSS pixels: TileButton's md picture. */
+const TILE_PX = 96;
 
 /** Props for ModelsPopover. */
 interface ModelsPopoverProps {
@@ -24,14 +25,19 @@ interface ModelsPopoverProps {
     readonly opened: boolean;
     /** The row it opens beside. */
     readonly anchor: React.RefObject<HTMLElement | null>;
+    /** Opens beside the pop-out it is drawn in (Style panel v2's Shape list), which stays open, not at the row. */
+    readonly beside?: boolean;
     /** What the layer's `node.model` names now, so its sample or project model reads as chosen. */
     readonly current?: string;
     /** Called with what the layer's `node.model` should name: an asset id or a sample's id. */
     readonly onPick: (ref: string) => void;
-    /** Add custom model...: the Load custom model dialog opens in the pop-over's place. */
-    readonly onCustom: () => void;
-    /** Back to the Shape list. */
-    readonly onBack: () => void;
+    /**
+     * Add custom model...: the Load custom model dialog opens in the pop-over's place. Left out (a group's model in a
+     * by-data list), there is no such button: the Shape's gallery is the one way to add a model to the project.
+     */
+    readonly onCustom?: () => void;
+    /** Back to the Shape list, where there is one to go back to (none in Style panel v2: no back buttons). */
+    readonly onBack?: () => void;
     /** Closed, by Escape or its close button. */
     readonly onClose: () => void;
 }
@@ -108,18 +114,15 @@ function ProjectTile({
     const removeLabel = used ? CUSTOM_MODEL.inUse(name) : CUSTOM_MODEL.removeFromProject(name);
     return (
         <div className="ws-gallery-slot">
-            <UnstyledButton className="ws-gallery-tile" aria-label={name} {...tile} onClick={onPick}>
-                {picture === undefined ? (
-                    <span className="ws-gallery-picture ws-gallery-empty">
-                        <GLYPHS.model size={24} aria-hidden />
-                    </span>
-                ) : (
-                    <img className="ws-gallery-picture" src={picture} alt="" />
-                )}
-                <Text size="xs" truncate>
-                    {name}
-                </Text>
-            </UnstyledButton>
+            <TileButton
+                className="ws-gallery-tile"
+                name={name}
+                src={picture}
+                glyph={<GLYPHS.model size={24} aria-hidden />}
+                {...tile}
+                picked={tile["aria-pressed"]}
+                onClick={onPick}
+            />
             <div className="ws-gallery-actions">
                 <Tooltip label={CUSTOM_MODEL.edit(name)}>
                     <ActionIcon
@@ -161,7 +164,7 @@ function ProjectTile({
  * @param props.children - its words
  * @returns The heading
  */
-export function SectionHeading({ children }: Readonly<{ children: string }>): React.JSX.Element {
+function SectionHeading({ children }: Readonly<{ children: string }>): React.JSX.Element {
     return (
         <Text component="h3" size="xs" fw={600} m={0}>
             {children}
@@ -177,6 +180,7 @@ export function SectionHeading({ children }: Readonly<{ children: string }>): Re
  * @param props - Component props
  * @param props.opened - whether it is open
  * @param props.anchor - the row it opens beside
+ * @param props.beside - opens beside the pop-out it is drawn in
  * @param props.current - what `node.model` names now
  * @param props.onPick - called with what `node.model` should name
  * @param props.onCustom - opens the Load custom model dialog
@@ -187,6 +191,7 @@ export function SectionHeading({ children }: Readonly<{ children: string }>): Re
 export function ModelsPopover({
     opened,
     anchor,
+    beside = false,
     current,
     onPick,
     onCustom,
@@ -228,26 +233,30 @@ export function ModelsPopover({
         <Popout opened={opened} onOpenChange={closedBy(onClose)}>
             <Popout.Panel
                 width={WIDTH}
-                anchorY={anchor}
+                {...(beside ? { placement: "beside" } : { anchorY: anchor })}
                 header={{ variant: "title", title: "Models" }}
                 closeLabel="Close Models"
                 // The back action sits at the header's end: compact-mantine has no leading header
                 // action yet (issue #6233).
-                actions={[
-                    {
-                        id: "back",
-                        icon: <GLYPHS.back size={14} aria-hidden />,
-                        label: "Back to shapes",
-                        onClick: onBack,
-                    },
-                ]}
+                actions={
+                    onBack === undefined
+                        ? []
+                        : [
+                              {
+                                  id: "back",
+                                  icon: <GLYPHS.back size={14} aria-hidden />,
+                                  label: "Back to shapes",
+                                  onClick: onBack,
+                              },
+                          ]
+                }
             >
                 <Popout.Content>
                     <Stack
                         gap={8}
                         data-testid="models-popover"
                         onKeyDown={(event) => {
-                            if (event.altKey && event.key === "ArrowLeft") {
+                            if (onBack !== undefined && event.altKey && event.key === "ArrowLeft") {
                                 event.preventDefault();
                                 onBack();
                             }
@@ -263,20 +272,17 @@ export function ModelsPopover({
                             }}
                         >
                             {samples.map((sample) => (
-                                <UnstyledButton
+                                <TileButton
                                     key={sample.id}
                                     className="ws-gallery-tile"
-                                    aria-label={sample.plainName}
+                                    name={sample.plainName}
+                                    src={sample.thumbnail}
                                     {...tile(sample.id, sampleStop)}
+                                    picked={sample.id === chosen}
                                     onClick={() => {
                                         onPick(sample.id);
                                     }}
-                                >
-                                    <img className="ws-gallery-picture" src={sample.thumbnail} alt="" />
-                                    <Text size="xs" truncate>
-                                        {sample.plainName}
-                                    </Text>
-                                </UnstyledButton>
+                                />
                             ))}
                         </div>
                         {own.length === 0 ? null : (
@@ -331,16 +337,15 @@ export function ModelsPopover({
                                 </div>
                             </>
                         )}
-                        <Button
-                            size="compact-xs"
-                            variant="default"
-                            fullWidth
-                            leftSection={<GLYPHS.upload size={12} aria-hidden />}
-                            aria-haspopup="dialog"
-                            onClick={onCustom}
-                        >
-                            {CUSTOM_MODEL.button}
-                        </Button>
+                        {onCustom === undefined ? null : (
+                            // Layout rule 10: an icon, named by its tooltip.
+                            <IconAction
+                                label={CUSTOM_MODEL.button}
+                                glyph="upload"
+                                aria-haspopup="dialog"
+                                onClick={onCustom}
+                            />
+                        )}
                     </Stack>
                 </Popout.Content>
             </Popout.Panel>

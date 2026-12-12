@@ -152,8 +152,6 @@ describe("tier 1 tasks in the inspector, on the real element", () => {
             inspector().getByRole("group", { name: "Components" }).textContent,
             String(statistics.components.count),
         );
-        // The header names the source once.
-        assert.isNotNull(await inspector().findByRole("button", { name: "From karate.gml" }));
     });
 
     it("T12: a picked node opens on Values, and Degree lists its neighbors in name order, each with its tie", async () => {

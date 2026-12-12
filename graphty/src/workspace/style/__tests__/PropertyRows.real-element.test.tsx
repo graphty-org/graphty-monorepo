@@ -1,7 +1,7 @@
 /**
  * The Style tab's property rows on the REAL graphty-element, driven by real input: a row keeps its
  * width when it is focused and typed into (reserved vary and minus columns); a color shows its
- * whole hex; the vary glyph is drawn at rest on every row that can vary and "=" opens it; every
+ * whole hex; "=" in a number field opens the value picker; every
  * layer shows its Which picker; one minus per row (no reset "x"); a locked layer's controls stay in
  * the Tab order, each aria-disabled with the reason; no two controls of a both-kinds layer share a
  * name; Undo after a removal names it.
@@ -16,7 +16,7 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
+import { findValuePicker, panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { historyTip } from "../../frame/historyWords";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -162,51 +162,30 @@ describe("the Style tab's property rows", () => {
         const { session } = await openScene();
         const tab = await openStyle("Everything");
         field(tab, "node.color");
-        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node color", exact: true }));
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node fill", exact: true }));
         await waitFor(() => {
             assert.isNull(tab.querySelector('.ws-row[data-line="node.color"]'));
         });
         // Every layer is named by its row, the Everything row like any other (issue #6973).
-        assert.equal(historyTip(session, true), "Undo removing node color from Everything");
+        assert.equal(historyTip(session, true), "Undo removing node fill from Everything");
         const tree = screen.getByRole("tree", { name: "Style layers" });
         assert.isNotNull(within(tree).queryByRole("treeitem", { name: /^Everything, / }), "the row stays");
     });
 
-    it("draws the vary glyph at rest on Shape, Color, Size, Width and Glow, and '=' in Size opens it", async () => {
-        const { runs } = await openScene();
-        let tab = await openStyle("Key people");
-        await add(tab, "Add to node effects", "Glow");
-        await add(tab, "Add to node shape", "Shape");
+    it("'=' in Size opens the value picker", async () => {
+        await openScene();
+        const tab = await openStyle("Key people");
         await add(tab, "Add to node shape", "Size");
         await waitFor(() => {
-            field(tab, "node.glow");
-            field(tab, "node.shape");
             field(tab, "node.size");
         });
-        const atRest = (scope: HTMLElement, name: string): void => {
-            const button = within(scope).getByRole("button", { name });
-            assert.isTrue(button.checkVisibility({ visibilityProperty: true }), `${name} is drawn at rest`);
-        };
-        for (const name of [
-            "Node glow by attribute",
-            "Node shape by attribute",
-            "Node color by attribute",
-            "Node size by attribute",
-        ]) {
-            atRest(tab, name);
-        }
-
+        // An unbound value's link is on its line in the "..." pop-over (design 2.4, 2.6); "=" in the field is the key.
         await userEvent.click(
             page.elementLocator(field(tab, "node.size")).getByRole("spinbutton", { name: "Node size", exact: true }),
         );
         await userEvent.keyboard("=");
-        await screen.findByRole("dialog", { name: "Node size by attribute" });
+        await findValuePicker();
         await userEvent.keyboard("{Escape}");
-
-        tab = await openStyle(runs["shortest-path"]);
-        await showKind("edge");
-        atRest(tab, "Edge width by attribute");
-        atRest(tab, "Edge color by attribute");
     });
 
     it("holds the element's base look in Everything, and no head on an undirected graph's edges", async () => {

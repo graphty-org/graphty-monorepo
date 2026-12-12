@@ -513,9 +513,9 @@ export interface SelectionApi {
     /**
      * Point at some elements for a moment: they are in the state `"peeked"` until it clears, and an
      * ordinary layer selecting `{ match: "state", state: "peeked" }` draws them (the default rows'
-     * Peeked row, a slate halo and band, with the `startingRows` setting on). It adds no undo
-     * step, changes neither the selection nor the camera, and is never saved. `null` clears it; so
-     * does a change to the graph, and the session's end.
+     * Peeked row, a slate ring outside the node's border (`node.outerBorder*`) and edge outline, with
+     * the `startingRows` setting on). It adds no undo step, changes neither the selection nor the
+     * camera, and is never saved. `null` clears it; so does a change to the graph, and the session's end.
      *
      * ```ts
      * await session.selection.peek({ where: "data.group == `3`" });

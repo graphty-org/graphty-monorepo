@@ -393,7 +393,7 @@
             "channel": "node.labelBox",
             "target": "node",
             "accepts": "enum",
-            "values": ["words", "words-at-side", "target-width"]
+            "values": ["words", "words-at-side", "target-width", "words-in-target"]
         },
         {
             "channel": "node.labelDeclutter",
@@ -458,19 +458,6 @@
             "step": 0.01
         },
         {
-            "channel": "node.outline",
-            "target": "node",
-            "accepts": "color"
-        },
-        {
-            "channel": "node.outlineWidth",
-            "target": "node",
-            "accepts": "number",
-            "min": 0,
-            "max": 10,
-            "step": 0.1
-        },
-        {
             "channel": "node.glow",
             "target": "node",
             "accepts": "color"
@@ -481,31 +468,6 @@
             "accepts": "number",
             "min": 0,
             "step": 0.1
-        },
-        {
-            "channel": "node.halo",
-            "target": "node",
-            "accepts": "boolean"
-        },
-        {
-            "channel": "node.haloColor",
-            "target": "node",
-            "accepts": "color"
-        },
-        {
-            "channel": "node.haloScale",
-            "target": "node",
-            "accepts": "number",
-            "min": 0,
-            "step": 0.1
-        },
-        {
-            "channel": "node.haloOpacity",
-            "target": "node",
-            "accepts": "number",
-            "min": 0,
-            "max": 1,
-            "step": 0.01
         },
         {
             "channel": "node.wireframe",
@@ -528,11 +490,6 @@
             "channel": "node.unlit",
             "target": "node",
             "accepts": "boolean"
-        },
-        {
-            "channel": "node.marker",
-            "target": "node",
-            "accepts": "nothing"
         },
         {
             "channel": "node.width",
@@ -1365,6 +1322,26 @@
             "accepts": "text"
         },
         {
+            "channel": "node.pieData",
+            "target": "node",
+            "accepts": "dataSpec"
+        },
+        {
+            "channel": "node.stripeData",
+            "target": "node",
+            "accepts": "dataSpec"
+        },
+        {
+            "channel": "node.chartData",
+            "target": "node",
+            "accepts": "dataSpec"
+        },
+        {
+            "channel": "node.recordData",
+            "target": "node",
+            "accepts": "dataSpec"
+        },
+        {
             "channel": "node.shapeLineWidth",
             "target": "node",
             "accepts": "number",
@@ -1619,32 +1596,19 @@
             "accepts": "boolean"
         },
         {
-            "channel": "edge.bandColor",
-            "target": "edge",
-            "accepts": "color"
-        },
-        {
-            "channel": "edge.bandWidth",
-            "target": "edge",
-            "accepts": "number",
-            "min": 0,
-            "step": 0.1
-        },
-        {
-            "channel": "edge.bandOpacity",
-            "target": "edge",
-            "accepts": "number",
-            "min": 0,
-            "max": 1,
-            "step": 0.01
-        },
-        {
             "channel": "edge.outlineColor",
             "target": "edge",
             "accepts": "color"
         },
         {
             "channel": "edge.outlineWidth",
+            "target": "edge",
+            "accepts": "number",
+            "min": 0,
+            "step": 0.1
+        },
+        {
+            "channel": "edge.outlineScale",
             "target": "edge",
             "accepts": "number",
             "min": 0,
@@ -1663,26 +1627,6 @@
             "target": "edge",
             "accepts": "enum",
             "values": ["solid", "dash", "dot", "dash-dot"]
-        },
-        {
-            "channel": "edge.underlayColor",
-            "target": "edge",
-            "accepts": "color"
-        },
-        {
-            "channel": "edge.underlayOpacity",
-            "target": "edge",
-            "accepts": "number",
-            "min": 0,
-            "max": 1,
-            "step": 0.01
-        },
-        {
-            "channel": "edge.underlayPadding",
-            "target": "edge",
-            "accepts": "number",
-            "min": 0,
-            "step": 0.1
         },
         {
             "channel": "edge.overlayColor",
@@ -1893,7 +1837,24 @@
             "channel": "edge.route",
             "target": "edge",
             "accepts": "enum",
-            "values": ["straight", "arc", "great-circle"]
+            "values": ["straight", "arc", "great-circle", "bundled"]
+        },
+        {
+            "channel": "edge.bundleStrength",
+            "target": "edge",
+            "accepts": "number",
+            "min": 0,
+            "max": 1,
+            "step": 0.05
+        },
+        {
+            "channel": "edge.bundleIterations",
+            "target": "edge",
+            "accepts": "number",
+            "min": 1,
+            "max": 500,
+            "integer": true,
+            "step": 1
         },
         {
             "channel": "edge.arcHeight",
@@ -2914,7 +2875,7 @@
             "channel": "edge.labelBox",
             "target": "edge",
             "accepts": "enum",
-            "values": ["words", "words-at-side", "target-width"]
+            "values": ["words", "words-at-side", "target-width", "words-in-target"]
         },
         {
             "channel": "node.shaders",
@@ -2925,6 +2886,16 @@
             "channel": "edge.shaders",
             "target": "edge",
             "accepts": "shaderUses"
+        },
+        {
+            "channel": "node.labels",
+            "target": "node",
+            "accepts": "labelEntries"
+        },
+        {
+            "channel": "edge.labels",
+            "target": "edge",
+            "accepts": "labelEntries"
         },
         {
             "channel": "edge.taper",

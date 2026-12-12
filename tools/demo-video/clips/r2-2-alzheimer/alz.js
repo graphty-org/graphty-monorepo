@@ -8,12 +8,8 @@ export { nodeBox } from "../r2-1-fraud-ring/bank.js";
 /** The network's file: Open Targets' Alzheimer's targets with STRING links (real data). */
 export const ALZ = "round2/alzheimer-network.json";
 
-/**
- * Every Alzheimer clip. The file-styles experiment is left off: on a plain JSON file it adds stray
- * "Draw order", "Drawing", "Defaults" and "Corners" layers (an element defect; README.md, "Known app
- * defects").
- */
-export const ALZ_CLIP = { chapter: 2, featuresOff: ["file-styles"] };
+/** Every Alzheimer clip. */
+export const ALZ_CLIP = { chapter: 2 };
 
 /** The color and size the approved-drug targets get in clip 2.4, typed the way a person would. */
 export const TARGET_COLOR = "magenta";

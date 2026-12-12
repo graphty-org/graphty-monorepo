@@ -92,8 +92,6 @@ export async function sampleData(
 export function createSampleElement(width: number, height: number, view: "2d" | "3d" = "2d"): Graphty {
     const element = document.createElement("graphty-element");
     element.style.cssText = `display:block;width:${String(width)}px;height:${String(height)}px`;
-    // The samples are drawn with their file's styles, the file styles experiment.
-    element.features = ["file-styles"];
     // The working graph off: the programs a file came from lay out and draw every element, hidden
     // ones included, so the drawing is compared over the whole graph.
     element.workingGraph = false;

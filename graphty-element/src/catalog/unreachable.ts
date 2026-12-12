@@ -106,16 +106,6 @@ export const WAIVER_OWNER_UNASSIGNED = "unassigned -- no person has taken this y
 export const WAIVER_EXPIRY_UNSET = "2026-12-21";
 
 /**
- * A defect waiver nobody has taken yet: read the reason, decide who owns it, and give it a date
- * that reflects a real plan instead of the placeholder.
- * @param reason - What is broken, and what a consumer meets because of it.
- * @returns The waiver, carrying the placeholder owner and the placeholder expiry.
- */
-function unownedDefect(reason: string): DefectWaiver {
-    return { kind: "defect", reason, owner: WAIVER_OWNER_UNASSIGNED, expires: WAIVER_EXPIRY_UNSET };
-}
-
-/**
  * How far ahead a defect waiver may be parked, in days.
  *
  * A year and a bit: long enough for a defect that genuinely waits on a release, short enough that
@@ -273,17 +263,6 @@ export const UNREACHABLE_STYLE_FIELDS: readonly UnreachableStyleField[] = [
     // Nodes
     // ------------------------------------------------------------------------------------------
     {
-        kind: "by-design",
-        target: "node",
-        path: "texture.icon",
-        reason:
-            "The `node.marker` channel names this field and is published `renderable: false` with " +
-            "a value type of `never`, reserved for markers the element draws itself, so writing it " +
-            "is a compile error rather than a silent no-op. A picture or an icon on a node has its " +
-            "own channels: `node.image` (a URL or data: URL over the face), `node.glyph` (an " +
-            "icon-font character) and `node.texture` (a picture as the shape's surface).",
-    },
-    {
         reason:
             "Pinned to a neutral white by the paint path: one material per color would be one " +
             "source mesh per color, so the color a reader sees is written into the node's own " +
@@ -357,7 +336,7 @@ const GROUP_SIZING_CHANNELS: readonly Channel[] = [
 ];
 
 /**
- * Every channel published as renderable that `test/browser/channel-paints.test.ts` could not see
+ * Every channel published as renderable that `test/browser/channel-paints-node.test.ts` and `channel-paints-edge.test.ts` could not see
  * change the picture.
  *
  * Measured, not assumed: that test mounts a graph, writes each channel a value far from its
@@ -371,6 +350,15 @@ const GROUP_SIZING_CHANNELS: readonly Channel[] = [
  * mean: the channel draws, and this reading cannot see it. Only the first kind expires.
  */
 export const UNPAINTED_CHANNELS: readonly UnpaintedChannel[] = [
+    {
+        kind: "by-design",
+        channel: "edge.drawOrder",
+        reason:
+            "A DRAW ORDER RANKS LINES AGAINST EACH OTHER, so this waiver is about the reading and not about the " +
+            "capability. This gate writes one value to every edge, which keeps every line where it was among the " +
+            "others, so nothing moves. `test/browser/edge-draw-order.test.ts` crosses two lines and requires the " +
+            "one with the higher order on top, from a layer and from a Cytoscape.js z-index.",
+    },
     {
         kind: "by-design",
         channel: "node.tooltip",
@@ -457,28 +445,6 @@ export const UNPAINTED_CHANNELS: readonly UnpaintedChannel[] = [
                 "these channels write to be the ones drawn.",
         }),
     ),
-    ...(["node.shaders", "edge.shaders"] as const).map((channel): UnpaintedChannel => ({
-        channel,
-        ...unownedDefect(
-            "THE ELEMENT SHIPS NO SHADER PRESET YET, so the only value this gate can write to these " +
-                'channels on every build is `"none"` (or an empty map), which draws the plain look. ' +
-                "A registered or pasted shader draws: node surfaces, sprites and effects " +
-                "(test/browser/shaders/node-drawing.test.ts) and edge surfaces and effects " +
-                "(test/browser/shaders/edge-drawing.test.ts). " +
-                "The presets are later packages of design/rendering/shader-styles.md (section 8, P1 " +
-                "to P6); once one ships, this gate can write it and this waiver goes.",
-        ),
-    })),
-    {
-        channel: "edge.lift",
-        kind: "by-design",
-        reason:
-            "A LIFT RISES OUT OF A FLAT LAYOUT'S PLANE, so it draws only for a flat layout in the 3D " +
-            "view, and this gate's scene is a 3D layout. Anywhere else the edge is drawn flat and " +
-            "`styles.counts(id).undrawn` reports `edge.lift-needs-flat-layout`. " +
-            "`test/browser/shaders/edge-drawing.test.ts` draws and picks a lifted edge on a flat " +
-            "layout in 3D.",
-    },
 ];
 
 /**
@@ -509,11 +475,11 @@ export interface WithdrawnCapability {
 }
 
 /**
- * Everything 2.0 stopped publishing, with the reason and the replacement for each.
+ * Everything this package stopped publishing, with the reason and the replacement for each.
  *
- * Every entry is the same shape of defect: a name the element published, a renderer that
- * never read it, and no way for a consumer to find that out but by writing it and watching
- * nothing happen. 2.0 is the first opportunity to take any of them back.
+ * Every entry is the same shape of defect: a name the element published, a renderer that never
+ * read it (or read it to no effect), and no way for a consumer to find that out but by writing it
+ * and watching nothing happen.
  */
 export const WITHDRAWN_CAPABILITIES: readonly WithdrawnCapability[] = [
     {

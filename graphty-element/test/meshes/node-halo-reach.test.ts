@@ -39,7 +39,7 @@ for (const sizeMode of ["uniform", undefined] as const) {
                     const box = halfWidth(NodeMesh.create(cache, whole, { shape, border: { width: 0.3 } }, scene));
                     const options = { styleId: `${mode}-${type}-${position}-${kind}`, is2D: true, size: 1 };
                     const fill = NodeMesh.create(cache, options, { shape, border }, scene);
-                    const halo = NodeMesh.createHalo(
+                    const halo = NodeMesh.createPlate(
                         cache,
                         options,
                         { shape, border },

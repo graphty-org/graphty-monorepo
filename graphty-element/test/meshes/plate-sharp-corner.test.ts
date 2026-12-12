@@ -60,7 +60,7 @@ for (const kind of ["underlay", "overlay"] as const) {
         const shape = { type: "vee" as const, size: 1 };
         const options = { styleId: `vee-${kind}`, is2D: true, size: 1 };
         const fill = NodeMesh.create(cache, options, { shape }, scene);
-        const plate = NodeMesh.createHalo(
+        const plate = NodeMesh.createPlate(
             cache,
             options,
             { shape },

@@ -5695,10 +5695,23 @@ const APP_LATE = [
             await everythingStyle(page);
             await page.getByRole("button", { name: "Add to node text" }).click();
             await page.getByRole("menuitem", { name: "Label", exact: true }).click();
-            const list = page.getByRole("listbox", { name: "Label" });
+            // The old Style panel opens a "Label" list at once; Style panel v2 adds the label with no words, and its
+            // "Node label by data" link opens the list (a group named for the label).
+            let list = page.getByRole("listbox", { name: "Label" });
+            const byData = page.getByRole("button", { name: /^Node label( \d+)? by data$/ });
+            await list.or(byData).first().waitFor();
+            if (!(await list.count())) {
+                await byData.last().click();
+                list = page.getByRole("group", { name: /^Node label( \d+)?$/ }).last();
+                await list.getByRole("option").first().waitFor();
+            }
             const opt = (await list.getByRole("option", { name: /^name\b/ }).count())
                 ? list.getByRole("option", { name: /^name\b/ }).first()
-                : list.getByRole("option", { name: "Node id" });
+                : list.getByRole("option", { name: /^Node id(,|$)/ }).first();
+            const LABEL = `JSON.stringify(el.session.styles.explain({ node: p.id }).merged['node.label'] ?? null)`;
+            const before = await page.evaluate(
+                `(() => { const el = document.querySelector("graphty-element"); const p = ${JSON.stringify({ id: nodeAt(ctx, 0).id })}; return ${LABEL}; })()`,
+            );
             // Close on the node first, untimed: at the whole-graph view of 10,000 nodes a label is smaller than
             // a pixel, so no frame could show it. The camera before it is kept and put back before the undo, whose
             // click on empty canvas aims at a point found at that camera (zoomed in, it lands on a node: #11461).
@@ -5711,8 +5724,8 @@ const APP_LATE = [
             await camStill(page);
             const t = await whereIs(page, nodeAt(ctx, 0).id);
             const r = await clickTimed(page, opt, {
-                cond: `el.session.styles.explain({ node: p.id }).merged['node.label'] !== undefined`,
-                params: { id: nodeAt(ctx, 0).id },
+                cond: `${LABEL} !== p.before`,
+                params: { id: nodeAt(ctx, 0).id, before },
                 pix: { x: t.x, y: t.y, w: 200, h: 120 },
                 mustDraw: true,
             });

@@ -1,6 +1,6 @@
 /**
- * @file The silhouette mark of a model node: its halo, outline or glow drawn as a band around the
- * model's real outline on screen, by Babylon's selection outline layer with a band pass of its own.
+ * @file The silhouette mark of a model node: its ring or glow drawn as a band around the
+ * model's real outline on screen, by Babylon's selection outline layer.
  *
  * A built-in shape marks itself with a copy of its own mesh, scaled out, or a ring that faces the
  * camera. Neither works for a model: a model node is one instance per merged part, a copy of one

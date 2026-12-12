@@ -28,9 +28,8 @@ vi.mock("../../../src/session/backgroundImage", async (original) => ({
         Promise.resolve({ ok: true, data: "data:image/png;base64,iVBORw0KGgo=", width: 1, height: 1, scaled: false }),
 }));
 
-// Every action runs, so the experiments that gate some of them are on: network sources
-// (network-data) and a file's own styles (file-styles).
-setDefaultFeatures(["network-data", "file-styles"]);
+// Every action runs, so the experiment that gates some of them is on: network sources (network-data).
+setDefaultFeatures(["network-data"]);
 
 /** A stand-in renderer: the camera, captures and XR answer as a renderer would. */
 const RENDERER = {

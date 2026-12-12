@@ -4,6 +4,7 @@ import React, { useContext } from "react";
 
 import { GLYPHS } from "../glyphs";
 import { type MoreGroup, SettingsDepth, useMoreOptions } from "./MoreOptions";
+import { useHeaderMore } from "./useHeaderMore";
 
 /** Props for SettingsPopout. */
 interface SettingsPopoutProps {
@@ -73,6 +74,7 @@ export function SettingsPopout({
     more = [],
     children,
 }: Readonly<SettingsPopoutProps>): React.JSX.Element {
+    const header = useHeaderMore();
     const depth = useContext(SettingsDepth);
     if (depth >= 2 && import.meta.env.DEV) {
         throw new Error(`The ${label} popover would open a third level of pop-overs: draw its settings flat there.`);
@@ -92,12 +94,13 @@ export function SettingsPopout({
                 boundaryTop={boundaryTop}
                 anchorX={anchor}
                 header={{ variant: "title", title }}
+                more={header.more}
                 closeLabel={`Close ${title}`}
                 actions={action === undefined ? undefined : [action]}
             >
                 <Popout.Content>
                     <SettingsDepth.Provider value={depth + 1}>
-                        {children}
+                        {header.body(children)}
                         {panels}
                     </SettingsDepth.Provider>
                 </Popout.Content>

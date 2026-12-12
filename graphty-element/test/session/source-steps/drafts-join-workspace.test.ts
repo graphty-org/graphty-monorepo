@@ -185,7 +185,7 @@ describe("source-steps drafts: the join workspace's reads", () => {
         await session.styles.settled();
         const look = (id: string): Readonly<Record<string, unknown>> => session.styles.explain({ node: id }).merged;
         assert.strictEqual(
-            (look("B1")["node.haloColor"] as { hex?: string } | undefined)?.hex,
+            (look("B1")["node.outerBorderColor"] as { hex?: string } | undefined)?.hex,
             "#1971c2",
             "a merged node is ringed in its step's color",
         );
@@ -214,7 +214,9 @@ describe("source-steps drafts: the join workspace's reads", () => {
         d.merge({ from: { source: flags, field: "badge" }, into: { space: "person" } });
         const second = d.steps().length - 1;
         await d.display(true);
-        const scale = (id: string): number => Number(session.styles.explain({ node: id }).merged["node.haloScale"]);
+        // the ring's reach, a multiple of the node's size, from the outer border that draws it
+        const scale = (id: string): number =>
+            1 + 2 * Number(session.styles.explain({ node: id }).merged["node.outerBorderWidth"]);
         for (const colors of [
             ["#999933", "#1192E8"],
             ["#999933", "#999933"],
@@ -244,7 +246,7 @@ describe("source-steps drafts: the join workspace's reads", () => {
         const second = d.steps().length - 1;
         await d.display(true);
         const look = (id: string): Readonly<Record<string, unknown>> => session.styles.explain({ node: id }).merged;
-        const color = (id: string): unknown => (look(id)["node.haloColor"] as { hex?: string } | undefined)?.hex;
+        const color = (id: string): unknown => (look(id)["node.outerBorderColor"] as { hex?: string } | undefined)?.hex;
         // Styled: no step colors, so every merged node has the merged ring; the open card's are wider.
         const plain = session.styles.showDraft({
             merged: "#009E73",
@@ -252,10 +254,18 @@ describe("source-steps drafts: the join workspace's reads", () => {
             focus: { steps: [second], ring: 2.6 },
         });
         await session.styles.settled();
-        assert.strictEqual(look("B1")["node.haloScale"], 2.6, "B1, which the focused step merges, gets the focus ring");
+        assert.strictEqual(
+            look("B1")["node.outerBorderWidth"],
+            0.8,
+            "B1, which the focused step merges, gets the focus ring",
+        );
         assert.strictEqual(color("B1"), "#009e73", "in the merged color, with no step colors");
-        assert.notStrictEqual(look("B2")["node.haloScale"], 2.6, "B2, merged only by the earlier step, does not");
-        assert.strictEqual(look("B2")["node.haloOpacity"], 1, "and keeps its ring");
+        assert.notStrictEqual(
+            look("B2")["node.outerBorderWidth"],
+            0.8,
+            "B2, merged only by the earlier step, does not",
+        );
+        assert.strictEqual(look("B2")["node.outerBorderOpacity"], 1, "and keeps its ring");
         plain.end();
         const colored = session.styles.showDraft({
             merged: "#009E73",
@@ -267,13 +277,13 @@ describe("source-steps drafts: the join workspace's reads", () => {
             focus: { steps: [second], ring: 2.6 },
         });
         await session.styles.settled();
-        assert.strictEqual(look("B1")["node.haloScale"], 2.6, "with step colors too");
+        assert.strictEqual(look("B1")["node.outerBorderWidth"], 0.8, "with step colors too");
         assert.strictEqual(color("B1"), "#1192e8", "in the focused step's color");
         colored.end();
         session.styles.showDraft({ merged: "#009E73", new: "#D55E00" }).end();
         const none = session.styles.showDraft({ merged: "#009E73", new: "#D55E00" });
         await session.styles.settled();
-        assert.notStrictEqual(look("B1")["node.haloScale"], 2.6, "with no focus, no focus ring");
+        assert.notStrictEqual(look("B1")["node.outerBorderWidth"], 0.8, "with no focus, no focus ring");
         none.end();
         d.dispose();
         session.dispose();

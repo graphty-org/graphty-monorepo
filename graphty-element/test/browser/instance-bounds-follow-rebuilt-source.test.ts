@@ -149,8 +149,8 @@ function picture(width: number, height: number): string {
 }
 
 describe("an instance of a rebuilt shared decoration", () => {
-    it("keeps its source's box as a solid's shadow and underlay follow the camera", async () => {
-        // deep boxes spread to the canvas edge, their offset shadow and padded underlay rebuilt on every turn
+    it("keeps its source's box as a solid's shadow follows the camera", async () => {
+        // deep boxes spread to the canvas edge, their offset shadow rebuilt on every turn (an underlay is 2D only)
         const element = await mounted(
             "3d",
             {
@@ -161,9 +161,7 @@ describe("an instance of a rebuilt shared decoration", () => {
                 "node.shadowColor": "#ff0000",
                 "node.shadowOffsetX": 1.5,
                 "node.shadowOffsetY": 1,
-                "node.underlayColor": "#00ff00",
-                "node.underlayPadding": 1,
-                "node.underlayOpacity": 1,
+                "node.shadowOpacity": 1,
             },
             [
                 { id: "a", position: { x: 0, y: 0, z: 0 } },

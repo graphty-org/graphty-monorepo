@@ -216,12 +216,23 @@ describe("vary by data on several layers", () => {
         const fill = await line("node.color");
         // Each layer on its own color: the field reads from each layer.
         within(fill).getByRole("button", { name: /^Node color: from each layer, 2 layers/ });
-        // "One value for all" (the field's detach), then a typed Fill writes to both.
-        await userEvent.hover(fill);
+        // One value for all, on the color line of the Fill row's "..." settings: a color typed there writes to both.
+        await userEvent.click(page.elementLocator(fill).getByRole("button", { name: /^Node fill settings/ }));
+        const typed = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>('[data-thing-popover] .ws-row[data-line="node.color"]');
+            assert.isNotNull(found, "the Fill settings' color line");
+            return found;
+        });
+        // Each layer on its own value, the line is their values with its detach, "Give all 2 layers one node color".
         await userEvent.click(
-            page.elementLocator(fill).getByRole("button", { name: "Give all 2 layers one node color", exact: true }),
+            page.elementLocator(typed).getByRole("button", { name: "Give all 2 layers one node color", exact: true }),
         );
-        await userEvent.click(page.elementLocator(fill).getByRole("textbox", { name: /^Node color/ }));
+        await userEvent.click(
+            page.getByCss('[data-thing-popover] .ws-row[data-line="node.color"]').getByRole("textbox", {
+                name: /^Node color/,
+            }),
+        );
+        await userEvent.keyboard("{Control>}a{/Control}");
         await userEvent.keyboard("009E73{Enter}");
         await waitFor(() => {
             const colors = session.styles

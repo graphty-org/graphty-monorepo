@@ -5,7 +5,8 @@
  */
 import type { NodeStyleConfig } from "../config";
 import { toColorValue } from "../session/styles/channels";
-import { isPositive, placePoint, type Point2, type ShapePoint, shapePointList, strokeLine } from "./shapeOutlines";
+import { pointLists } from "./channelTexts";
+import { isPositive, placePoint, type Point2, strokeLine } from "./shapeOutlines";
 
 /** One colored piece over a node's face. */
 export interface ColorPiece {
@@ -67,9 +68,40 @@ interface Share {
 }
 
 /**
+ * The share each of `count` items of a share list draws: its own share where `sizes` gives it one (a number from 0),
+ * else an equal part of what the given shares leave; each capped at what the items before it left. An item `skip`
+ * says is not drawn takes nothing.
+ * @param sizes - Fractions separated by spaces; a word that is no number (`auto`) leaves its item unset.
+ * @param count - How many items.
+ * @param skip - Whether an item is not drawn (a color that does not parse).
+ * @returns The shares, one per item.
+ */
+export function shareSizes(
+    sizes: string | undefined,
+    count: number,
+    skip: (index: number) => boolean = () => false,
+): number[] {
+    const given = cssWords(sizes).map(Number);
+    const valid = (s: number | undefined): s is number => s !== undefined && Number.isFinite(s) && s >= 0;
+    const known = given.slice(0, count).filter((s) => valid(s));
+    const unsized = count - known.length;
+    const rest = unsized > 0 ? Math.max(0, 1 - known.reduce((a, b) => a + b, 0)) / unsized : 0;
+    let used = 0;
+    return Array.from({ length: count }, (_, i) => {
+        const s = valid(given[i]) ? given[i] : rest;
+        const size = Math.max(0, Math.min(s, 1 - used));
+        if (skip(i) || !isPositive(size)) {
+            return 0;
+        }
+        used += size;
+        return size;
+    });
+}
+
+/**
  * The colors of a pie or a striped fill with their shares and opacities: one per color that parses,
  * its share from `sizes` (fractions of the whole) or, without one, an equal part of what the given
- * shares leave; the shares stop where they reach the whole.
+ * shares leave; the shares stop where they reach the whole ({@link shareSizes}).
  * @param colors - CSS colors separated by spaces.
  * @param sizes - Fractions separated by spaces.
  * @param opacities - Opacities separated by spaces.
@@ -77,20 +109,14 @@ interface Share {
  */
 function sharesOf(colors?: string, sizes?: string, opacities?: string): Share[] {
     const parsed = cssWords(colors).map((c) => toColorValue(c));
-    const given = cssWords(sizes).map(Number);
     const alphas = cssWords(opacities).map(Number);
-    const known = given.slice(0, parsed.length).filter((s) => Number.isFinite(s) && s >= 0);
-    const unsized = parsed.length - known.length;
-    const rest = unsized > 0 ? Math.max(0, 1 - known.reduce((a, b) => a + b, 0)) / unsized : 0;
+    const shares = shareSizes(sizes, parsed.length, (i) => parsed[i] === null);
     const out: Share[] = [];
-    let used = 0;
     parsed.forEach((c, i) => {
-        const s = Number.isFinite(given[i]) && given[i] >= 0 ? given[i] : rest;
-        const size = Math.min(s, 1 - used);
+        const size = shares[i];
         if (c === null || !isPositive(size)) {
             return;
         }
-        used += size;
         const a = Number.isFinite(alphas[i]) ? Math.max(0, Math.min(1, alphas[i])) : 1;
         out.push({ rgb: [c.r / 255, c.g / 255, c.b / 255], alpha: c.a * a, size });
     });
@@ -173,15 +199,16 @@ export function stripeBands(
 }
 
 /**
- * The parts of a band a `frame` keeps: the four strips round the box left inside it, or the whole
- * band without a frame of four numbers.
+ * The parts of a band a `frame` keeps: the four strips round the box left inside it. A side the frame does not give
+ * (or gives no number) is 0; without a frame, or with four zeros, the whole band.
  * @param frame - The stripes' `frame`: fractions "top right bottom left" of the band's height and width.
  * @param box - The band.
  * @returns The boxes to fill.
  */
 export function framedBand(frame: string | undefined, box: PieceBox): PieceBox[] {
-    const insets = cssWords(frame).map(Number);
-    if (insets.length !== 4 || !insets.every(Number.isFinite)) {
+    const words = cssWords(frame).map(Number);
+    const insets = [0, 1, 2, 3].map((i) => (Number.isFinite(words[i]) ? Math.max(0, words[i]) : 0));
+    if (insets.every((inset) => inset === 0)) {
         return [box];
     }
     const [w, h] = [box.x1 - box.x0, box.y1 - box.y0];
@@ -440,20 +467,6 @@ export function raisedStrips(
 }
 
 /**
- * Lists of points as `node.shapeParts` and `node.shapeLines` write them: `x,y` pairs separated by spaces, one list
- * after another separated by ";", each coordinate a fraction optionally followed by a signed length (`-1+24`). A list
- * with a pair that is not two coordinates is dropped.
- * @param text - The lists.
- * @returns The lists, each point its x fraction and length and its y fraction and length.
- */
-export function pointLists(text: string | undefined): ShapePoint[][] {
-    return (text ?? "")
-        .split(";")
-        .map((list) => shapePointList(list))
-        .filter((list) => list !== null);
-}
-
-/**
  * A color and an opacity as a piece takes them.
  * @param color - A CSS color, or none.
  * @param opacity - An opacity to draw it at, times its own alpha.
@@ -644,15 +657,6 @@ export type ChartPiece = ColorPiece & { readonly box?: PieceBox; readonly line?:
 const CHART_LINE_SHARE = 0.02;
 
 /**
- * Numbers separated by spaces.
- * @param text - The list.
- * @returns The numbers, NaN for a word that is not one.
- */
-function numbers(text: string | undefined): number[] {
-    return cssWords(text).map(Number);
-}
-
-/**
  * A chart drawn over a node `width` x `height` (`chart` of a node style): bars side by side ("bar"), bars piled into
  * one ("stacked-bar"), a line through the values ("line"), a box and whiskers ("box": the values are the low
  * whisker, the lower quartile, the median, the upper quartile and the high whisker) or a row of colored cells
@@ -670,7 +674,11 @@ function numbers(text: string | undefined): number[] {
  * @returns The pieces, in drawing order.
  */
 export function chartPieces(chart: NodeStyleConfig["chart"], width: number, height: number, scale = 1): ChartPiece[] {
-    const values = numbers(chart?.values).filter((v) => Number.isFinite(v));
+    // The word "NaN" keeps its place empty: a gap in a bar, a line or a row of cells.
+    const placed = cssWords(chart?.values)
+        .filter((word) => word === "NaN" || Number.isFinite(Number(word)))
+        .map(Number);
+    const values = placed.filter((v) => Number.isFinite(v));
     const colors = cssWords(chart?.colors);
     if (chart === undefined || values.length === 0 || colors.length === 0) {
         return [];
@@ -724,7 +732,10 @@ export function chartPieces(chart: NodeStyleConfig["chart"], width: number, heig
         c === null ? [] : linePieces(points, lineWidth, c).map((p) => ({ ...p, line: true }));
     const margin = chart.margin ?? 0;
     const gap = Math.max(0, Math.min(1, chart.gap ?? 0));
-    const slots = kind === "bar" || kind === "line" || kind === "cells" ? values.length : 1;
+    // a box chart's values are five-number summaries, one box per five values (one box when fewer)
+    const boxes = Math.max(1, Math.floor(values.length / 5));
+    const perValue = kind === "bar" || kind === "line" || kind === "cells";
+    const slots = perValue ? placed.length : boxes;
     const band = Math.max(0, 1 - 2 * margin - gap) / slots;
     const step = band + (slots > 1 ? gap / (slots - 1) : 0);
     const slot = (i: number): [number, number] => [margin + i * step, margin + i * step + band];
@@ -734,7 +745,9 @@ export function chartPieces(chart: NodeStyleConfig["chart"], width: number, heig
     const body = ((): ChartPiece[] => {
         switch (kind) {
             case "bar":
-                return values.flatMap((v, i) => filled(rect(...slot(i), base, along(v)), color(i)));
+                return placed.flatMap((v, i) =>
+                    Number.isFinite(v) ? filled(rect(...slot(i), base, along(v)), color(i)) : [],
+                );
             case "stacked-bar": {
                 let sum = 0;
                 return values.flatMap((v, i) => {
@@ -744,28 +757,36 @@ export function chartPieces(chart: NodeStyleConfig["chart"], width: number, heig
                 });
             }
             case "cells":
-                return values.flatMap((_, i) => filled(rect(...slot(i), 0, 1), color(i)));
+                return placed.flatMap((v, i) => (Number.isFinite(v) ? filled(rect(...slot(i), 0, 1), color(i)) : []));
             case "line": {
-                const points = values.map((v, i) => at((slot(i)[0] + slot(i)[1]) / 2, along(v)));
-                return points.slice(1).flatMap((p, i) => stroke([points[i], p], color(0)));
+                const points = placed.map((v, i) =>
+                    Number.isFinite(v) ? at((slot(i)[0] + slot(i)[1]) / 2, along(v)) : null,
+                );
+                return points
+                    .slice(1)
+                    .flatMap((p, i) =>
+                        p === null || points[i] === null ? [] : stroke([points[i], p] as Point2[], color(0)),
+                    );
             }
-            case "box": {
-                const [low, q1, median, q3, high] = [0, 1, 2, 3, 4].map((j) => values[Math.min(j, values.length - 1)]);
-                const [c0, c1] = slot(0);
-                const mid = (c0 + c1) / 2;
-                const fill = color(0);
-                return [
-                    ...stroke([at(mid, along(high)), at(mid, along(q3))], fill),
-                    ...stroke([at(c0, along(high)), at(c1, along(high))], fill),
-                    ...stroke([at(mid, along(low)), at(mid, along(q1))], fill),
-                    ...stroke([at(c0, along(low)), at(c1, along(low))], fill),
-                    ...filled(rect(c0, c1, along(q1), along(q3)), fill),
-                    ...stroke(
-                        [at(c0, along(median)), at(c1, along(median))],
-                        colors.length > 1 ? color(1) : paint("#000000"),
-                    ),
-                ];
-            }
+            case "box":
+                return Array.from({ length: boxes }, (_, b) => b).flatMap((b) => {
+                    const five = values.slice(b * 5, b * 5 + 5);
+                    const [low, q1, median, q3, high] = [0, 1, 2, 3, 4].map((j) => five[Math.min(j, five.length - 1)]);
+                    const [c0, c1] = slot(b);
+                    const mid = (c0 + c1) / 2;
+                    const fill = color(b);
+                    return [
+                        ...stroke([at(mid, along(high)), at(mid, along(q3))], fill),
+                        ...stroke([at(c0, along(high)), at(c1, along(high))], fill),
+                        ...stroke([at(mid, along(low)), at(mid, along(q1))], fill),
+                        ...stroke([at(c0, along(low)), at(c1, along(low))], fill),
+                        ...filled(rect(c0, c1, along(q1), along(q3)), fill),
+                        ...stroke(
+                            [at(c0, along(median)), at(c1, along(median))],
+                            colors.length > boxes ? color(boxes + b) : paint("#000000"),
+                        ),
+                    ];
+                });
             default:
                 return [];
         }

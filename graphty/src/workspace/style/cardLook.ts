@@ -20,12 +20,3 @@ export const CARD_LOOK = {
     closeButton: true,
     onTop: true,
 } as const satisfies LabelStyle;
-
-/**
- * Whether a label is drawn as a card: it has a panel behind it, its own or its look's.
- * @param style - the label's style.
- * @returns true for a card.
- */
-export function isCard(style: LabelStyle): boolean {
-    return style.background !== undefined || style.look === "card";
-}

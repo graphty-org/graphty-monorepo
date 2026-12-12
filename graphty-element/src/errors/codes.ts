@@ -219,6 +219,21 @@ export type GraphtyErrorCode =
      */
     | "E_BAD_DOCUMENT"
     /**
+     * `session.fonts.add` was handed bytes that are not a TrueType, OpenType, WOFF or WOFF2 font,
+     * or that the browser could not read as one. `details.family`. Nothing was added.
+     */
+    | "E_FONT_PARSE"
+    /**
+     * `session.fonts.add` was handed a font file over the limit (10 MiB). `details.byteLength`,
+     * `details.limit`. Nothing was added.
+     */
+    | "E_FONT_TOO_LARGE"
+    /**
+     * `session.fonts.add` named a family another font of the project holds (compared without
+     * case). `details.family` is the holder's. Nothing was added; pass another `family`.
+     */
+    | "E_FONT_FAMILY_TAKEN"
+    /**
      * A saved document, or a member of one, has a `version` this release does not read.
      * `details` are `{ kind, found, reads }`. Nothing in the session changed. The caller opens it
      * with a release that reads that version; it is never guessed at.
@@ -1033,11 +1048,15 @@ export type GraphtyWarningCode =
      */
     | "W_UNKNOWN_ID"
     /**
-     * A style layer writes a color with an alpha (`#rrggbbaa`, `rgba()`) to a channel that cannot
-     * draw it translucent, so the color is drawn opaque. `params.channel` is the channel and
-     * `params.path` where in the layer the color sits. Today only `node.outline` cannot.
+     * A style layer changes one item of a color list channel by its address (`node.pieColors.5`), but
+     * the list the layers beneath give the element is shorter, so the item changes nothing. A number
+     * list (`node.pieSizes.5`) never notes this: it grows to hold the item, the items before it unset.
+     * `params.channel` is the list channel, `params.index` the item's index from 0,
+     * `params.length` how many items the list beneath holds (0 over no list) and `params.layerId`
+     * the layer. Reported per element, on `session.styles.explain(...).notes`.
+     * Since 3.62.0.
      */
-    | "W_ALPHA_IGNORED"
+    | "W_LIST_ITEM_PAST_END"
     /**
      * The element's `limits` were set, or are held, while `render-path` is `"objects"`, where the
      * shipped ceilings stand: they are honored only under `"batched"`. `params.renderPath`.
@@ -1171,6 +1190,11 @@ export type GraphtyWarningCode =
      */
     | "W_NETWORK_POLICY_IGNORED"
     /**
+     * A font a project or style file carries could not be read by this browser. Labels in its
+     * family draw in the fallback face; the rest of the file opened. `params.family`.
+     */
+    | "W_FONT_NOT_LOADED"
+    /**
      * A model or picture a project keeps by URL loaded from that URL, and is not the file the
      * project was saved with: the file at the URL changed. It is drawn. `params.url`,
      * `params.expected` and `params.found` (SHA-256 digests).
@@ -1284,6 +1308,14 @@ export type GraphtyWarningCode =
      */
     | "W_VERSION_UPGRADED"
     /**
+     * A style layer named a channel graphty-element no longer has and that has no current reading
+     * (`node.outlineWidth`, or a bound `node.haloScale`): the value was dropped and the rest of the
+     * layer kept. `params.channel` is the channel, `params.layer` the layer's name. A saved halo
+     * reads as a ring (`node.outerBorder*`) and a saved node outline as a border, with no warning.
+     * Since 4.0.0.
+     */
+    | "W_CHANNEL_REMOVED"
+    /**
      * The `location-map` layout found no usable location for some nodes, and put them in its tray
      * or left them where they were. `params.missing` counts nodes with no value, `params.unparsed`
      * values no location format reads, `params.outOfRange` values out of range (see
@@ -1361,6 +1393,9 @@ const CODE_TABLE = {
     E_HOST_NOT_FOUND: "E_HOST_NOT_FOUND",
     E_BAD_DOCUMENT: "E_BAD_DOCUMENT",
     E_UNSUPPORTED_VERSION: "E_UNSUPPORTED_VERSION",
+    E_FONT_PARSE: "E_FONT_PARSE",
+    E_FONT_TOO_LARGE: "E_FONT_TOO_LARGE",
+    E_FONT_FAMILY_TAKEN: "E_FONT_FAMILY_TAKEN",
     E_UNSAVED_CHANGES: "E_UNSAVED_CHANGES",
     E_AUTOSAVE_ENTRY_TAKEN: "E_AUTOSAVE_ENTRY_TAKEN",
     E_AUTOSAVE_UNKNOWN_ENTRY: "E_AUTOSAVE_UNKNOWN_ENTRY",

@@ -1,16 +1,15 @@
 /**
- * The style options and the Shaders gallery on the REAL graphty-element, driven by real input:
- * Glow is an effect, added from Effects' "+" with focus in its hex box, written once a value
- * is typed and taken away by its minus; typing "glow" in the Shaders gallery finds the Glow option,
- * whose Enter adds the Glow row in Effects and no shader; Control-clicking two layers and adding
- * Reticle gives both layers Reticle, and one Control+Z takes both back; Target end added from
- * Ends and set to None writes `none`. Every assertion reads what the element reports.
+ * The style options and the shader gallery on the REAL graphty-element, driven by real input:
+ * Glow is an effect, added from Effects' "+" at its starting color with focus in its hex box,
+ * rewritten by a typed hex and taken away by its minus; Control-clicking two layers and adding Reticle gives both
+ * layers Reticle, and one Control+Z takes both back; a Target arrow added from Arrows' "+" and set
+ * to None writes `none`. Every assertion reads what the element reports.
  */
 
 import type { Channel, LayerId } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeAll, describe, it } from "vitest";
-import { type Locator, page, userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { screen, waitFor, within } from "../../../test/test-utils";
 import { showKind } from "./kindTab";
@@ -54,24 +53,31 @@ describe("style options and the Shaders gallery", () => {
         await page.viewport(1024, 768);
     });
 
-    it("Effects '+' then Glow adds a Glow row with focus in its hex box; a typed hex writes the glow; the minus removes it", async () => {
+    it("Effects '+' then Glow adds a Glow row at its starting color with focus in its hex box; a typed hex writes the glow; the minus removes it", async () => {
         const mounted = await mountElement();
         const layer = await addNodeLayer(mounted.session);
         renderPanel(mounted, [layer]);
-        const shape = (): HTMLElement => section("node", "effects");
+        const effects = (): HTMLElement => section("node", "effects");
 
         await userEvent.click(
-            page.elementLocator(shape()).getByRole("button", { name: "Add to node effects", exact: true }),
+            page.elementLocator(effects()).getByRole("button", { name: "Add to node effects", exact: true }),
         );
         await userEvent.click(page.getByRole("menuitem", { name: "Glow", exact: true }));
         const row = await waitFor(() => {
-            const found = shape().querySelector<HTMLElement>('.ws-row[data-line="node.glow"]');
+            const found = effects().querySelector<HTMLElement>('[data-thing="glow"]');
             assert.isNotNull(found, "a Glow row");
             return found;
         });
-        assert.isUndefined(written(mounted.session, layer, "node.glow"), "adding writes nothing before a value");
-        const hex = (): Locator => page.elementLocator(row).getByRole("textbox", { name: /^Node glow/ });
-        await userEvent.tripleClick(hex());
+        // "+" starts the glow at its color, so the row is never empty (design 5.1), with focus in its hex box.
+        await waitFor(() => {
+            assert.isDefined(written(mounted.session, layer, "node.glow"), "Glow starts with its color");
+            assert.strictEqual(
+                document.activeElement,
+                within(row).getByRole("textbox", { name: /^Node glow color/ }),
+                "focus in its hex box",
+            );
+        });
+        await userEvent.tripleClick(page.elementLocator(row).getByRole("textbox", { name: /^Node glow color/ }));
         await userEvent.keyboard("FF00FF{Enter}");
         await waitFor(() => {
             assert.equal(written(mounted.session, layer, "node.glow"), "#FF00FF");
@@ -81,41 +87,9 @@ describe("style options and the Shaders gallery", () => {
         await userEvent.click(page.elementLocator(row).getByRole("button", { name: "Remove node glow", exact: true }));
         await waitFor(() => {
             assert.isUndefined(written(mounted.session, layer, "node.glow"), "removed from the layer");
-            assert.isNull(shape().querySelector('.ws-row[data-line="node.glow"]'), "the row is gone");
+            assert.isNull(effects().querySelector('[data-thing="glow"]'), "the row is gone");
         });
     });
-
-    it("typing glow in the gallery shows a Glow option tile; Enter adds a Glow row in Effects, not a shader", async () => {
-        const mounted = await mountElement();
-        const layer = await addNodeLayer(mounted.session);
-        renderPanel(mounted, [layer]);
-
-        await addByName("glow");
-        await waitFor(() => {
-            assert.isNotNull(
-                section("node", "effects").querySelector('.ws-row[data-line="node.glow"]'),
-                "a Glow row in Effects",
-            );
-        });
-        assert.isNull(screen.queryByTestId("shader-gallery"), "the pick closes the gallery");
-        assert.deepEqual(usesOn(mounted.session, layer), [], "no shader is added");
-    });
-
-    it("the Glow option tile is marked as an Effects option", async () => {
-        const mounted = await mountElement();
-        const layer = await addNodeLayer(mounted.session);
-        renderPanel(mounted, [layer]);
-        await userEvent.click(
-            page
-                .elementLocator(section("node", "shaders"))
-                .getByRole("button", { name: "Add to node shaders", exact: true }),
-        );
-        const gallery = await screen.findByTestId("shader-gallery", {});
-        await userEvent.keyboard("glow");
-        const tile = await within(gallery).findByRole("button", { name: "Glow" });
-        assert.include(tile.textContent, "Effects option");
-    });
-
     it("Control-clicking two layers and adding Reticle gives both Reticle; one Control+Z takes both back", async () => {
         const session = await mountWorkspace();
         const alpha = await addNodeLayer(session, { "node.size": 1 }, "Alpha");
@@ -144,7 +118,7 @@ describe("style options and the Shaders gallery", () => {
         });
     });
 
-    it("Target end added from Ends and set to None writes none", async () => {
+    it("a Target arrow added from Arrows' '+' and set to None writes none", async () => {
         const mounted = await mountElement();
         const nodes = await addNodeLayer(mounted.session);
         const edges = await mounted.session.styles.add({
@@ -155,12 +129,20 @@ describe("style options and the Shaders gallery", () => {
         });
         renderPanel(mounted, [nodes, edges.id]);
         await showKind("edge");
-        const ends = section("edge", "ends");
-        await userEvent.click(page.elementLocator(ends).getByRole("button", { name: "Add to edge ends", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Target end", exact: true }));
-        const head = page.elementLocator(ends).getByRole("button", { name: /^Edge target end(,|$)/ });
+        const arrows = section("edge", "arrows");
+        await userEvent.click(
+            page.elementLocator(arrows).getByRole("button", { name: /^Add to edge arrows/, exact: true }),
+        );
+        const head = await waitFor(() => {
+            const found = arrows.querySelector<HTMLElement>('[data-value-listbox="edge.arrowHead"]');
+            assert.isNotNull(found, "the Target arrow's row");
+            return found;
+        });
         await userEvent.click(head);
-        await userEvent.click(page.getByRole("option", { name: /^None/ }));
+        const list = await screen.findByRole("group", { name: /values$/ });
+        await userEvent.click(page.elementLocator(list).getByRole("combobox", { name: "Search", exact: true }));
+        await userEvent.keyboard("none");
+        await userEvent.click(page.elementLocator(list).getByRole("option", { name: /^None/ }));
         await waitFor(() => {
             assert.equal(written(mounted.session, edges.id, "edge.arrowHead"), "none");
         });

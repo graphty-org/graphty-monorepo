@@ -714,6 +714,11 @@ const css = `
 .cm-qa-row[aria-disabled="true"],
 .cm-qa-row[aria-disabled="true"] .cm-qa-row-icon,
 .cm-qa-row[aria-disabled="true"] .cm-qa-row-shortcut { color: var(--cm-text-disabled); }
+/* A multi-select list's check column: drawn on a checked row only, so the names stay aligned. */
+/* Its check takes the row's own ink: the menus' white check (--cm-text-menu, for a dark menu) vanished on this light
+   list, so a pick looked like no pick. */
+.cm-qa-row .cm-menu-row-check { opacity: 0; flex: none; color: ${LABEL_INK}; }
+.cm-qa-row[aria-selected="true"] .cm-menu-row-check { opacity: 1; }
 .cm-qa-row-icon {
     display: inline-flex;
     align-items: center;

@@ -271,9 +271,11 @@ export function SelectionEditor({
     // (the approved prototype); nothing is written until a card has a value, and a workspace left
     // with no value keeps All.
     const converted = open && isEmptyAll(given);
-    // That empty card's All nodes, chosen on its start button: nothing is written, so the card remembers it.
-    // on reload: fresh: in flight: a start chosen on an empty card, nothing written until a value is picked
-    const [startsAll, setStartsAll] = useState(false);
+    // That empty card's All nodes, chosen on its start button: nothing is written, so the card remembers it. A
+    // Style panel v2 layer starts there: a layer nothing was selected for styles all of them (owner, 2026-11-23),
+    // and its Select line reads All, so the workspace it opens holds all of them too.
+    // on reload: fresh: derived: recomputed from the host on mount
+    const [startsAll, setStartsAll] = useState(() => host === "selector");
     const reading = useSteps(session, converted && !startsAll ? asNone(given) : given);
     // Whether the host holds a rule now: what it was given, read as the element holds it.
     const hostHolds = (held: UnionLeaf): boolean =>
@@ -543,7 +545,7 @@ export function SelectionEditor({
                 ? []
                 : [`[data-row="${CSS.escape(from)}"]`, `[data-selects="${CSS.escape(from)}"]`]),
             `[data-row="${TITLE}"]`,
-            // A style layer's sidebar has no rows, only its Style Nodes... line (issue #6810).
+            // A style layer's sidebar has no rows, only its Select nodes... line (issue #6810).
             "[data-edit]",
         ];
     };
@@ -1004,6 +1006,14 @@ export function SelectionEditor({
             return (
                 <StyleOpenLine
                     side={side}
+                    count={
+                        reading.total.count === of
+                            ? { short: "All", full: `all ${formatNumber(of)} ${NOUNS[side].many}` }
+                            : {
+                                  short: `${formatNumber(reading.total.count)} of ${formatNumber(of)}`,
+                                  full: countWords(reading.total.count, of, side),
+                              }
+                    }
                     onOpen={() => {
                         openAt(TITLE, EDIT);
                     }}

@@ -47,7 +47,8 @@ export const ROUND_SHAPES: ReadonlySet<string> = new Set(["sphere", "icosphere"]
  * @param box.extendSize - Its half-size.
  * @param box.center - Its center.
  * @param scaling - The mesh's scaling.
- * @param flat - True when the depth is not scaled with the view (2D), so a depth scale that differs is ignored.
+ * @param flat - True when the view is 2D: the depth is not scaled with the view, and a line in the drawing's plane
+ *     never meets it, so a depth (extent or scale) that differs is ignored.
  * @returns The radius, or null when the shape is not round.
  */
 export function roundRadiusOf(
@@ -70,7 +71,8 @@ export function roundRadiusOf(
     const off = (value: number, to: number): boolean => Math.abs(value - to) > tolerance;
     if (
         off(extendSize.y, radius) ||
-        off(extendSize.z, radius) ||
+        // the 2D view looks straight down: a sphere of any depth is a circle there, and its edges stop at that circle
+        (!flat && off(extendSize.z, radius)) ||
         off(center.x, 0) ||
         off(center.y, 0) ||
         off(center.z, 0)

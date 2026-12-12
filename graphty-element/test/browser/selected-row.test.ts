@@ -2,20 +2,21 @@
  * @file The Selected and Hovered starting rows on a real canvas, driven by the real pointer.
  *
  * With the project setting `startingRows` on, the selection look is no longer drawn by the
- * selection settings: the Selected row draws it, as a node halo written through a style layer.
- * A click must then draw exactly one halo (never the settings' halo beside the row's), a write to
- * the row must repaint it, and deselecting must leave nothing behind. The pointer resting on a
+ * selection settings: the Selected row draws it, as a ring outside the node's border, written through a style
+ * layer. A click must then draw the row's ring and no halo from the settings, a write to the row
+ * must repaint it, and deselecting must leave nothing behind. The pointer resting on a
  * node is what the Hovered row reads.
  */
 
 import "../../src/graphty-element";
 
-import type { AbstractMesh } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
+import type { EdgeLineBatch } from "../../src/meshes/EdgeLineBatch";
 import { click, hover, nextFrame, type Point } from "../helpers/real-input";
+import { edgeBetween } from "../helpers/testSetup";
 
 // Inside the test frame's 414-pixel-wide viewport, so every point the pointer goes to is on it.
 const WIDTH = 400;
@@ -30,7 +31,7 @@ const NODES = [
 /** A spot with no node under it. */
 const EMPTY: Point = { x: 30, y: HEIGHT - 30 };
 
-/** A halo color nothing else on the canvas is drawn in. */
+/** A ring color nothing else on the canvas is drawn in. */
 const PROBE = "#00FF00";
 
 const cleanups: (() => void)[] = [];
@@ -94,17 +95,6 @@ function at(element: Graphty, id: string): Point {
 }
 
 /**
- * The halos drawn now.
- * @param element - The element.
- * @returns The enabled, visible halo instances.
- */
-function drawnHalos(element: Graphty): AbstractMesh[] {
-    return element.graph.scene.meshes.filter(
-        (mesh) => mesh.name.startsWith("graphty-selection-halo") && mesh.isVisible && mesh.isEnabled(),
-    );
-}
-
-/**
  * Count the probe-green pixels on each half of the canvas.
  * @param element - The element.
  * @returns How many on the left half and on the right half.
@@ -152,40 +142,40 @@ function nodePart(element: Graphty, name: string): string {
 }
 
 describe("the Selected and Hovered rows", () => {
-    it("a real click draws exactly one halo, a write to Selected repaints it, and deselecting clears it", async () => {
+    it("a real click draws the Selected row's ring and no halo, a write repaints it, and deselecting clears it", async () => {
         const element = await mounted();
         const { session } = element;
         await session.styles.writeRow(rowId(element, "Selected"), {
-            set: { "node.haloColor": PROBE, "node.haloOpacity": 1 },
+            set: { "node.outerBorderColor": PROBE, "node.outerBorderOpacity": 1 },
         });
         await settle(element);
         const before = await greenPixels(element);
-        assert.strictEqual(before.left + before.right, 0, "nothing is selected, so no halo is drawn");
+        assert.strictEqual(before.left + before.right, 0, "nothing is selected, so no ring is drawn");
 
         await click(element, at(element, "a"));
         await settle(element);
 
         assert.deepStrictEqual([...session.selection.nodes], ["a"]);
-        assert.lengthOf(drawnHalos(element), 1, "one halo: the Selected row's, and none from the selection settings");
         const green = await greenPixels(element);
-        assert.isAbove(green.left, 0, "the halo is drawn around the clicked node");
+        assert.isAbove(green.left, 0, "the ring is drawn around the clicked node");
         assert.strictEqual(green.right, 0, "and nowhere else");
 
-        await session.styles.writeRow(rowId(element, "Selected"), { set: { "node.haloColor": "#FF0000" } });
+        await session.styles.writeRow(rowId(element, "Selected"), { set: { "node.outerBorderColor": "#FF0000" } });
         await settle(element);
         const after = await greenPixels(element);
-        assert.strictEqual(after.left + after.right, 0, "the new color repainted the halo already on screen");
-        assert.lengthOf(drawnHalos(element), 1);
+        assert.strictEqual(after.left + after.right, 0, "the new color repainted the ring already on screen");
 
-        // The halo's off value, node.halo false: still selected, and no halo drawn.
-        await session.styles.writeRow(rowId(element, "Selected"), { set: { "node.halo": false } });
+        // The ring's off value, a width of 0: still selected, and no ring drawn.
+        await session.styles.writeRow(rowId(element, "Selected"), {
+            set: { "node.outerBorderColor": PROBE, "node.outerBorderWidth": 0 },
+        });
         await settle(element);
-        assert.lengthOf(drawnHalos(element), 0, "a halo written off draws nothing");
+        const off = await greenPixels(element);
+        assert.strictEqual(off.left + off.right, 0, "a ring written to width 0 draws nothing");
 
         await click(element, EMPTY);
         await settle(element);
         assert.deepStrictEqual([...session.selection.nodes], []);
-        assert.lengthOf(drawnHalos(element), 0, "deselecting leaves no halo");
         assert.strictEqual(
             session.styles.counts(nodePart(element, "Selected")).matched,
             0,
@@ -207,5 +197,43 @@ describe("the Selected and Hovered rows", () => {
         await settle(element);
         assert.isNull(session.selection.hovered);
         assert.strictEqual(session.styles.counts(hovered).matched, 0);
+    });
+
+    it("draws a selected edge's casing in proportion to its own line, on a thin line and a thick one", async () => {
+        const element = await mounted();
+        const { session } = element;
+        await session.data.addNodes([
+            { id: "c", position: { x: -4, y: -3, z: 0 } },
+            { id: "d", position: { x: 4, y: -3, z: 0 } },
+        ]);
+        await session.data.addEdges([{ src: "c", dst: "d" }]);
+        await settle(element);
+        const thin = edgeBetween(element.graph, "a", "b");
+        const thick = edgeBetween(element.graph, "c", "d");
+        assert(thin && thick, "both edges are drawn");
+        for (const [edge, width] of [
+            [thin, 2],
+            [thick, 24],
+        ] as const) {
+            await session.styles.add({
+                name: `Width ${String(width)}`,
+                target: "edge",
+                selector: { match: "ids", edges: [edge.id] },
+                set: { "edge.width": width },
+            });
+        }
+        await session.selection.apply({ edges: [thin.id, thick.id] });
+        await settle(element);
+
+        /** The drawn width of a batch, in the line's units. */
+        const widthOf = (batch: EdgeLineBatch | null): number =>
+            (batch?.mesh.metadata as { lineWidth?: number } | undefined)?.lineWidth ?? 0;
+        for (const edge of [thin, thick]) {
+            const drawn = edge as unknown as { lineBatch: EdgeLineBatch | null; outlineBatch: EdgeLineBatch | null };
+            const line = widthOf(drawn.lineBatch);
+            assert.isAbove(line, 0, "the line is drawn");
+            // the selection band was 2.5 times twice the line's width: five lines across, whatever the width
+            assert.closeTo(widthOf(drawn.outlineBatch), 5 * line, 1e-6, `the casing of a line ${String(line)} wide`);
+        }
     });
 });

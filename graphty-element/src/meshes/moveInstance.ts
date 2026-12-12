@@ -70,13 +70,16 @@ export function moveInstance(instance: InstancedMesh, to: Mesh): void {
  * culled them while they were on screen and picked against the wrong box (issue #10678). The rebuilt geometry is a
  * new submesh, which a frozen list of what is drawn does not hold, so that list is thawed too.
  * @param mesh - The source mesh whose vertices changed.
+ * @param thaw - False for a mesh's first geometry, which no frozen list can hold yet.
  */
-export function refreshSharedBounds(mesh: Mesh): void {
+export function refreshSharedBounds(mesh: Mesh, thaw = true): void {
     mesh.refreshBoundingInfo();
     const { minimum, maximum } = mesh.getBoundingInfo();
     for (const instance of mesh.instances) {
         // placed by its own world matrix, or Babylon boxes it at the origin until it next moves (as moveInstance)
         instance.buildBoundingInfo(minimum, maximum, instance.worldMatrixFromCache);
     }
-    (mesh.getScene().metadata as GraphSceneMetadata | null)?.thawActiveMeshes?.();
+    if (thaw) {
+        (mesh.getScene().metadata as GraphSceneMetadata | null)?.thawActiveMeshes?.();
+    }
 }

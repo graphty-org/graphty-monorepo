@@ -4,6 +4,7 @@
  */
 import { assert, describe, test } from "vitest";
 
+import { pointLists } from "../../src/meshes/channelTexts";
 import { roundedBoxOutline } from "../../src/meshes/labelTable";
 import {
     boxOf,
@@ -13,7 +14,6 @@ import {
     framedBand,
     imageBox,
     pieSlices,
-    pointLists,
     raisedStrips,
     shapeLinePieces,
     shapePartPieces,
@@ -95,6 +95,18 @@ describe("stripes", () => {
             { x0: 8, x1: 10, y0: -4, y1: 3 },
         ]);
         assert.deepEqual(framedBand(undefined, box), [box]);
+    });
+
+    test("a frame side not given is 0, and four zeros draw the whole band", () => {
+        const box = { x0: -10, x1: 10, y0: -5, y1: 5 };
+        assert.deepEqual(framedBand("0.2", box), [
+            { x0: -10, x1: 10, y0: 3, y1: 5 },
+            { x0: -10, x1: 10, y0: -5, y1: -5 },
+            { x0: -10, x1: -10, y0: -5, y1: 3 },
+            { x0: 10, x1: 10, y0: -5, y1: 3 },
+        ]);
+        assert.deepEqual(framedBand("0 0 0 0", box), [box]);
+        assert.deepEqual(framedBand("auto 0.1 auto auto", box)[3], { x0: 8, x1: 10, y0: -5, y1: 5 });
     });
 });
 
@@ -313,6 +325,21 @@ describe("a chart", () => {
         assert.approximately(a.y1, -26.05 + 15.63, 0.01);
         assert.approximately(b.y1, 0, 0.01);
         assert.deepEqual(pieces[1].rgb, [0x2c / 255, 0xa0 / 255, 0x2c / 255]);
+    });
+
+    test("draws one box per five values, side by side, each in its own color", () => {
+        const one = chartPieces({ ...bars, kind: "box", values: "1 2 3 4 5", colors: "#d62728" }, 60, 60);
+        const two = chartPieces(
+            { ...bars, kind: "box", values: "1 2 3 4 5 5 6 7 8 9", colors: "#d62728 #2ca02c" },
+            60,
+            60,
+        );
+        assert.strictEqual(two.length, 2 * one.length);
+        const green: [number, number, number] = [0x2c / 255, 0xa0 / 255, 0x2c / 255];
+        const filled = two.filter((piece) => piece.line !== true);
+        assert.lengthOf(filled, 2);
+        assert.deepEqual(filled[1].rgb, green);
+        assert.isAtMost(boxOf(filled[0].outline).x1, boxOf(filled[1].outline).x0);
     });
 
     test("draws its plot in a box of its own width, height and place when it has one", () => {

@@ -80,7 +80,7 @@ for (const type of ["ellipse", "sphere"] as const) {
             const walled = kind === "overlay" && type === "ellipse" && !is2D;
             test(`a ${type}'s ${kind} plate in ${view} has ${walled ? "its" : "no"} side walls`, () => {
                 const fill = NodeMesh.create(cache, options, { shape }, scene);
-                const plate = NodeMesh.createHalo(
+                const plate = NodeMesh.createPlate(
                     cache,
                     options,
                     { shape },

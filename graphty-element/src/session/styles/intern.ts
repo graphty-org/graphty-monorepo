@@ -105,12 +105,15 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "node.borderScreenWidth": "mesh",
     "node.borderOpacity": "mesh",
     "node.borderStyle": "mesh",
-    "node.outerBorderColor": "mesh",
-    "node.outerBorderWidth": "mesh",
-    "node.outerBorderOpacity": "mesh",
-    "node.outerBorderStyle": "mesh",
-    "node.outerBorderOffset": "mesh",
-    "node.outerBorderCount": "mesh",
+    // The ring is drawn beside the node's mesh, an instance of a ring source of its own look (`Node.syncOuterBorder`;
+    // a ring batch for a row with no `Node`), so it never mints a node source mesh: selecting a node (the Selected
+    // row's mark) rebuilds nothing, keeps the node in its batch and thaws no frozen list (issue #10128).
+    "node.outerBorderColor": "content",
+    "node.outerBorderWidth": "content",
+    "node.outerBorderOpacity": "content",
+    "node.outerBorderStyle": "content",
+    "node.outerBorderOffset": "content",
+    "node.outerBorderCount": "content",
     "node.raisedBorderWidth": "mesh",
     "node.raisedBorderLightColor": "mesh",
     "node.raisedBorderDarkColor": "mesh",
@@ -254,9 +257,6 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     // color is therefore not a cost this table is choosing to pay, it is the only granularity
     // the renderer can express, and it is exactly the one `NodeEffects.resolveRenderedMesh`
     // describes: one source mesh is precisely the set of nodes sharing one effect configuration.
-    "node.outline": "mesh",
-    // The ring's width picks its cached ring source, keyed by color and width (NodeEffects).
-    "node.outlineWidth": "mesh",
     "node.glow": "mesh",
     // A glow's STRENGTH is keyed the same way. `NodeEffects.syncGlowStrengths` gives each SOURCE
     // mesh its own intensity (Babylon's per-mesh `setEffectIntensity`, keyed by uniqueId), so two
@@ -267,13 +267,6 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     // ponytail: quantize the strength in the key (or evict source meshes left with no instances)
     // if a continuous glow encoding ever shows up in a profile.
     "node.glowStrength": "mesh",
-    // The highlight is the selection halo: an overlay beside the node's mesh, keyed by the node's
-    // shape and the halo's own look, so it never mints a node source mesh. `Node.syncHalo` reads
-    // it on every paint, which is what lets a hover layer turn it on and off without a rebuild.
-    "node.halo": "content",
-    "node.haloColor": "content",
-    "node.haloScale": "content",
-    "node.haloOpacity": "content",
     "edge.width": "mesh",
     "edge.minScreenWidth": "mesh",
     // Places the line's piece in its pulled batch's draw order (PulledLineBatch.acquire).
@@ -353,11 +346,9 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     // The outline is a batch of its own, keyed by its color, width and opacity.
     "edge.outlineColor": "mesh",
     "edge.outlineWidth": "mesh",
+    "edge.outlineScale": "mesh",
     "edge.outlineOpacity": "mesh",
     "edge.outlineStyle": "mesh",
-    "edge.underlayColor": "mesh",
-    "edge.underlayOpacity": "mesh",
-    "edge.underlayPadding": "mesh",
     "edge.overlayColor": "mesh",
     "edge.overlayOpacity": "mesh",
     "edge.overlayPadding": "mesh",
@@ -368,18 +359,21 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "edge.strandColors": "mesh",
     "edge.strandSpacing": "mesh",
 
-    // Drawn beside the mesh, and per element by nature: the halo is an overlay instance, the band
-    // its own line batch, each rebuilt by the paint that carries it.
-    "edge.bandColor": "content",
-    "edge.bandWidth": "content",
-    "edge.bandOpacity": "content",
+    // Drawn beside the mesh, and per element by nature, each rebuilt by the paint that carries it.
     "node.label": "content",
     "node.labelStyle": "content",
     "node.tooltip": "content",
     "node.tooltipStyle": "content",
-    "node.marker": "content",
     "edge.label": "content",
     "edge.labelStyle": "content",
+    // Further labels: per element, drawn by `Node.syncLabel` and `Edge.syncContent` like the label.
+    "node.labels": "content",
+    // A data spec is never drawn itself: the lists it fills carry their own roles.
+    "node.pieData": "content",
+    "node.stripeData": "content",
+    "node.chartData": "content",
+    "node.recordData": "content",
+    "edge.labels": "content",
     "edge.tooltip": "content",
     "edge.tooltipStyle": "content",
     // A label field lands in its label style's column and is drawn with it.
@@ -510,6 +504,8 @@ const CHANNEL_ROLES: Readonly<Record<Channel, StyleRole>> = Object.freeze({
     "edge.supportScale": "content",
     "edge.route": "content",
     "edge.arcHeight": "content",
+    "edge.bundleStrength": "content",
+    "edge.bundleIterations": "content",
     "edge.nodeGap": "content",
     "edge.sourceNodeGap": "content",
     "edge.targetNodeGap": "content",

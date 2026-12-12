@@ -5,7 +5,7 @@
  * experiment on beside one without, so a route that passes without it and fails with it shows as a
  * difference, with both reasons.
  *
- *   node graphty/acceptance/compare-reports.mjs tmp/dry-run/report.json tmp/dry-run-file-styles/report.json
+ *   node graphty/acceptance/compare-reports.mjs tmp/dry-run/report.json tmp/dry-run-source-steps/report.json
  *
  * Prints every route whose result or reason differs, then a count. Exit 0 when every route has the same
  * result in both, 1 when one differs or is missing from one report, 2 on a usage error.

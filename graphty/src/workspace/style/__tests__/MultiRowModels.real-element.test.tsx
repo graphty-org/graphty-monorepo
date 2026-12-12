@@ -1,6 +1,7 @@
 /**
  * A model on several layers edited together (a folder selected), on the REAL graphty-element with
- * real clicks: a built-in shape picked over the model takes the model off every layer,
+ * real clicks: a built-in shape picked over the model takes the model off every layer, Model... opens the
+ * Models gallery beside the Shape list,
  * and the Shape line's minus takes the model and its settings off every layer.
  */
 
@@ -14,7 +15,7 @@ import { page, userEvent } from "vitest/browser";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-import { shapeField } from "./modelHarness";
+import { openModels, pickBasic } from "./modelHarness";
 
 /** What a scene holds: the session, the store, the Style tab and the folder's two layers. */
 interface Scene {
@@ -64,7 +65,7 @@ async function openScene(): Promise<Scene> {
     const tree = await screen.findByRole("tree", { name: "Style layers" });
     await userEvent.click(page.elementLocator(tree).getByRole("treeitem", { name: /^Pair, / }));
     const tab = await screen.findByTestId("style-tab");
-    await within(tab).findByRole("combobox", { name: "Node shape, Box" });
+    await within(tab).findByRole("button", { name: "Node shape, Box" });
     return { session, store, tab, layers };
 }
 
@@ -83,8 +84,7 @@ describe("a model on several layers", () => {
     it("a built-in shape picked over the model takes the model off both layers, the shape to the layer that sets one", async () => {
         const { session, store, tab, layers } = await openScene();
 
-        await userEvent.click(shapeField(tab));
-        await userEvent.click(page.getByRole("option", { name: /^Sphere/ }));
+        await pickBasic(tab, /^Sphere/);
         // Said once every write has settled.
         await waitFor(() => {
             assert.equal(store.get().announcement, "Node shape now Sphere");
@@ -99,24 +99,21 @@ describe("a model on several layers", () => {
         assert.equal(setOn(session, layers[1], "node.shape"), "sphere");
     });
 
-    it("Back to shapes in the Models pop-over opens the Shape list again in its place", async () => {
+    // Style panel v2 has no Back to shapes: the gallery opens beside the list, which stays open (design.md, "Nesting").
+    it("Model... opens the Models gallery beside the Shape list, which stays open", async () => {
         const { tab } = await openScene();
 
-        await userEvent.click(shapeField(tab));
-        await userEvent.click(page.getByRole("option", { name: "Model...", exact: true }));
-        const models = await screen.findByRole("dialog", { name: "Models" });
-        await userEvent.click(page.elementLocator(models).getByRole("button", { name: "Back to shapes", exact: true }));
-        const list = await screen.findByRole("listbox");
+        await openModels(tab);
+        const list = await screen.findByRole("group", { name: "Node shape values" });
         assert.isNotNull(within(list).queryByRole("option", { name: "Model..." }), "the Shape list is open");
-        assert.isNull(screen.queryByRole("dialog", { name: "Models" }), "the pop-over is gone");
+        assert.isNotNull(screen.queryByRole("dialog", { name: "Models" }), "beside the gallery");
     });
 
     it("the Shape line's minus takes the model, its settings and the kept shape off both layers", async () => {
         const { session, store, tab, layers } = await openScene();
 
-        await userEvent.click(
-            page.elementLocator(tab).getByRole("button", { name: "Remove node shape from every layer", exact: true }),
-        );
+        // Style panel v2 names the minus as for one layer; it still writes to every row selected.
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Remove node shape", exact: true }));
         // Said once every write has settled.
         await waitFor(() => {
             assert.equal(store.get().announcement, "Node shape removed");

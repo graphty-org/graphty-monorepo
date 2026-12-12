@@ -1,5 +1,5 @@
-import { MantineProvider } from "@mantine/core";
-import { render, screen } from "@testing-library/react";
+import { MantineProvider, Tooltip } from "@mantine/core";
+import { render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -97,6 +97,25 @@ describe("PopoutHeader", () => {
         await user.click(screen.getByLabelText("Help"));
 
         expect(onAction).toHaveBeenCalledTimes(1);
+    });
+
+    it("says an action's name in its tooltip, as every icon-only button does", async () => {
+        const user = userEvent.setup();
+        const config: PopoutHeaderConfig = { variant: "title", title: "Settings" };
+        const actions = [{ id: "help", icon: <span>?</span>, label: "Help", onClick: vi.fn() }];
+
+        // A warm tooltip group (no open delay), so the tooltip shows on hover without waiting out the cold delay.
+        renderHeader(
+            <Tooltip.Group openDelay={0} closeDelay={0}>
+                <PopoutHeader config={config} onClose={vi.fn()} actions={actions} />
+            </Tooltip.Group>,
+        );
+
+        await user.hover(screen.getByLabelText("Help"));
+
+        await waitFor(() => {
+            expect([...document.querySelectorAll(".cm-tooltip")].map((tip) => tip.textContent)).toContain("Help");
+        });
     });
 
     it("calls onClose when close button clicked", async () => {

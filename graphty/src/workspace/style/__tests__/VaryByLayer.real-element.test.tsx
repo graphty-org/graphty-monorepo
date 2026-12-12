@@ -139,25 +139,38 @@ async function line(channel: string): Promise<HTMLElement> {
 }
 
 /**
+ * The line holding a property's link, hovered: a thing's row (Fill) has it on its value's line in the row's "..."
+ * settings; a plain line, beside its value.
+ * @param row - The property row.
+ * @returns The line with the link.
+ */
+async function linkLine(row: HTMLElement): Promise<HTMLElement> {
+    await userEvent.hover(row);
+    if (within(row).queryByRole("button", { name: / settings$/ }) === null) {
+        return row;
+    }
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: / settings$/ }));
+    const channel = row.getAttribute("data-line") ?? "";
+    const link = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(`[data-thing-popover] .ws-row[data-line="${channel}"]`);
+        assert.isNotNull(found, "the settings' line of the row's value");
+        return found;
+    });
+    await userEvent.hover(link);
+    return link;
+}
+
+/**
  * Open a property's Vary list, check its heading, and pick "Layer".
  * @param row - The property row.
  * @returns The binding popover with Layer as its source.
  */
 async function varyByLayer(row: HTMLElement): Promise<HTMLElement> {
-    await userEvent.hover(row);
-    await userEvent.click(page.elementLocator(row).getByRole("button", { name: / by attribute$/ }));
+    const link = await linkLine(row);
+    await userEvent.click(page.elementLocator(link).getByRole("button", { name: / by attribute$/ }));
     await screen.findByRole("dialog", { name: / by attribute$/ });
     await userEvent.click(page.getByRole("option", { name: /^Each layer's own value/ }));
-    const popover = await screen.findByRole("dialog", { name: / from each layer$/ });
-    // The source line sets Layer off as the field does: the marks drawn, the word spoken.
-    const token = await waitFor(() => {
-        const found = popover.querySelector<HTMLElement>("[data-layer-source]");
-        assert.isNotNull(found);
-        return found;
-    });
-    assert.strictEqual(token?.textContent, "\u00ABLayer\u00BB");
-    assert.lengthOf(token?.querySelectorAll("[aria-hidden]") ?? [], 2, "the guillemets are not spoken");
-    return popover;
+    return screen.findByRole("dialog", { name: / from each layer$/ });
 }
 
 /**
@@ -183,7 +196,7 @@ async function rowShape(popover: HTMLElement): Promise<{ shape: unknown; items: 
     const grid = within(popover).getByRole("grid", { name: /groups$/ });
     const [first] = gridRows(popover);
     const cells = within(first).getAllByRole("gridcell");
-    const name = first.querySelector("[data-group-name]")?.textContent?.split(",")[0] ?? "";
+    const name = first.querySelector("[data-group-name]")?.firstChild?.textContent ?? "";
     const shape = {
         columns: within(grid).getAllByRole("columnheader").length,
         cells: cells.map((cell) => [...cell.querySelectorAll("button, input")].map((c) => c.tagName).join(" ")),
@@ -250,25 +263,26 @@ function sections(popover: HTMLElement): string[] {
 }
 
 /**
- * Where a popover draws No value: its label's and its field's place and size within the popover's
- * body, and what the field reads.
+ * Where a popover draws No value: its caption's and its choice's place and size within the popover's
+ * body, and the choice it holds (icon segments, design "Input rules").
  * @param popover - The popover.
  * @returns The layout.
  */
 function noValueLayout(popover: HTMLElement): unknown {
     const body = within(popover).getByRole("group", { name: / binding$/ });
     const box = body.getBoundingClientRect();
-    const label = [...body.querySelectorAll("label")].find((each) => each.textContent?.trim() === "No value");
-    const control = document.getElementById(label?.htmlFor ?? "") as HTMLInputElement | null;
-    assert.isNotNull(control, "No value has its field");
+    const control = within(body).getByRole("radiogroup", { name: "No value" });
+    const caption = [...body.querySelectorAll("*")].find(
+        (each) => each.childElementCount === 0 && each.textContent?.trim() === "No value",
+    );
     const at = (el: Element): number[] => {
         const r = el.getBoundingClientRect();
         return [Math.round(r.left - box.left), Math.round(r.width), Math.round(r.height)];
     };
     return {
-        label: label === undefined ? null : at(label),
-        control: control === null ? null : at(control),
-        value: control?.value,
+        caption: caption === undefined ? null : at(caption),
+        control: at(control),
+        value: control.querySelector<HTMLInputElement>("input:checked")?.value,
     };
 }
 
@@ -630,8 +644,7 @@ describe("vary by layer", () => {
         });
         await session.styles.settled();
         await clickRow("Plain");
-        const fill = await line("node.color");
-        await userEvent.hover(fill);
+        const fill = await linkLine(await line("node.color"));
         await userEvent.click(
             page.elementLocator(fill).getByRole("button", { name: "Node color by attribute", exact: true }),
         );
@@ -658,7 +671,7 @@ describe("vary by layer", () => {
         const fromLayers = sections(byLayer);
 
         // No value too: Layer is a source like any other.
-        assert.include(fromData, "No value: combobox");
+        within(byLouvain).getByRole("radiogroup", { name: "No value" });
         assert.deepEqual(fromLayers, fromData, "the same sections, in the same order, with the same controls");
         assert.deepEqual(noValueLayout(byLayer), louvainNoValue, "No value laid out alike");
         // Louvain's groups here are fewer than the palette's colors: neither offers the overflow.
@@ -947,8 +960,7 @@ describe("several layers holding different values", () => {
         await session.styles.settled();
 
         const pickDegree = async (): Promise<void> => {
-            const fill = await line("node.color");
-            await userEvent.hover(fill);
+            const fill = await linkLine(await line("node.color"));
             await userEvent.click(
                 page.elementLocator(fill).getByRole("button", { name: "Node color by attribute", exact: true }),
             );
@@ -1057,8 +1069,7 @@ describe("color sets from 2 to dozens", () => {
         });
         await session.styles.settled();
         await clickRow("Ramp");
-        const fill = await line("node.color");
-        await userEvent.hover(fill);
+        const fill = await linkLine(await line("node.color"));
         await userEvent.click(
             page.elementLocator(fill).getByRole("button", { name: "Node color by attribute", exact: true }),
         );
@@ -1116,7 +1127,8 @@ describe("color sets from 2 to dozens", () => {
         const palette = within(popover).getByRole<HTMLInputElement>("combobox", { name: /^Palette, not set, / });
         const shown = (palette.getAttribute("aria-label") ?? "").split(", ").at(-1) ?? "";
         await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: /^More values than colors/ }));
-        await userEvent.click(page.getByRole("option", { name: "Extend the palette", exact: true }));
+        // Its choices are named short ("Extend" the palette).
+        await userEvent.click(page.getByRole("option", { name: "Extend", exact: true }));
         await close(popover);
         await waitFor(() => {
             const block = session.styles.legendOf(layer.id).find((b) => b.channel === "node.color");

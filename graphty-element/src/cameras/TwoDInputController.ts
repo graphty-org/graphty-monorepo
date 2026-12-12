@@ -5,6 +5,7 @@ import Hammer from "hammerjs";
 
 import { type CanvasKeyAction, canvasKeyAction } from "../catalog/canvasKeys";
 import { firstSight } from "../input/first-sight";
+import { CameraKeys } from "./cameraKeysRoot";
 import { type CameraGestureKind, type GestureEndHooks, owePress, WheelRun } from "./gestureEnd";
 import { wheelZoomFactor } from "./InputUtils";
 import { nominalFrames, TwoDCameraController } from "./TwoDCameraController";
@@ -32,6 +33,8 @@ interface GestureSession {
 export class InputController implements GestureEndHooks {
     /** Told once when a reader's camera gesture ends; see `camera:gesture-end`. */
     public onGestureEnd: ((kind: CameraGestureKind) => void) | null = null;
+    /** Asks the render loop for one more frame, for a camera key pressed off the canvas. */
+    public requestFrame: (() => void) | null = null;
     /** What the drag or touch gesture under way has done, once it moved the camera. */
     private dragKind: CameraGestureKind | null = null;
     /** What the camera keys have been doing, until the camera's inertia comes to rest. */
@@ -49,6 +52,8 @@ export class InputController implements GestureEndHooks {
     private gestureSession: GestureSession | null = null;
     private hammer: HammerManager | null = null;
     private enabled = false;
+    /** The camera keys, on the canvas and on the root `graphty-element`'s `cameraKeysRoot` sets. */
+    readonly keys: CameraKeys;
 
     // Store observable subscriptions for cleanup
     private pointerObserverHandle: Observer<PointerInfo> | null = null;
@@ -122,6 +127,10 @@ export class InputController implements GestureEndHooks {
         private readonly canvas: HTMLCanvasElement,
     ) {
         this.canvas.setAttribute("tabindex", "0"); // Make focusable
+        this.keys = new CameraKeys(this.canvas, this.keyDownHandler, this.keyUpHandler, this.releaseKeys, () => {
+            // Off the canvas, so the render loop, resting, was not woken by it.
+            this.requestFrame?.();
+        });
         // Note: setupMouse() and setupTouch() are called in enable() to allow re-enabling
         // after disable() removes the observers
     }
@@ -351,10 +360,7 @@ export class InputController implements GestureEndHooks {
 
         this.enabled = true;
 
-        this.canvas.addEventListener("keydown", this.keyDownHandler);
-        this.canvas.addEventListener("keyup", this.keyUpHandler);
-        this.canvas.addEventListener("blur", this.releaseKeys);
-        document.addEventListener("visibilitychange", this.releaseKeys);
+        this.keys.attach();
 
         // Setup mouse and touch handlers (these are removed in disable())
         this.setupMouse();
@@ -372,10 +378,7 @@ export class InputController implements GestureEndHooks {
 
         this.enabled = false;
 
-        this.canvas.removeEventListener("keydown", this.keyDownHandler);
-        this.canvas.removeEventListener("keyup", this.keyUpHandler);
-        this.canvas.removeEventListener("blur", this.releaseKeys);
-        document.removeEventListener("visibilitychange", this.releaseKeys);
+        this.keys.detach();
         this.releaseKeys();
 
         // Remove scene observable subscriptions

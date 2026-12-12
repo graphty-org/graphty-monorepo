@@ -108,7 +108,7 @@ function firstStep(session: GraphSession, id: string): UnionLeaf["branches"][num
  * @param name - what to type.
  */
 async function openOn(name: string): Promise<void> {
-    await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+    await userEvent.click(page.getByRole("button", { name: /^Select nodes\.\.\./ }));
     await waitFor(() => {
         assert.isNotNull(document.querySelector(".sel-ws"), "the workspace is open");
     });

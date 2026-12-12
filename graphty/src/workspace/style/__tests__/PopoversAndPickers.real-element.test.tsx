@@ -18,6 +18,7 @@ import { openSampleFromStart } from "../../../test/open";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { type WorkspaceStore } from "../../state/store";
+import { clickLineLink } from "./v2Harness";
 
 /**
  * Opens a layer's Style tab and its color binding popover by clicking the color's value pill.
@@ -77,7 +78,7 @@ function optionNames(list: HTMLElement): string[] {
 }
 
 describe("the binding popover's rows and readings", () => {
-    it("College football: conference offers one color per value and paints 12; the popover is 240 wide and fits at 900 x 700", async () => {
+    it("College football: conference offers one color per value and paints 12; the popover is 312 wide and fits at 900 x 700", async () => {
         await page.viewport(900, 700);
         const { session, store } = await openSampleFromStart("College football");
         await session.styles.settled();
@@ -92,7 +93,8 @@ describe("the binding popover's rows and readings", () => {
         const dialog = popover.closest<HTMLElement>("[role=dialog]");
         assert.isNotNull(dialog);
         const box = dialog?.getBoundingClientRect();
-        assert.equal(Math.round(box?.width ?? 0), 240, "the ramp popover is 240 px wide");
+        // The link dialog is 312 wide in v2, so a pair's halves read whole (design, "Link dialog").
+        assert.equal(Math.round(box?.width ?? 0), 312, "the ramp popover is 312 px wide");
         assert.isAtLeast(box?.top ?? -1, 0, "its top is in the window");
         assert.isAtMost(box?.bottom ?? Infinity, window.innerHeight, "its bottom is in the window");
         assert.isAtMost(box?.right ?? Infinity, window.innerWidth, "it fits across");
@@ -100,9 +102,9 @@ describe("the binding popover's rows and readings", () => {
         // No way out of varying in here: that is the field's own Stop varying button.
         assert.isNull(within(popover).queryByRole("button", { name: /^Use one (color|value)/ }));
 
-        await userEvent.click(
-            page.elementLocator(popover).getByRole("button", { name: "One color per value", exact: true }),
-        );
+        // One color per value is one more way the Scale reads the values.
+        await userEvent.click(page.elementLocator(popover).getByRole("combobox", { name: /^Scale/ }));
+        await userEvent.click(page.getByRole("option", { name: /^One color per value/ }));
         await waitFor(() => {
             const binding = session.styles.get(layer.id)?.encode?.["node.color"];
             assert.equal(binding !== undefined && "by" in binding ? binding.scale : undefined, "ordinal");
@@ -223,10 +225,8 @@ describe("the binding popover's rows and readings", () => {
             assert.isNotNull(found, "a Size row");
             return found;
         });
-        await userEvent.hover(field);
-        await userEvent.click(
-            page.elementLocator(field).getByRole("button", { name: "Node size by attribute", exact: true }),
-        );
+        assert.isNotNull(field);
+        await clickLineLink("node.size", "Node size by attribute", "Node size");
         const picker = await findValuePicker();
         const fold = within(picker).queryByRole("option", { name: /^\d+ attributes?, (hidden|shown)$/ });
         if (fold !== null) {

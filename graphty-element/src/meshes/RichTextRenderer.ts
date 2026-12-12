@@ -18,6 +18,8 @@ interface RenderOptions {
     textOutlineColor: string;
     textOutlineWidth: number;
     textOutlineJoin: CanvasLineJoin;
+    /** A line through the words, in their color. */
+    textStrikethrough?: boolean;
     runAlign?: RunAlign;
     lineBox?: LineBox;
     underline?: boolean;
@@ -145,6 +147,11 @@ export class RichTextRenderer {
                 const rect = { x: currentX, y: baselineY + descent - thick, width: metrics.width, height: thick };
                 ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
                 this.underlines.push(rect);
+            }
+
+            if (this.options.textStrikethrough === true) {
+                // through the middle of the lowercase letters
+                ctx.fillRect(currentX, baselineY - style.size * 0.3, metrics.width, Math.max(1, style.size / 14));
             }
 
             currentX += metrics.width;

@@ -24,6 +24,7 @@ import { RowEdges, RowIdRecords } from "../data/RowMap";
 import { adoptEdgeRecord, Edge, edgeBuildSerial, placeEdgeRow, setEdgeBuildSerial } from "../Edge";
 import { GraphtyError } from "../errors/GraphtyError";
 import { type EdgeRow, type LayoutEngine, layoutEngineInternals } from "../layout/LayoutEngine";
+import { ForceBundles } from "../meshes/edgeBundling";
 import { isEdgeLineBatchMesh } from "../meshes/EdgeLineBatch";
 import { EdgeShaderDrawing } from "../meshes/EdgeShaderDrawing";
 import { disposeSwappedTogether, whileListsSetAside } from "../meshes/handOverTogether";
@@ -3445,9 +3446,10 @@ export class DataManager implements Manager {
             nodeResizedFrom(node, drawn.paint.style, rowPaint.style);
         }
 
-        // Not painted yet, but placed: paintBuilt places a node it paints, and with no paint nothing else put this one
-        // where its layout has it before the frames that paint it, which left it at the mesh template's place.
-        if (undrawn) {
+        // Not painted yet, but placed: paintBuilt places a node it paints, and with no paint (a row no frame drew, or one
+        // read while a style pass is painting) nothing else put this one where its layout has it before the frames that
+        // paint it, which left it at the mesh template's place: a read of its position mid-pass gave y = -10000.
+        if (rowPaint === null) {
             node.update();
         }
 
@@ -4425,6 +4427,12 @@ export class DataManager implements Manager {
     readonly supportPoints = new SupportPoints<Edge>();
 
     /**
+     * The force-directed bundles of the edges drawn with `line.route` "bundled", worked out together.
+     * @internal
+     */
+    readonly forceBundles = new ForceBundles<Edge>();
+
+    /**
      * Every edge running from one node to another.
      *
      * Plural because "the edge between a and b" stopped being a single thing the moment parallel
@@ -4750,7 +4758,10 @@ export class DataManager implements Manager {
      */
     startLabelAnimations(): void {
         for (const node of this.nodeMap.built()) {
-            node.label?.startAnimation();
+            node.startLabelAnimations();
+        }
+        for (const edge of this.edgeMap.builtView().values()) {
+            edge.startLabelAnimations();
         }
     }
 

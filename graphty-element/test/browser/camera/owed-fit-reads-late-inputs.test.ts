@@ -166,18 +166,18 @@ describe("an owed fit reads the inputs in force when the picture is final", () =
             return framingWalk.measures - before;
         };
 
-        // As an application's Selected layer does: a halo on the selected nodes.
+        // As an application's Selected layer does: a ring outside the selected nodes' border.
         await element.session.styles.add({
             name: "Selected",
             target: "node",
             selector: { match: "state", state: "selected" },
-            set: { "node.halo": true },
+            set: { "node.outerBorderColor": "#ffbe00", "node.outerBorderWidth": 0.2 },
         });
         await element.waitForStableFrame();
         const alone = await measuresOfFit(false);
         const selected = await measuresOfFit(true);
         assert.deepEqual(element.session.selection.nodes, ["n0"], "the node was selected");
-        // A selection gives the node a halo and changes nothing else of it: no node's framing box moved.
+        // A selection gives the node a ring and changes nothing else of it: no node's framing box moved.
         assert.strictEqual(selected, alone, "the selection re-measured nothing");
     });
 });

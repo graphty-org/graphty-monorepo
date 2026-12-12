@@ -19,6 +19,7 @@ import {
     type LiteralWrite,
     rowLayers,
     type Target,
+    type TemplateWrite,
     without,
 } from "./row";
 import { type KindControl, RowStyle } from "./StylePanel";
@@ -30,6 +31,7 @@ import { channelPhrase, type EncodeKey } from "./words";
 type Write =
     | LiteralWrite
     | { readonly binding: DataBinding }
+    | TemplateWrite
     | { readonly each: LayerSequence; readonly combine?: DataBinding["combine"] };
 
 /** What the last write did, and the rows it left unset, so "Also set those" can write them. */
@@ -57,8 +59,11 @@ interface LastWrite extends BulkReceipt {
 function patchOf(
     layer: Layer,
     channel: EncodeKey,
-    write: LiteralWrite | { readonly binding: DataBinding },
+    write: LiteralWrite | { readonly binding: DataBinding } | TemplateWrite,
 ): Pick<Layer, "set" | "encode"> {
+    if ("template" in write) {
+        return { set: without(layer.set, channel), encode: { ...layer.encode, [channel]: write } };
+    }
     if ("value" in write && (write.combine === undefined || write.combine === "replace")) {
         return { set: { ...layer.set, [channel]: write.value }, encode: without(layer.encode, channel) };
     }
@@ -168,7 +173,12 @@ function manyOf(
     // Copies of one binding differ only in each layer's own table: they count as one value.
     const key = (line: Line): string => {
         const { map: _map, ...binding } = line.binding ?? { by: "" };
-        return JSON.stringify([line.value, line.binding === undefined ? null : binding, line.combine]);
+        return JSON.stringify([
+            line.value,
+            line.binding === undefined ? null : binding,
+            line.combine,
+            line.templateBinding ?? null,
+        ]);
     };
     // The write rule: the rows that already set it, unless none does.
     const targetsOf = (channel: EncodeKey): FoundRow[] => {
@@ -265,21 +275,23 @@ function manyOf(
         count: (channel) => linesOf(channel).filter((line) => line !== undefined).length,
         of: rows.length,
         write: (channel, write, after) => record(channel, write, after),
-        clear: async (channel) => {
-            const patches = rows.flatMap((row) => {
-                const layer = lineOfRow(row, channel)?.layer;
-                return layer === undefined
-                    ? []
-                    : [
-                          {
-                              id: layer.id,
-                              patch: { set: without(layer.set, channel), encode: without(layer.encode, channel) },
-                          },
-                      ];
-            });
-            await session.transaction(
-                `removing ${channelPhrase(channel)} from ${count(patches.length, "layer")}`,
-                (tx) => tx.styles.updateMany(patches, { keepEmpty: true }),
+        clear: async (channel, ...more) => {
+            // Every channel of one layer goes in one patch, so several channels are one undo step.
+            const patches = new Map<string, { set: Layer["set"]; encode: Layer["encode"] }>();
+            for (const row of rows) {
+                for (const each of [channel, ...more]) {
+                    const layer = lineOfRow(row, each)?.layer;
+                    if (layer !== undefined) {
+                        const now = patches.get(layer.id) ?? { set: layer.set, encode: layer.encode };
+                        patches.set(layer.id, { set: without(now.set, each), encode: without(now.encode, each) });
+                    }
+                }
+            }
+            await session.transaction(`removing ${channelPhrase(channel)} from ${count(patches.size, "layer")}`, (tx) =>
+                tx.styles.updateMany(
+                    [...patches].map(([id, patch]) => ({ id, patch })),
+                    { keepEmpty: true },
+                ),
             );
         },
         breakdown: (channel) => {

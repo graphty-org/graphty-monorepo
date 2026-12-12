@@ -134,6 +134,7 @@ export type DocumentProblem = CodedFact<
     | "E_UNKNOWN_OPTION"
     | "W_UNKNOWN_KIND"
     | "W_UNKNOWN_MEMBER"
+    | "W_FONT_NOT_LOADED"
     // What a version 1 file's filter conditions report when its migration reads them.
     | "W_FILTER_CONDITION_SKIPPED"
     | "W_FILTER_CONDITIONS_UNREADABLE"

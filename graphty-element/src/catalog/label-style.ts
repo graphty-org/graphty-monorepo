@@ -21,6 +21,7 @@
 
 import { DEFAULT_LABEL_GRADIENT_COLORS, defaultRichTextLabelStyle } from "../config/RichTextStyle";
 import type { LabelLookId } from "./label-looks";
+import type { Channel } from "./types";
 
 /**
  * Where a label sits relative to the node or edge it belongs to: beyond a side or a corner of it, in its middle
@@ -46,6 +47,54 @@ export type LabelLocation =
     | "inside-bottom-left"
     | "inside-bottom-right"
     | "automatic";
+
+/**
+ * Where a {@link LabelLocation} puts a label, as a cell of a 3 x 3 grid around (or inside) what it
+ * labels, so a control can draw the locations as a grid instead of a list: the row and column of
+ * its cell, and whether it lies beyond the node's outline (`outside`), within it (`inside`), or is
+ * the middle that is both (`center`). `"automatic"` has no cell: the element picks a place per label.
+ * @since 3.58.0
+ */
+export interface LabelLocationPlace {
+    readonly id: LabelLocation;
+    /** Its cell's row, or undefined for `"automatic"`. */
+    readonly row?: "top" | "middle" | "bottom";
+    /** Its cell's column, or undefined for `"automatic"`. */
+    readonly column?: "left" | "center" | "right";
+    /** Which grids hold it: beyond the outline, within it, or both (the middle). Empty for `"automatic"`. */
+    readonly places: readonly ("outside" | "inside")[];
+}
+
+/**
+ * Every {@link LabelLocation}, as the cell it puts a label in: see {@link LabelLocationPlace}.
+ * @since 3.58.0
+ * @example
+ * ```ts
+ * import { LABEL_LOCATION_PLACES } from "@graphty/graphty-element/catalog";
+ * LABEL_LOCATION_PLACES.find((place) => place.row === "top" && place.column === "right" && place.places.includes("inside"))?.id;
+ * // "inside-top-right"
+ * ```
+ */
+export const LABEL_LOCATION_PLACES: readonly LabelLocationPlace[] = Object.freeze([
+    { id: "top-left", row: "top", column: "left", places: ["outside"] },
+    { id: "top", row: "top", column: "center", places: ["outside"] },
+    { id: "top-right", row: "top", column: "right", places: ["outside"] },
+    { id: "left", row: "middle", column: "left", places: ["outside"] },
+    { id: "center", row: "middle", column: "center", places: ["outside", "inside"] },
+    { id: "right", row: "middle", column: "right", places: ["outside"] },
+    { id: "bottom-left", row: "bottom", column: "left", places: ["outside"] },
+    { id: "bottom", row: "bottom", column: "center", places: ["outside"] },
+    { id: "bottom-right", row: "bottom", column: "right", places: ["outside"] },
+    { id: "inside-top-left", row: "top", column: "left", places: ["inside"] },
+    { id: "inside-top", row: "top", column: "center", places: ["inside"] },
+    { id: "inside-top-right", row: "top", column: "right", places: ["inside"] },
+    { id: "inside-left", row: "middle", column: "left", places: ["inside"] },
+    { id: "inside-right", row: "middle", column: "right", places: ["inside"] },
+    { id: "inside-bottom-left", row: "bottom", column: "left", places: ["inside"] },
+    { id: "inside-bottom", row: "bottom", column: "center", places: ["inside"] },
+    { id: "inside-bottom-right", row: "bottom", column: "right", places: ["inside"] },
+    { id: "automatic", places: [] },
+] satisfies LabelLocationPlace[]);
 
 /**
  * Which labels {@link LabelStyle.declutter} keeps first where two would overlap: the node with more
@@ -96,6 +145,58 @@ export type LabelOverflowMode = "cap" | "abbreviate";
  * as the camera comes closer; `"screen"` keeps its letters `sizePx` CSS pixels tall at any zoom.
  */
 export type LabelSizeMode = "world" | "screen";
+
+/**
+ * The id of the label `node.label` and `edge.label` draw, as an entry of `node.labels` or
+ * `edge.labels` addresses it: an entry with this id restyles (or, with `off`, hides) that label.
+ * @since 3.63.0
+ */
+export const MAIN_LABEL_ID = "label";
+
+/**
+ * The most further labels (beside `node.label`'s own) one element draws: a label list's entries past this many
+ * are left undrawn, the first ones kept. An editor offering to add a label stops offering at this many.
+ * @since 3.63.0
+ */
+export const LABEL_CAP = 8;
+
+/**
+ * One label of a node's or an edge's label list (`node.labels`, `edge.labels`), so an element can
+ * carry several labels, each placed and styled on its own.
+ *
+ * Entries merge by `id`, layer over layer: a higher layer's entry sets the fields it names over the
+ * entry with the same id beneath, field by field. `node.labelStyle` and the flat label channels
+ * (`node.labelColor`, ...) are the base style of every entry; an entry's own `style` wins over
+ * them. The entry with id {@link MAIN_LABEL_ID} is the label `node.label` draws. `styles.newLabelId`
+ * gives an id no label on a layer's stack uses. At most 8 further labels are drawn per element.
+ * @example
+ * ```ts
+ * session.styles.add({
+ *     selector: "*",
+ *     set: { "node.labels": [{ id: "top", text: "Top" }, { id: "bottom", text: "Bottom", style: { location: "bottom" } }] },
+ * });
+ * ```
+ * @since 3.63.0
+ */
+export interface LabelEntry {
+    /** The label's id, unique in one list; {@link MAIN_LABEL_ID} is `node.label`'s own. */
+    readonly id: string;
+    /** The words, as `node.label` takes them. Absent, the label draws the words `node.label` draws. */
+    readonly text?: string;
+    /**
+     * How it is drawn, merged field by field over the base label style. With no `look` it draws in the base
+     * style's look; a `look` of its own (`"default"` for plain text) leaves the base style's look out.
+     */
+    readonly style?: LabelStyle;
+    /** True removes the label with this id the layers beneath give. */
+    readonly off?: true;
+    /**
+     * The label's name, as the reader typed it; absent, an application names it from its look. The
+     * element never draws it: it is kept, merged by id like `text`, saved and restored.
+     * @since 3.68.0
+     */
+    readonly name?: string;
+}
 
 /** How a label is drawn. */
 export interface LabelStyle {
@@ -155,6 +256,12 @@ export interface LabelStyle {
      * @since 3.40.0
      */
     underline?: boolean;
+    /**
+     * Whether a line is drawn through the words, in the letters' color. A label drawn with it is painted
+     * on its texture, never as glyphs.
+     * @since 3.67.0
+     */
+    strikethrough?: boolean;
     /**
      * How wide one line may be drawn before its words wrap onto the next, in the units of `size`
      * (the scene's). Unset, a line is as long as its words.
@@ -282,7 +389,12 @@ export interface LabelStyle {
      * the node's size never hides its label. Node labels only.
      */
     minNodeScreenSize?: number;
-    /** How the lines are lined up against each other. */
+    /**
+     * How the lines are lined up against each other inside the label's box, and where the box's words sit in the band
+     * of its target's width when `box` gives one: `"target-width"` lines them up inside a box as wide as the band,
+     * `"words-in-target"` moves the box round its words to the band's side. Either way a one-line label moves. Unset,
+     * `"center"`.
+     */
     textAlign?: LabelTextAlign;
 
     /**
@@ -371,10 +483,14 @@ export interface LabelStyle {
      * its words, and an `inside-*` label too large for its target is centered on that axis. `"words-at-side"`: the box
      * is round its words, and an `inside-*` label stays against the side it names however large it is, its far end
      * reaching past the target. `"target-width"`: as `"words-at-side"`, and the box is at least as wide as its target,
-     * a band across it, with `textAlign` lining the words up inside it. A label with no box of a target to measure (on
-     * an edge, or at a point) keeps the box round its words. Unset, `"words"`.
+     * a band across it, with `textAlign` lining the words up inside it. `"words-in-target"`: the box is round its
+     * words, as `"words"`, and `textAlign` moves it inside the band: Left puts its left side on the band's, Right its
+     * right side on the band's, Center leaves it in the middle; its background and border stay round the words. The
+     * band is as wide as the target: a node's width, or for an edge's text (its label, external label, tooltip or end
+     * caption) six of the text's own line heights, centered where the text would be, whatever the line's length. A
+     * label at a bare point keeps the box round its words. Unset, `"words"`.
      */
-    box?: "words" | "words-at-side" | "target-width";
+    box?: "words" | "words-at-side" | "target-width" | "words-in-target";
     /**
      * Whether the panel is kept inside the canvas. One that would cross an edge first moves to
      * the other side of its node (right to left, top to bottom), then is moved in if it still
@@ -469,7 +585,7 @@ export interface LabelStyle {
 
     /** A badge drawn in place of, or beside, the words. */
     badge?: LabelBadge;
-    /** The glyph a badge draws when it is an icon badge. */
+    /** A glyph drawn beside the words (the whole label of an icon badge with no words of its own). */
     icon?: string;
     /** Which side of the words that icon sits on. */
     iconPosition?: LabelIconPosition;
@@ -527,6 +643,7 @@ export const LABEL_STYLE_FIELDS: readonly (keyof LabelStyle)[] = Object.keys({
     color: 0,
     italic: 0,
     underline: 0,
+    strikethrough: 0,
     wrapWidth: 0,
     wrapTrailingSpace: 0,
     wrapSkipEndSpace: 0,
@@ -650,6 +767,7 @@ export const RICH_TEXT_KEYS = {
     runAlign: "runAlign",
     rotation: "rotation",
     color: "textColor",
+    strikethrough: "textStrikethrough",
     lineHeight: "lineHeight",
     lineBox: "lineBox",
     borderAlign: "borderAlign",
@@ -754,7 +872,29 @@ export const LABEL_STYLE_DEFAULTS: Readonly<LabelStyle> = Object.freeze({
     sizeMode: "world",
     onTop: defaultRichTextLabelStyle.onTop ?? false,
     pickable: defaultRichTextLabelStyle.pickable ?? false,
+    // A label cut at maxLines ends its last line in an ellipsis unless this is false.
+    maxLinesEllipsis: defaultRichTextLabelStyle.maxLinesEllipsis ?? true,
     gradientColors: DEFAULT_LABEL_GRADIENT_COLORS,
+    // What the label draws while these are unset, as each field's own documentation says.
+    opacity: 1,
+    backgroundOpacity: 1,
+    borderOpacity: 1,
+    outlineOpacity: 1,
+    offsetX: 0,
+    offsetY: 0,
+    shiftX: 0,
+    shiftY: 0,
+    shiftOf: "box",
+    gapOf: "box",
+    box: "words",
+    runAlign: "baseline",
+    lineBox: "font",
+    borderAlign: "outside",
+    borderStyle: "solid",
+    backgroundShape: "rectangle",
+    imageOffsetX: 0,
+    imageOffsetY: 0,
+    wrapSpaceCount: 1,
 });
 
 /** What kind of value a label style field takes: what a control for it has to offer. */
@@ -782,11 +922,181 @@ export interface LabelStyleFieldDescriptor {
     readonly max?: number;
     /** Whether it takes whole numbers only. */
     readonly integer?: boolean;
-    /** What is drawn while nothing sets it, as {@link LABEL_STYLE_DEFAULTS} says; absent when nothing is. */
+    /**
+     * Whether the number is an angle, in degrees (`rotation`). A style editor picks it with an angle control.
+     * @since 3.69.0
+     */
+    readonly angle?: true;
+    /**
+     * What is drawn while nothing sets it, as {@link LABEL_STYLE_DEFAULTS} says (and `true` for `enabled`: a label
+     * with words is drawn); absent when nothing is.
+     */
     readonly default?: string | number | boolean | readonly string[];
+    /**
+     * Everything that must hold, in the same label style, for the field to change the picture:
+     * a background's corner only with a background, a margin only while `boxPadding` is unset.
+     * Evaluate it with `labelFieldDrawn` from the `./catalog` entry. Absent on a field drawn
+     * whenever it is set.
+     * @since 3.62.0
+     */
+    readonly drawnWhen?: readonly LabelFieldCondition[];
+    /**
+     * The label style channels (`node.labelStyle`, `edge.arrowHeadTextStyle`, ...) whose text the field draws on,
+     * where that is not every one: `declutter` thins node labels only, and a tooltip is always drawn on top, so
+     * `onTop` does nothing there. Absent on a field drawn on every text kind.
+     * @since 3.62.0
+     */
+    readonly drawnOn?: readonly Channel[];
+    /**
+     * The field's first value when a style editor adds it, where its default draws too little to
+     * see: a label three node sizes tall reads at the default camera on a fitted graph, where the
+     * default (one node size) is a few pixels. Absent where the default is a fine first value.
+     * @since 3.62.0
+     */
+    readonly start?: string | number | boolean;
+    /**
+     * Other fields of the same label style a style editor writes beside this one, each with its value, so what it
+     * sets visibly draws: `textAlign` lines words up inside the label's box, and a one-line label's box is its words,
+     * so the alignment moves it only in the band of its target's width that `box: "words-in-target"` gives; an editor
+     * setting the alignment writes that box too; a Text shadow color writes `shadow: true`, as a look switched off draws
+     * none of its settings. Write a partner only where the style does not set it. Absent on a
+     * field that draws on its own.
+     * @since 3.63.0
+     */
+    readonly needs?: readonly LabelFieldNeed[];
 }
 
-type FieldRow = Omit<LabelStyleFieldDescriptor, "field" | "default">;
+/**
+ * Another field of the same label style, and the value to write to it, that a field needs to draw: see
+ * {@link LabelStyleFieldDescriptor.needs}.
+ * @since 3.63.0
+ */
+export interface LabelFieldNeed {
+    /** The partner field. */
+    readonly field: keyof LabelStyle;
+    /** The value to write to it. */
+    readonly value: string | number | boolean;
+}
+
+/**
+ * One thing that must hold for a label style field to change the picture (see
+ * {@link LabelStyleFieldDescriptor.drawnWhen}): another field of the same style holds one of
+ * `values` (a boolean written `"true"` or `"false"`; an unset field counts as its default), is
+ * `set`, is `unset`, or the view is `dimension`.
+ * @since 3.62.0
+ */
+export type LabelFieldCondition =
+    | { readonly field: keyof LabelStyle; readonly values: readonly string[] }
+    | { readonly field: keyof LabelStyle; readonly set: true }
+    | { readonly field: keyof LabelStyle; readonly unset: true }
+    | { readonly dimension: "2d" | "3d" };
+
+type FieldRow = Omit<LabelStyleFieldDescriptor, "field" | "default" | "drawnWhen" | "drawnOn" | "start" | "needs">;
+
+const NODE_TEXTS: readonly Channel[] = ["node.labelStyle", "node.xlabelStyle", "node.tooltipStyle"];
+
+/** Each field drawn on some text kinds only: see {@link LabelStyleFieldDescriptor.drawnOn}. */
+const FIELD_DRAWN_ON: Partial<Record<keyof LabelStyle, readonly Channel[]>> = {
+    // thins overlapping node labels
+    declutter: ["node.labelStyle"],
+    // an edge has no node size to measure
+    minNodeScreenSize: NODE_TEXTS,
+    // a tooltip is always drawn on top
+    onTop: [
+        "node.labelStyle",
+        "node.xlabelStyle",
+        "edge.labelStyle",
+        "edge.xlabelStyle",
+        "edge.arrowHeadTextStyle",
+        "edge.arrowTailTextStyle",
+    ],
+};
+
+/** Each field's first value where its default draws too little: see {@link LabelStyleFieldDescriptor.start}. */
+// None today: a new label starts at the default size, one node size tall (fontSize / 48), so a style
+// editor's "+" writes no size over it (owner, 2026-11-20: "the default label text size should be 1").
+const FIELD_START: Partial<Record<keyof LabelStyle, number>> = {};
+
+/**
+ * Each of `fields` needs its look's switch written true.
+ * @param toggle - the switch.
+ * @param fields - the settings it gates.
+ * @returns the needs, keyed by field.
+ */
+function needsOn(
+    toggle: keyof LabelStyle,
+    fields: readonly (keyof LabelStyle)[],
+): Partial<Record<keyof LabelStyle, readonly LabelFieldNeed[]>> {
+    return Object.fromEntries(fields.map((field) => [field, [{ field: toggle, value: true }]]));
+}
+
+/** What each field needs written beside it to draw: see {@link LabelStyleFieldDescriptor.needs}. */
+const FIELD_NEEDS: Partial<Record<keyof LabelStyle, readonly LabelFieldNeed[]>> = {
+    // A one-line label's box is its words: only a band wider than them gives the alignment room to move it, and
+    // "words-in-target" gives one while its background stays round the words.
+    textAlign: [{ field: "box", value: "words-in-target" }],
+    // A look switched off draws none of its settings: setting one switches it on.
+    ...needsOn("gradient", ["gradientType", "gradientColors", "gradientDirection"]),
+    ...needsOn("pointer", ["pointerDirection", "pointerWidth", "pointerHeight", "pointerOffset", "pointerCurve"]),
+    ...needsOn("shadow", ["shadowColor", "shadowBlur", "shadowOffsetX", "shadowOffsetY"]),
+    ...needsOn("panelShadow", ["panelShadowColor", "panelShadowBlur", "panelShadowOffsetX", "panelShadowOffsetY"]),
+    ...needsOn("depthFade", ["depthFadeNear", "depthFadeFar"]),
+    // Writing an outline's color is what switches it on; black, as a border without a color draws.
+    outlineWidth: [{ field: "outline", value: "#000000" }],
+    outlineOpacity: [{ field: "outline", value: "#000000" }],
+};
+
+const isSet = (field: keyof LabelStyle): LabelFieldCondition => ({ field, set: true });
+const isOn = (field: keyof LabelStyle): LabelFieldCondition => ({ field, values: ["true"] });
+const MARGINS: readonly LabelFieldCondition[] = [{ field: "boxPadding", unset: true }];
+const BACKGROUND: readonly LabelFieldCondition[] = [isSet("background")];
+
+/** What each field needs from its siblings to change the picture: see {@link LabelStyleFieldDescriptor.drawnWhen}. */
+const FIELD_DRAWN_WHEN: Partial<Record<keyof LabelStyle, readonly LabelFieldCondition[]>> = {
+    // "Set, it replaces the margins and `padding`."
+    marginTop: MARGINS,
+    marginBottom: MARGINS,
+    marginLeft: MARGINS,
+    marginRight: MARGINS,
+    padding: MARGINS,
+    backgroundOpacity: BACKGROUND,
+    backgroundShape: BACKGROUND,
+    cornerRadius: BACKGROUND,
+    // A width draws the border, black unless a color is set.
+    borderColor: [isSet("borderWidth")],
+    borderAlign: [isSet("borderWidth")],
+    borderOpacity: [isSet("borderWidth")],
+    // "Writing one is what switches the outline on."
+    outlineWidth: [isSet("outline")],
+    outlineOpacity: [isSet("outline")],
+    gradientType: [isOn("gradient")],
+    gradientColors: [isOn("gradient")],
+    gradientDirection: [isOn("gradient"), { field: "gradientType", values: ["linear"] }],
+    maxLinesEllipsis: [isSet("maxLines")],
+    wrapTrailingSpace: [isSet("wrapWidth")],
+    wrapSkipEndSpace: [isSet("wrapWidth")],
+    wrapEllipsis: [isSet("wrapWidth")],
+    wrapAnywhere: [isSet("wrapWidth")],
+    wrapSpaceCount: [isSet("wrapWidth")],
+    pointerDirection: [isOn("pointer")],
+    pointerWidth: [isOn("pointer")],
+    pointerHeight: [isOn("pointer")],
+    pointerOffset: [isOn("pointer")],
+    pointerCurve: [isOn("pointer")],
+    shadowColor: [isOn("shadow")],
+    shadowBlur: [isOn("shadow")],
+    shadowOffsetX: [isOn("shadow")],
+    shadowOffsetY: [isOn("shadow")],
+    panelShadowColor: [isOn("panelShadow")],
+    panelShadowBlur: [isOn("panelShadow")],
+    panelShadowOffsetX: [isOn("panelShadow")],
+    panelShadowOffsetY: [isOn("panelShadow")],
+    depthFadeNear: [isOn("depthFade")],
+    depthFadeFar: [isOn("depthFade")],
+    animationSpeed: [{ field: "animation", values: ["pulse", "bounce", "shake", "glow", "fill"] }],
+    progress: [{ field: "badge", values: ["progress"] }],
+    iconPosition: [isSet("icon")],
+};
 
 const num = (plainName: string, bounds: Partial<FieldRow> = {}): FieldRow => ({
     plainName,
@@ -815,6 +1125,7 @@ const FIELD_ROWS = {
     color: color("Color"),
     italic: flag("Italic"),
     underline: flag("Underline"),
+    strikethrough: flag("Strikethrough"),
     wrapWidth: num("Wrap Width", { min: 0 }),
     wrapTrailingSpace: flag("Wrap Trailing Space"),
     wrapSkipEndSpace: flag("Wrap Skip End Space"),
@@ -826,7 +1137,7 @@ const FIELD_ROWS = {
     maxLinesEllipsis: flag("Max Lines Ellipsis"),
     keepBlankLines: flag("Keep Blank Lines"),
     runAlign: choice("Run Align", ["baseline", "hanging", "middle"]),
-    rotation: num("Rotation"),
+    rotation: num("Rotation", { angle: true }),
     lineHeight: num("Line Height"),
     lineBox: choice("Line Box", ["font", "size", "glyphs"]),
     borderAlign: choice("Border Align", ["outside", "center"]),
@@ -886,7 +1197,7 @@ const FIELD_ROWS = {
     shiftOf: choice("Shift Of", BOX_OR_WORDS),
     gapOf: choice("Gap Of", BOX_OR_WORDS),
     turnFirst: flag("Turn First"),
-    box: choice("Box", ["words", "words-at-side", "target-width"]),
+    box: choice("Box", ["words", "words-at-side", "target-width", "words-in-target"]),
     keepInView: flag("Keep In View"),
     marginTop: num("Margin Top"),
     marginBottom: num("Margin Bottom"),
@@ -961,11 +1272,18 @@ const FIELD_ROWS = {
  */
 export const LABEL_STYLE_DESCRIPTORS: readonly LabelStyleFieldDescriptor[] = Object.freeze(
     LABEL_STYLE_FIELDS.map((field): LabelStyleFieldDescriptor => {
-        const value = LABEL_STYLE_DEFAULTS[field];
+        // A label with words is drawn while nothing sets `enabled`, so a control shows it switched on.
+        const value = field === "enabled" ? true : LABEL_STYLE_DEFAULTS[field];
+        const drawnWhen = FIELD_DRAWN_WHEN[field];
+        const drawnOn = FIELD_DRAWN_ON[field];
         return Object.freeze({
             field,
             ...FIELD_ROWS[field],
             ...(value === undefined ? {} : { default: value }),
+            ...(drawnWhen === undefined ? {} : { drawnWhen }),
+            ...(drawnOn === undefined ? {} : { drawnOn }),
+            ...(FIELD_START[field] === undefined ? {} : { start: FIELD_START[field] }),
+            ...(FIELD_NEEDS[field] === undefined ? {} : { needs: FIELD_NEEDS[field] }),
         });
     }),
 );

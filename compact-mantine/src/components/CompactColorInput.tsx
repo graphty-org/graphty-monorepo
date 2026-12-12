@@ -1,5 +1,5 @@
 import { ActionIcon, Tooltip, VisuallyHidden } from "@mantine/core";
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { SWATCH_COLORS_HEXA } from "../constants/colors";
 import { PANEL_GRID } from "../constants/panel";
@@ -14,6 +14,7 @@ import { Chit } from "./color/Chit";
 import { ColorPickerPanel } from "./color/ColorPickerPanel";
 import { revertOnEscape } from "./color/escape";
 import { OpacityInput } from "./color/OpacityInput";
+import { type ColorPalette, PaletteBrowser, type PaletteBrowserLabels } from "./color/PaletteBrowser";
 import { typedColor } from "./color/typed-color";
 import { DiscardNote } from "./inputs/DiscardNote";
 import { Popout } from "./popout";
@@ -40,6 +41,52 @@ const HEXA_LENGTH = 9;
 
 /** Where the alpha pair starts in `#RRGGBBAA`. */
 const HEXA_ALPHA_START = 7;
+
+/** The words of the picker's tabs, and of the palette list, in English by default. */
+export interface CompactColorInputLabels extends PaletteBrowserLabels {
+    /** The tab holding the picker. */
+    customTab: string;
+    /** The tab holding the palette list. */
+    palettesTab: string;
+}
+
+const TAB_LABELS = { customTab: "Custom", palettesTab: "Palettes" };
+
+/**
+ * The "+" in the color picker's header (design/figma-spec.md 7.3), as Figma's has: a menu of what
+ * can be added from a color -- a saved style, a library, a gradient, a shader -- whose entries the
+ * caller supplies.
+ */
+export interface ColorInputAdd {
+    /** The button's accessible name and tooltip, such as `"Add"`. */
+    label: string;
+    /** The menu's entries (`Menu.Item`, `Menu.Label`, `Menu.Divider`). */
+    children: React.ReactNode;
+}
+
+const ColorInputAddContext = createContext<ColorInputAdd | undefined>(undefined);
+
+/**
+ * Gives every `CompactColorInput` inside it the same "+" menu in its picker's header, unless one
+ * passes its own `add`.
+ * @param props - Component props
+ * @param props.value - The "+" menu, or `undefined` for none
+ * @param props.children - The tree whose color inputs get it
+ * @returns The provider
+ */
+export function ColorInputAddProvider({
+    value,
+    children,
+}: Readonly<{ value: ColorInputAdd | undefined; children: React.ReactNode }>): React.JSX.Element {
+    return <ColorInputAddContext.Provider value={value}>{children}</ColorInputAddContext.Provider>;
+}
+
+/**
+ * The swatch set as one string, to tell a new set from the same colors passed again.
+ * @param colors - the swatches
+ * @returns their colors joined
+ */
+const swatchKey = (colors: readonly string[]): string => colors.join(",");
 
 /**
  * Props for the CompactColorInput component.
@@ -165,6 +212,19 @@ export interface CompactColorInputProps {
      */
     swatches?: readonly string[];
     /**
+     * Palettes offered on a Palettes tab beside the picker: choosing one loads its colors into
+     * the swatches. No tab when absent or empty, and the pop-out is the picker alone under a title.
+     */
+    palettes?: readonly ColorPalette[];
+    /**
+     * Called with a chosen palette's colors, which become the swatches. Pass them back as
+     * `swatches` to keep them; without it the input keeps the loaded swatches itself while it is
+     * mounted, until `swatches` changes.
+     */
+    onSwatchesChange?: (colors: readonly string[]) => void;
+    /** Replace the English words of the tabs and the palette list. */
+    labels?: Partial<CompactColorInputLabels>;
+    /**
      * The field's name, drawn above the control and used to name the group the
      * three controls sit in.
      *
@@ -191,6 +251,12 @@ export interface CompactColorInputProps {
      * @default true
      */
     showOpacity?: boolean;
+    /**
+     * Let the picker's Hex value box take 4- and 8-digit hex (`RRGGBBAA`, as Figma does): the
+     * last digits set the opacity, reported through `onOpacityChange` and `onChange`.
+     * @default false
+     */
+    allowHexAlpha?: boolean;
     /**
      * Whether the control cannot be used at all.
      *
@@ -253,6 +319,11 @@ export interface CompactColorInputProps {
      * @default false
      */
     hideLabel?: boolean;
+    /**
+     * A "+" in the picker's header that opens a menu of what can be added from the color (Figma's
+     * color picker header). Defaults to the nearest `ColorInputAddProvider`'s; no "+" without either.
+     */
+    add?: ColorInputAdd;
 }
 
 /** What the hex box shows and says. */
@@ -454,18 +525,18 @@ function ColorChip({
 }: Readonly<ColorChipProps>): React.JSX.Element {
     const { showsMixed, hexState } = reading;
     const chipNoun = name === undefined ? labels.colorSwatch : labels.colorValue(name);
-    const chipName = `${chipNoun}, ${hexState}`;
     /**
-     * The chip's name: the caller's words for the color, else its state and hex.
-     * @param stated - the name with the state
+     * The chip's name: the caller's words for the color, else its state and hex. A part with no
+     * words (a state an application words as "") is left out, never read as an empty part.
      * @param words - the caller's words, if any
      * @returns the name
      */
-    const chipLabel = (stated: string, words: string | undefined): string => {
-        if (words !== undefined && !showsMixed) {
-            return `${chipNoun}, ${words}`;
-        }
-        return isColorDefault ? stated : `${stated}, ${displayColor.toUpperCase()}`;
+    const chipLabel = (words: string | undefined): string => {
+        const parts =
+            words !== undefined && !showsMixed
+                ? [chipNoun, words]
+                : [chipNoun, hexState, isColorDefault ? "" : displayColor.toUpperCase()];
+        return parts.filter((part) => part !== "").join(", ");
     };
     // Nothing chosen, with words for it: an empty chip, since no color is in force here.
     const emptyChip = !showsMixed && isColorDefault && (emptyText !== undefined || emptySwatch);
@@ -481,7 +552,7 @@ function ColorChip({
                         data-mixed={showsMixed || undefined}
                         data-empty={emptyChip || undefined}
                         disabled={disabled}
-                        aria-label={chipLabel(chipName, valueText)}
+                        aria-label={chipLabel(valueText)}
                         aria-describedby={annotation.describedBy}
                     >
                         <SwatchFace showsMixed={showsMixed} empty={emptyChip} color={chitColor} />
@@ -568,8 +639,12 @@ function ResetButton({
  * @param props.onChange - Called once per gesture with both halves of the color, whichever of them moved
  * @param props.onChangeEnd - Called once when a gesture settles, with both halves of the color
  * @param props.swatches - The swatch set the picker offers
+ * @param props.palettes - Palettes offered on a Palettes tab, loaded into the swatches when chosen
+ * @param props.onSwatchesChange - Called with a chosen palette's colors
+ * @param props.labels - Replace the English words of the tabs and the palette list
  * @param props.label - The field's name, drawn above the control and used to name the group
  * @param props.showOpacity - Whether to offer the opacity box
+ * @param props.allowHexAlpha - Whether the picker's Hex box also takes 4- and 8-digit hex, setting the opacity
  * @param props.disabled - Whether the control cannot be used at all
  * @param props.disabledReason - One sentence saying why the control is off, drawn only while it is off
  * @param props.onFocus - Called when the hex box or the opacity box takes focus
@@ -580,6 +655,7 @@ function ResetButton({
  * @param props.variant - The whole paint field, or the swatch alone as a chip
  * @param props.valueText - The color's spoken words: in the chip form in place of its state and hex, in the field form beside them
  * @param props.hideLabel - Whether the label only names the controls and is not drawn
+ * @param props.add - A "+" menu in the picker's header, in place of the provider's
  * @returns The paint field, and its reset button when something has been set
  * @example
  * ```tsx
@@ -603,8 +679,12 @@ export function CompactColorInput({
     onChange,
     onChangeEnd,
     swatches = SWATCH_COLORS_HEXA,
+    palettes,
+    onSwatchesChange,
+    labels: wordOverrides,
     label,
     showOpacity = true,
+    allowHexAlpha = false,
     disabled = false,
     disabledReason,
     onFocus,
@@ -615,8 +695,12 @@ export function CompactColorInput({
     variant = "field",
     valueText,
     hideLabel = false,
+    add: ownAdd,
 }: Readonly<CompactColorInputProps>): React.JSX.Element {
     const labels = useLabels();
+    const providedAdd = useContext(ColorInputAddContext);
+    const add = ownAdd ?? providedAdd;
+    const plus = add === undefined ? undefined : { ...add, glyph: "plus" as const };
     // What names the controls: the drawn label, else the undrawn name.
     const name = label ?? ariaLabel;
     const labelId = useId();
@@ -649,6 +733,8 @@ export function CompactColorInput({
     // field silently goes back to its value.
     const [refusal, setRefusal] = useState<{ message: string } | undefined>(undefined);
     const [discarded, setDiscarded] = useState("");
+    // The swatches a picked palette loaded, and the `swatches` they were loaded over.
+    const [loaded, setLoaded] = useState<{ base: string; colors: readonly string[] }>();
     const hexRef = useRef<HTMLInputElement>(null);
     // Set by an Enter that settled the box: the value it shows next is selected, so the next key
     // replaces it. Typing and leaving clear it.
@@ -786,21 +872,58 @@ export function CompactColorInput({
 
     const hexaValue = `${displayColor}${opacityToAlphaHex(displayOpacity)}`.toUpperCase();
 
-    const pickerPanel = (
-        <Popout.Panel
-            width={PANEL_GRID.POPOVER_WIDTH}
-            header={{ variant: "title", title: label ?? labels.colorPanelTitle }}
-        >
-            <ColorPickerPanel
-                value={hexaValue}
-                onChange={handlePickerChange}
-                onChangeEnd={handlePickerChangeEnd}
-                withAlpha={showOpacity}
-                swatches={swatches}
-                labels={{ colorWord: labels.colorWord }}
-            />
-        </Popout.Panel>
+    // A loaded palette stands in for `swatches` until the caller passes a different set.
+    const shownSwatches = loaded?.base === swatchKey(swatches) ? loaded.colors : swatches;
+    const picker = (
+        <ColorPickerPanel
+            value={hexaValue}
+            onChange={handlePickerChange}
+            onChangeEnd={handlePickerChangeEnd}
+            withAlpha={showOpacity}
+            allowHexAlpha={allowHexAlpha}
+            swatches={shownSwatches}
+            labels={{ colorWord: labels.colorWord }}
+        />
     );
+    const tabWords = { ...TAB_LABELS, ...wordOverrides };
+    const pickerPanel =
+        palettes === undefined || palettes.length === 0 ? (
+            <Popout.Panel
+                width={PANEL_GRID.POPOVER_WIDTH}
+                header={{ variant: "title", title: label ?? labels.colorPanelTitle }}
+                more={plus}
+            >
+                {picker}
+            </Popout.Panel>
+        ) : (
+            <Popout.Panel
+                width={PANEL_GRID.POPOVER_WIDTH}
+                more={plus}
+                header={{
+                    variant: "tabs",
+                    title: label ?? labels.colorPanelTitle,
+                    defaultTab: "custom",
+                    tabs: [
+                        { id: "custom", label: tabWords.customTab, content: picker },
+                        {
+                            id: "palettes",
+                            label: tabWords.palettesTab,
+                            content: (
+                                <PaletteBrowser
+                                    palettes={palettes}
+                                    value={palettes.find((p) => swatchKey(p.colors) === swatchKey(shownSwatches))?.id}
+                                    onPick={(palette) => {
+                                        setLoaded({ base: swatchKey(swatches), colors: palette.colors });
+                                        onSwatchesChange?.(palette.colors);
+                                    }}
+                                    labels={wordOverrides}
+                                />
+                            ),
+                        },
+                    ],
+                }}
+            />
+        );
 
     const chitColor = showOpacity ? hexaValue : displayColor;
 

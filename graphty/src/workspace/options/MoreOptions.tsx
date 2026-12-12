@@ -14,15 +14,13 @@ import React, { createContext, useContext, useMemo, useState } from "react";
 import { GLYPHS } from "../glyphs";
 import { drawnYet } from "./notYetDrawn";
 import { splitOptions } from "./splitOptions";
+import { closesGroup, GROUP_WIDTH } from "./useHeaderMore";
 
 /** The "..." button's name and tooltip, the same in every pop-over. */
 const MORE_NAME = "More settings";
 
 /** The most lines a pop-over holds (owner, 2026-11-23: six components tall). */
 export const MAX_ROWS = 6;
-
-/** A group pop-over's width: the settings pop-over's own. */
-const GROUP_WIDTH = 264;
 
 /**
  * How deep in settings pop-overs this part of the tree is: 0 on a surface, 1 in a settings pop-over, 2 in a group
@@ -169,15 +167,7 @@ export function useMoreOptions(
                 </Menu>
             ) : null}
             {groups.map((group) => (
-                <Popout
-                    key={group.name}
-                    opened={open === group.name}
-                    onOpenChange={(next) => {
-                        if (!next) {
-                            setOpen((now) => (now === group.name ? null : now));
-                        }
-                    }}
-                >
+                <Popout key={group.name} opened={open === group.name} onOpenChange={closesGroup(setOpen, group.name)}>
                     <Popout.Panel
                         width={GROUP_WIDTH}
                         placement="right"

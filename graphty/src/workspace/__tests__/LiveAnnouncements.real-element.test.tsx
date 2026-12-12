@@ -127,17 +127,14 @@ describe("live announcements", () => {
             page.elementLocator(text()).getByRole("button", { name: "Add to node text", exact: true }),
         );
         await userEvent.click(page.getByRole("menuitem", { name: /^Label(?! at )/ }));
+        // The new Label's words come from a column by its "by data" link.
+        await userEvent.click(page.getByRole("button", { name: "Node label by data", exact: true }));
         await userEvent.click(page.elementLocator(await findValuePicker()).getByRole("option", { name: /^name(,|$)/ }));
+        // Size is the label row's own line.
+        const box = await within(text()).findByRole<HTMLInputElement>("textbox", { name: "Node label size" });
         await userEvent.click(
-            page.elementLocator(text()).getByRole("button", { name: "Add to node label", exact: true }),
+            page.elementLocator(text()).getByRole("textbox", { name: "Node label size", exact: true }),
         );
-        await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
-        // The new size's box takes focus.
-        const box = await waitFor(() => {
-            const focused = document.activeElement;
-            assert.instanceOf(focused, HTMLInputElement);
-            return focused;
-        });
         heard = [];
         await userEvent.keyboard("{Control>}a{/Control}23{Enter}");
         await waitFor(() => {

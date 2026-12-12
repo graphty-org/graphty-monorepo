@@ -108,13 +108,13 @@ describe("the Selected starting row's ring", () => {
         const session = await lesMis();
         await session.config.set({ startingRows: true });
         const set = selectedPart(session, "node")?.set ?? {};
-        const ring = set["node.haloColor"] as string;
+        const ring = set["node.outerBorderColor"] as string;
 
         assert.strictEqual(ring, session.config.selectionStyle.color);
         assert.strictEqual(ring, "#A67C00", "a dark gold, so the selected node reads as highlighted in yellow");
         assert.notProperty(set, "node.glow", "the owner's choice (#7448): no dark glow under the ring");
-        assert.strictEqual(set["node.haloOpacity"], 1, "solid, so the ring is the color measured");
-        const band = selectedPart(session, "edge")?.set?.["edge.bandColor"] as string;
+        assert.strictEqual(set["node.outerBorderOpacity"], 1, "solid, so the ring is the color measured");
+        const band = selectedPart(session, "edge")?.set?.["edge.outlineColor"] as string;
         assert.strictEqual(band, session.config.selectionStyle.edgeColor);
         // Measured, with no second tone (#811): ring and band read 3:1 or better on the light
         // default background and both dark backgrounds the element offers.
@@ -124,7 +124,7 @@ describe("the Selected starting row's ring", () => {
         }
         // One tone cannot also stand 3:1 off the default node color, whose lightness is the ring's:
         // the ring reads by its hue and its outline there. A consumer that wants a second tone
-        // adds a glow or a border to the Selected row.
+        // adds a glow or a border (`node.border*`) to the Selected row.
         assert.isBelow(contrast(ring, DEFAULT_NODE_COLOR), 3, `the ring on ${DEFAULT_NODE_COLOR}`);
         session.dispose();
     });
@@ -135,14 +135,14 @@ describe("a legend block's painted count", () => {
         const session = await lesMis();
         await session.config.set({ startingRows: true });
         const id = selectedPart(session, "node")?.id;
-        const halo = (): number | undefined =>
-            session.styles.legend().find((block) => block.layerId === id && block.channel === "node.haloColor")
+        const ring = (): number | undefined =>
+            session.styles.legend().find((block) => block.layerId === id && block.channel === "node.outerBorderColor")
                 ?.painted;
 
-        assert.strictEqual(halo(), 0);
+        assert.strictEqual(ring(), 0);
         await session.selection.apply({ ids: ["Valjean", "Javert"] });
         await session.styles.settled();
-        assert.strictEqual(halo(), 2);
+        assert.strictEqual(ring(), 2);
         session.dispose();
     });
 });

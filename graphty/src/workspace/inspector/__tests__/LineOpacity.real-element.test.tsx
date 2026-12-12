@@ -1,7 +1,7 @@
 /**
- * The inspector's Line section and its settings sheet on the REAL graphty-element (issue #9295),
- * driven by real clicks and keys: an Edge opacity added in the Edge line sheet is listed in the
- * Line section, and opening and closing the sheet leaves the camera where it was.
+ * The inspector's Line section and its settings on the REAL graphty-element (issue #9295),
+ * driven by real clicks and keys: an Edge opacity set in the Line row's settings is listed in the
+ * Line section, and opening and closing the settings leaves the camera where it was.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -15,10 +15,11 @@ import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { showKind } from "../../style/__tests__/kindTab";
+import { closeSettings, popoverLine } from "../../style/__tests__/v2Harness";
 import { Workspace } from "../../Workspace";
 
 describe("the Line section and the Edge line sheet", () => {
-    it("lists an Edge opacity set in the sheet, and opening and closing the sheet leaves the camera", async () => {
+    it("lists an Edge opacity set in the Line settings, and opening and closing them leaves the camera", async () => {
         await page.viewport(1440, 900);
         render(<Workspace store={createWorkspaceStore({ project: { name: "Les Miserables", id: 1 } })} />);
         const element = await waitFor(() => {
@@ -61,31 +62,25 @@ describe("the Line section and the Edge line sheet", () => {
         }
         const before = element.getCameraState();
 
-        await userEvent.click(
-            page.elementLocator(tab).getByRole("button", { name: "Edge line settings", exact: true }),
-        );
-        const sheet = await screen.findByRole("dialog", { name: "Edge line" });
-        await userEvent.click(
-            page.elementLocator(sheet).getByRole("button", { name: "Add edge opacity", exact: true }),
-        );
-        const field = await waitFor(() => {
-            const found = sheet.querySelector<HTMLInputElement>('.ws-row[data-line="edge.opacity"] input');
-            assert.isNotNull(found, "the Opacity line, waiting for a value");
+        // Opacity is a line of its own in the Line row's settings (owner, 2026-11-28), in a group of them.
+        const row = page.elementLocator(line).getByCss('[data-thing="line"]');
+        await userEvent.hover(row);
+        await userEvent.click(row.getByRole("button", { name: /^Edge line settings/ }));
+        const sheet = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>("[data-thing-popover]");
+            assert.isNotNull(found, "the Line settings");
             return found;
         });
-        if (field === null) {
-            throw new Error("no Opacity field");
-        }
-        await userEvent.tripleClick(field);
-        await userEvent.keyboard("40{Enter}");
+        const opacity = await popoverLine(sheet, '.ws-row[data-line="edge.opacity"]');
+        await userEvent.click(
+            page.elementLocator(opacity).getByCss('input[inputmode="decimal"], input[role="spinbutton"]').first(),
+        );
+        await userEvent.keyboard("{Control>}a{/Control}40{Enter}");
         await waitFor(() => {
             const lines = session.styles.list().find((layer: Layer) => layer.name === "Lines");
             assert.strictEqual(lines?.set?.["edge.opacity"], 0.4);
         });
-        await userEvent.click(page.elementLocator(sheet).getByRole("button", { name: "Close Edge line", exact: true }));
-        await waitFor(() => {
-            assert.isNull(screen.queryByRole("dialog", { name: "Edge line" }));
-        });
+        await closeSettings();
 
         // Listed like the other line values: in the color's opacity box where the field is wide
         // enough to draw it, else on its own line.

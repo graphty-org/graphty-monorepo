@@ -7,6 +7,7 @@ import type { ViewInsets } from "../camera/types";
 import type { CanvasKeyAction } from "../catalog/canvasKeys";
 import type { FitBounds, FitInsets } from "../config/GraphBehavior";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
+import type { CameraKeys, CameraKeysRoot } from "./cameraKeysRoot";
 import type { CameraGestureKind, GestureEndHooks } from "./gestureEnd";
 import type { FramingSpot } from "./OrbitCameraController";
 import type { XRPivotCameraController } from "./XRPivotCameraController";
@@ -94,6 +95,8 @@ interface InputHandler extends GestureEndHooks {
     update(frameMs?: number): void;
     /** Whether the wheel zooms toward the point under the pointer; absent, the input has no wheel. */
     zoomToPointer?: boolean;
+    /** The camera keys, which may also be heard on a root around the canvas; absent, the input has no keys. */
+    readonly keys?: CameraKeys;
     /** Whether the reader is moving the camera, or the input is switched off for a node drag. */
     readonly busy?: boolean;
     /** Whether the camera keys are still moving the camera: held, owing a tap's frames, or coasting. */
@@ -137,6 +140,8 @@ export class CameraManager {
     /** Told once when a reader's camera gesture ends, on whichever camera; see `camera:gesture-end`. */
     public onGestureEnd: ((kind: CameraGestureKind) => void) | null = null;
 
+    /** Asks the render loop for one more frame, for an input that arrived off the canvas. */
+    public requestFrame: (() => void) | null = null;
     /** The turn from the camera left by a 2D/3D switch to the one activated, while it is under way. */
     #turn: { readonly from: Quaternion; readonly to: Quaternion; readonly controller: CameraController } | null = null;
 
@@ -162,6 +167,9 @@ export class CameraManager {
         this.inputs.set(key, inputHandler);
         inputHandler.onGestureEnd = (kind) => {
             this.onGestureEnd?.(kind);
+        };
+        inputHandler.requestFrame = () => {
+            this.requestFrame?.();
         };
         // A press stops autoRotate as a held one does, even pressed and let go between two frames,
         // which `busy`, read once a frame, never sees.
@@ -340,6 +348,18 @@ export class CameraManager {
         for (const input of this.inputs.values()) {
             if ("zoomToPointer" in input) {
                 input.zoomToPointer = on;
+            }
+        }
+    }
+
+    /**
+     * Make every camera's keys heard on a root around the canvas as well as on the focused canvas.
+     * @param root - The root, or null for the canvas only.
+     */
+    public setKeysRoot(root: CameraKeysRoot | null): void {
+        for (const input of this.inputs.values()) {
+            if (input.keys !== undefined) {
+                input.keys.root = root;
             }
         }
     }

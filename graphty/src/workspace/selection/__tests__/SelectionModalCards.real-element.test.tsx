@@ -105,7 +105,7 @@ function unionOf(session: GraphSession, id: string): UnionLeaf | undefined {
  * @returns the modal.
  */
 async function openModal(): Promise<HTMLElement> {
-    await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+    await userEvent.click(page.getByRole("button", { name: /^Select nodes\.\.\./ }));
     return waitFor(() => {
         const found = document.querySelector<HTMLElement>(".sel-ws");
         assert.isNotNull(found, "the modal is open");
@@ -183,9 +183,11 @@ describe("the selection modal with colored group cards", () => {
         await userEvent.click(page.elementLocator(verb).getByText("Except", { exact: true }));
         await waitFor(() => {
             assert.lengthOf(cards()[0].querySelectorAll(".sel-card-step [data-step-pane]"), 2);
+            // A layer nothing was selected for holds all its nodes (owner, 2026-11-23), so its card starts at All
+            // and the first step keeps from them.
             assert.deepEqual(
                 unionOf(session, layer.id)?.branches[0]?.steps.map((step) => step.op),
-                ["add", "except"],
+                ["keep", "except"],
             );
         });
 
@@ -634,7 +636,7 @@ describe("long names in the selection modal (the owner, 2026-11-04)", () => {
 describe("the start button of an empty card", () => {
     it("takes All nodes before the first value, and the value then narrows All", async () => {
         const { session, layer } = await openLayer();
-        await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+        await userEvent.click(page.getByRole("button", { name: /^Select nodes\.\.\./ }));
         const modal = await screen.findByRole("dialog", { name: /Which nodes/ });
         const start = within(modal).getByRole("radiogroup", { name: "Start with" });
         await userEvent.click(page.elementLocator(start).getByText("All nodes", { exact: true }));
@@ -663,7 +665,7 @@ describe("Escape on the workspace, wherever focus was left", () => {
     it("cancels after a press on the drawing or on the title bar's empty space", async () => {
         await openLayer();
         for (const spot of [".sel-ws-preview", ".sel-ws-head"]) {
-            await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+            await userEvent.click(page.getByRole("button", { name: /^Select nodes\.\.\./ }));
             await screen.findByRole("dialog", { name: /Which nodes/ });
             const box = document.querySelector(spot);
             if (box === null) {
@@ -703,7 +705,7 @@ describe("Escape on the workspace, wherever focus was left", () => {
 });
 
 describe("a style layer's scope at the top of its panel (the owner, 2026-11-04)", () => {
-    it("a new layer shows Style Nodes... and Style Edges... with no hover, and each opens the modal", async () => {
+    it("a new layer shows Select nodes... and Select edges... with no hover, and each opens the modal", async () => {
         await openLayer();
         await userEvent.click(page.getByRole("button", { name: "Add a layer or a folder", exact: true }));
         await userEvent.click(page.getByRole("menuitem", { name: "Layer", exact: true }));
@@ -715,12 +717,12 @@ describe("a style layer's scope at the top of its panel (the owner, 2026-11-04)"
             ["Edge", "edges"],
         ]) {
             await userEvent.click(page.elementLocator(tab).getByRole("tab", { name: new RegExp(`^${side}`) }));
-            const edit = await within(tab).findByRole("button", { name: `Style ${side}s...` });
-            assert.strictEqual(getComputedStyle(edit).opacity, "1", `Style ${side}s... is drawn at rest`);
+            // Its name goes on to say what it holds ("Select nodes... all 77 nodes").
+            const name = new RegExp(String.raw`^Select ${word}\.\.\.`);
+            const edit = await within(tab).findByRole("button", { name });
+            assert.strictEqual(getComputedStyle(edit).opacity, "1", `Select ${word}... is drawn at rest`);
             assert.isAbove(edit.getBoundingClientRect().width, 0);
-            await userEvent.click(
-                page.elementLocator(tab).getByRole("button", { name: `Style ${side}s...`, exact: true }),
-            );
+            await userEvent.click(page.elementLocator(tab).getByRole("button", { name }));
             const modal = await screen.findByRole("dialog", { name: new RegExp(`Which ${word}`) });
             await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Cancel/ }));
             await waitFor(() => {

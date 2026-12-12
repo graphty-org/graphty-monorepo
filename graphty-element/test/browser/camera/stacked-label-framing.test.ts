@@ -73,7 +73,6 @@ async function render(avoidFirst: boolean): Promise<Graphty> {
     container.style.height = `${String(HEIGHT)}px`;
     document.body.appendChild(container);
     const element = document.createElement("graphty-element");
-    element.features = ["file-styles"];
     container.appendChild(element);
     if (avoidFirst) {
         element.graph.setLayoutBehavior({ labels: { avoidNodesAndEdges: true } });

@@ -52,6 +52,11 @@
             "dom": ".mantine-InputWrapper-root"
         },
         {
+            "name": "DataFieldPicker",
+            "from": "@graphty/compact-mantine",
+            "dom": ".cm-panel-field"
+        },
+        {
             "name": "CompactColorInput",
             "from": "@graphty/compact-mantine",
             "dom": ".cm-paint"
@@ -68,6 +73,11 @@
         },
         {
             "name": "MenuCheckItem",
+            "from": "@graphty/compact-mantine",
+            "dom": ".mantine-Menu-item"
+        },
+        {
+            "name": "MenuGroupItem",
             "from": "@graphty/compact-mantine",
             "dom": ".mantine-Menu-item"
         },
@@ -90,6 +100,11 @@
             "name": "SearchInput",
             "from": "@graphty/compact-mantine",
             "dom": ".mantine-TextInput-root"
+        },
+        {
+            "name": "AlignmentMatrix",
+            "from": "@graphty/compact-mantine",
+            "dom": ".cm-align"
         },
         {
             "name": "SegmentedControl",
@@ -175,6 +190,26 @@
             "name": "MenuShortcut",
             "from": "@graphty/compact-mantine",
             "dom": ".cm-menu-shortcut"
+        },
+        {
+            "name": "Divider",
+            "from": "@mantine/core",
+            "dom": ".mantine-Divider-root"
+        },
+        {
+            "name": "AnglePicker",
+            "from": "@graphty/compact-mantine",
+            "dom": ".cm-angle-picker"
+        },
+        {
+            "name": "FontPicker",
+            "from": "@graphty/compact-mantine",
+            "dom": ".cm-panel-field"
+        },
+        {
+            "name": "ImagePicker",
+            "from": "@graphty/compact-mantine",
+            "dom": ".cm-image-picker"
         }
     ],
     "containers": [
@@ -250,6 +285,12 @@
             "name": "LabelsProvider",
             "from": "@graphty/compact-mantine",
             "dom": ""
+        },
+        {
+            "name": "ControlGroup",
+            "from": "@graphty/compact-mantine",
+            "dom": "[data-testid=\"control-group\"]",
+            "words": ".cm-legend-text"
         }
     ],
     "elsewhere": ["Popout.Panel", "Popout.Content", "Menu.Dropdown", "Modal", "ContextMenu"],

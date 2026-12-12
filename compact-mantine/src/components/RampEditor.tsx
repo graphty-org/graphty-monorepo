@@ -1,4 +1,4 @@
-import { Box, UnstyledButton } from "@mantine/core";
+import { Box, Tooltip, UnstyledButton } from "@mantine/core";
 import React, { useRef } from "react";
 
 import { PANEL_GRID, PANEL_INK } from "../constants/panel";
@@ -159,6 +159,12 @@ export interface RampEditorProps {
     onNoValueChange?: (paint: boolean) => void;
     /** Replace any of the English words. */
     labels?: Partial<RampEditorLabels>;
+    /**
+     * The typed fields ("Values from", "Values to" and a diverging ramp's midpoint) on one line with no captions
+     * above them: from at the line's start, the midpoint in its middle and to at its end, under the handles they
+     * move. Each is named by its tooltip and its accessible name. For a caller short of height. @default false
+     */
+    compactRange?: boolean;
     /**
      * For a ramp onto a size: the two sizes the domain's ends paint. Given, a wedge under the bars draws the ramp,
      * growing from the first size at the domain's start to the second at its end, level beyond them.
@@ -467,6 +473,7 @@ function Handle({
  * @param props.noValue - elements with no value
  * @param props.onNoValueChange - called to paint or skip them
  * @param props.labels - replacement words
+ * @param props.compactRange - the typed fields on one line with no captions, under the handles
  * @param props.sizes - for a size: the sizes the domain's ends paint, drawn as a wedge under the bars
  * @returns the ramp editor
  * @example
@@ -507,6 +514,7 @@ export function RampEditor({
     noValue,
     onNoValueChange,
     labels: overrides,
+    compactRange = false,
     sizes,
 }: Readonly<RampEditorProps>): React.JSX.Element {
     useCompactStyles();
@@ -567,6 +575,35 @@ export function RampEditor({
     );
 
     /**
+     * The typed number box both range fields draw, named for the reader.
+     * @param name - its name, spoken
+     * @param testId - test id
+     * @param value - its value
+     * @param onCommit - called with a typed value
+     * @returns the field
+     */
+    const unitField = (
+        name: string,
+        testId: string,
+        value: number,
+        onCommit: (value: number) => void,
+    ): React.JSX.Element => (
+        <UnitField
+            className="cm-field"
+            ariaLabel={name}
+            testId={testId}
+            // A percentage width gives the input no minimum of its own (a text input's is
+            // about 20 characters), so the two fields share any width and never widen a
+            // 240 px pop-out.
+            style={{ width: "100%" }}
+            value={value}
+            format={format}
+            normalize={(typed) => typed}
+            onCommit={onCommit}
+        />
+    );
+
+    /**
      * A typed field with its name drawn above it, the precise path to a handle's value.
      * @param name - its name, drawn and spoken
      * @param testId - test id
@@ -582,20 +619,27 @@ export function RampEditor({
     ): React.JSX.Element => (
         <label style={{ display: "flex", flexDirection: "column", flex: "1 1 0", minWidth: 0 }}>
             <span className="cm-field-label">{name}</span>
-            <UnitField
-                className="cm-field"
-                ariaLabel={name}
-                testId={testId}
-                // A percentage width gives the input no minimum of its own (a text input's is
-                // about 20 characters), so the two fields share any width and never widen a
-                // 240 px pop-out.
-                style={{ width: "100%" }}
-                value={value}
-                format={format}
-                normalize={(typed) => typed}
-                onCommit={onCommit}
-            />
+            {unitField(name, testId, value, onCommit)}
         </label>
+    );
+
+    /**
+     * A typed field with no caption, named by its tooltip: the compact range's.
+     * @param name - its name, shown in its tooltip and spoken
+     * @param testId - test id
+     * @param value - its value
+     * @param onCommit - called with a typed value
+     * @returns the field
+     */
+    const compactField = (
+        name: string,
+        testId: string,
+        value: number,
+        onCommit: (value: number) => void,
+    ): React.JSX.Element => (
+        <Tooltip label={name}>
+            <Box style={{ flex: "0 1 72px", minWidth: 0 }}>{unitField(name, testId, value, onCommit)}</Box>
+        </Tooltip>
     );
 
     const percent = (value: number): string => `${String(fractionOf(bins, value) * 100)}%`;
@@ -895,14 +939,28 @@ export function RampEditor({
                 </Box>
             )}
 
-            <Box style={{ display: "flex", gap: 8 }}>
-                {field(labels.from, "ramp-editor-from", low, (value) => onDomainChange?.([value, high]))}
-                {field(labels.to, "ramp-editor-to", high, (value) => onDomainChange?.([low, value]))}
-                {midpoint !== undefined &&
-                    field(labels.midpoint, "ramp-editor-midpoint-field", midpoint, (value) =>
-                        onMidpointChange?.(value),
-                    )}
-            </Box>
+            {compactRange ? (
+                <Box
+                    data-testid="ramp-editor-range"
+                    style={{ display: "flex", justifyContent: "space-between", gap: 8 }}
+                >
+                    {compactField(labels.from, "ramp-editor-from", low, (value) => onDomainChange?.([value, high]))}
+                    {midpoint !== undefined &&
+                        compactField(labels.midpoint, "ramp-editor-midpoint-field", midpoint, (value) =>
+                            onMidpointChange?.(value),
+                        )}
+                    {compactField(labels.to, "ramp-editor-to", high, (value) => onDomainChange?.([low, value]))}
+                </Box>
+            ) : (
+                <Box style={{ display: "flex", gap: 8 }}>
+                    {field(labels.from, "ramp-editor-from", low, (value) => onDomainChange?.([value, high]))}
+                    {field(labels.to, "ramp-editor-to", high, (value) => onDomainChange?.([low, value]))}
+                    {midpoint !== undefined &&
+                        field(labels.midpoint, "ramp-editor-midpoint-field", midpoint, (value) =>
+                            onMidpointChange?.(value),
+                        )}
+                </Box>
+            )}
 
             <ChartValueTable
                 caption={label}

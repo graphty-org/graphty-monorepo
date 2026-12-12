@@ -69,14 +69,14 @@ describe("the Style tab's words and arrangement", () => {
             "node.shape",
             "node.opacity",
             "node.glow",
-            "node.haloScale",
+            "node.glowStrength",
             "node.tooltip",
             "edge.width",
             "edge.style",
             "edge.arrowHead",
             "edge.arrowTailOpacity",
             "edge.animationSpeed",
-            "edge.bandColor",
+            "edge.outlineColor",
         ]) {
             assert.isTrue(at(channel), channel);
         }

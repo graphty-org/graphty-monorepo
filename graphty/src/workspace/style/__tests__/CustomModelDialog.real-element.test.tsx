@@ -390,7 +390,7 @@ describe("the Load custom model dialog, on the real element", () => {
         await waitFor(() => {
             assert.match(String(written(session, "node.model")), /^asset:/);
         });
-        assert.isNotNull(await within(tab).findByRole("combobox", { name: "Node shape, quad" }));
+        assert.isNotNull(await within(tab).findByRole("button", { name: "Node shape, quad" }));
         await session.undo();
         await waitFor(() => {
             assert.isUndefined(written(session, "node.model"));
@@ -902,7 +902,7 @@ describe("the Load custom model dialog, on the real element", () => {
         await waitFor(() => {
             assert.isNull(screen.queryByRole("dialog", { name: "Load custom model" }));
         });
-        assert.isNotNull(await within(tab).findByRole("combobox", { name: "Node shape, Cruiser" }));
+        assert.isNotNull(await within(tab).findByRole("button", { name: "Node shape, Cruiser" }));
         assert.equal(session.assets.find(String(written(session, "node.model")))?.plainName, "Cruiser");
         const own = within(await openModels(tab)).getByRole("group", { name: "In this project" });
         assert.isNotNull(within(own).getByRole("button", { name: "Cruiser" }));
@@ -960,7 +960,7 @@ describe("the Load custom model dialog, on the real element", () => {
         await previewOf(dialog, "police");
         const before = previewPicture(dialog, "police");
         const rows = await openSettings(dialog);
-        await userEvent.click(page.elementLocator(rows).getByLabelText("Model picture, Choose", { exact: true }));
+        await userEvent.click(page.elementLocator(rows).getByLabelText("Model picture, None", { exact: true }));
         const picture = await screen.findByRole("dialog", { name: "Picture" });
         await choose(picture, "Choose picture", [new File([dotPng()], "dot.png", { type: "image/png" })]);
         assert.isNotNull(await within(rows).findByLabelText("Model picture, dot"));
@@ -981,7 +981,7 @@ describe("the Load custom model dialog, on the real element", () => {
         await choose(dialog, "Choose file", [quadFile()]);
         await previewOf(dialog, "quad");
         await userEvent.click(
-            page.elementLocator(await openSettings(dialog)).getByLabelText("Model picture, Choose", { exact: true }),
+            page.elementLocator(await openSettings(dialog)).getByLabelText("Model picture, None", { exact: true }),
         );
         await screen.findByRole("dialog", { name: "Picture" });
         await userEvent.keyboard("{Escape}");

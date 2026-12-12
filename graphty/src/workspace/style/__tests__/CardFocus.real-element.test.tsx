@@ -95,10 +95,10 @@ describe("focus in the condition cards and property lines, on the real element",
 
     it("removing a line hands focus to its own section's +", async () => {
         await openPicked();
-        const remove = await screen.findByRole("button", { name: "Remove node color" });
+        const remove = await screen.findByRole("button", { name: "Remove node fill" });
         const section = remove.closest<HTMLElement>("[data-section]")?.dataset.section;
         assert.isDefined(section);
-        await userEvent.click(page.getByRole("button", { name: "Remove node color", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Remove node fill", exact: true }));
         await waitFor(() => {
             const active = document.activeElement as HTMLElement | null;
             assert.isTrue(active?.hasAttribute("data-plus") === true, "focus is not on a section's +");

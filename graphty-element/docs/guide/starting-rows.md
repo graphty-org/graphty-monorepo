@@ -26,20 +26,31 @@ console.log(session.styles.counts(hovered.id).matched); // 1
 
 ## The five rows
 
-| Row          | Paints                       | Pinned | Starts out writing                          |
-| ------------ | ---------------------------- | ------ | ------------------------------------------- |
-| Everything   | every node and edge          | bottom | nothing                                     |
-| Filtered Out | what the filters leave out   | top    | `visible: false` on nodes and edges (below) |
-| Selected     | the selected nodes and edges | top    | a ring on nodes and a band on edges (below) |
-| Hovered      | the node under the pointer   | top    | nothing                                     |
-| Peeked       | what `selection.peek` shows  | top    | a slate halo on nodes and band on edges     |
+| Row          | Paints                       | Pinned | Starts out writing                                 |
+| ------------ | ---------------------------- | ------ | -------------------------------------------------- |
+| Everything   | every node and edge          | bottom | nothing                                            |
+| Filtered Out | what the filters leave out   | top    | `visible: false` on nodes and edges (below)        |
+| Selected     | the selected nodes and edges | top    | a ring on nodes and an outline on edges (below)    |
+| Hovered      | the node under the pointer   | top    | nothing                                            |
+| Peeked       | what `selection.peek` shows  | top    | a slate ring on nodes and a slate outline on edges |
 
-The Selected ring is a solid halo and the band a solid band, both in the `selectionStyle` colors
-and sizes (by default a dark gold ring, `#A67C00`, and a blue band, `#0077BB`). Both stand at least 3:1 off the light default
+The Selected ring is a solid ring outside the node's border (`node.outerBorderColor`,
+`node.outerBorderWidth`, `node.outerBorderOpacity`) and the band a solid band, both in the
+`selectionStyle` colors and sizes (by default a dark gold ring, `#A67C00`, and a blue band,
+`#0077BB`); the ring is `(scale - 1) / 2` wide for the `selectionStyle` scale, the same ring
+`selectionStyle` draws by itself while the starting rows are off. Both stand at least 3:1 off the light default
 background and off dark ones such as `#202020`, the contrast WCAG 1.4.11 asks of a state
 indicator. On a mid-gray background, or for a ring that also stands off the node it surrounds, set
-`selectionStyle` (or edit the Selected row) to a color of your own, or add a glow or border to the
-row.
+`selectionStyle` (or edit the Selected row) to a color of your own, or add a glow or a border
+(`node.border*`) to the row. The ring sits outside any border a layer beneath gives the node, so
+that border stays in view while the node is selected, and edges stop where they did before.
+An outer ring a layer beneath writes (`node.outerBorder*`, where a Cytoscape `outline-*` import
+lands) is replaced by the Selected ring while the node is selected, as any value a higher row
+writes replaces a lower one, and comes back when it is deselected.
+
+A selected edge's outline is `edge.outlineScale` times the line's own width across (twice the
+`selectionStyle` edge scale, so 5 by default) with no `edge.outlineWidth` added, so a thin line and a
+thick one each get a casing in proportion to it, the same band `selectionStyle` draws by itself.
 
 To stop drawing the selection, delete the Selected row (or hide it); the selection itself is
 unchanged:
@@ -55,8 +66,8 @@ change, and following them is not an undo step. Nothing else sets them apart: ea
 calculated value, so you can rename, move, hide or delete them or narrow them with more conditions
 (the `state` rule leaf in [Selections Built From Steps](./selection-steps.md)).
 
-With `startingRows` on, the selection look is drawn by the Selected row, so recoloring the halo is
-a write to that row (`"node.haloColor"`, `"edge.bandColor"`), and the `selectionStyle` setting
+With `startingRows` on, the selection look is drawn by the Selected row, so recoloring the ring is
+a write to that row (`"node.outerBorderColor"`, `"edge.outlineColor"`), and the `selectionStyle` setting
 draws nothing itself. With it off (the default), nothing changes: there are no starting rows and
 `selectionStyle` draws the selection as before.
 
@@ -105,7 +116,7 @@ beforehand and the row is never added.
 
 Set `pinnedStyle` (the same shape as `selectionStyle`; its `color`, `scale` and `opacity` are read)
 when `startingRows` turns on -- in the same `config.set`, or before it -- and the starting rows
-include a Pinned row, directly below Selected. It paints a halo on every node pinned in place, by
+include a Pinned row, directly below Selected. It paints a ring (drawn the way Selected's is) on every node pinned in place, by
 a drag or by `session.positions.pin`, and follows each pin and unpin with no undo step of its own.
 Setting, changing or clearing `pinnedStyle` later adds, removes or rewrites no row. It is unset by
 default, so a pinned node looks like any other until you choose a look:

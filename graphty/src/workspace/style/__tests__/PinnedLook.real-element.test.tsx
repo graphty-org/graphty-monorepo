@@ -23,13 +23,13 @@ import { Workspace } from "../../Workspace";
 const RING = "#868e96";
 
 /**
- * The halo color the style layers give a node now.
+ * The ring (outer border) color the style layers give a node now.
  * @param session - the element's session.
  * @param node - the node.
- * @returns the color in lower case, or undefined when no layer gives it a halo.
+ * @returns the color in lower case, or undefined when no layer gives it a ring.
  */
 function halo(session: GraphSession, node: string | number): string | undefined {
-    return session.styles.explain({ node }).merged["node.haloColor"]?.hex.toLowerCase();
+    return session.styles.explain({ node }).merged["node.outerBorderColor"]?.hex.toLowerCase();
 }
 
 /**

@@ -770,7 +770,7 @@ describe("the join workspace (source-steps)", () => {
                 2,
             );
         });
-        const scale = (id: string): unknown => session.styles.explain({ node: id }).merged["node.haloScale"];
+        const scale = (id: string): unknown => session.styles.explain({ node: id }).merged["node.outerBorderWidth"];
         for (const styled of [false, true]) {
             if (styled) {
                 await userEvent.click(page.elementLocator(modal).getByText("Styled", { exact: true }));

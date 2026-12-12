@@ -8,8 +8,9 @@
  * Measured on the plates' meshes, in the node's own frame scaled to the model's drawn size, against the model's own
  * box: in 2D the underlay and overlay reach their padding (up to a mitred corner's reach) past the model's box on every
  * side and the shadow is the
- * model's box moved by its offset; in 2D and 3D the underlay and the shadow lie just behind the model's back and the
- * overlay just before its front, each as thin as a plate is.
+ * model's box moved by its offset; in 2D the underlay and the shadow lie just behind the model's back and the
+ * overlay just before its front, each as thin as a plate is. An underlay and an overlay are drawn in the 2D view only
+ * (their channels' drawnWhen), so in 3D the model has neither, and its shadow still lies just behind its back.
  */
 
 import { type AbstractMesh, type InstancedMesh, Vector3, VertexBuffer } from "@babylonjs/core";
@@ -174,11 +175,16 @@ describe("a model node's underlay, overlay and shadow are built round the model 
         assertBeside(overlay, model, "before", "overlay");
     });
 
-    it("puts the plates at the model's back and front in 3D", async () => {
-        const { model, underlay, overlay, shadow } = measured(await person("3d"));
-
-        assertBeside(underlay, model, "behind", "underlay");
-        assertBeside(shadow, model, "behind", "shadow");
-        assertBeside(overlay, model, "before", "overlay");
+    it("puts the shadow at the model's back in 3D, and draws no underlay or overlay there", async () => {
+        const element = await person("3d");
+        const node = element.graph.getDataManager().nodes.get("n");
+        assert.isDefined(node);
+        const drawn = nodeInternals.drawn(node);
+        assert.isNull(drawn.underlay, "no underlay in 3D (2D only)");
+        assert.isNull(drawn.overlay, "no overlay in 3D (2D only)");
+        assert.strictEqual(drawn.shadow.length, 1, "the node has one shadow layer");
+        const box = node.mesh.getBoundingInfo().boundingBox;
+        const model = { min: box.minimum.scale(UNIT), max: box.maximum.scale(UNIT) };
+        assertBeside(plateBox(drawn.shadow[0]), model, "behind", "shadow");
     });
 });

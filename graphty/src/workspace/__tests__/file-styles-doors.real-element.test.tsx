@@ -14,6 +14,7 @@ import { act, render, screen, waitFor, within } from "../../test/test-utils";
 import { openGroup } from "../data-page/__tests__/pageGroups";
 import { openDataPage } from "../data-page/request";
 import { createWorkspaceStore } from "../state/store";
+import { popoverLine } from "../style/__tests__/v2Harness";
 import { Workspace } from "../Workspace";
 
 const GEXF = `<?xml version="1.0" encoding="UTF-8"?>
@@ -181,7 +182,25 @@ describe("the Style tab", () => {
         await openProject();
         const tab = await openStyle();
         assert.include(await shapeChoices(tab), "Rectangle");
-        assert.include(await shapeAdds(tab), "Width");
+        // Width is a line of Size's settings, beside Height (W | H).
+        assert.include(await shapeAdds(tab), "Size");
+        await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node shape", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Size", exact: true }));
+        await waitFor(() => {
+            const found = tab.querySelector<HTMLElement>('[data-section="node-shape"] [data-thing="size"]');
+            assert.isNotNull(found, "the Size row");
+        });
+        if (document.querySelector("[data-thing-popover]") === null) {
+            const located = page.getByCss('[data-testid="style-tab"] [data-section="node-shape"] [data-thing="size"]');
+            await userEvent.hover(located);
+            await userEvent.click(located.getByRole("button", { name: /^Node size settings/ }));
+        }
+        const pop = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>("[data-thing-popover]");
+            assert.isNotNull(found, "the Size pop-over");
+            return found;
+        });
+        assert.isNotNull(await popoverLine(pop, '.ws-row[data-line="node.width"]'));
     });
 
     it("shows a Width and a flat shape a layer already sets", async () => {

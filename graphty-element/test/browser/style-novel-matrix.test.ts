@@ -562,7 +562,6 @@ function fieldPartsOf(m: Mounted, id: string): Map<string, AbstractMesh[]> {
     put("outer", node.outerBorder);
     put("underlay", node.underlay);
     put("overlay", node.overlay);
-    put("halo", node.halo);
     for (const s of node.shadow) {
         put("shadow", s);
     }
@@ -2139,9 +2138,9 @@ if (SHARD === undefined) {
                 broken: [[{ paintBlock: true }, ["fill-color"]]],
             },
             {
-                label: "a sphere with a halo in 3D, seen from the front",
-                c: plain({ shape: "sphere", effects: "halo", view: "3d", zoom: "near" }),
-                reads: ["no-ink-outside-model", "fill-color", "halo-color"],
+                label: "a sphere with an outer ring in 3D, seen from the front",
+                c: plain({ shape: "sphere", outer: "gap", view: "3d", zoom: "near" }),
+                reads: ["no-ink-outside-model", "fill-color"],
                 broken: [[{ paintBlock: true }, ["fill-color"]]],
             },
             {

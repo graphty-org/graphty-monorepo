@@ -526,13 +526,14 @@ const [picture] = element.session.assets.inspect(robot.id).pictures;
 await element.session.assets.setDefaults(robot.id, { hiddenTextures: [picture.name] });
 ```
 
-### Selecting, outlining and glowing a model
+### Selecting and glowing a model
 
-A selected model node, and one a layer gives a halo, an outline or a glow, is marked with a band
-around its outline on screen, in the look's color: about `(scale - 1) x 20` pixels wide for a
-halo (9 at the default 1.45), the outline width times 4, or the glow strength times 8, between 2
-and 16. Only the node that is marked shows the band, however many nodes draw the same model. A
-node with more than one of these shows its halo, else its outline, else its glow.
+A selected model node (while `startingRows` is off), and one a layer gives a glow, is marked with
+a band around its outline on screen, in the look's color: its ring's width (`node.outerBorderWidth`,
+which a selection writes) times 40 pixels (9 at the selection's default), or the glow strength times
+8, between 2 and 16. Only
+the node that is marked shows the band, however many nodes draw the same model. A selected node
+that also glows shows the selection's band.
 
 ### Turning a model upright
 

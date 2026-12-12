@@ -1,7 +1,6 @@
 /**
  * The inspector header's links on the REAL graphty-element, followed by real clicks: a group's
- * "from" line opens the run that made it, a run's opens Analyze, the graph's opens the Data place,
- * and the count of notes about the graph opens the Notes place.
+ * "from" line opens the run that made it, a run's opens Analyze, and the count of notes about the graph opens the Notes place.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -82,16 +81,6 @@ describe("the inspector header's links on the real element", () => {
         await waitFor(() => {
             assert.equal(store.get().dialog, "analyze");
         });
-    });
-
-    it("the graph's from line opens the Data place", async () => {
-        const { store } = await openPairs();
-        const link = await headerLink(store, null, /pairs/i);
-        await userEvent.click(link);
-        await waitFor(() => {
-            assert.equal(store.get().place, "data");
-        });
-        assert.equal(store.get().page, "panels");
     });
 
     it("the count of notes about the graph opens the Notes place", async () => {

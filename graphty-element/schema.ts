@@ -75,6 +75,7 @@ export type {
     ShaderParamAddress,
     StaticStyle,
     StyleDocument,
+    TemplateValue,
     ThemeDescriptor,
 } from "./src/catalog/types";
 export { isResultShape, RESULT_SHAPES } from "./src/catalog/types";
@@ -94,6 +95,7 @@ export type {
     BasemapStatus,
     ColorScheme,
     EdgeStyleConfig,
+    FramingExtent,
     GlobeLook,
     GraphBackgroundConfig,
     GraphSelectionStyleConfig,
@@ -112,6 +114,8 @@ export {
     colorToHex,
     DEFAULT_BACKGROUND_COLOR,
     DEFAULT_DARK_BACKGROUND_COLOR,
+    DEFAULT_FRAMING_EXTENT,
+    DEFAULT_LABEL_TEXT,
     DEFAULT_LIGHTING,
     DEFAULT_SELECTION_STYLE,
     DEFAULT_VIEW_MODE,
@@ -123,10 +127,12 @@ export {
     EdgeOutlineTypes,
     EdgeStyle,
     FLAT_NODE_SHAPES,
+    FRAMING_EXTENT_VALUES,
     GraphBackground,
     GraphSelectionStyleOpts,
     isLighting,
     isViewMode,
+    LABEL_TEXT_VALUES,
     LIGHTING_VALUES,
     NodeBorderStyles,
     NodeShapes,
@@ -161,8 +167,13 @@ export { hexToRgb, interpolatePalette, MISSING_DATA_COLOR } from "./src/utils/st
 // Label templates: a `{ template }` line read as a row (words and one value) and written back
 // ---------------------------------------------------------------------------------------------
 
-export type { LabelTemplateRow } from "./src/session/styles/labelTemplate";
-export { labelTemplateLine, labelTemplateRow } from "./src/session/styles/labelTemplate";
+export type { LabelTemplatePart, LabelTemplateParts, LabelTemplateRow } from "./src/session/styles/labelTemplate";
+export {
+    labelTemplateLine,
+    labelTemplateRow,
+    parseLabelTemplate,
+    writeLabelTemplate,
+} from "./src/session/styles/labelTemplate";
 
 /**
  * A rule tree: what the visibility filter keeps.

@@ -20,6 +20,7 @@ export { DEFAULT_BACKGROUND_IMAGE_SIZE, prepareBackgroundImage } from "./backgro
 export type { BrowserProjects, BrowserProjectSaveOptions, StoredProject } from "./browserProjects";
 export { browserProjects } from "./browserProjects";
 export type { AssetCommand } from "./commands/assets";
+export type { FontCommand } from "./commands/fonts";
 export type {
     TourCommand,
     TourMoveCommand,
@@ -29,6 +30,8 @@ export type {
 } from "./commands/tour";
 export { COLUMN_ROLES } from "./data";
 export { LOAD_ROLES } from "./draft";
+export type { FontAddOptions, FontRecord, FontsApi, FontSource } from "./fonts";
+export { FONT_BYTE_LIMIT } from "./fonts";
 export { createElementSession, createGraphSession } from "./GraphSession";
 export type { CollapsedGroup, GroupRef, GroupsApi, GroupValue } from "./groups";
 export type { KeymapOptions, KeymapReport, KeymapRoot, KeymapSession } from "./keymap";
@@ -58,6 +61,7 @@ export {
     FILE_STYLE_TRANSLATION_ISSUE,
 } from "./styles/fileStyles/codes";
 export type { FileStyleNote, FileStyleOptions } from "./styles/fileStyles/translate";
+export { fileStyleChannels } from "./styles/fileStyles/translate";
 export type {
     ByTableMapping,
     ColumnHistogram,
@@ -103,7 +107,6 @@ export type {
     GraphSession,
     GraphSettingKey,
     GraphStatistics,
-    GroupOutlineClick,
     GroupSummary,
     GroupTable,
     GroupTableOptions,

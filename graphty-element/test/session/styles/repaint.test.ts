@@ -11,6 +11,7 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import { addPastedShaderSource, shaderDescriptor } from "../../../src/catalog/shaderRegistry";
 import type { LayerSpec, Path } from "../../../src/catalog/types";
+import { listItemAddress } from "../../../src/session/styles/channels";
 import {
     type CompiledLayer,
     createStylesApi,
@@ -254,6 +255,47 @@ describe("what a repaint paints", () => {
 
         assert.strictEqual(paintedNodes(harness), 3, "the elements it had covered are repainted");
         assert.strictEqual(colorOf(harness.engine, 0), "#333333");
+    });
+});
+
+describe("one list item, overridden from above", () => {
+    it("paints only that item of the list beneath", async () => {
+        const h = makeHarness();
+        await h.paintAll();
+        await h.styles.add({
+            name: "Pie",
+            selector: { match: "everything" },
+            set: { "node.pieColors": "#111111 #222222 #333333" },
+        });
+        await h.styles.add({
+            name: "Slice",
+            selector: { match: "everything" },
+            encode: { [listItemAddress("node.pieColors", 1)]: { value: "#ff0000" } },
+        });
+
+        assert.strictEqual(h.engine.styleOf("node", 0)["node.pieColors"], "#111111 #ff0000 #333333");
+    });
+
+    it("paints a share or an opacity item over a number list left unset, per node", async () => {
+        const h = makeHarness();
+        await h.paintAll();
+        // Typed apart: a computed key widens an inline range to number[].
+        const range: [number, number] = [0.2, 0.8];
+        await h.styles.add({
+            name: "Stripes",
+            selector: { match: "everything" },
+            set: { "node.stripeColors": "#111111 #222222" },
+            encode: {
+                [listItemAddress("node.stripeSizes", 0)]: { by: "data.weight", scale: "linear", range },
+                [listItemAddress("node.stripeOpacities", 1)]: { value: 0.5 },
+            },
+        });
+
+        // The shares list is unset: its first item comes from each node's weight, the second stays unset.
+        assert.strictEqual(h.engine.styleOf("node", 0)["node.stripeSizes"], "0.2");
+        assert.strictEqual(h.engine.styleOf("node", 3)["node.stripeSizes"], "0.8");
+        // The opacities list is unset: the first item stays unset (the "auto" placeholder) and the second is 0.5.
+        assert.strictEqual(h.engine.styleOf("node", 0)["node.stripeOpacities"], "auto 0.5");
     });
 });
 
@@ -604,12 +646,12 @@ describe("a uniform mesh-key fill (cosmos-gap G6)", () => {
                 await h.styles.add({
                     name: "Off",
                     selector: { match: "expression", where: 'data.kind == `"host"`' },
-                    set: { "node.outline": "none" },
+                    set: { "node.glow": "none" },
                 });
                 await h.styles.add({
                     name: "Clear",
                     selector: { match: "expression", where: 'data.kind == `"switch"`' },
-                    set: { "node.outline": transparent },
+                    set: { "node.glow": transparent },
                 });
                 await h.paintAll();
                 keys.push(NODES.map((_, index) => h.engine.meshKeyOf("node", index)));

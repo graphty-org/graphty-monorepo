@@ -45,7 +45,9 @@ import type {
     Channel,
     Encoding,
     FieldDescriptor,
+    LabelFieldAddress,
     LayerSpec,
+    ListItemAddress,
     MeasurementDeclaration,
     PaletteId,
     ReadableValueKind,
@@ -61,7 +63,10 @@ import type { CodedFact, ColumnRef } from "../shared";
 import {
     type ChannelDescriptor,
     type ChannelValueKind,
+    labelFieldChannel,
     modelBindingProblem,
+    parseLabelFieldAddress,
+    parseListItemAddress,
     parseShaderParamAddress,
 } from "./channels";
 import { DEFAULT_EDGE_WIDTH_RANGE, DEFAULT_SIZE_RANGE } from "./derive";
@@ -165,7 +170,10 @@ export interface ColumnEncodingSpec extends EncodingOptions {
      *
      * On `node.model` every value must be an asset id (`"asset:..."`, from `session.assets.add`
      * or `session.catalog`) or an `http`/`https` URL; a URL is fetched once, and only when its host
-     * is allowed by the page or the reader (`session.network`).
+     * is allowed by the page or the reader (`session.network`). Without `values` (and without a
+     * `scale`), a `node.model` or `node.texture` encoding draws nothing until a value is mapped
+     * (`unmapped: "skip"`, its entries added with `styles.setValueEntries`): a value of the data is
+     * never fetched as an address unless a map names it, or the caller names `scale: "passthrough"`.
      *
      * ```ts
      * await session.styles.encode({
@@ -200,12 +208,15 @@ export type EncodingRefusalCode = "E_UNSUPPORTED" | "E_CAP_EXCEEDED" | (string &
 
 /**
  * A run or column encoding asked of `styles.proposeEncoding()` for one shader parameter declared
- * `varies`, named by its address (`"node.shaders.uncertainty-aura.intensity"`) in place of a channel.
+ * `varies`, named by its address (`"node.shaders.uncertainty-aura.intensity"`), for one field of
+ * one label of a label list, named by its address (`"node.labels.top.color"`), or (since 3.69.0) for
+ * one item of a list channel (`"node.stripeColors.1"`, a color or a number in the list's item range),
+ * in place of a channel.
  * @since 3.36.0
  */
 export type ParamEncodingSpec = (Omit<EncodingSpec, "channel"> | Omit<ColumnEncodingSpec, "channel">) & {
-    /** The shader parameter to encode, by its address. */
-    readonly channel: ShaderParamAddress;
+    /** The shader parameter, label field or list item to encode, by its address. */
+    readonly channel: ShaderParamAddress | LabelFieldAddress | ListItemAddress;
 };
 
 /** What `styles.proposeEncoding()` answers: the binding `encode()` would store, or why not. */
@@ -533,13 +544,32 @@ function overflowCompanion(spec: EncodingOptions, colour: RuleBinding, descripto
 }
 
 /**
- * What an encoding paints: a channel's descriptor, or for a shader parameter's address the
- * descriptor the parameter is bound as (a number or a color between its declared ends).
+ * What an encoding paints: a channel's descriptor, for a shader parameter's address the
+ * descriptor the parameter is bound as (a number or a color between its declared ends), or for a
+ * label field's address the field's own channel (`node.labelColor` for `node.labels.top.color`).
  * @param name - The channel or the address.
  * @returns The descriptor.
  * @throws A `GraphtyError`: `E_UNKNOWN_CHANNEL`, `E_UNKNOWN_SHADER` or `E_UNKNOWN_SHADER_PARAM`.
  */
 function requireEncodable(name: string): ChannelDescriptor {
+    // One item of a list (`node.stripeColors.1`): a color, or a number in the list's item range.
+    const item = parseListItemAddress(name);
+    if (item !== null) {
+        const list = requireChannel(item.channel);
+        const range = list.listItems;
+        return {
+            ...list,
+            channel: name as Channel,
+            accepts: list.listOf === "color" ? "color" : "number",
+            ...(range === undefined ? {} : { min: range.min, max: range.max }),
+        };
+    }
+
+    const label = parseLabelFieldAddress(name);
+    if (label !== null) {
+        return labelFieldChannel(label) ?? requireChannel(name);
+    }
+
     const address = parseShaderParamAddress(name);
     // A plan for a write: the write that adds its layer copies a catalog shader it names in.
     return address === null ? requireChannel(name) : shaderParamDescriptor(address, plannedShaderDescriptor);
@@ -829,7 +859,7 @@ export function columnFits(
         return true;
     }
 
-    if (accepts === "nothing" || accepts === "labelStyle") {
+    if (accepts === "nothing" || accepts === "labelStyle" || accepts === "labelEntries" || accepts === "dataSpec") {
         return false;
     }
 
@@ -895,6 +925,13 @@ export function proposeColumnBinding(
     // A scale the caller named is the caller's decision: written as asked.
     if (spec.scale !== undefined) {
         return bind(spec.scale);
+    }
+
+    // A model or a picture names a file to fetch: a value of the data is drawn only once a map names what it draws,
+    // so a word in the data ("farm") is never fetched as a web address. Every value is left to the layers beneath
+    // until then; a caller who wants the data's own values read as addresses names `scale: "passthrough"`.
+    if (descriptor.channel === "node.model" || descriptor.channel === "node.texture") {
+        return bind("passthrough", { unmapped: "skip" });
     }
 
     if (descriptor.accepts === "text" || descriptor.accepts === "boolean") {

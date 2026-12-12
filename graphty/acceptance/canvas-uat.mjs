@@ -8,7 +8,7 @@
  * while it walks, which a dry-run route may not.
  *
  *   node graphty/acceptance/canvas-uat.mjs                          every scenario
- *   node graphty/acceptance/canvas-uat.mjs --features file-styles   the app opened with these experiments on
+ *   node graphty/acceptance/canvas-uat.mjs --features source-steps   the app opened with these experiments on
  *     --dist <dir>       the build to walk (default graphty/dist)
  *     --only <a,b>       scenarios whose id starts with one of these
  *     --report <file>    where the results go (default tmp/canvas-uat[-<features>]/report.json);

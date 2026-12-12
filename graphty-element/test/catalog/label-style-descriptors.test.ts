@@ -34,9 +34,13 @@ describe("LABEL_STYLE_DESCRIPTORS", () => {
     });
 
     it("gives each field the default LABEL_STYLE_DEFAULTS states, and none where it states none", () => {
-        for (const d of LABEL_STYLE_DESCRIPTORS) {
+        for (const d of LABEL_STYLE_DESCRIPTORS.filter((each) => each.field !== "enabled")) {
             assert.deepStrictEqual(d.default, LABEL_STYLE_DEFAULTS[d.field], d.field);
         }
+    });
+
+    it("draws a label with words while nothing sets enabled, so its default is true", () => {
+        assert.isTrue(LABEL_STYLE_DESCRIPTORS.find((d) => d.field === "enabled")?.default);
     });
 
     it("takes the same choices and bounds the renderer's schema takes", () => {
@@ -68,5 +72,22 @@ describe("LABEL_STYLE_DESCRIPTORS", () => {
         const maxLines = LABEL_STYLE_DESCRIPTORS.find((d) => d.field === "maxLines");
         assert.deepInclude(maxLines, { accepts: "number", min: 1, integer: true });
         assert.isUndefined(maxLines?.default);
+    });
+
+    it("writes the switch beside every setting a switched-off look does not draw", () => {
+        const accepts = new Map(LABEL_STYLE_DESCRIPTORS.map((d) => [d.field, d.accepts]));
+        for (const d of LABEL_STYLE_DESCRIPTORS) {
+            for (const condition of d.drawnWhen ?? []) {
+                if (
+                    "values" in condition &&
+                    accepts.get(condition.field) === "boolean" &&
+                    condition.values.join() === "true"
+                ) {
+                    assert.deepInclude(d.needs ?? [], { field: condition.field, value: true }, d.field);
+                }
+            }
+        }
+        const outlineWidth = LABEL_STYLE_DESCRIPTORS.find((d) => d.field === "outlineWidth");
+        assert.deepEqual(outlineWidth?.needs, [{ field: "outline", value: "#000000" }]);
     });
 });

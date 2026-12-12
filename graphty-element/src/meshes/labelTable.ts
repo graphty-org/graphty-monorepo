@@ -5,17 +5,19 @@
  */
 
 /** Which way something lines up across its room. */
-type TableAlign = "left" | "right" | "center";
+export type TableAlign = "left" | "right" | "center";
 
 /** Which way something lines up down its room. */
-type TableVAlign = "top" | "bottom" | "middle";
+export type TableVAlign = "top" | "bottom" | "middle";
 
 /** Which way a length lines up in a longer one: toward its start, its end, or in its middle. */
 type Way = "start" | "end" | "middle";
 
 /** One line of a cell's text: its words in label markup, and which way it lines up in the cell's text box. */
-interface LabelTableLine {
+export interface LabelTableLine {
+    /** The line's words, in label markup. */
     readonly text: string;
+    /** Which way the line lines up in the cell's text box; unset, the cell's `balign`, else centered. */
     readonly align?: TableAlign;
 }
 
@@ -24,15 +26,21 @@ interface LabelTableLine {
  * `pixelSize` long; `true` keeps its proportions, `both` stretches it, `width` or `height` stretches that side only).
  */
 export interface LabelTableImage {
+    /** The picture's URL. */
     readonly src: string;
+    /** How the picture is scaled to the cell; unset, drawn at its own size. */
     readonly scale?: "true" | "width" | "height" | "both";
+    /** How long each of the picture's pixels is when it is drawn at its own size; unset, 1. */
     readonly pixelSize?: number;
 }
 
 /** One cell of a table. Lengths are in the units of the node's size. */
-interface LabelTableCell {
+export interface LabelTableCell {
+    /** The cell's text, one entry per line. */
     readonly lines?: readonly LabelTableLine[];
+    /** A table nested in the cell, drawn in place of text. */
     readonly table?: LabelTable;
+    /** A picture drawn in the cell, in place of text. */
     readonly image?: LabelTableImage;
     /** Its background color; of a gradient, the color it starts from. */
     readonly fill?: string;
@@ -44,37 +52,62 @@ interface LabelTableCell {
      * as far the other way, as a node's gradient fill runs over its box.
      */
     readonly fillGradientAngle?: number;
+    /** How many columns the cell spans; unset, 1. */
     readonly colspan?: number;
+    /** How many rows the cell spans; unset, 1. */
     readonly rowspan?: number;
+    /** The cell's least width; its exact width when `fixedSize` and `height` are set too. */
     readonly width?: number;
+    /** The cell's least height; its exact height when `fixedSize` and `width` are set too. */
     readonly height?: number;
+    /** True: the cell is drawn at exactly its `width` and `height` (both must be set). */
     readonly fixedSize?: boolean;
+    /**
+     * Which way the cell's text box (or picture, or table) lines up across the cell; unset, centered. `"text"`
+     * widens the text box to the whole cell, so each line lines up by its own `align`.
+     */
     readonly align?: TableAlign | "text";
+    /** Which way the cell's content lines up down the cell; unset, in the middle. */
     readonly valign?: TableVAlign;
+    /** Which way each line without an `align` of its own lines up in the text box; unset, centered. */
     readonly balign?: TableAlign;
+    /** The width of the cell's outline; unset, the table's `cellBorder`. */
     readonly border?: number;
+    /** The room between the cell's outline and its content; unset, the table's `cellPadding`. */
     readonly padding?: number;
+    /** True: a rule is drawn down the cell's left side, between it and the cell before it. */
     readonly rule?: boolean;
     /** Kept its room but drawn with nothing: no fill, border, text, picture or table (Graphviz's `STYLE="invis"`). */
     readonly hidden?: boolean;
 }
 
 /** One row of a table. */
-interface LabelTableRow {
+export interface LabelTableRow {
+    /** The row's cells, left to right. */
     readonly cells: readonly LabelTableCell[];
+    /** True: a rule is drawn across the table above this row, between it and the row before it. */
     readonly rule?: boolean;
 }
 
 /** A table, as `shape.labelTable` writes it (JSON). Every length unset is 0. */
 export interface LabelTable {
+    /** The width of the table's own outline. */
     readonly border?: number;
+    /** The width of every cell's outline, unless the cell sets its own `border`. */
     readonly cellBorder?: number;
+    /** The room between neighboring cells, and between the cells and the table's outline. */
     readonly cellSpacing?: number;
+    /** The room inside every cell, between its outline and its content, unless the cell sets its own `padding`. */
     readonly cellPadding?: number;
+    /** The table's least width; its exact width when `fixedSize` and `height` are set too. */
     readonly width?: number;
+    /** The table's least height; its exact height when `fixedSize` and `width` are set too. */
     readonly height?: number;
+    /** True: the table is drawn at exactly its `width` and `height` (both must be set). */
     readonly fixedSize?: boolean;
+    /** Which way the table lines up across the room it is given; unset, centered. */
     readonly align?: TableAlign;
+    /** Which way the table lines up down the room it is given; unset, in the middle. */
     readonly valign?: TableVAlign;
     /** Its background color; of a gradient, the color it starts from. */
     readonly fill?: string;
@@ -113,6 +146,7 @@ export interface LabelTable {
      * words and all, keeping its proportions, until it fits inside the node; unset, it is drawn at its own size.
      */
     readonly shrinkToNode?: boolean;
+    /** The table's rows, top to bottom. */
     readonly rows: readonly LabelTableRow[];
 }
 
@@ -691,50 +725,4 @@ export function layoutLabelTable(
     placeTable(sized, whole, out, false);
     const radius = cornerRadius(table, whole, len(table.border));
     return { width: sized.width, height: sized.height, radius, ...out };
-}
-
-/**
- * Reads `shape.labelTable`: a table as JSON, or null when it is absent or is not one.
- * @param json - the value
- * @returns the table, or null
- */
-export function readLabelTable(json: string | undefined): LabelTable | null {
-    if (json === undefined || json.trim() === "") {
-        return null;
-    }
-    try {
-        const parsed: unknown = JSON.parse(json);
-        return isTable(parsed) ? parsed : null;
-    } catch {
-        return null;
-    }
-}
-
-/**
- * Whether a value has a table's shape: rows of cells, each an object.
- * @param v - the value
- * @returns true when it does
- */
-function isTable(v: unknown): v is LabelTable {
-    if (typeof v !== "object" || v === null || !Array.isArray((v as { rows?: unknown }).rows)) {
-        return false;
-    }
-    return (v as { rows: unknown[] }).rows.every(
-        (row) =>
-            typeof row === "object" &&
-            row !== null &&
-            Array.isArray((row as { cells?: unknown }).cells) &&
-            (row as { cells: unknown[] }).cells.every(
-                (cell) =>
-                    typeof cell === "object" &&
-                    cell !== null &&
-                    ((cell as { table?: unknown }).table === undefined ||
-                        isTable((cell as { table: unknown }).table)) &&
-                    ((cell as { lines?: unknown }).lines === undefined ||
-                        (Array.isArray((cell as { lines: unknown }).lines) &&
-                            (cell as { lines: unknown[] }).lines.every(
-                                (l) => typeof (l as { text?: unknown } | null)?.text === "string",
-                            ))),
-            ),
-    );
 }

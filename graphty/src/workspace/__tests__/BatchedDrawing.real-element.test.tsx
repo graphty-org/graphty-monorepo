@@ -1,7 +1,7 @@
 /**
  * The app's batched drawing (issue #3247), on the real element: the workspace draws every graph with
- * the batched render path and raised limits, and a reader adds Blending from Line's settings page and
- * turns it off, which the layer then holds.
+ * the batched render path and raised limits, and a reader turns Blending off in Line's settings,
+ * which the layer then holds.
  */
 
 import "@graphty/graphty-element";
@@ -14,6 +14,7 @@ import lesMiserables from "../../../public/samples/les-miserables.gml?raw";
 import { render, screen, waitFor, within } from "../../test/test-utils";
 import { createWorkspaceStore } from "../state/store";
 import { showKind } from "../style/__tests__/kindTab";
+import { popoverLine } from "../style/__tests__/v2Harness";
 import { Workspace } from "../Workspace";
 
 /**
@@ -72,33 +73,40 @@ function element(): HTMLElementTagNameMap["graphty-element"] {
     return found;
 }
 
-// The edge tab is drawn by part, where blending is on Line's settings page.
-
 describe("the app's batched drawing", () => {
-    it("draws batched, and a reader turns blending off from Line's settings page", async () => {
+    it("draws batched, and a reader turns blending off in Line's settings", async () => {
         const session = await openEdgeStyle();
         await waitFor(() => {
             assert.strictEqual(element().renderPath, "batched");
         });
-        // Fades and blending are Line's settings, on its settings page, never offered by its "+".
+        // Fades and blending are Line's settings, in its pop-over's groups, never offered by its "+".
         await userEvent.click(
-            page.elementLocator(line()).getByRole("button", { name: "Edge line settings", exact: true }),
+            page.elementLocator(line()).getByRole("button", { name: "Add to edge line", exact: true }),
         );
-        const settings = await screen.findByRole("dialog", { name: "Edge line" });
-        assert.isNotNull(settings.querySelector('[data-unset-line="edge.fadeEnd"]'));
-        await userEvent.click(
-            page.elementLocator(settings).getByRole("button", { name: "Add edge blending", exact: true }),
+        assert.notInclude(
+            (await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+            "Blending",
+            "the + offers no Blending",
         );
-        const row = await waitFor(() => {
-            const found = settings.querySelector<HTMLElement>('.ws-row[data-line="edge.blending"]');
-            assert.isNotNull(found);
+        await userEvent.click(page.getByRole("menuitem", { name: "Line", exact: true }));
+        await waitFor(() => {
+            const found = line().querySelector<HTMLElement>('[data-thing="line"]');
+            assert.isNotNull(found, "the Line row");
+        });
+        if (document.querySelector("[data-thing-popover]") === null) {
+            const located = page.getByCss('[data-testid="style-tab"] [data-section="edge-line"] [data-thing="line"]');
+            await userEvent.hover(located);
+            await userEvent.click(located.getByRole("button", { name: /^Edge line settings/ }));
+        }
+        const settings = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>("[data-thing-popover]");
+            assert.isNotNull(found, "the Line settings");
             return found;
         });
-        if (row === null) {
-            throw new Error("no blending row");
-        }
-        await userEvent.click(page.elementLocator(row).getByLabelText(/^Edge blending/));
-        await userEvent.click(page.getByRole("option", { name: "Off", exact: true }));
+        const blending = await popoverLine(settings, '.ws-row[data-line="edge.blending"]');
+        const group = blending.closest<HTMLElement>("[data-group-pop]") ?? settings;
+        assert.isNotNull(group.querySelector('.ws-row[data-line="edge.fadeStart"]'), "the fade is beside it");
+        await userEvent.click(page.elementLocator(blending).getByRole("checkbox"));
         await waitFor(() => {
             const layer = session.styles
                 .list()

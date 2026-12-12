@@ -380,7 +380,7 @@ describe("source-steps drafts: drawing a draft", () => {
             const merged = session.styles.explain({ node: id }).merged as Readonly<Record<string, unknown>>;
             const width = merged["node.borderWidth"];
             return {
-                halo: merged["node.haloOpacity"] ?? 0,
+                halo: merged["node.outerBorderOpacity"] ?? 0,
                 border: typeof width === "number" && width > 0 ? (merged["node.borderStyle"] ?? "solid") : "none",
             };
         };
@@ -524,14 +524,14 @@ describe("source-steps drafts: drawing a draft", () => {
             target: "both",
             selector: { match: "expression", where: "graphty.draft == 'merged' || graphty.draft == 'new'" },
             set: {
-                "node.haloColor": "#7048E8",
-                "node.haloScale": 1.4,
+                "node.outerBorderColor": "#7048E8",
+                "node.outerBorderWidth": 0.2,
                 "node.borderColor": "#7048E8",
                 "node.borderStyle": "dashed",
                 "edge.style": "dash",
             },
             encode: {
-                "node.haloOpacity": { by: "graphty.draft", map: { merged: 1, new: 0, removed: 0 } },
+                "node.outerBorderOpacity": { by: "graphty.draft", map: { merged: 1, new: 0, removed: 0 } },
                 "node.borderWidth": { by: "graphty.draft", map: { merged: 0, new: 0.1 } },
             },
         });

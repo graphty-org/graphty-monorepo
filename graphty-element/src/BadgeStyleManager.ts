@@ -149,19 +149,12 @@ export const BadgeStyleManager = {
         // label that asks for it is shortened too. The count and notification badges switch it on
         // by default, so they are unchanged.
         BadgeStyleManager.applySmartOverflow(options, userOptions);
+        // Every label too: `icon` and `iconPosition` are published label fields, and a plain label
+        // that asked for an icon drew none until it was also an icon badge.
+        BadgeStyleManager.applyIconBehavior(options, userOptions);
 
-        switch (badgeType) {
-            case "dot":
-                if (options._removeText) {
-                    options.text = "";
-                }
-
-                break;
-            case "icon":
-                BadgeStyleManager.applyIconBehavior(options, userOptions);
-                break;
-            default:
-                break;
+        if (badgeType === "dot" && options._removeText) {
+            options.text = "";
         }
     },
 
@@ -207,11 +200,13 @@ export const BadgeStyleManager = {
         if (userOptions.icon && !userOptions.text) {
             options.text = userOptions.icon;
         } else if (userOptions.icon && userOptions.text) {
+            // The words already shortened by smart overflow: "999+" stays "999+" beside its icon.
+            const words = options.text ?? userOptions.text;
             const iconPos = userOptions.iconPosition ?? "left";
             if (iconPos === "left") {
-                options.text = `${userOptions.icon} ${userOptions.text}`;
+                options.text = `${userOptions.icon} ${words}`;
             } else {
-                options.text = `${userOptions.text} ${userOptions.icon}`;
+                options.text = `${words} ${userOptions.icon}`;
             }
         }
     },

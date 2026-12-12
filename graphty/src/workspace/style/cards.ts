@@ -755,7 +755,6 @@ export async function writeKind(
     if (has(side) === on || (!on && !has(other))) {
         return false;
     }
-    const node = parts?.node === undefined ? undefined : session.styles.get(parts.node);
     if (!on) {
         await tx.styles.writeRow(rowId, { target: other });
         return true;
@@ -763,24 +762,11 @@ export async function writeKind(
     const written = await tx.styles.writeRow(rowId, { target: has(other) ? "both" : side });
     const added = side === "edge" ? written.edge : written.node;
     if (added !== undefined) {
-        await tx.styles.update(added, { selector: newPartSelector(session, side, node) });
+        // A kind nothing was selected for applies to all of it (owner, 2026-11-23).
+        const selector: Selector = { match: "everything" };
+        await tx.styles.update(added, { selector });
     }
     return true;
-}
-
-/**
- * Where a new part starts: a new edge part follows the node cards through an Ends card (both
- * ends); a new node part starts on every node.
- * @param session - the element's session.
- * @param side - the new part's kind.
- * @param node - the row's node part, if it has one.
- * @returns the new part's selector.
- */
-function newPartSelector(session: GraphSession, side: Side, node: Layer | undefined): Selector {
-    const leaves = side === "edge" && node !== undefined ? nodeLeaves(node.selector) : [];
-    return leaves !== null && leaves.length > 0
-        ? selectorOf([{ type: "ends", key: "ends", reading: "clipped" }], leaves)
-        : { match: "everything" };
 }
 
 /**

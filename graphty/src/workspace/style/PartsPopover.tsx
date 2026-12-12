@@ -1,6 +1,6 @@
 import { DataRow, FileSource, PanelField, Popout, useFileDrop } from "@graphty/compact-mantine";
 import { type CodedFact, type GraphSession, GraphtyError, type PartAnswer } from "@graphty/graphty-element/session";
-import { Button, Group, Input, Loader, Stack, Text, Tooltip } from "@mantine/core";
+import { Group, Input, Loader, Stack, Text } from "@mantine/core";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { modelName } from "../canvas/models";
@@ -8,6 +8,7 @@ import { GLYPHS } from "../glyphs";
 import { useWorkspace } from "../state/WorkspaceContext";
 import { closedBy } from "./closedBy";
 import { chipLine, middleCut, modelChip, roleWord } from "./modelWords";
+import { IconAction } from "./v2/IconAction";
 import { CUSTOM_MODEL, logUnexpected } from "./words";
 
 /** The pop-over's width: room for a part's name and its address. */
@@ -136,7 +137,7 @@ function WhichFile({ part, name, label, first, answer }: Readonly<PartControlsPr
     const more = typeof part.params.more === "number" ? part.params.more : 0;
     return (
         <>
-            <Group gap={4} wrap="nowrap">
+            <Group gap={8} wrap="nowrap">
                 <PanelField
                     label={main ? "Which file is the model" : `Which file is ${label}`}
                     kind="select"
@@ -241,19 +242,14 @@ function LoadWithout({
         return null;
     }
     return (
-        <Group gap={4}>
-            <Tooltip label={`Load without ${label}`}>
-                <Button
-                    size="compact-xs"
-                    variant="default"
-                    aria-label={`Load without ${label}`}
-                    onClick={() => {
-                        answer({ name, skip: true });
-                    }}
-                >
-                    Load without it
-                </Button>
-            </Tooltip>
+        <Group gap={8}>
+            <IconAction
+                label={`Load without ${label}`}
+                glyph="remove"
+                onClick={() => {
+                    answer({ name, skip: true });
+                }}
+            />
         </Group>
     );
 }
@@ -281,26 +277,22 @@ function PartErrors({
     }
     const suggested = errors.find((e) => e.code === "E_MODEL_WEB_PAGE")?.params.suggested;
     return (
-        <Group gap={4}>
+        <Group gap={8}>
             {/* Said as a field's error is, under the part's field: no chip. */}
             {errors.map((fact) => (
                 <Input.Error key={fact.code}>{chipLine(fact)}</Input.Error>
             ))}
             {errors.some((e) => e.code === "E_MODEL_FETCH") && onRetry !== undefined ? (
-                <Button size="compact-xs" variant="default" onClick={onRetry}>
-                    Retry
-                </Button>
+                <IconAction label="Retry" glyph="again" onClick={onRetry} />
             ) : null}
             {typeof suggested === "string" ? (
-                <Button
-                    size="compact-xs"
-                    variant="default"
+                <IconAction
+                    label="Use file address"
+                    glyph="webAddress"
                     onClick={() => {
                         onUseAddress(suggested);
                     }}
-                >
-                    Use file address
-                </Button>
+                />
             ) : null}
         </Group>
     );

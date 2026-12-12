@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { AdvancedColorStyle, ColorStyle } from "./common";
-import { RichTextStyle } from "./RichTextStyle";
+import { RichTextStyle, TooltipTextStyle } from "./RichTextStyle";
 
 /**
  * How a node's `shape.size` is read: as a multiplier of each shape's own geometry ("scale", the
@@ -462,8 +462,6 @@ export const NodeStyle = z.strictObject({
         .strictObject({
             /** The node's fill color: a CSS color, or a gradient or radial color style. */
             color: AdvancedColorStyle.or(ColorStyle).optional(),
-            /** Accepted and not drawn: nothing draws a node icon (`UNREACHABLE_STYLE_FIELDS` in the catalog). */
-            icon: z.string().optional(),
             /**
              * `node.texture`: an image asset id or URL, drawn as a model's base color texture or a
              * built-in shape's surface (design/rendering/node-models.md section 2.8).
@@ -487,42 +485,6 @@ export const NodeStyle = z.strictObject({
                     color: ColorStyle.optional(),
                     /** 0 draws no glow at all (NodeEffects.applyGlowEffect), the same as no color. */
                     strength: z.number().nonnegative().optional(),
-                })
-                .optional(),
-            /** A ring drawn over the node's rim. A width with no color draws nothing. */
-            outline: z
-                .strictObject({
-                    /**
-                     * The ring around the node (NodeEffects.applyOutlineEffect). A width alone,
-                     * with no color, draws nothing, as a glow strength alone draws nothing.
-                     */
-                    color: ColorStyle.optional(),
-                    /**
-                     * How wide the ring's band is drawn, as a multiple of its own width (1).
-                     * Unset, the graph's `layoutBehavior.node.outlineWidth`, else 1.
-                     */
-                    width: z.number().nonnegative().max(10).optional(),
-                })
-                .optional(),
-            /**
-             * The halo the selection is drawn with (`selectionStyle`), in the node's own shape, for any
-             * node a layer picks. Any of the look's fields switches it on; `enabled` alone switches
-             * it on with the selection's look, and `enabled: false` takes it off, even off a
-             * selected node. A field left unset is the selection style's.
-             */
-            halo: z
-                .strictObject({
-                    /**
-                     * True switches the halo on with the selection's look; false takes it off, even off a selected
-                     * node.
-                     */
-                    enabled: z.boolean().optional(),
-                    /** The halo's color; unset, the selection style's. */
-                    color: ColorStyle.optional(),
-                    /** The halo's scale; unset or 0, the selection style's. */
-                    scale: z.number().min(0).optional(), // 0 leaves the selection style's scale, as the channel does
-                    /** The halo's opacity, 0..1; unset, the selection style's. */
-                    opacity: z.number().min(0).max(1).optional(),
                 })
                 .optional(),
             /** Draw the node's mesh as a wireframe. */
@@ -579,8 +541,7 @@ export const NodeStyle = z.strictObject({
      * A second ring drawn outside the border, `offset` beyond its outer edge (Cytoscape.js
      * `outline-*`): its color, its width and offset in the units of the border's width, its
      * opacity and its line style. `count` (default 1, a fraction rounded down) draws that many rings, each `offset` beyond
-     * the one before (Graphviz's `peripheries`). No width, or an opacity of 0, draws none. Unlike
-     * `effect.outline`, a highlight drawn over the node's rim, this is a ring of its own.
+     * the one before (Graphviz's `peripheries`). No width, or an opacity of 0, draws none.
      */
     outerBorder: z
         .strictObject({
@@ -918,11 +879,7 @@ export const NodeStyle = z.strictObject({
      */
     xlabel: RichTextStyle.optional(),
     /** The node's tooltip, in the label's style vocabulary. Unset fields default to the top right, black on white. */
-    tooltip: RichTextStyle.prefault({
-        location: "top-right",
-        textColor: "#000000",
-        backgroundColor: "#FFFFFF",
-    }).optional(),
+    tooltip: TooltipTextStyle.optional(),
     /**
      * False stops drawing the node (its mesh and words) and nothing else: it stays in the graph,
      * counted, laid out, selectable and measured. The `node.visible` channel writes it.

@@ -87,7 +87,7 @@ async function openWhich(name: RegExp): Promise<HTMLElement> {
         await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
     }
     const picker = await within(await screen.findByTestId("style-tab")).findByTestId("which-picker");
-    await userEvent.click(page.elementLocator(picker).getByRole("button", { name: /^Style (Nodes|Edges)\.\.\./ }));
+    await userEvent.click(page.elementLocator(picker).getByRole("button", { name: /^Select (nodes|edges)\.\.\./ }));
     return screen.findByRole("group", { name: "Cards" });
 }
 

@@ -684,6 +684,7 @@ export class LabelDeclutter {
      */
     place(camera: Camera): void {
         this.placeNodes(camera);
+        this.followOwnLabels();
         this.placeEdges(this.context.getStyles().config.behavior.labels.declutter);
     }
 
@@ -1285,14 +1286,33 @@ export class LabelDeclutter {
         }
     }
 
+    /**
+     * A node's further labels (`node.labels`) are drawn exactly when its own label is: the pass
+     * thins and shows them with it. A node with no own label keeps every further label.
+     */
+    private followOwnLabels(): void {
+        for (const { node } of this.entries.values()) {
+            const own = node.label?.labelMesh;
+            const shown = !own || own.isDisposed() || own.isVisible;
+            for (const extra of node.extraLabels.values()) {
+                const mesh = extra.labelMesh;
+                if (mesh && !mesh.isDisposed()) {
+                    mesh.isVisible = shown;
+                }
+            }
+        }
+    }
+
     /** The setting was turned off: every label is drawn again. */
     private showAll(): void {
         this.wasOn = false;
         this.dirty = true;
         for (const entry of this.entries.values()) {
-            const mesh = entry.node.label?.labelMesh;
-            if (mesh && !mesh.isDisposed()) {
-                mesh.isVisible = true;
+            for (const label of [entry.node.label, ...entry.node.extraLabels.values()]) {
+                const mesh = label?.labelMesh;
+                if (mesh && !mesh.isDisposed()) {
+                    mesh.isVisible = true;
+                }
             }
         }
 
@@ -1996,13 +2016,20 @@ function cell(at: number, size: number, count: number): number {
 }
 
 /**
- * The texts an edge is drawing: its label, its external label and its end captions, each with a live plane.
+ * The texts an edge is drawing: its label, its external label, its end captions and its further labels
+ * (`edge.labels`), each with a live plane.
  * @param edge - The edge.
  * @returns The texts, in that order.
  */
 function edgeTexts(edge: Edge): RichTextLabel[] {
     const texts: RichTextLabel[] = [];
-    for (const text of [edge.label, edge.xlabelLabel, edge.arrowHeadText, edge.arrowTailText]) {
+    for (const text of [
+        edge.label,
+        edge.xlabelLabel,
+        edge.arrowHeadText,
+        edge.arrowTailText,
+        ...edge.extraLabels.values(),
+    ]) {
         const mesh = text?.labelMesh;
         // a text with no words (an empty label column) has a plane of no size, placed nowhere a
         // number can say (NaN): it draws nothing, so it is neither counted nor watched

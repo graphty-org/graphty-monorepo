@@ -124,9 +124,19 @@ const WORDS: Record<RampEditorHandle, string> = {
  * The editor with its state held as a caller holds it.
  * @param props - Component props
  * @param props.diverging - start on the diverging palette with a midpoint
+ * @param props.compactRange - the typed fields on one line with no captions
+ * @param props.sizes - a size ramp's two sizes, drawn as a wedge
  * @returns the story
  */
-function Live({ diverging = false }: { diverging?: boolean }): React.JSX.Element {
+function Live({
+    diverging = false,
+    compactRange = false,
+    sizes,
+}: {
+    diverging?: boolean;
+    compactRange?: boolean;
+    sizes?: [number, number];
+}): React.JSX.Element {
     const [domain, setDomain] = useState<[number, number]>([1, 9]);
     const [clamp, setClamp] = useState<[number, number]>([1, 10]);
     const [midpoint, setMidpoint] = useState(4);
@@ -163,6 +173,8 @@ function Live({ diverging = false }: { diverging?: boolean }): React.JSX.Element
             onReverseChange={setReverse}
             noValue={{ count: 3, paint: paintNoValue ? "#9e9e9e" : null }}
             onNoValueChange={setPaintNoValue}
+            compactRange={compactRange}
+            sizes={sizes}
         />
     );
 }
@@ -175,6 +187,19 @@ export const Default: Story = {
 /** A diverging palette adds a midpoint handle and its typed field. */
 export const Diverging: Story = {
     render: () => <Live diverging />,
+};
+
+/**
+ * `compactRange` on a diverging ramp: the typed fields on one line with no captions -- from at the start, the
+ * midpoint in the middle, to at the end -- each named by its tooltip.
+ */
+export const CompactRange: Story = {
+    render: () => <Live diverging compactRange />,
+};
+
+/** `sizes` on a ramp onto a size: a wedge under the bars grows from 1 at the ramp's start to 3 at its end. */
+export const SizeWedge: Story = {
+    render: () => <Live compactRange sizes={[1, 3]} />,
 };
 
 /**

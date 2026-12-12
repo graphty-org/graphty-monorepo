@@ -146,7 +146,7 @@
                 "state": "selected"
             },
             "set": {
-                "node.outline": "#2457c5"
+                "node.borderColor": "#2457c5"
             }
         }
     ],

@@ -6,10 +6,8 @@ import { analyze, BANK, eye } from "../r2-1-fraud-ring/bank.js";
 import { onMap } from "../ch6/map.js";
 import { hideLegend, inspector } from "../r2-5b-and-more/more.js";
 
-/**
- * Intro takes leave file-styles off, as for every bank clip.
- */
-export const INTRO_CLIP = { chapter: 0, featuresOff: ["file-styles"] };
+/** What every intro take shares. */
+export const INTRO_CLIP = { chapter: 0 };
 
 /** The canvas color for the intro: the stage's deep navy, so saturated nodes glow. */
 export const DARK = "0B1020";

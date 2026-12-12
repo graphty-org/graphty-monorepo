@@ -42,7 +42,7 @@ node graphty/acceptance/run.mjs --only t39a,t46 # routes whose id starts with on
 node graphty/acceptance/run.mjs --workers 1     # one browser
 node graphty/acceptance/run.mjs --list          # the routes and their checks; runs nothing
 node graphty/acceptance/run.mjs --dist <dir>    # another build of the app
-node graphty/acceptance/run.mjs --features file-styles  # the app opened with an experiment on: tmp/dry-run-file-styles/
+node graphty/acceptance/run.mjs --features source-steps  # the app opened with an experiment on: tmp/dry-run-source-steps/
 ```
 
 `--features` opens the app with experiments on (`?features=...`). The app draws every graph with
@@ -84,8 +84,8 @@ scenario whose result differs, with both reasons, and exits 1 when one does.
 
 ```bash
 node graphty/acceptance/run.mjs                          # tmp/dry-run/report.json
-node graphty/acceptance/run.mjs --features file-styles   # tmp/dry-run-file-styles/report.json
-node graphty/acceptance/compare-reports.mjs tmp/dry-run/report.json tmp/dry-run-file-styles/report.json
+node graphty/acceptance/run.mjs --features source-steps   # tmp/dry-run-source-steps/report.json
+node graphty/acceptance/compare-reports.mjs tmp/dry-run/report.json tmp/dry-run-source-steps/report.json
 ```
 
 `pnpm run check:quick --with-dry-run` runs the routes, the canvas test and the selection workspace's test

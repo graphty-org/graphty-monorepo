@@ -28,7 +28,6 @@ describe("whether a graph setting is in effect", () => {
         });
         assert.isFalse(session.config.inEffect("node.sizeSpace").inEffect);
         assert.isTrue(session.config.inEffect("labels.declutter").inEffect);
-        assert.isTrue(session.config.inEffect("node.outlineWidth").inEffect);
         assert.isTrue(session.config.inEffect("background").inEffect);
         session.dispose();
     });
@@ -47,6 +46,34 @@ describe("whether a graph setting is in effect", () => {
         });
         await session.layout.setDimension("3d");
         assert.isTrue(session.config.inEffect("node.sizeSpace").inEffect);
+        session.dispose();
+    });
+
+    it("answers that the 3D view ignores the view's rotation, and the 2D view keeps it", async () => {
+        const session = createGraphSession();
+        await session.data.addNodes([{ id: "a" }]);
+        await session.layout.setDimension("2d");
+        assert.isTrue(session.config.inEffect("viewRotation").inEffect);
+        await session.layout.setDimension("3d");
+        assert.deepStrictEqual(session.config.inEffect("viewRotation"), {
+            inEffect: false,
+            code: "setting.notIn3d",
+            params: { setting: "viewRotation" },
+        });
+        session.dispose();
+    });
+
+    it("answers that the 2D view ignores keeping pictures upright, which only the 3D view turns", async () => {
+        const session = createGraphSession();
+        await session.data.addNodes([{ id: "a" }]);
+        await session.layout.setDimension("3d");
+        assert.isTrue(session.config.inEffect("node.upright").inEffect);
+        await session.layout.setDimension("2d");
+        assert.deepStrictEqual(session.config.inEffect("node.upright"), {
+            inEffect: false,
+            code: "setting.notIn2d",
+            params: { setting: "node.upright" },
+        });
         session.dispose();
     });
 

@@ -1,7 +1,7 @@
 /**
- * @file A solid node's overlay is drawn in front of the whole solid from wherever the camera looks in 3D, so the
- * overlay's color wins at the node's center (issue #10405: a box's overlay sat inside the box seen off its front, and
- * the red fill covered it).
+ * @file A node's overlay is drawn in the 2D view only (`node.overlay*` say so: drawnWhen dimension 2d), so in 3D a
+ * solid with an overlay set is drawn in its own fill from wherever the camera looks, with no plate over its center
+ * or inside it. (Before overlays became 2D only, issue #10405 had the 3D overlay drawn in front of the whole solid.)
  */
 
 import "../../src/graphty-element";
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 /**
- * One node of a shape, painted red with an opaque blue overlay, in a 3D element of its own.
+ * One node of a shape, painted red with an opaque blue overlay set, in a 3D element of its own.
  * @param shape - The node shape.
  * @returns The element.
  */
@@ -74,9 +74,9 @@ async function centerColor(element: Graphty): Promise<[number, number, number]> 
     return [data[0], data[1], data[2]];
 }
 
-describe("a solid's overlay is drawn in front of it in 3D (#10405)", () => {
+describe("a solid's overlay is not drawn in 3D", () => {
     for (const shape of ["box", "cylinder", "capsule", "sphere"]) {
-        it(`draws a ${shape}'s overlay over its center from three angles`, async () => {
+        it(`draws a ${shape} in its own fill, with no overlay over its center, from three angles`, async () => {
             const element = await mounted(shape);
             const views = [undefined, { x: 7, y: 5, z: -9 }, { x: -6, y: -8, z: 6 }];
             for (const position of views) {
@@ -87,8 +87,8 @@ describe("a solid's overlay is drawn in front of it in 3D (#10405)", () => {
                 const [r, g, b] = await centerColor(element);
                 const at = JSON.stringify(position ?? "default");
 
-                // the overlay is pure blue: blue leads red by at least 128 of 255 where it wins
-                assert.isAbove(b - r, 128, `${shape} from ${at}: center is rgb(${String([r, g, b])}), not the overlay`);
+                // the fill is red: red leads blue by at least 128 of 255 where no blue overlay covers it
+                assert.isAbove(r - b, 128, `${shape} from ${at}: center is rgb(${String([r, g, b])}), not the fill`);
             }
         });
     }

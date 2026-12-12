@@ -205,16 +205,8 @@ describe("the shockwave", () => {
 });
 
 describe("element.drawnShaders()", () => {
-    it("reports a node effect drawn and its entrance playing, and each group a group outline outlines", async () => {
-        const element = await mounted([
-            onSelected("shockwave"),
-            {
-                name: "Groups",
-                set: { "node.shaders": [{ shader: "metaball-hull", groupBy: "data.degree" }] },
-                target: "node",
-                selector: { match: "everything" },
-            },
-        ]);
+    it("reports a node effect drawn and its entrance playing", async () => {
+        const element = await mounted([onSelected("shockwave")]);
         assert.isUndefined(element.drawnShaders().nodes.get(presetId("shockwave")), "nothing selected, nothing drawn");
         // The ring plays for 0.7 s of the clock: a frame slower than that, between the click and
         // the first read, would end it unseen. The clock stands still until the ring has been read.
@@ -229,14 +221,6 @@ describe("element.drawnShaders()", () => {
             const drawn = element.drawnShaders().nodes.get(presetId("shockwave"));
             return drawn?.drawn === 1 && drawn.entering === 0;
         });
-        const layer = element.session.styles.list().find((each) => each.name === "Groups")?.id;
-        const outlined = (): readonly unknown[] =>
-            element.drawnShaders().groupOutlines.find((each) => each.layer === layer)?.groups ?? [];
-        await until(element, "one outline per degree", () => outlined().length === NODES.length);
-        assert.sameMembers(
-            [...outlined()],
-            NODES.map((node) => node.degree),
-        );
     });
 });
 

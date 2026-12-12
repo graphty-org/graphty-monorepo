@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { EDGE_CONSTANTS } from "../constants/meshConstants";
 import { ColorStyle } from "./common";
-import { RichTextStyle } from "./RichTextStyle";
+import { RichTextStyle, TooltipTextStyle } from "./RichTextStyle";
 
 /**
  * Every arrow the edge renderer can draw at the head or tail of an edge, in schema order.
@@ -302,11 +302,13 @@ const LineStyle = z.strictObject({
      */
     blending: z.boolean().optional(),
     /**
-     * A band drawn under the line along its whole length (Cytoscape.js `line-outline-*`,
-     * vis-network `edges.background`): `width` is how much wider than the line it is, in the
-     * line's own width units (half of it each side), `color` and `opacity` its paint, `type` its
+     * A band drawn under the line along its whole length, in both views (Cytoscape.js `line-outline-*` and
+     * `underlay-*`, vis-network `edges.background`, a selected edge's casing): `scale` of the line's own widths
+     * across (unset, 1) plus `width`, in the line's own width units (half of it each side), so unset `scale` makes
+     * `width` how much wider than the line it is, `scale` 5 and no `width` is five times the line's width whatever
+     * it is, and `scale` 0 is `width` across whatever the line's width; `color` and `opacity` its paint, `type` its
      * own pattern: "solid" (the default), "dash", "dot" or "dash-dot" (vis-network's
-     * `background.dashes`). No width draws none. Drawn under solid lines; a dotted or dashed line
+     * `background.dashes`). A band no wider than the line draws none. Drawn under solid lines; a dotted or dashed line
      * drawn as separate pieces has none.
      */
     outline: z
@@ -317,6 +319,8 @@ const LineStyle = z.strictObject({
              * How much wider than the line the band is, in the line's width units, half on each side. Unset or 0, no band.
              */
             width: z.number().nonnegative().optional(),
+            /** How many of the line's own widths across the band is, before `width` is added. Unset, 1. */
+            scale: z.number().nonnegative().optional(),
             /** How opaque the band is drawn, from 0 (invisible) to 1 (solid). */
             opacity: z.number().min(0).max(1).optional(),
             /** The band's pattern, one of `EdgeOutlineTypes`. Default "solid". */
@@ -324,21 +328,10 @@ const LineStyle = z.strictObject({
         })
         .optional(),
     /**
-     * A band drawn beneath the line along its whole length, `padding` either side of the line's
-     * middle (in the line's width units) whatever the line's own width, in `color` at `opacity`
-     * (Cytoscape.js `underlay-*`). No opacity, or 0, draws none.
+     * A band drawn over the line along its whole length, `padding` either side of the line's middle (in the line's
+     * width units) whatever the line's own width, in `color` at `opacity` (Cytoscape.js `overlay-*`), in the 2D view
+     * only. No opacity, or 0, draws none.
      */
-    underlay: z
-        .strictObject({
-            /** The band's color, any CSS color. */
-            color: ColorStyle.optional(),
-            /** How opaque the band is drawn, from 0 (invisible) to 1 (solid). Unset or 0, no band. */
-            opacity: z.number().min(0).max(1).optional(),
-            /** How far the band reaches on each side of the line's middle, in the line's width units. */
-            padding: z.number().nonnegative().optional(),
-        })
-        .optional(),
-    /** The same band drawn over the line (Cytoscape.js `overlay-*`). */
     overlay: z
         .strictObject({
             /** The band's color, any CSS color. */
@@ -493,8 +486,9 @@ const LineStyle = z.strictObject({
      */
     supportUnit: z.number().nonnegative().optional(),
     /**
-     * What unit the support's lengths and forces are in: `"unit"` (when unset), `supportUnit`'s;
-     * `"drawing"`, the drawing's own, the size at which the forces hold the drawn nodes in balance,
+     * What unit the support's lengths and forces are in: `"unit"` (when unset and `supportUnit` is set),
+     * `supportUnit`'s; `"drawing"` (when both are unset), the drawing's own, the size at which the
+     * forces hold the drawn nodes in balance,
      * so a curve bows among nodes any layout placed as among nodes those forces placed themselves
      * (a file whose program lays its nodes out under the same forces, drawn by another layout).
      */
@@ -505,9 +499,20 @@ const LineStyle = z.strictObject({
      * great-circle arcs on its globe; every other layout, and the 2D view, a straight line);
      * "straight", a straight line; "arc", a raised arc in the vertical plane through both ends,
      * bowed toward the viewer (-z); "great-circle", along the great circle about the scene's origin
-     * between the two ends, lifted at its middle. A self-loop ignores it.
+     * between the two ends, lifted at its middle; "bundled", through the points force-directed edge
+     * bundling (Holten and van Wijk 2009) gives it among every other edge drawn "bundled", so edges
+     * running the same way gather into bundles (`bundleStrength`, `bundleIterations`). A self-loop
+     * ignores it.
      */
-    route: z.enum(["straight", "arc", "great-circle"]).optional(),
+    route: z.enum(["straight", "arc", "great-circle", "bundled"]).optional(),
+    /**
+     * How far a "bundled" route's edges are drawn toward their bundle: 0 straight, 1 (unset) fully bundled.
+     */
+    bundleStrength: z.number().min(0).max(1).optional(),
+    /**
+     * How many steps a "bundled" route's first cycle takes; more gathers tighter bundles. Unset, 50.
+     */
+    bundleIterations: z.number().int().min(1).max(500).optional(),
     /**
      * How high a raised route (`route` "arc" or "great-circle") rises at its middle, as a share of
      * the straight distance between its ends (across the map for an arc). Unset, 0.25 for an arc
@@ -583,26 +588,7 @@ export const EdgeStyle = z.strictObject({
      * top right, black on white, as a node's tooltip.
      * @since 3.40.0
      */
-    tooltip: RichTextStyle.prefault({
-        location: "top-right",
-        textColor: "#000000",
-        backgroundColor: "#FFFFFF",
-    }).optional(),
-    /**
-     * A wider line drawn behind the edge's own, as a casing: the selection look, as a style.
-     * Drawn only when it names a color. `scale` is a multiple of twice the line's width; the
-     * `edge.band*` channels write it.
-     */
-    band: z
-        .strictObject({
-            /** The casing's color, any CSS color. Unset, no casing is drawn. */
-            color: ColorStyle.optional(),
-            /** How wide the casing is, as a multiple of twice the line's width. Default 2.5. */
-            scale: z.number().nonnegative().optional(),
-            /** How opaque the casing is drawn, from 0 (invisible) to 1 (solid). Default 1. */
-            opacity: z.number().min(0).max(1).optional(),
-        })
-        .optional(),
+    tooltip: TooltipTextStyle.optional(),
     /**
      * False stops drawing the edge (its line, caps and words) and nothing else: it stays in the
      * graph, counted, selectable and measured. The `edge.visible` channel writes it.

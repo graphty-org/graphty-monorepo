@@ -7,6 +7,7 @@
  */
 
 import { SearchInput } from "@graphty/compact-mantine";
+import type { Channel } from "@graphty/graphty-element/catalog";
 import type { GraphSession, LayerReach, StyleRow } from "@graphty/graphty-element/session";
 import { Button, Group, Kbd, Tooltip } from "@mantine/core";
 import React from "react";
@@ -15,7 +16,7 @@ import { rowName } from "../../graph-place/rows";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { ControlLabel } from "../ControlLabel";
 import type { RowContext } from "../PropertyRow";
-import { findSettings, itemWord } from "./find";
+import { findSettings, type FoundHome, itemWord } from "./find";
 import { ChannelLine } from "./PartPage";
 import type { PartSpec } from "./parts";
 
@@ -109,18 +110,50 @@ function AlsoSetBy({
  * @param props.ctx - the row and kind
  * @param props.query - the words typed
  * @param props.parts - the kind's parts, as the panel draws them
+ * @param props.line - draws a found setting as this panel's own line, with no other layers named (Style panel v2)
+ * @param props.words - more words a setting is found by (Style panel v2's line and sub-group names)
+ * @param props.home - where this panel holds a setting, heading its results (Style panel v2's sections and things)
+ * @param props.lineKey - the line a found setting is drawn on: settings sharing one (a pair, a unit line) draw it once
+ * @param props.offered - whether the panel offers a setting now; one it does not is never found (Style panel v2: a
+ * setting drawn only in the other view)
  * @returns The results
  */
 export function FindSettingResults({
     ctx,
     query,
     parts,
-}: Readonly<{ ctx: RowContext; query: string; parts: readonly PartSpec[] }>): React.JSX.Element {
+    line,
+    words,
+    home,
+    lineKey,
+    offered,
+}: Readonly<{
+    ctx: RowContext;
+    query: string;
+    parts: readonly PartSpec[];
+    line?: (channel: Channel) => React.ReactNode;
+    words?: (channel: Channel) => readonly string[];
+    home?: (channel: Channel) => FoundHome | undefined;
+    lineKey?: (channel: Channel) => string;
+    offered?: (channel: Channel) => boolean;
+}>): React.JSX.Element {
     const { session } = ctx;
     const own = new Set(ctx.layers.map((layer) => layer.row ?? layer.id));
     const rows = layerRows(session.styles.tree()).filter((id) => !own.has(id));
     const reaches = rows.length === 0 ? [] : session.styles.layersUnder(rows);
-    const groups = findSettings(ctx.side, query, parts);
+    const groups = findSettings(ctx.side, query, parts, words, home)
+        .map((group) => ({ ...group, channels: group.channels.filter((channel) => offered?.(channel) ?? true) }))
+        .filter((group) => group.channels.length > 0);
+    // Made in this render, so a render of the results alone draws every line again.
+    const drawn = new Set<string>();
+    const drawOnce = (channel: Channel): React.ReactNode => {
+        const key = lineKey?.(channel) ?? channel;
+        if (drawn.has(key)) {
+            return null;
+        }
+        drawn.add(key);
+        return line?.(channel);
+    };
     return (
         <div data-find-results="">
             {groups.map((group) => (
@@ -130,11 +163,17 @@ export function FindSettingResults({
                     </ControlLabel>
                     {group.channels.map((channel) => (
                         <div key={channel} data-result={channel}>
-                            <ChannelLine ctx={ctx} channel={channel} word={itemWord(channel, group.item)} />
-                            <AlsoSetBy
-                                session={session}
-                                others={reaches.filter((reach) => reach.writes.includes(channel))}
-                            />
+                            {line === undefined ? (
+                                <>
+                                    <ChannelLine ctx={ctx} channel={channel} word={itemWord(channel, group.item)} />
+                                    <AlsoSetBy
+                                        session={session}
+                                        others={reaches.filter((reach) => reach.writes.includes(channel))}
+                                    />
+                                </>
+                            ) : (
+                                drawOnce(channel)
+                            )}
                         </div>
                     ))}
                 </div>

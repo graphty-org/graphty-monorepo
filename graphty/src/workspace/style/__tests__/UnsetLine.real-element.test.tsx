@@ -1,15 +1,12 @@
 /**
- * A line "+" just added, on the REAL graphty-element and driven by real keys and clicks, shows no
- * color until one is picked: a new Color line draws an empty swatch and an empty box named "not
- * set", over one color beneath or over colors that vary, and Enter or Tab on it writes nothing and
- * leaves it waiting; typing a color and Enter writes it; on a node's own Style tab, "red" and
- * Enter writes it.
+ * A Fill line "+" just added, on the REAL graphty-element and driven by real keys and clicks: typing a color in
+ * its box and Enter writes it. ("+" Fill writes its starting color at once, design 5.1, and an unset control shows
+ * the value graphty-element would draw, never an empty field: the old blank line that waited for a color is gone.)
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import type { Channel } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -58,34 +55,6 @@ async function openStyle(name: string): Promise<void> {
 }
 
 /**
- * Adds a line with a node section's "+" (and its menu, when it has one), and waits for its box to
- * take focus.
- * @param section - the section's name, as "Add to node <section>" reads.
- * @param channel - the property.
- * @param item - the menu item, when the "+" opens a menu.
- * @returns the line.
- */
-async function addLine(section: string, channel: Channel, item?: string): Promise<HTMLElement> {
-    await userEvent.click(page.getByRole("button", { name: `Add to node ${section}`, exact: true }));
-    // A section of one property adds it at once; a section of several opens a menu.
-    const menu = await waitFor(() => {
-        const found = item === undefined ? null : screen.queryByRole("menuitem", { name: item });
-        const line = document.querySelector(`[data-testid="style-tab"] .ws-row[data-line="${channel}"]`);
-        assert.isTrue(found !== null || line !== null, "a menu or the line");
-        return found;
-    });
-    if (menu !== null) {
-        await userEvent.click(menu);
-    }
-    return waitFor(() => {
-        const line = document.querySelector<HTMLElement>(`[data-testid="style-tab"] .ws-row[data-line="${channel}"]`);
-        assert.isNotNull(line, `${channel} drawn`);
-        assert.isTrue(line.contains(document.activeElement), "focus in the new line");
-        return line;
-    });
-}
-
-/**
  * The color the layer named `name` writes, upper case.
  * @param session - the session.
  * @param name - the layer's name.
@@ -98,80 +67,24 @@ function colorOf(session: GraphSession, name: string): string | undefined {
     return typeof value === "string" ? value.toUpperCase() : undefined;
 }
 
-/**
- * Adds a layer of the reader's own on every node and opens its Fill line.
- * @param session - the session.
- * @returns the line and its hex box.
- */
-async function newFill(session: GraphSession): Promise<{ line: HTMLElement; box: HTMLInputElement }> {
-    await session.styles.addRow({ name: "Paint", target: "both", selector: { match: "everything" } });
-    await session.styles.settled();
-    await openStyle("Paint");
-    await showKind("node");
-    const line = await addLine("fill", "node.color", "Solid");
-    const box = within(line).getByRole<HTMLInputElement>("textbox", { name: /^Node color(,|$)/ });
-    return { line, box };
-}
-
-/**
- * Asserts a just-added Fill line shows no color: an empty swatch and an empty box, named "not set"
- * with the box's cue.
- * @param line - the line.
- * @param box - its hex box.
- */
-function assertBlank(line: HTMLElement, box: HTMLInputElement): void {
-    assert.equal(box.value, "", "no hex in the box");
-    assert.equal(
-        box.getAttribute("aria-label"),
-        "Node color, not set, Pick or type",
-        "named not set, with no color drawn",
-    );
-    const swatch = within(line).getByTestId("compact-color-input-swatch");
-    assert.equal(swatch.dataset.empty, "true", "an empty swatch");
-}
-
-describe("an unset color line shows no color until one is picked", () => {
-    it("Enter and Tab on a new Fill line write nothing, and the line keeps waiting", async () => {
-        const session = await openScene();
-        const { line, box } = await newFill(session);
-        assertBlank(line, box);
-        const before = JSON.stringify(session.styles.list());
-        await userEvent.keyboard("{Enter}");
-        await userEvent.click(box);
-        await userEvent.keyboard("{Tab}");
-        await session.styles.settled();
-        assert.equal(JSON.stringify(session.styles.list()), before, "nothing written");
-        assert.isUndefined(colorOf(session, "Paint"));
-        assert.isTrue(line.isConnected, "the line is still there, waiting");
-        assertBlank(line, box);
-    });
-
-    it("over colors that vary beneath, no color is drawn", async () => {
-        const session = await openScene();
-        await session.styles.add({
-            name: "Blue",
-            target: "node",
-            selector: { match: "everything" },
-            set: { "node.color": "#0000FF" },
-        });
-        await session.styles.add({
-            name: "Red",
-            target: "node",
-            selector: { match: "ids", nodes: ["0", "1"] },
-            set: { "node.color": "#FF0000" },
-        });
-        await session.styles.settled();
-        const { line, box } = await newFill(session);
-        assertBlank(line, box);
-        await userEvent.keyboard("{Enter}");
-        await session.styles.settled();
-        assert.isUndefined(colorOf(session, "Paint"), "Enter wrote no color");
-    });
-
+describe("a Fill line just added takes a typed color", () => {
     it("typing a color and Enter writes it", async () => {
         const session = await openScene();
-        await newFill(session);
-        await userEvent.keyboard("e4572e{Enter}");
+        await session.styles.addRow({ name: "Paint", target: "both", selector: { match: "everything" } });
+        await session.styles.settled();
+        await openStyle("Paint");
+        await showKind("node");
+        await userEvent.click(page.getByRole("button", { name: /^Add to node fill/ }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Fill", exact: true }));
+        const line = await waitFor(() => {
+            const found = document.querySelector<HTMLElement>(
+                '[data-testid="style-tab"] .ws-row[data-line="node.color"]',
+            );
+            assert.isNotNull(found, "the Fill line is drawn");
+            return found;
+        });
+        await userEvent.click(page.elementLocator(line).getByRole("textbox", { name: /^Node color(,|$)/ }));
+        await userEvent.keyboard("{Control>}a{/Control}e4572e{Enter}");
         await waitFor(() => {
             assert.equal(colorOf(session, "Paint"), "#E4572E");
         });

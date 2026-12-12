@@ -1,6 +1,6 @@
 /**
  * @file The Hovered default row's look: `hoveredStyle`, set when the default rows are written,
- * is the halo the Hovered row draws on the node under the pointer; unset, the row writes nothing.
+ * is the ring the Hovered row draws on the node under the pointer; unset, the row writes nothing.
  * It is an ordinary row from then on.
  */
 
@@ -24,13 +24,13 @@ async function pair(config: Parameters<GraphSession["config"]["set"]>[0] = {}): 
 }
 
 /**
- * The halo color a node is drawn with.
+ * The ring color a node is drawn with (`node.outerBorderColor`).
  * @param session - The session.
  * @param node - The node.
  * @returns The color as upper-case hex, or undefined.
  */
 function halo(session: GraphSession, node: string): string | undefined {
-    return session.styles.explain({ node }).merged["node.haloColor"]?.hex.toUpperCase();
+    return session.styles.explain({ node }).merged["node.outerBorderColor"]?.hex.toUpperCase();
 }
 
 /**
@@ -55,12 +55,12 @@ describe("the Hovered row", () => {
         session.dispose();
     });
 
-    it("draws hoveredStyle's halo on the hovered node only, and is an ordinary row from then on", async () => {
+    it("draws hoveredStyle's ring on the hovered node only, and is an ordinary row from then on", async () => {
         const session = await pair({ hoveredStyle: LOOK });
         assert.deepStrictEqual(session.styles.get(hoveredRow(session))?.set, {
-            "node.haloColor": "#FAB005",
-            "node.haloScale": 1.3,
-            "node.haloOpacity": 0.5,
+            "node.outerBorderColor": "#FAB005",
+            "node.outerBorderWidth": 0.15,
+            "node.outerBorderOpacity": 0.5,
         });
         assert.isUndefined(halo(session, "a"));
 
@@ -71,7 +71,7 @@ describe("the Hovered row", () => {
 
         // Changing the setting later leaves the row as it was written.
         await session.config.set({ hoveredStyle: { ...LOOK, color: "#ff0000" } });
-        assert.strictEqual(session.styles.get(hoveredRow(session))?.set?.["node.haloColor"], "#FAB005");
+        assert.strictEqual(session.styles.get(hoveredRow(session))?.set?.["node.outerBorderColor"], "#FAB005");
         session.dispose();
     });
 

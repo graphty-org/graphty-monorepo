@@ -44,7 +44,7 @@ films another build, and the experiment list is read from the checkout the build
 `tmp/demo-video/rec-slots`) and the machine's browser gate, on the NVIDIA card; they refuse to run
 on a software renderer. One recording at a time is the default and the measured limit (below).
 
-Knobs (environment): `DEMO_FEATURES_OFF=file-styles` leaves experiments off (to compare
+Knobs (environment): `DEMO_FEATURES_OFF=source-steps` leaves experiments off (to compare
 a take with and without them), `DEMO_REC_SLOTS` recordings at once, `DEMO_FPS` (30), `DEMO_DIST`
 another build, `DEMO_FFMPEG` another ffmpeg.
 
@@ -61,7 +61,7 @@ export default {
     caption: "Color accounts by community", // 3-7 words, one line, at most 42 characters
     tag: "Synthetic data", // optional small label at the caption band's right
     dataset: "Les Miserables", // optional: a Samples card opened before setup
-    featuresOff: ["file-styles"], // optional: experiments left off for this clip (say why in a comment)
+    featuresOff: ["source-steps"], // optional: experiments left off for this clip (say why in a comment)
     browserArgs: ["--use-fake-device-for-media-stream"], // optional: extra Chromium flags (a voice clip's fake microphone)
     async setup(h) {
         // NOT recorded: get to the starting state, park the cursor
@@ -154,7 +154,7 @@ embeds the element would, and the cursor is never on screen. Their helpers are i
 
 | Helper                                                               | Does                                                                                                                                                                                                                                                                                                                                    |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CINE_CLIP`                                                          | spread into the clip: chapter 0, file-styles off, no still lead-in                                                                                                                                                                                                                                                                      |
+| `CINE_CLIP`                                                          | spread into the clip: chapter 0, no still lead-in                                                                                                                                                                                                                                                                                       |
 | `noCursor(h)`                                                        | cursor off screen, the app's notices closed (end of `setup`)                                                                                                                                                                                                                                                                            |
 | `fly(h, keys)`                                                       | eased camera keyframes, flown in the page one after another (`setCameraState` with `animate`, `duration`, `easing`); a key is a camera state (`position`+`target`, `alpha`/`beta`/`radius`, 2D `zoom`/`pan`) or `{ node, distance, azimuth, elevation }`, plus `ms`, `easing`, `mark` (logged at its start, `<mark>:end` when it lands) |
 | `camera(h)`, `nodePosition(h, id)`                                   | the camera state now; a node's drawn position                                                                                                                                                                                                                                                                                           |
@@ -224,7 +224,7 @@ The numbers below come from tmp/demo-video/rework/research-craft.md ("Rules").
   films with `app.film`, so a setup shortcut on camera throws and a file chooser opened with no drawn
   Open dialog is listed under `problems` ("a file came from nowhere"), which assemble.mjs refuses
   (lib/film.test.mjs).
-- Bank-data clips carry `tag: "Synthetic data"` and leave the file-styles experiment off (below).
+- Bank-data clips carry `tag: "Synthetic data"`.
 - Check every take with `frames.mjs`: the cursor is visible and curves, the ring shows, the action
   and its result are on screen, no error dialog, and the clip's json lists no `problems`.
 
@@ -382,9 +382,6 @@ until then the clip uses round 1's les-miserables.cys) and the saved `bank-case`
 
 ## Known app defects the clips work around
 
-- file-styles experiment: a plain JSON file gets stray "Draw order", "Drawing", "Defaults",
-  "Corners" layers and the legend opens on the draw order. Bank and Alzheimer clips set
-  `featuresOff: ["file-styles"]`. Repro: open data/round2/fraud-network.json with every experiment on.
 - The data table opens with every newly opened file and takes the lower half of the canvas;
   `ready2D` closes it.
 - The app's shortest path from ACHE to APOE runs through APP (ACHE, APP, APOE), not BACE1.

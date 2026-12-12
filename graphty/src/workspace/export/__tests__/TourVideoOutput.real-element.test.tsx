@@ -158,6 +158,21 @@ describe("Export video", () => {
         assert.match(video?.blob.type ?? "", /^video\//);
     });
 
+    it("holds a saved camera picked in Still's Camera list", async () => {
+        await openWithTours([["Walk", 1000]]);
+        const dialog = await exportVideo("Walk");
+        await userEvent.click(page.elementLocator(dialog).getByRole("tab", { name: "Still", exact: true }));
+        const camera = await within(dialog).findByRole<HTMLInputElement>("combobox", { name: "Camera" });
+        assert.equal(camera.value, "Current camera");
+
+        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Camera", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "Overview", exact: true }));
+        await waitFor(() => {
+            assert.equal(camera.value, "Overview");
+        });
+        assert.isFalse(recordButton(dialog).disabled, "a saved camera can be recorded");
+    });
+
     it("goes back from Still to the tour it was on", async () => {
         await openWithTours([["Walk", 2000]]);
         const dialog = await exportVideo("Walk");

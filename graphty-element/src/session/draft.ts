@@ -10,7 +10,7 @@
 import { unknownFormat } from "../catalog/detect";
 import type { NodeId } from "../catalog/types";
 import { CSVDataSource, readGephiTypeColumn } from "../data/CSVDataSource";
-import { DataSource, type DeclaredDirection, setReaderSignal } from "../data/DataSource";
+import { DataSource, type DeclaredDirection, readerClassOf, setReaderSignal } from "../data/DataSource";
 import { readEndpoint, resolveEndpoints } from "../data/endpoints";
 import type { DataLoadingError } from "../data/ErrorAggregator";
 import { JsonDataSource } from "../data/JsonDataSource";
@@ -525,12 +525,29 @@ function delimiterOf(read: ReadSource): { delimiter?: DraftTable["delimiter"] } 
  * Whether a format's reader reads a graph file, whose format sets every column's role, rather
  * than a table (a CSV file, a JSON collection) whose roles a draft decides.
  * @param type - The format.
- * @param config - The source's options.
  * @returns False for a table, or a format no reader reads.
  */
-export function readsGraph(type: string, config: Readonly<Record<string, unknown>>): boolean {
-    const reader = DataSource.get(type, config);
-    return reader !== null && !(reader instanceof CSVDataSource || reader instanceof JsonDataSource);
+export function readsGraph(type: string): boolean {
+    return readsTable(type) === "graph";
+}
+
+/**
+ * Which table reader, if any, reads a format, asked of its class: making a reader to ask would
+ * run its constructor, and a registered source's constructor may act.
+ * @param type - The format.
+ * @returns `"csv"` or `"json"` for a table reader, `"graph"` for any other, undefined for none.
+ */
+function readsTable(type: string): "csv" | "json" | "graph" | undefined {
+    const SourceClass = readerClassOf(type);
+    if (SourceClass === undefined) {
+        return undefined;
+    }
+    const is = (base: abstract new (...args: never[]) => DataSource): boolean =>
+        SourceClass === base || SourceClass.prototype instanceof base;
+    if (is(CSVDataSource)) {
+        return "csv";
+    }
+    return is(JsonDataSource) ? "json" : "graph";
 }
 
 /** A graph file's tables, by id: the format sets the roles of both. */
@@ -544,14 +561,8 @@ const GRAPH_TABLES: readonly string[] = Object.freeze(["nodes", "edges"]);
  * @returns The ids, or undefined when no table's are or no reader reads the format.
  */
 export function fixedTablesOf(type: string, config: Readonly<Record<string, unknown>>): readonly string[] | undefined {
-    let reader: DataSource | null;
-    try {
-        reader = DataSource.get(type, config);
-    } catch {
-        return undefined;
-    }
-    const rows = reader instanceof CSVDataSource || (reader instanceof JsonDataSource && config.pointer !== undefined);
-    return reader === null || rows ? undefined : GRAPH_TABLES;
+    const reads = readsTable(type);
+    return reads === "graph" || (reads === "json" && config.pointer === undefined) ? GRAPH_TABLES : undefined;
 }
 
 /**

@@ -4839,7 +4839,7 @@ export class SessionData implements SessionDataApi {
         try {
             const resolving = resolveImportSource(source);
             const resolved = resolving instanceof Promise ? await resolving : resolving;
-            return readsGraph(resolved.type ?? "", resolved.config ?? {});
+            return readsGraph(resolved.type ?? "");
         } catch {
             // The draft's read refuses it, and says why.
             return false;

@@ -1103,9 +1103,9 @@ the alert path can fail has its own check:
       `/v1/plan` is on CI's path, so it fails open on a 5xx, a 429 or a paused project. CI posts
       through the one URL variable of the #3429 wiring, so it never posts to two stores longer than
       the comparison week.
-    - **Release scheduler** (Worker crons): EventBridge Scheduler and one Lambda. It is the release
-      train's only clock, so keep the Worker until the AWS one has fired every slot for two weeks in
-      dry run.
+    - **Release scheduler** (Worker crons): EventBridge Scheduler and one Lambda. Done (#3608): the
+      `ReleaseScheduler` Lambda fired every slot for two weeks in dry run, then went live and the Worker
+      was deleted.
     - **nx remote cache** (Worker and R2): measure first. R2 egress is free and S3 egress is not;
       move only if monthly egress is well under 100 GB and nx follows presigned S3 redirects.
     - **A feed of CI's flaky detections**, since CI keeps no quarantine state.

@@ -1094,7 +1094,6 @@ describe("misses found by mutation testing", () => {
             "tools/pipeline-health/web/fixtures/ci.1h.json",
             "tools/pipeline-health/web/src/text.ts",
             "tools/results-service/migrations/0001_init.sql",
-            "tools/release-scheduler/wrangler.toml",
             "tools/nx-cache-worker/src/index.mjs",
         ]) {
             const sel = run([f], ["layout"]);

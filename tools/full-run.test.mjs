@@ -26,6 +26,7 @@ import {
     laneRedTitle,
     runsOnTitleCommit,
     flakyLanes,
+    t4ItemOf,
     t4Refusal,
     FLAKY_GROUP,
     flakyFilings,
@@ -545,7 +546,8 @@ describe("lane-red: the red issue the moment one lane ends red", () => {
         writeFileSync(join(dir, "issues.json"), JSON.stringify(openIssues));
         writeFileSync(
             join(dir, "gh"),
-            `#!/bin/bash\necho "$*" >> "${log}"\nif [[ "$2" == */attempts/* ]]; then echo "$T4_STEPS"; exit 0; fi\n` +
+            `#!/bin/bash\necho "$*" >> "${log}"\n` +
+                `if [[ "$2" == */attempts/* ]]; then [ -n "$T4_STEPS_FAIL" ] && exit 1; echo "$T4_STEPS"; exit 0; fi\n` +
                 `if [ "$1" = api ]; then jq -r "$4" "${join(dir, "issues.json")}"; fi\n` +
                 `if [ "$1 $2" = "issue create" ]; then echo https://github.com/o/r/issues/77; fi\n`,
             { mode: 0o755 },
@@ -601,6 +603,11 @@ describe("lane-red: the red issue the moment one lane ends red", () => {
         assert.equal(runLaneRed([], { LANE: "llm", OWNER_ITEM: "the key was refused" }).calls, "");
         const refused = runLaneRed([], { T4_STEPS: "Machine: This Machine account is out of credit." });
         assert.doesNotMatch(refused.calls, /issue/, "a refused T4 runner is the verdict's owner item too");
+        // #12020: unread steps may hide a refusal only the verdict's records hold, so the verdict decides
+        const unread = runLaneRed([], { T4_STEPS_FAIL: "1", RELEASE_RERUN_RETRY_MS: "1" });
+        assert.match(unread.calls, /attempts/);
+        assert.doesNotMatch(unread.calls, /issue/);
+        assert.match(unread.stdout, /the verdict decides it/);
     });
 
     it("files on attempt 1 of a restart dispatched with GITHUB_TOKEN, which is never re-run (#4359)", () => {
@@ -716,15 +723,15 @@ describe("same-commit re-run", () => {
 
     // the verdict as release.yml runs it, with a fake gh that logs every call and lists no open issue
     // openIssues: what the gh listing of priority:critical issues returns
-    // t4Steps: the failed steps of the T4 job that gh reports
-    const runVerdict = (env, { flaky = null, before = null, openIssues = [], t4Steps = "" } = {}) => {
+    // t4Steps: the failed steps of the T4 job that gh reports; jobsFail: the jobs API answers an error instead
+    const runVerdict = (env, { flaky = null, before = null, openIssues = [], t4Steps = "", jobsFail = false } = {}) => {
         const dir = mkdtempSync(join(tmpdir(), "verdict-"));
         const log = join(dir, "calls.log");
         writeFileSync(join(dir, "issues.json"), JSON.stringify(openIssues));
         writeFileSync(
             join(dir, "gh"),
             `#!/bin/bash\necho "$*" >> "${log}"\n` +
-                `if [[ "$2" == */attempts/* ]]; then echo "${t4Steps}"; exit 0; fi\n` +
+                `if [[ "$2" == */attempts/* ]]; then ${jobsFail ? "echo 'HTTP 502' >&2; exit 1" : `echo "${t4Steps}"; exit 0`}; fi\n` +
                 `if [ "$1" = api ]; then jq -r "$4" "${join(dir, "issues.json")}"; fi\n` +
                 `if [ "$1 $2" = "issue create" ]; then echo https://github.com/o/r/issues/88; fi\n`,
             {
@@ -763,6 +770,7 @@ describe("same-commit re-run", () => {
                 HELD: "",
                 // the scheduler's dispatch, which release-rerun.yml sees end
                 GITHUB_ACTOR: "graphty-release-scheduler[bot]",
+                RELEASE_RERUN_RETRY_MS: "1", // retry without waiting
                 ...env,
             },
         });
@@ -802,6 +810,34 @@ describe("same-commit re-run", () => {
         assert.deepEqual([v.outputs.state, v.outputs.deferred], ["owner-item", "false"]);
         assert.match(v.outputs.what, /^machine\.dev refused the T4 job: This Machine account is out of credit/);
         assert.deepEqual([v.record.deferred, v.record.refused], [false, ["t4"]]);
+    });
+    it("keeps the attempt before's T4 refusal when this attempt's T4 steps cannot be read (#12020)", () => {
+        const v = runVerdict(
+            { RUN_ATTEMPT: "2", LANES: lanesJson({ t4: "failure" }) },
+            { before: { red: ["t4"], refused: ["t4"] }, jobsFail: true },
+        );
+        assert.match(v.calls, /\/attempts\/.*\/jobs/, "it tried to read the steps");
+        assert.doesNotMatch(v.calls, /issue create|workflow run/, "no red issue, no bisect");
+        assert.deepEqual([v.outputs.state, v.outputs.deferred], ["owner-item", "false"]);
+        assert.match(v.outputs.what, /^machine\.dev refused the T4 job on the attempt before/);
+        assert.deepEqual(v.record.refused, ["t4"], "attempt 3 keeps it too");
+    });
+    it("keeps a T4 failure red when its steps cannot be read and no attempt recorded a refusal (#12020)", () => {
+        const v = runVerdict(
+            { RUN_ATTEMPT: "2", LANES: lanesJson({ t4: "failure" }) },
+            { before: { red: ["t4"] }, jobsFail: true },
+        );
+        assert.equal(v.outputs.state, "red");
+        assert.match(v.calls, /^issue create --title Full run red: T4 GPU on abcdef1/m);
+        assert.deepEqual(v.record.refused, []);
+    });
+    it("takes this attempt's read over the attempt before's refusal", () => {
+        const before = { refused: ["t4"] };
+        assert.equal(t4ItemOf("", before), "", "read and not refused: a code red, whatever came before");
+        assert.equal(t4ItemOf("machine.dev refused the T4 job: x", null), "machine.dev refused the T4 job: x");
+        assert.match(t4ItemOf(null, before), /attempt before/);
+        assert.equal(t4ItemOf(null, null), "");
+        assert.equal(t4ItemOf(null, { refused: ["llm"] }), "");
     });
     it("files no flaky lane when a re-run passes a lane the attempt before had refused", () => {
         const v = runVerdict({ RUN_ATTEMPT: "2", LANES: lanesJson() }, { before: { red: ["t4"], refused: ["t4"] } });

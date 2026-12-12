@@ -11,13 +11,14 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import type { GraphSession } from "@graphty/graphty-element/session";
+import { COLUMN_ROLES, type GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
+import { ROLE_WORDS } from "../columns";
 
 /** Five sites; "families" has one "n/a", an issue. */
 const SITES = `id,site,families
@@ -160,7 +161,7 @@ describe("a table header's menu", () => {
         });
     });
 
-    it("says Column not changed when graphty-element refuses an edge Id on a graph file whose format sets its roles", async () => {
+    it("offers no role the rows are made from on a graph file whose format sets its roles (#12009)", async () => {
         const store = createWorkspaceStore();
         render(<Workspace store={store} />);
         drop(new File([LINKS], "links.json", { type: "application/json" }));
@@ -172,6 +173,8 @@ describe("a table header's menu", () => {
             assert.strictEqual(found?.data.edges().length, 2);
             return found;
         });
+        // graphty-element says the format sets the edges' roles, so a reload cannot take a new one.
+        assert.include(session?.data.sources()[0]?.fixedTables ?? [], "edges");
         // A graph file with no issues leaves the table closed: the toolbar's Table opens it.
         await userEvent.click(
             page
@@ -181,18 +184,16 @@ describe("a table header's menu", () => {
         await userEvent.click(page.getByRole("tab", { name: "Edges", exact: true }));
         await screen.findByRole("grid", { name: "Edges" });
         await waitFor(() => headerCell("link"));
-        const before = session.data.edges().map((edge) => edge.id);
 
-        // Id is a role an edge's rows are made from, so the file is read again with link as each
-        // edge's id; a JSON graph file's format sets its tables' roles, and graphty-element refuses.
-        await pickIn("link", "Role", "Id");
-        await waitFor(() => {
-            assert.deepEqual(store.get().notice, { message: "Column not changed" });
-        });
-        assert.deepEqual(
-            session.data.edges().map((edge) => edge.id),
-            before,
-        );
+        await openMenu("link");
+        await userEvent.hover(page.getByRole("menuitem", { name: "Role", exact: true }));
+        // The roles a column takes in place are still offered; those the rows are made from are not.
+        await screen.findByRole("menuitemradio", { name: "Weight" });
+        const offered = screen.getAllByRole("menuitemradio").map((item) => item.textContent);
+        assert.isNotEmpty(COLUMN_ROLES.edge.atLoad);
+        for (const role of COLUMN_ROLES.edge.atLoad) {
+            assert.notInclude(offered, ROLE_WORDS[role]);
+        }
     });
 
     it("leaves a column alone when its own type is picked", async () => {

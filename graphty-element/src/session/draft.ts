@@ -533,6 +533,27 @@ export function readsGraph(type: string, config: Readonly<Record<string, unknown
     return reader !== null && !(reader instanceof CSVDataSource || reader instanceof JsonDataSource);
 }
 
+/** A graph file's tables, by id: the format sets the roles of both. */
+const GRAPH_TABLES: readonly string[] = Object.freeze(["nodes", "edges"]);
+
+/**
+ * The ids of a load's tables whose roles its format sets (`DraftTable.fixed`), as `readSource`
+ * reads it: a graph file's two, and none for a CSV file or the JSON collection a pointer names.
+ * @param type - The format.
+ * @param config - The source's options.
+ * @returns The ids, or undefined when no table's are or no reader reads the format.
+ */
+export function fixedTablesOf(type: string, config: Readonly<Record<string, unknown>>): readonly string[] | undefined {
+    let reader: DataSource | null;
+    try {
+        reader = DataSource.get(type, config);
+    } catch {
+        return undefined;
+    }
+    const rows = reader instanceof CSVDataSource || (reader instanceof JsonDataSource && config.pointer !== undefined);
+    return reader === null || rows ? undefined : GRAPH_TABLES;
+}
+
 /**
  * Read a source once, holding its rows.
  * @param source - The source, its format settled.

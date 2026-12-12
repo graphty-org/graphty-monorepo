@@ -138,6 +138,7 @@ import {
     Draft,
     draftStyles,
     fileName,
+    fixedTablesOf,
     type JoinedTable,
     keyExpression,
     LABEL_COLUMNS,
@@ -4170,6 +4171,7 @@ export class SessionData implements SessionDataApi {
                     (this.stepsOn() && addressInput({ ...each, kind }) !== undefined)
                         ? { reloadable: true as const }
                         : {}),
+                    ...fixedFacts(kind, entry.type, entry.config),
                     ...(this.referenced(key) ? { copy: "reference" as const } : {}),
                     ...(loadKey === undefined ? {} : { loadKey }),
                     ...loadFacts(records.get(loadKey ?? ""), catalog),
@@ -10870,6 +10872,23 @@ function stepsChoices(options: ImportOptions): Partial<LoadedChoices> {
                 .map((name) => [name, options[name]]),
         ),
     );
+}
+
+/**
+ * A load's `fixedTables`: the tables whose roles its format sets, for a load a format read.
+ * @param kind - The load's kind.
+ * @param type - Its format.
+ * @param config - Its options.
+ * @returns The member, when the format sets any table's roles.
+ */
+function fixedFacts(
+    kind: LoadedSourceKind,
+    type: string | undefined,
+    config: Readonly<Record<string, unknown>> | undefined,
+): Pick<LoadedSource, "fixedTables"> {
+    const fixedTables =
+        kind === "server" || kind === "join" || type === undefined ? undefined : fixedTablesOf(type, config ?? {});
+    return fixedTables === undefined ? {} : { fixedTables };
 }
 
 /**

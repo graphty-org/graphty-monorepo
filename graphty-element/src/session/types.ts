@@ -3826,6 +3826,20 @@ export interface LoadedSource extends DataSourceDescriptor {
      */
     readonly reloadable?: true;
     /**
+     * The ids of the load's tables whose roles its format sets (`DraftTable.fixed`): a graph
+     * file's `"nodes"` and `"edges"`. {@link SessionDataApi.reloadSource} refuses a mapping for one
+     * of them with `E_BAD_COMMAND`, except one naming only `time` and `timeUnit`, so a role the
+     * rows are made from (`COLUMN_ROLES[kind].atLoad`) can be chosen again only on another table.
+     * Absent when the format sets no table's roles (a CSV file, a JSON collection) or the load was
+     * read by no format (a network source, a join).
+     *
+     * ```ts
+     * const settable = source.reloadable === true && !(source.fixedTables ?? []).includes("edges");
+     * ```
+     * @since 3.66.0
+     */
+    readonly fixedTables?: readonly string[];
+    /**
      * `"reference"` when a project save keeps this load as a reference, read again on open
      * ({@link SessionDataApi.setCopy}); absent when it is kept as a copy, and always absent with
      * the `source-references` experiment off.

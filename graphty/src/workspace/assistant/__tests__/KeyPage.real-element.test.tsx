@@ -86,6 +86,18 @@ describe("the AI provider page", () => {
         });
     });
 
+    it("saves a model that takes no effort with no effort level", async () => {
+        const dialog = await openKeyPage();
+        await userEvent.click(page.elementLocator(dialog).getByRole("tab", { name: "OpenAI", exact: true }));
+        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Model", exact: true }));
+        await userEvent.click(page.getByRole("option", { name: "GPT-4o", exact: true }));
+        await userEvent.click(page.elementLocator(dialog).getByLabelText("API key", { exact: true }));
+        await userEvent.keyboard("sk-proj-a-key-of-the-right-shape-for-openai");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
+        await screen.findByRole("textbox", { name: "Message the assistant" });
+        assert.deepEqual(readAssistantChoice(), { provider: "openai", model: "gpt-4o", remember: false });
+    });
+
     it("keeps the page open on a bad key at Done, with focus on the field", async () => {
         const dialog = await openKeyPage();
         const field = within(dialog).getByLabelText("API key");

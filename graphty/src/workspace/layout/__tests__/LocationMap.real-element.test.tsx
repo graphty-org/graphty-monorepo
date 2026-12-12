@@ -568,6 +568,20 @@ describe("the location map", () => {
         });
     });
 
+    it("names the Latitude and Longitude a project's map was saved with, and is drawn so already", async () => {
+        const element = await openAirports(false, [
+            { id: "SFO", lat: 37.619, lon: -122.375 },
+            { id: "LHR", lat: 51.47, lon: -0.454 },
+        ]);
+        // A project saved with the map's columns in its own options, not designated in Data > Fields.
+        await element.session.layout.set("location-map", { options: { latitude: "lat", longitude: "lon" } });
+        await element.waitForSettled();
+
+        const popover = await openMapForm();
+        assert.strictEqual(within(popover).getByRole("button", { name: "Location" }).textContent, "lat, lon");
+        assert.isTrue(within(popover).getByRole("button", { name: "Applied" }).hasAttribute("disabled"));
+    });
+
     it("opens Data from the Map form's Location, bringing back panels the reader hid", async () => {
         await openAirports(false, CITIES);
         await userEvent.click(page.getByRole("button", { name: "Hide panels", exact: true }));

@@ -300,6 +300,24 @@ describe("the Layout popover", () => {
         assert.strictEqual(cap.placeholder, "Automatic");
     });
 
+    it('runs nothing on Enter in a field behind the "..." of a form the graph is drawn with already', async () => {
+        const session = await openK5();
+        await session.layout.set("force", { engine: "forceatlas2" });
+        const steps = session.history.steps.length;
+        await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));
+        const popover = await screen.findByRole("dialog", { name: "Layout" });
+        await userEvent.click(page.elementLocator(popover).getByRole("option", { name: /^ForceAtlas2/ }));
+        const form = within(popover).getByRole("form", { name: /ForceAtlas2/ });
+        assert.isTrue(within(form).getByRole("button", { name: "Applied" }).hasAttribute("disabled"));
+
+        const group = await openGroupWith("ForceAtlas2", "spinbutton", "Gravity");
+        await userEvent.click(page.elementLocator(group).getByRole("spinbutton", { name: "Gravity", exact: true }));
+        await userEvent.keyboard("{Enter}");
+        assert.isTrue(form.isConnected, "the form stays open");
+        assert.isTrue(within(form).getByRole("button", { name: "Applied" }).hasAttribute("disabled"));
+        assert.lengthOf(session.history.steps, steps, "nothing was laid out");
+    });
+
     it('applies on Enter in a field behind the form\'s "...", and keeps the form open', async () => {
         const session = await openK5();
         await userEvent.click(page.getByRole("button", { name: "Layout", exact: true }));

@@ -163,6 +163,39 @@ describe("three files chosen on the start screen", () => {
     });
 });
 
+describe("a file named only by its extension, chosen on the start screen", () => {
+    it("opens as a project named after the whole file name", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await commands.chooseNextFile(".csv", "text/csv", FRIENDS_CSV);
+        const session = await openBy(store, () => userEvent.keyboard("{Control>}o{/Control}"));
+        assert.equal(store.get().project?.name, ".csv");
+        assert.equal(session.data.statistics().nodeCount, 3);
+    });
+});
+
+describe("a web address pasted on the start screen", () => {
+    it("is named after its host when it names no file", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await copyText(`${location.origin}/open-coverage-no-file/`);
+        await userEvent.keyboard("{Control>}v{/Control}");
+        await waitFor(() => {
+            assert.equal(store.get().project?.name, location.hostname);
+        });
+    });
+
+    it("names a file named only by its extension after the whole file name", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await copyText(`${location.origin}/open-coverage-no-file/.csv`);
+        await userEvent.keyboard("{Control>}v{/Control}");
+        await waitFor(() => {
+            assert.equal(store.get().project?.name, ".csv");
+        });
+    });
+});
+
 describe("the same data pasted again", () => {
     it("replaces the pasted source in place, with no join screen", async () => {
         const store = createWorkspaceStore();

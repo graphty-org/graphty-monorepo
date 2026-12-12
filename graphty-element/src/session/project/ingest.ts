@@ -908,6 +908,9 @@ export class Ingest<K extends KnownEdge> {
      */
     private readonly edgesByRecordId = new Map<string | number, number>();
 
+    /** The `edgeIdPath` {@link Ingest.edgesByRecordId} was filled under. */
+    private recordIdPath: string | null = null;
+
     /**
      * On the "batched" render path, every ordered pair the batch (or the load) in progress stored,
      * kept while those are ALL the edges the store holds. A record whose pair is not in it repeats
@@ -1057,6 +1060,7 @@ export class Ingest<K extends KnownEdge> {
     /** Forget everything about the graph that was: called when the host discards its store. */
     reset(): void {
         this.edgesByRecordId.clear();
+        this.recordIdPath = null;
         this.storedPairs = null;
     }
 
@@ -1951,6 +1955,7 @@ export class Ingest<K extends KnownEdge> {
         const endpoints = this.endpointsFor(edges, options);
         const policy = options?.repeated ?? knownFields.repeatedEdges;
         const recordIdPath = knownFields.edgeIdPath;
+        this.indexRecordIds(recordIdPath, writer);
         const weightPath = options?.weight === undefined ? knownFields.edgeWeightPath : options.weight;
         const legacyFallback = options?.weight === undefined;
         const tally = this.loadTally ?? newImportTally();
@@ -2497,6 +2502,32 @@ export class Ingest<K extends KnownEdge> {
         }
 
         targets.add(targetId);
+    }
+
+    /**
+     * Key the held edges by the record id path in force, when it is not the one they were keyed
+     * by: an edge added before an id column was chosen is found by its id, and takes it as its
+     * stable identity, as one added under that column has (#11997).
+     * @param path - `knownFields.edgeIdPath` now
+     * @param writer - the graph primitives, to read and re-key the held edges
+     */
+    private indexRecordIds(path: string | null, writer: GraphWriter): void {
+        if (path === this.recordIdPath) {
+            return;
+        }
+
+        this.recordIdPath = path;
+        this.edgesByRecordId.clear();
+        for (const [id, record] of writer.heldEdges()) {
+            const edgeIndex = writer.store.edgeIndexOf(edgeCounterOf(id));
+            const recordId = path === null ? undefined : readEndpoint(record, path);
+            const storable = isStorableRecordId(recordId);
+            if (storable && !this.edgesByRecordId.has(recordId)) {
+                this.edgesByRecordId.set(recordId, edgeIndex);
+            }
+
+            writer.rekeyEdge(edgeIndex, storable ? recordId : undefined);
+        }
     }
 
     /**

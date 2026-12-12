@@ -559,6 +559,34 @@ describe("Export from a camera or a tour", () => {
         assert.equal(picture?.blob.type, "image/png");
     });
 
+    it("in 2D grays out the 3D-only cameras with their reason, and picks the current camera", async () => {
+        await page.viewport(1440, 900);
+        await openScoredGraph();
+        const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
+        await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: /^Mode, / }));
+        const picker = await screen.findByRole("dialog", { name: /^Mode/ });
+        await userEvent.click(page.elementLocator(picker).getByText("2D", { exact: true }));
+        await userEvent.keyboard("{Escape}");
+
+        const dialog = await exportFrom("Top", /^Export image/, "Export image");
+        const camera = within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Camera" });
+        assert.equal(camera.value, "Top");
+        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Camera", exact: true }));
+        const front = await screen.findByRole("option", { name: /^Front/ });
+        assert.equal(front.textContent, "Front3D only");
+        assert.isTrue(front.hasAttribute("data-combobox-disabled"), "it cannot be picked");
+        const top = screen.getByRole("option", { name: /^Top/ });
+        assert.equal(top.textContent, "Top", "a camera that works in 2D shows its name alone");
+        await userEvent.click(page.getByRole("option", { name: "Current camera", exact: true }));
+        await waitFor(() => {
+            assert.equal(camera.value, "Current camera");
+        });
+        assert.isFalse(
+            within(dialog).getByRole<HTMLButtonElement>("button", { name: "Export" }).disabled,
+            "the current camera can be exported",
+        );
+    });
+
     it("copies a camera's image and says so", async () => {
         await page.viewport(1440, 900);
         await openScoredGraph();

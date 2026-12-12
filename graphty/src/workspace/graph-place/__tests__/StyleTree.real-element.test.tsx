@@ -18,6 +18,9 @@ import { ownTooltip } from "../../style/__tests__/tooltip";
 import { Workspace } from "../../Workspace";
 import { findTreeRow } from "../rows";
 
+/** The notice's toast. */
+const TOAST = { selector: ".cm-toast-message" };
+
 /**
  * A new project with a small graph, the starting rows on, and two layers of the reader's own:
  * Key people (nodes 1 and 2 in red) under Degree (every node's size).
@@ -306,6 +309,28 @@ describe("the style tree on the real element", () => {
         await waitFor(() => {
             assert.equal(session.styles.tree().length, before);
             assert.equal(document.activeElement, plus);
+        });
+    });
+
+    it("Delete twice: the second notice replaces the first, its Undo brings the second row back, and the notice goes", async () => {
+        const { session } = await openTree();
+        await userEvent.click(page.elementLocator(tree()).getByRole("treeitem", { name: /^Key people, / }));
+        await userEvent.keyboard("{Delete}");
+        await screen.findByText("Deleted Key people.", TOAST);
+        await userEvent.click(page.elementLocator(tree()).getByRole("treeitem", { name: /^Degree, / }));
+        await userEvent.keyboard("{Delete}");
+        // The first delete is no longer the next undo, and the notice is another's now: it stays.
+        await screen.findByText("Deleted Degree.", TOAST);
+        assert.isNull(screen.queryByText("Deleted Key people.", TOAST));
+        assert.notInclude(paintOrder(session), "Key people");
+        assert.notInclude(paintOrder(session), "Degree");
+
+        await userEvent.click(page.getByRole("button", { name: "Undo", exact: true }));
+        await row("Degree");
+        assert.include(paintOrder(session), "Degree");
+        assert.notInclude(paintOrder(session), "Key people", "one undo: Key people stays deleted");
+        await waitFor(() => {
+            assert.isNull(screen.queryByText("Deleted Degree.", TOAST));
         });
     });
 

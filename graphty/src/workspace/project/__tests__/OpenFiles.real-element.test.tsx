@@ -7,7 +7,7 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import { createGraphSession } from "@graphty/graphty-element/session";
+import { browserProjects, createGraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -16,7 +16,7 @@ import { openSampleFromStart } from "../../../test/open";
 import { render, screen, waitFor } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-import { clearRecent, rememberRecent } from "../recent";
+import { clearRecent, recentEntry, refreshStored, rememberRecent } from "../recent";
 
 /** A small edge list. */
 const FRIENDS_CSV = "source,target\nann,bob\nbob,cy\n";
@@ -53,7 +53,34 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+/**
+ * Florentine families opened, saved to text, then closed with Back to start.
+ * @returns the saved project and the workspace store.
+ */
+async function savedThenBackToStart(): Promise<{ saved: { text: string }; store: WorkspaceStore }> {
+    const { session, store } = await openSampleFromStart("Florentine families");
+    const saved = await session.project.save();
+    await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Back to start", exact: true }));
+    await waitFor(() => {
+        assert.isNull(store.get().project);
+    });
+    return { saved, store };
+}
+
 describe("Locate... from Recent projects", () => {
+    it("lists a project kept in this browser without a name as Untitled", async () => {
+        // Kept by another page through graphty-element, from a session never given a name.
+        const other = createGraphSession();
+        await other.data.addNodes([{ id: "a" }]);
+        await browserProjects.save(other);
+        await refreshStored();
+        render(<Workspace store={createWorkspaceStore()} />);
+
+        const row = await screen.findByRole("gridcell", { name: /^Untitled/ });
+        assert.match(row.textContent ?? "", /In this browser - 1 node/);
+    });
+
     it("opens a data file on the Data page as a new graph", async () => {
         await startWithLostFile();
         // The file input, as in a browser without the File System Access picker.
@@ -116,13 +143,7 @@ describe("Locate... from Recent projects", () => {
     });
 
     it("opens the picked project file and keeps its handle", async () => {
-        const { session, store } = await openSampleFromStart("Florentine families");
-        const saved = await session.project.save();
-        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
-        await userEvent.click(page.getByRole("menuitem", { name: "Back to start", exact: true }));
-        await waitFor(() => {
-            assert.isNull(store.get().project);
-        });
+        const { saved, store } = await savedThenBackToStart();
         await rememberRecent({ id: "lost", name: "Friends study", nodes: 15, at: Date.now() });
         const file = new File([saved.text], "florentine.graphty.json", { type: "application/json" });
         const handle = { kind: "file", name: file.name, getFile: () => Promise.resolve(file) };
@@ -133,6 +154,34 @@ describe("Locate... from Recent projects", () => {
             assert.match(store.get().notice?.message ?? "", /^Opened /);
         });
         assert.isNotNull(store.get().project);
+    });
+
+    it("updates the entry that already holds the located file, rather than listing it twice", async () => {
+        const { saved, store } = await savedThenBackToStart();
+        // A real file handle, from the browser's own private file system.
+        const dir = await navigator.storage.getDirectory();
+        const name = "located-twice.graphty.json";
+        const handle = await dir.getFileHandle(name, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(saved.text);
+        await writable.close();
+        const other = await dir.getFileHandle("located-other.graphty.json", { create: true });
+        await rememberRecent({ id: "other", name: "Another file", nodes: 4, at: 1, handle: other });
+        await rememberRecent({ id: "kept", name: "Florentine copy", nodes: 1, at: 2, handle });
+        await rememberRecent({ id: "lost", name: "Friends study", nodes: 3, at: Date.now() });
+        vi.stubGlobal("showOpenFilePicker", () => Promise.resolve([handle]));
+        await userEvent.click(await lostRow());
+
+        await waitFor(() => {
+            assert.match(store.get().notice?.message ?? "", /^Opened /);
+        });
+        await waitFor(() => {
+            assert.strictEqual(recentEntry("kept")?.nodes, 15, "the entry holding the file reads the opened project");
+        });
+        assert.strictEqual(recentEntry("lost")?.nodes, 3, "the entry it was located from is unchanged");
+        assert.strictEqual(recentEntry("other")?.nodes, 4);
+        await dir.removeEntry(name);
+        await dir.removeEntry("located-other.graphty.json");
     });
 });
 

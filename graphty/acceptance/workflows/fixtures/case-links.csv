@@ -1,0 +1,7 @@
+source,target,relation,exhibit
+e02,e01,officer,EX-5
+e03,e01,officer,
+e01,e04,owns,EX-3
+e04,e05,wire,EX-6
+e06,e05,officer,
+e02,e06,call,EX-7

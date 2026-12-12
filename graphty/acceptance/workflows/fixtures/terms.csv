@@ -1,0 +1,25 @@
+id,label,occurrences
+t01,study,30
+t02,analysis,28
+t03,network analysis,20
+t04,network-analysis,6
+t05,graph,18
+t06,graphs,7
+t07,model,15
+t08,modelling,6
+t09,centrality,12
+t10,community,11
+t11,clustering,9
+t12,citation,3
+t13,collaboration,4
+t14,diffusion,10
+t15,influence,8
+t16,homophily,2
+t17,tie strength,9
+t18,brokerage,7
+t19,embeddedness,6
+t20,small world,5
+t21,scale free,4
+t22,motif,13
+t23,reciprocity,8
+t24,triad,7

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gexf xmlns="http://gexf.net/1.3" xmlns:viz="http://gexf.net/1.3/viz" version="1.3">
+  <graph defaultedgetype="undirected" mode="static">
+    <attributes class="node" mode="static">
+      <attribute id="cluster" title="cluster" type="string"/>
+      <attribute id="GATA1" title="GATA1" type="double"/>
+    </attributes>
+    <nodes>
+      <node id="c01" label="c01"><attvalues><attvalue for="cluster" value="erythroid"/><attvalue for="GATA1" value="5"/></attvalues><viz:position x="0" y="0" z="0"/></node>
+      <node id="c02" label="c02"><attvalues><attvalue for="cluster" value="erythroid"/><attvalue for="GATA1" value="5.1"/></attvalues><viz:position x="1" y="0" z="0"/></node>
+      <node id="c03" label="c03"><attvalues><attvalue for="cluster" value="erythroid"/><attvalue for="GATA1" value="5.2"/></attvalues><viz:position x="0" y="1" z="0"/></node>
+      <node id="c04" label="c04"><attvalues><attvalue for="cluster" value="erythroid"/><attvalue for="GATA1" value="5.3"/></attvalues><viz:position x="1" y="1" z="0"/></node>
+      <node id="c05" label="c05"><attvalues><attvalue for="cluster" value="erythroid"/><attvalue for="GATA1" value="5.4"/></attvalues><viz:position x="0" y="0" z="1"/></node>
+      <node id="c06" label="c06"><attvalues><attvalue for="cluster" value="erythroid"/><attvalue for="GATA1" value="5.5"/></attvalues><viz:position x="1" y="0" z="1"/></node>
+      <node id="c07" label="c07"><attvalues><attvalue for="cluster" value="erythroid"/><attvalue for="GATA1" value="5.6"/></attvalues><viz:position x="0" y="1" z="1"/></node>
+      <node id="c08" label="c08"><attvalues><attvalue for="cluster" value="erythroid"/><attvalue for="GATA1" value="5.7"/></attvalues><viz:position x="1" y="1" z="1"/></node>
+      <node id="c09" label="c09"><attvalues><attvalue for="cluster" value="myeloid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="10" y="0" z="0"/></node>
+      <node id="c10" label="c10"><attvalues><attvalue for="cluster" value="myeloid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="11" y="0" z="0"/></node>
+      <node id="c11" label="c11"><attvalues><attvalue for="cluster" value="myeloid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="10" y="1" z="0"/></node>
+      <node id="c12" label="c12"><attvalues><attvalue for="cluster" value="myeloid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="11" y="1" z="0"/></node>
+      <node id="c13" label="c13"><attvalues><attvalue for="cluster" value="myeloid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="10" y="0" z="1"/></node>
+      <node id="c14" label="c14"><attvalues><attvalue for="cluster" value="myeloid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="11" y="0" z="1"/></node>
+      <node id="c15" label="c15"><attvalues><attvalue for="cluster" value="myeloid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="10" y="1" z="1"/></node>
+      <node id="c16" label="c16"><attvalues><attvalue for="cluster" value="myeloid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="11" y="1" z="1"/></node>
+      <node id="c17" label="c17"><attvalues><attvalue for="cluster" value="lymphoid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="0" y="10" z="0"/></node>
+      <node id="c18" label="c18"><attvalues><attvalue for="cluster" value="lymphoid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="1" y="10" z="0"/></node>
+      <node id="c19" label="c19"><attvalues><attvalue for="cluster" value="lymphoid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="0" y="11" z="0"/></node>
+      <node id="c20" label="c20"><attvalues><attvalue for="cluster" value="lymphoid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="1" y="11" z="0"/></node>
+      <node id="c21" label="c21"><attvalues><attvalue for="cluster" value="lymphoid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="0" y="10" z="1"/></node>
+      <node id="c22" label="c22"><attvalues><attvalue for="cluster" value="lymphoid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="1" y="10" z="1"/></node>
+      <node id="c23" label="c23"><attvalues><attvalue for="cluster" value="lymphoid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="0" y="11" z="1"/></node>
+      <node id="c24" label="c24"><attvalues><attvalue for="cluster" value="lymphoid"/><attvalue for="GATA1" value="0.2"/></attvalues><viz:position x="1" y="11" z="1"/></node>
+    </nodes>
+    <edges>
+    </edges>
+  </graph>
+</gexf>

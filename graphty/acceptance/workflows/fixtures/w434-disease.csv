@@ -1,0 +1,15 @@
+from,to
+T1,PWA
+T2,PWB
+T3,PWC
+T4,PWD
+PWA,Disease 1
+PWA,Disease 2
+PWB,Disease 2
+PWA,Disease 3
+PWB,Disease 3
+PWC,Disease 3
+PWA,Disease 4
+PWB,Disease 4
+PWC,Disease 4
+PWD,Disease 4

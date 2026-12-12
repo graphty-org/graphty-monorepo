@@ -1,0 +1,485 @@
+<http://example.org/Agent> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.org/Thing> .
+<http://example.org/Person> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.org/Agent> .
+<http://example.org/Organization> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.org/Agent> .
+<http://example.org/Place> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.org/Thing> .
+<http://example.org/City> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.org/Place> .
+<http://example.org/i001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i001> <http://www.w3.org/2000/01/rdf-schema#label> "instance 1" .
+<http://example.org/i001> <http://example.org/code> "C001" .
+<http://example.org/i001> <http://example.org/rank> "1" .
+<http://example.org/i002> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i002> <http://www.w3.org/2000/01/rdf-schema#label> "instance 2" .
+<http://example.org/i002> <http://example.org/code> "C002" .
+<http://example.org/i002> <http://example.org/rank> "2" .
+<http://example.org/i003> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i003> <http://www.w3.org/2000/01/rdf-schema#label> "instance 3" .
+<http://example.org/i003> <http://example.org/code> "C003" .
+<http://example.org/i003> <http://example.org/rank> "3" .
+<http://example.org/i004> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i004> <http://www.w3.org/2000/01/rdf-schema#label> "instance 4" .
+<http://example.org/i004> <http://example.org/code> "C004" .
+<http://example.org/i004> <http://example.org/rank> "4" .
+<http://example.org/i005> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i005> <http://www.w3.org/2000/01/rdf-schema#label> "instance 5" .
+<http://example.org/i005> <http://example.org/code> "C005" .
+<http://example.org/i005> <http://example.org/rank> "5" .
+<http://example.org/i006> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i006> <http://www.w3.org/2000/01/rdf-schema#label> "instance 6" .
+<http://example.org/i006> <http://example.org/code> "C006" .
+<http://example.org/i006> <http://example.org/rank> "6" .
+<http://example.org/i007> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i007> <http://www.w3.org/2000/01/rdf-schema#label> "instance 7" .
+<http://example.org/i007> <http://example.org/code> "C007" .
+<http://example.org/i007> <http://example.org/rank> "7" .
+<http://example.org/i008> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i008> <http://www.w3.org/2000/01/rdf-schema#label> "instance 8" .
+<http://example.org/i008> <http://example.org/code> "C008" .
+<http://example.org/i008> <http://example.org/rank> "8" .
+<http://example.org/i009> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i009> <http://www.w3.org/2000/01/rdf-schema#label> "instance 9" .
+<http://example.org/i009> <http://example.org/code> "C009" .
+<http://example.org/i009> <http://example.org/rank> "9" .
+<http://example.org/i010> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i010> <http://www.w3.org/2000/01/rdf-schema#label> "instance 10" .
+<http://example.org/i010> <http://example.org/code> "C010" .
+<http://example.org/i010> <http://example.org/rank> "10" .
+<http://example.org/i011> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i011> <http://www.w3.org/2000/01/rdf-schema#label> "instance 11" .
+<http://example.org/i011> <http://example.org/code> "C011" .
+<http://example.org/i011> <http://example.org/rank> "11" .
+<http://example.org/i012> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i012> <http://www.w3.org/2000/01/rdf-schema#label> "instance 12" .
+<http://example.org/i012> <http://example.org/code> "C012" .
+<http://example.org/i012> <http://example.org/rank> "12" .
+<http://example.org/i013> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i013> <http://www.w3.org/2000/01/rdf-schema#label> "instance 13" .
+<http://example.org/i013> <http://example.org/code> "C013" .
+<http://example.org/i013> <http://example.org/rank> "13" .
+<http://example.org/i014> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i014> <http://www.w3.org/2000/01/rdf-schema#label> "instance 14" .
+<http://example.org/i014> <http://example.org/code> "C014" .
+<http://example.org/i014> <http://example.org/rank> "14" .
+<http://example.org/i015> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i015> <http://www.w3.org/2000/01/rdf-schema#label> "instance 15" .
+<http://example.org/i015> <http://example.org/code> "C015" .
+<http://example.org/i015> <http://example.org/rank> "15" .
+<http://example.org/i016> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i016> <http://www.w3.org/2000/01/rdf-schema#label> "instance 16" .
+<http://example.org/i016> <http://example.org/code> "C016" .
+<http://example.org/i016> <http://example.org/rank> "16" .
+<http://example.org/i017> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i017> <http://www.w3.org/2000/01/rdf-schema#label> "instance 17" .
+<http://example.org/i017> <http://example.org/code> "C017" .
+<http://example.org/i017> <http://example.org/rank> "17" .
+<http://example.org/i018> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i018> <http://www.w3.org/2000/01/rdf-schema#label> "instance 18" .
+<http://example.org/i018> <http://example.org/code> "C018" .
+<http://example.org/i018> <http://example.org/rank> "18" .
+<http://example.org/i019> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i019> <http://www.w3.org/2000/01/rdf-schema#label> "instance 19" .
+<http://example.org/i019> <http://example.org/code> "C019" .
+<http://example.org/i019> <http://example.org/rank> "19" .
+<http://example.org/i020> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i020> <http://www.w3.org/2000/01/rdf-schema#label> "instance 20" .
+<http://example.org/i020> <http://example.org/code> "C020" .
+<http://example.org/i020> <http://example.org/rank> "20" .
+<http://example.org/i021> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i021> <http://www.w3.org/2000/01/rdf-schema#label> "instance 21" .
+<http://example.org/i021> <http://example.org/code> "C021" .
+<http://example.org/i021> <http://example.org/rank> "21" .
+<http://example.org/i022> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i022> <http://www.w3.org/2000/01/rdf-schema#label> "instance 22" .
+<http://example.org/i022> <http://example.org/code> "C022" .
+<http://example.org/i022> <http://example.org/rank> "22" .
+<http://example.org/i023> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i023> <http://www.w3.org/2000/01/rdf-schema#label> "instance 23" .
+<http://example.org/i023> <http://example.org/code> "C023" .
+<http://example.org/i023> <http://example.org/rank> "23" .
+<http://example.org/i024> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i024> <http://www.w3.org/2000/01/rdf-schema#label> "instance 24" .
+<http://example.org/i024> <http://example.org/code> "C024" .
+<http://example.org/i024> <http://example.org/rank> "24" .
+<http://example.org/i025> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i025> <http://www.w3.org/2000/01/rdf-schema#label> "instance 25" .
+<http://example.org/i025> <http://example.org/code> "C025" .
+<http://example.org/i025> <http://example.org/rank> "25" .
+<http://example.org/i026> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i026> <http://www.w3.org/2000/01/rdf-schema#label> "instance 26" .
+<http://example.org/i026> <http://example.org/code> "C026" .
+<http://example.org/i026> <http://example.org/rank> "26" .
+<http://example.org/i027> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i027> <http://www.w3.org/2000/01/rdf-schema#label> "instance 27" .
+<http://example.org/i027> <http://example.org/code> "C027" .
+<http://example.org/i027> <http://example.org/rank> "27" .
+<http://example.org/i028> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i028> <http://www.w3.org/2000/01/rdf-schema#label> "instance 28" .
+<http://example.org/i028> <http://example.org/code> "C028" .
+<http://example.org/i028> <http://example.org/rank> "28" .
+<http://example.org/i029> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i029> <http://www.w3.org/2000/01/rdf-schema#label> "instance 29" .
+<http://example.org/i029> <http://example.org/code> "C029" .
+<http://example.org/i029> <http://example.org/rank> "29" .
+<http://example.org/i030> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i030> <http://www.w3.org/2000/01/rdf-schema#label> "instance 30" .
+<http://example.org/i030> <http://example.org/code> "C030" .
+<http://example.org/i030> <http://example.org/rank> "30" .
+<http://example.org/i031> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i031> <http://www.w3.org/2000/01/rdf-schema#label> "instance 31" .
+<http://example.org/i031> <http://example.org/code> "C031" .
+<http://example.org/i031> <http://example.org/rank> "31" .
+<http://example.org/i032> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i032> <http://www.w3.org/2000/01/rdf-schema#label> "instance 32" .
+<http://example.org/i032> <http://example.org/code> "C032" .
+<http://example.org/i032> <http://example.org/rank> "32" .
+<http://example.org/i033> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i033> <http://www.w3.org/2000/01/rdf-schema#label> "instance 33" .
+<http://example.org/i033> <http://example.org/code> "C033" .
+<http://example.org/i033> <http://example.org/rank> "33" .
+<http://example.org/i034> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i034> <http://www.w3.org/2000/01/rdf-schema#label> "instance 34" .
+<http://example.org/i034> <http://example.org/code> "C034" .
+<http://example.org/i034> <http://example.org/rank> "34" .
+<http://example.org/i035> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i035> <http://www.w3.org/2000/01/rdf-schema#label> "instance 35" .
+<http://example.org/i035> <http://example.org/code> "C035" .
+<http://example.org/i035> <http://example.org/rank> "35" .
+<http://example.org/i036> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i036> <http://www.w3.org/2000/01/rdf-schema#label> "instance 36" .
+<http://example.org/i036> <http://example.org/code> "C036" .
+<http://example.org/i036> <http://example.org/rank> "36" .
+<http://example.org/i037> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i037> <http://www.w3.org/2000/01/rdf-schema#label> "instance 37" .
+<http://example.org/i037> <http://example.org/code> "C037" .
+<http://example.org/i037> <http://example.org/rank> "37" .
+<http://example.org/i038> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i038> <http://www.w3.org/2000/01/rdf-schema#label> "instance 38" .
+<http://example.org/i038> <http://example.org/code> "C038" .
+<http://example.org/i038> <http://example.org/rank> "38" .
+<http://example.org/i039> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i039> <http://www.w3.org/2000/01/rdf-schema#label> "instance 39" .
+<http://example.org/i039> <http://example.org/code> "C039" .
+<http://example.org/i039> <http://example.org/rank> "39" .
+<http://example.org/i040> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i040> <http://www.w3.org/2000/01/rdf-schema#label> "instance 40" .
+<http://example.org/i040> <http://example.org/code> "C040" .
+<http://example.org/i040> <http://example.org/rank> "40" .
+<http://example.org/i041> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i041> <http://www.w3.org/2000/01/rdf-schema#label> "instance 41" .
+<http://example.org/i041> <http://example.org/code> "C041" .
+<http://example.org/i041> <http://example.org/rank> "41" .
+<http://example.org/i042> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i042> <http://www.w3.org/2000/01/rdf-schema#label> "instance 42" .
+<http://example.org/i042> <http://example.org/code> "C042" .
+<http://example.org/i042> <http://example.org/rank> "42" .
+<http://example.org/i043> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i043> <http://www.w3.org/2000/01/rdf-schema#label> "instance 43" .
+<http://example.org/i043> <http://example.org/code> "C043" .
+<http://example.org/i043> <http://example.org/rank> "43" .
+<http://example.org/i044> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i044> <http://www.w3.org/2000/01/rdf-schema#label> "instance 44" .
+<http://example.org/i044> <http://example.org/code> "C044" .
+<http://example.org/i044> <http://example.org/rank> "44" .
+<http://example.org/i045> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i045> <http://www.w3.org/2000/01/rdf-schema#label> "instance 45" .
+<http://example.org/i045> <http://example.org/code> "C045" .
+<http://example.org/i045> <http://example.org/rank> "45" .
+<http://example.org/i046> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i046> <http://www.w3.org/2000/01/rdf-schema#label> "instance 46" .
+<http://example.org/i046> <http://example.org/code> "C046" .
+<http://example.org/i046> <http://example.org/rank> "46" .
+<http://example.org/i047> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i047> <http://www.w3.org/2000/01/rdf-schema#label> "instance 47" .
+<http://example.org/i047> <http://example.org/code> "C047" .
+<http://example.org/i047> <http://example.org/rank> "47" .
+<http://example.org/i048> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i048> <http://www.w3.org/2000/01/rdf-schema#label> "instance 48" .
+<http://example.org/i048> <http://example.org/code> "C048" .
+<http://example.org/i048> <http://example.org/rank> "48" .
+<http://example.org/i049> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i049> <http://www.w3.org/2000/01/rdf-schema#label> "instance 49" .
+<http://example.org/i049> <http://example.org/code> "C049" .
+<http://example.org/i049> <http://example.org/rank> "49" .
+<http://example.org/i050> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i050> <http://www.w3.org/2000/01/rdf-schema#label> "instance 50" .
+<http://example.org/i050> <http://example.org/code> "C050" .
+<http://example.org/i050> <http://example.org/rank> "50" .
+<http://example.org/i051> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i051> <http://www.w3.org/2000/01/rdf-schema#label> "instance 51" .
+<http://example.org/i051> <http://example.org/code> "C051" .
+<http://example.org/i051> <http://example.org/rank> "51" .
+<http://example.org/i052> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i052> <http://www.w3.org/2000/01/rdf-schema#label> "instance 52" .
+<http://example.org/i052> <http://example.org/code> "C052" .
+<http://example.org/i052> <http://example.org/rank> "52" .
+<http://example.org/i053> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i053> <http://www.w3.org/2000/01/rdf-schema#label> "instance 53" .
+<http://example.org/i053> <http://example.org/code> "C053" .
+<http://example.org/i053> <http://example.org/rank> "53" .
+<http://example.org/i054> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i054> <http://www.w3.org/2000/01/rdf-schema#label> "instance 54" .
+<http://example.org/i054> <http://example.org/code> "C054" .
+<http://example.org/i054> <http://example.org/rank> "54" .
+<http://example.org/i055> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i055> <http://www.w3.org/2000/01/rdf-schema#label> "instance 55" .
+<http://example.org/i055> <http://example.org/code> "C055" .
+<http://example.org/i055> <http://example.org/rank> "55" .
+<http://example.org/i056> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i056> <http://www.w3.org/2000/01/rdf-schema#label> "instance 56" .
+<http://example.org/i056> <http://example.org/code> "C056" .
+<http://example.org/i056> <http://example.org/rank> "56" .
+<http://example.org/i057> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i057> <http://www.w3.org/2000/01/rdf-schema#label> "instance 57" .
+<http://example.org/i057> <http://example.org/code> "C057" .
+<http://example.org/i057> <http://example.org/rank> "57" .
+<http://example.org/i058> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i058> <http://www.w3.org/2000/01/rdf-schema#label> "instance 58" .
+<http://example.org/i058> <http://example.org/code> "C058" .
+<http://example.org/i058> <http://example.org/rank> "58" .
+<http://example.org/i059> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i059> <http://www.w3.org/2000/01/rdf-schema#label> "instance 59" .
+<http://example.org/i059> <http://example.org/code> "C059" .
+<http://example.org/i059> <http://example.org/rank> "59" .
+<http://example.org/i060> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i060> <http://www.w3.org/2000/01/rdf-schema#label> "instance 60" .
+<http://example.org/i060> <http://example.org/code> "C060" .
+<http://example.org/i060> <http://example.org/rank> "60" .
+<http://example.org/i061> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i061> <http://www.w3.org/2000/01/rdf-schema#label> "instance 61" .
+<http://example.org/i061> <http://example.org/code> "C061" .
+<http://example.org/i061> <http://example.org/rank> "61" .
+<http://example.org/i062> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i062> <http://www.w3.org/2000/01/rdf-schema#label> "instance 62" .
+<http://example.org/i062> <http://example.org/code> "C062" .
+<http://example.org/i062> <http://example.org/rank> "62" .
+<http://example.org/i063> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i063> <http://www.w3.org/2000/01/rdf-schema#label> "instance 63" .
+<http://example.org/i063> <http://example.org/code> "C063" .
+<http://example.org/i063> <http://example.org/rank> "63" .
+<http://example.org/i064> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i064> <http://www.w3.org/2000/01/rdf-schema#label> "instance 64" .
+<http://example.org/i064> <http://example.org/code> "C064" .
+<http://example.org/i064> <http://example.org/rank> "64" .
+<http://example.org/i065> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i065> <http://www.w3.org/2000/01/rdf-schema#label> "instance 65" .
+<http://example.org/i065> <http://example.org/code> "C065" .
+<http://example.org/i065> <http://example.org/rank> "65" .
+<http://example.org/i066> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i066> <http://www.w3.org/2000/01/rdf-schema#label> "instance 66" .
+<http://example.org/i066> <http://example.org/code> "C066" .
+<http://example.org/i066> <http://example.org/rank> "66" .
+<http://example.org/i067> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i067> <http://www.w3.org/2000/01/rdf-schema#label> "instance 67" .
+<http://example.org/i067> <http://example.org/code> "C067" .
+<http://example.org/i067> <http://example.org/rank> "67" .
+<http://example.org/i068> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i068> <http://www.w3.org/2000/01/rdf-schema#label> "instance 68" .
+<http://example.org/i068> <http://example.org/code> "C068" .
+<http://example.org/i068> <http://example.org/rank> "68" .
+<http://example.org/i069> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i069> <http://www.w3.org/2000/01/rdf-schema#label> "instance 69" .
+<http://example.org/i069> <http://example.org/code> "C069" .
+<http://example.org/i069> <http://example.org/rank> "69" .
+<http://example.org/i070> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i070> <http://www.w3.org/2000/01/rdf-schema#label> "instance 70" .
+<http://example.org/i070> <http://example.org/code> "C070" .
+<http://example.org/i070> <http://example.org/rank> "70" .
+<http://example.org/i071> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i071> <http://www.w3.org/2000/01/rdf-schema#label> "instance 71" .
+<http://example.org/i071> <http://example.org/code> "C071" .
+<http://example.org/i071> <http://example.org/rank> "71" .
+<http://example.org/i072> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i072> <http://www.w3.org/2000/01/rdf-schema#label> "instance 72" .
+<http://example.org/i072> <http://example.org/code> "C072" .
+<http://example.org/i072> <http://example.org/rank> "72" .
+<http://example.org/i073> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i073> <http://www.w3.org/2000/01/rdf-schema#label> "instance 73" .
+<http://example.org/i073> <http://example.org/code> "C073" .
+<http://example.org/i073> <http://example.org/rank> "73" .
+<http://example.org/i074> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i074> <http://www.w3.org/2000/01/rdf-schema#label> "instance 74" .
+<http://example.org/i074> <http://example.org/code> "C074" .
+<http://example.org/i074> <http://example.org/rank> "74" .
+<http://example.org/i075> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i075> <http://www.w3.org/2000/01/rdf-schema#label> "instance 75" .
+<http://example.org/i075> <http://example.org/code> "C075" .
+<http://example.org/i075> <http://example.org/rank> "75" .
+<http://example.org/i076> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i076> <http://www.w3.org/2000/01/rdf-schema#label> "instance 76" .
+<http://example.org/i076> <http://example.org/code> "C076" .
+<http://example.org/i076> <http://example.org/rank> "76" .
+<http://example.org/i077> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i077> <http://www.w3.org/2000/01/rdf-schema#label> "instance 77" .
+<http://example.org/i077> <http://example.org/code> "C077" .
+<http://example.org/i077> <http://example.org/rank> "77" .
+<http://example.org/i078> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i078> <http://www.w3.org/2000/01/rdf-schema#label> "instance 78" .
+<http://example.org/i078> <http://example.org/code> "C078" .
+<http://example.org/i078> <http://example.org/rank> "78" .
+<http://example.org/i079> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i079> <http://www.w3.org/2000/01/rdf-schema#label> "instance 79" .
+<http://example.org/i079> <http://example.org/code> "C079" .
+<http://example.org/i079> <http://example.org/rank> "79" .
+<http://example.org/i080> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i080> <http://www.w3.org/2000/01/rdf-schema#label> "instance 80" .
+<http://example.org/i080> <http://example.org/code> "C080" .
+<http://example.org/i080> <http://example.org/rank> "80" .
+<http://example.org/i081> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i081> <http://www.w3.org/2000/01/rdf-schema#label> "instance 81" .
+<http://example.org/i081> <http://example.org/code> "C081" .
+<http://example.org/i081> <http://example.org/rank> "81" .
+<http://example.org/i082> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i082> <http://www.w3.org/2000/01/rdf-schema#label> "instance 82" .
+<http://example.org/i082> <http://example.org/code> "C082" .
+<http://example.org/i082> <http://example.org/rank> "82" .
+<http://example.org/i083> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i083> <http://www.w3.org/2000/01/rdf-schema#label> "instance 83" .
+<http://example.org/i083> <http://example.org/code> "C083" .
+<http://example.org/i083> <http://example.org/rank> "83" .
+<http://example.org/i084> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i084> <http://www.w3.org/2000/01/rdf-schema#label> "instance 84" .
+<http://example.org/i084> <http://example.org/code> "C084" .
+<http://example.org/i084> <http://example.org/rank> "84" .
+<http://example.org/i085> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i085> <http://www.w3.org/2000/01/rdf-schema#label> "instance 85" .
+<http://example.org/i085> <http://example.org/code> "C085" .
+<http://example.org/i085> <http://example.org/rank> "85" .
+<http://example.org/i086> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i086> <http://www.w3.org/2000/01/rdf-schema#label> "instance 86" .
+<http://example.org/i086> <http://example.org/code> "C086" .
+<http://example.org/i086> <http://example.org/rank> "86" .
+<http://example.org/i087> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i087> <http://www.w3.org/2000/01/rdf-schema#label> "instance 87" .
+<http://example.org/i087> <http://example.org/code> "C087" .
+<http://example.org/i087> <http://example.org/rank> "87" .
+<http://example.org/i088> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i088> <http://www.w3.org/2000/01/rdf-schema#label> "instance 88" .
+<http://example.org/i088> <http://example.org/code> "C088" .
+<http://example.org/i088> <http://example.org/rank> "88" .
+<http://example.org/i089> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i089> <http://www.w3.org/2000/01/rdf-schema#label> "instance 89" .
+<http://example.org/i089> <http://example.org/code> "C089" .
+<http://example.org/i089> <http://example.org/rank> "89" .
+<http://example.org/i090> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i090> <http://www.w3.org/2000/01/rdf-schema#label> "instance 90" .
+<http://example.org/i090> <http://example.org/code> "C090" .
+<http://example.org/i090> <http://example.org/rank> "90" .
+<http://example.org/i091> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i091> <http://www.w3.org/2000/01/rdf-schema#label> "instance 91" .
+<http://example.org/i091> <http://example.org/code> "C091" .
+<http://example.org/i091> <http://example.org/rank> "91" .
+<http://example.org/i092> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i092> <http://www.w3.org/2000/01/rdf-schema#label> "instance 92" .
+<http://example.org/i092> <http://example.org/code> "C092" .
+<http://example.org/i092> <http://example.org/rank> "92" .
+<http://example.org/i093> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i093> <http://www.w3.org/2000/01/rdf-schema#label> "instance 93" .
+<http://example.org/i093> <http://example.org/code> "C093" .
+<http://example.org/i093> <http://example.org/rank> "93" .
+<http://example.org/i094> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i094> <http://www.w3.org/2000/01/rdf-schema#label> "instance 94" .
+<http://example.org/i094> <http://example.org/code> "C094" .
+<http://example.org/i094> <http://example.org/rank> "94" .
+<http://example.org/i095> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i095> <http://www.w3.org/2000/01/rdf-schema#label> "instance 95" .
+<http://example.org/i095> <http://example.org/code> "C095" .
+<http://example.org/i095> <http://example.org/rank> "95" .
+<http://example.org/i096> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i096> <http://www.w3.org/2000/01/rdf-schema#label> "instance 96" .
+<http://example.org/i096> <http://example.org/code> "C096" .
+<http://example.org/i096> <http://example.org/rank> "96" .
+<http://example.org/i097> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i097> <http://www.w3.org/2000/01/rdf-schema#label> "instance 97" .
+<http://example.org/i097> <http://example.org/code> "C097" .
+<http://example.org/i097> <http://example.org/rank> "97" .
+<http://example.org/i098> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i098> <http://www.w3.org/2000/01/rdf-schema#label> "instance 98" .
+<http://example.org/i098> <http://example.org/code> "C098" .
+<http://example.org/i098> <http://example.org/rank> "98" .
+<http://example.org/i099> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i099> <http://www.w3.org/2000/01/rdf-schema#label> "instance 99" .
+<http://example.org/i099> <http://example.org/code> "C099" .
+<http://example.org/i099> <http://example.org/rank> "99" .
+<http://example.org/i100> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i100> <http://www.w3.org/2000/01/rdf-schema#label> "instance 100" .
+<http://example.org/i100> <http://example.org/code> "C100" .
+<http://example.org/i100> <http://example.org/rank> "100" .
+<http://example.org/i101> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i101> <http://www.w3.org/2000/01/rdf-schema#label> "instance 101" .
+<http://example.org/i101> <http://example.org/code> "C101" .
+<http://example.org/i101> <http://example.org/rank> "101" .
+<http://example.org/i102> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i102> <http://www.w3.org/2000/01/rdf-schema#label> "instance 102" .
+<http://example.org/i102> <http://example.org/code> "C102" .
+<http://example.org/i102> <http://example.org/rank> "102" .
+<http://example.org/i103> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i103> <http://www.w3.org/2000/01/rdf-schema#label> "instance 103" .
+<http://example.org/i103> <http://example.org/code> "C103" .
+<http://example.org/i103> <http://example.org/rank> "103" .
+<http://example.org/i104> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i104> <http://www.w3.org/2000/01/rdf-schema#label> "instance 104" .
+<http://example.org/i104> <http://example.org/code> "C104" .
+<http://example.org/i104> <http://example.org/rank> "104" .
+<http://example.org/i105> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i105> <http://www.w3.org/2000/01/rdf-schema#label> "instance 105" .
+<http://example.org/i105> <http://example.org/code> "C105" .
+<http://example.org/i105> <http://example.org/rank> "105" .
+<http://example.org/i106> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i106> <http://www.w3.org/2000/01/rdf-schema#label> "instance 106" .
+<http://example.org/i106> <http://example.org/code> "C106" .
+<http://example.org/i106> <http://example.org/rank> "106" .
+<http://example.org/i107> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i107> <http://www.w3.org/2000/01/rdf-schema#label> "instance 107" .
+<http://example.org/i107> <http://example.org/code> "C107" .
+<http://example.org/i107> <http://example.org/rank> "107" .
+<http://example.org/i108> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i108> <http://www.w3.org/2000/01/rdf-schema#label> "instance 108" .
+<http://example.org/i108> <http://example.org/code> "C108" .
+<http://example.org/i108> <http://example.org/rank> "108" .
+<http://example.org/i109> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i109> <http://www.w3.org/2000/01/rdf-schema#label> "instance 109" .
+<http://example.org/i109> <http://example.org/code> "C109" .
+<http://example.org/i109> <http://example.org/rank> "109" .
+<http://example.org/i110> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i110> <http://www.w3.org/2000/01/rdf-schema#label> "instance 110" .
+<http://example.org/i110> <http://example.org/code> "C110" .
+<http://example.org/i110> <http://example.org/rank> "110" .
+<http://example.org/i111> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i111> <http://www.w3.org/2000/01/rdf-schema#label> "instance 111" .
+<http://example.org/i111> <http://example.org/code> "C111" .
+<http://example.org/i111> <http://example.org/rank> "111" .
+<http://example.org/i112> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i112> <http://www.w3.org/2000/01/rdf-schema#label> "instance 112" .
+<http://example.org/i112> <http://example.org/code> "C112" .
+<http://example.org/i112> <http://example.org/rank> "112" .
+<http://example.org/i113> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i113> <http://www.w3.org/2000/01/rdf-schema#label> "instance 113" .
+<http://example.org/i113> <http://example.org/code> "C113" .
+<http://example.org/i113> <http://example.org/rank> "113" .
+<http://example.org/i114> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i114> <http://www.w3.org/2000/01/rdf-schema#label> "instance 114" .
+<http://example.org/i114> <http://example.org/code> "C114" .
+<http://example.org/i114> <http://example.org/rank> "114" .
+<http://example.org/i115> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i115> <http://www.w3.org/2000/01/rdf-schema#label> "instance 115" .
+<http://example.org/i115> <http://example.org/code> "C115" .
+<http://example.org/i115> <http://example.org/rank> "115" .
+<http://example.org/i116> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i116> <http://www.w3.org/2000/01/rdf-schema#label> "instance 116" .
+<http://example.org/i116> <http://example.org/code> "C116" .
+<http://example.org/i116> <http://example.org/rank> "116" .
+<http://example.org/i117> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i117> <http://www.w3.org/2000/01/rdf-schema#label> "instance 117" .
+<http://example.org/i117> <http://example.org/code> "C117" .
+<http://example.org/i117> <http://example.org/rank> "117" .
+<http://example.org/i118> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Person> .
+<http://example.org/i118> <http://www.w3.org/2000/01/rdf-schema#label> "instance 118" .
+<http://example.org/i118> <http://example.org/code> "C118" .
+<http://example.org/i118> <http://example.org/rank> "118" .
+<http://example.org/i119> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/City> .
+<http://example.org/i119> <http://www.w3.org/2000/01/rdf-schema#label> "instance 119" .
+<http://example.org/i119> <http://example.org/code> "C119" .
+<http://example.org/i119> <http://example.org/rank> "119" .
+<http://example.org/i120> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/Organization> .
+<http://example.org/i120> <http://www.w3.org/2000/01/rdf-schema#label> "instance 120" .
+<http://example.org/i120> <http://example.org/code> "C120" .
+<http://example.org/i120> <http://example.org/rank> "120" .

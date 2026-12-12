@@ -1,0 +1,13 @@
+name,disease,target
+ACS2,true,false
+CDC19,true,false
+DDI1,true,false
+GCR1,true,false
+HAP4,true,false
+LSM2,true,false
+NIP1,false,true
+PRE10,false,true
+RPL18B,false,true
+SNF3,false,true
+SYF3,false,true
+YDR070C,false,true

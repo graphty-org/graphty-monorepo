@@ -1,0 +1,17 @@
+from,to,relation
+GR01,GR02,conflict
+GR01,GR03,ally
+GR02,GR04,conflict
+GR03,GR05,conflict
+GR04,GR06,ally
+GR05,GR07,conflict
+GR06,GR08,conflict
+GR07,GR09,ally
+GR08,GR10,conflict
+GR09,GR10,conflict
+GR01,GR06,conflict
+GR02,GR07,ally
+GR03,GR08,conflict
+GR04,GR09,conflict
+GR02,GR01,conflict
+GR04,GR02,conflict

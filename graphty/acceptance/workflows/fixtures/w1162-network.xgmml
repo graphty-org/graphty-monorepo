@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graph label="w1162" directed="1" xmlns="http://www.cs.rpi.edu/XGMML" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <node id="1" label="n1"><att name="name" type="string" value="Node 1"/><att name="rank" type="integer" value="2"/><att name="score" type="real" value="0.25"/></node>
+  <node id="2" label="n2"><att name="name" type="string" value="Node 2"/><att name="rank" type="integer" value="4"/><att name="score" type="real" value="0.5"/></node>
+  <node id="3" label="n3"><att name="name" type="string" value="Node 3"/><att name="rank" type="integer" value="6"/><att name="score" type="real" value="0.75"/></node>
+  <node id="4" label="n4"><att name="name" type="string" value="Node 4"/><att name="rank" type="integer" value="8"/><att name="score" type="real" value="1.0"/></node>
+  <node id="5" label="n5"><att name="name" type="string" value="Node 5"/><att name="rank" type="integer" value="10"/><att name="score" type="real" value="1.25"/></node>
+  <node id="6" label="n6"><att name="name" type="string" value="Node 6"/><att name="rank" type="integer" value="12"/><att name="score" type="real" value="1.5"/></node>
+  <node id="7" label="n7"><att name="name" type="string" value="Node 7"/><att name="rank" type="integer" value="14"/><att name="score" type="real" value="1.75"/></node>
+  <node id="8" label="n8"><att name="name" type="string" value="Node 8"/><att name="rank" type="integer" value="16"/><att name="score" type="real" value="2.0"/></node>
+  <node id="9" label="n9"><att name="name" type="string" value="Node 9"/><att name="rank" type="integer" value="18"/><att name="score" type="real" value="2.25"/></node>
+  <node id="10" label="n10"><att name="name" type="string" value="Node 10"/><att name="rank" type="integer" value="20"/><att name="score" type="real" value="2.5"/></node>
+  <edge id="e1" label="e1" source="1" target="2"/>
+  <edge id="e2" label="e2" source="2" target="3"/>
+  <edge id="e3" label="e3" source="3" target="4"/>
+  <edge id="e4" label="e4" source="4" target="5"/>
+  <edge id="e5" label="e5" source="5" target="6"/>
+  <edge id="e6" label="e6" source="6" target="7"/>
+  <edge id="e7" label="e7" source="7" target="8"/>
+  <edge id="e8" label="e8" source="8" target="9"/>
+  <edge id="e9" label="e9" source="9" target="10"/>
+  <edge id="e10" label="e10" source="10" target="1"/>
+  <edge id="e11" label="e11" source="1" target="5"/>
+  <edge id="e12" label="e12" source="2" target="7"/>
+</graph>

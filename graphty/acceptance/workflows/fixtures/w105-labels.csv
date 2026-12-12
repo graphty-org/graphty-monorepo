@@ -1,0 +1,4 @@
+address,label,kind,source
+ex1,ExchangeOne,exchange,vendor-A
+ex2,ExchangeTwo,exchange,vendor-A
+svc1,Gambling service,service,vendor-B

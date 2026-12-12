@@ -1,0 +1,412 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="type" for="node" attr.name="type" attr.type="string"/>
+  <key id="name" for="node" attr.name="name" attr.type="string"/>
+  <key id="entrez" for="node" attr.name="entrez" attr.type="string"/>
+  <key id="e_metaedge" for="edge" attr.name="metaedge" attr.type="string"/>
+  <key id="e_importance" for="edge" attr.name="importance" attr.type="double"/>
+  <graph id="G" edgedefault="directed">
+    <node id="CPD-1">
+      <data key="type">Compound</data>
+      <data key="name">CPD-1</data>
+    </node>
+    <node id="CPD-2">
+      <data key="type">Compound</data>
+      <data key="name">CPD-2</data>
+    </node>
+    <node id="CPD-3">
+      <data key="type">Compound</data>
+      <data key="name">CPD-3</data>
+    </node>
+    <node id="CPD-4">
+      <data key="type">Compound</data>
+      <data key="name">CPD-4</data>
+    </node>
+    <node id="CPD-5">
+      <data key="type">Compound</data>
+      <data key="name">CPD-5</data>
+    </node>
+    <node id="CPD-6">
+      <data key="type">Compound</data>
+      <data key="name">CPD-6</data>
+    </node>
+    <node id="GENE-1">
+      <data key="type">Gene</data>
+      <data key="name">GENE-1</data>
+      <data key="entrez">1001</data>
+    </node>
+    <node id="GENE-2">
+      <data key="type">Gene</data>
+      <data key="name">GENE-2</data>
+      <data key="entrez">1002</data>
+    </node>
+    <node id="GENE-3">
+      <data key="type">Gene</data>
+      <data key="name">GENE-3</data>
+      <data key="entrez">1003</data>
+    </node>
+    <node id="GENE-4">
+      <data key="type">Gene</data>
+      <data key="name">GENE-4</data>
+      <data key="entrez">1004</data>
+    </node>
+    <node id="GENE-5">
+      <data key="type">Gene</data>
+      <data key="name">GENE-5</data>
+      <data key="entrez">1005</data>
+    </node>
+    <node id="GENE-6">
+      <data key="type">Gene</data>
+      <data key="name">GENE-6</data>
+      <data key="entrez">1006</data>
+    </node>
+    <node id="GENE-7">
+      <data key="type">Gene</data>
+      <data key="name">GENE-7</data>
+      <data key="entrez">1007</data>
+    </node>
+    <node id="GENE-8">
+      <data key="type">Gene</data>
+      <data key="name">GENE-8</data>
+      <data key="entrez">1008</data>
+    </node>
+    <node id="GENE-9">
+      <data key="type">Gene</data>
+      <data key="name">GENE-9</data>
+      <data key="entrez">1009</data>
+    </node>
+    <node id="GENE-10">
+      <data key="type">Gene</data>
+      <data key="name">GENE-10</data>
+      <data key="entrez">1010</data>
+    </node>
+    <node id="GENE-11">
+      <data key="type">Gene</data>
+      <data key="name">GENE-11</data>
+      <data key="entrez">1011</data>
+    </node>
+    <node id="GENE-12">
+      <data key="type">Gene</data>
+      <data key="name">GENE-12</data>
+      <data key="entrez">1012</data>
+    </node>
+    <node id="GENE-13">
+      <data key="type">Gene</data>
+      <data key="name">GENE-13</data>
+      <data key="entrez">1013</data>
+    </node>
+    <node id="GENE-14">
+      <data key="type">Gene</data>
+      <data key="name">GENE-14</data>
+      <data key="entrez">1014</data>
+    </node>
+    <node id="GENE-15">
+      <data key="type">Gene</data>
+      <data key="name">GENE-15</data>
+      <data key="entrez">1015</data>
+    </node>
+    <node id="GENE-16">
+      <data key="type">Gene</data>
+      <data key="name">GENE-16</data>
+      <data key="entrez">1016</data>
+    </node>
+    <node id="GENE-17">
+      <data key="type">Gene</data>
+      <data key="name">GENE-17</data>
+      <data key="entrez">1017</data>
+    </node>
+    <node id="GENE-3 (copy)">
+      <data key="type">Gene</data>
+      <data key="name">GENE-3 (copy)</data>
+      <data key="entrez">1003</data>
+    </node>
+    <node id="PW-1">
+      <data key="type">Pathway</data>
+      <data key="name">PW-1</data>
+    </node>
+    <node id="PW-2">
+      <data key="type">Pathway</data>
+      <data key="name">PW-2</data>
+    </node>
+    <node id="PW-3">
+      <data key="type">Pathway</data>
+      <data key="name">PW-3</data>
+    </node>
+    <node id="PW-4">
+      <data key="type">Pathway</data>
+      <data key="name">PW-4</data>
+    </node>
+    <node id="PW-5">
+      <data key="type">Pathway</data>
+      <data key="name">PW-5</data>
+    </node>
+    <node id="PW-6">
+      <data key="type">Pathway</data>
+      <data key="name">PW-6</data>
+    </node>
+    <node id="DIS-1">
+      <data key="type">Disease</data>
+      <data key="name">DIS-1</data>
+    </node>
+    <node id="DIS-2">
+      <data key="type">Disease</data>
+      <data key="name">DIS-2</data>
+    </node>
+    <node id="DIS-3">
+      <data key="type">Disease</data>
+      <data key="name">DIS-3</data>
+    </node>
+    <node id="DIS-4">
+      <data key="type">Disease</data>
+      <data key="name">DIS-4</data>
+    </node>
+    <node id="DIS-5">
+      <data key="type">Disease</data>
+      <data key="name">DIS-5</data>
+    </node>
+    <node id="DIS-6">
+      <data key="type">Disease</data>
+      <data key="name">DIS-6</data>
+    </node>
+    <edge id="e1" source="CPD-1" target="GENE-1">
+      <data key="e_metaedge">binds</data>
+      <data key="e_importance">0.9</data>
+    </edge>
+    <edge id="e2" source="GENE-1" target="PW-1">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.8</data>
+    </edge>
+    <edge id="e3" source="PW-1" target="DIS-4">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.7</data>
+    </edge>
+    <edge id="e4" source="CPD-1" target="GENE-2">
+      <data key="e_metaedge">binds</data>
+      <data key="e_importance">0.3</data>
+    </edge>
+    <edge id="e5" source="GENE-2" target="PW-2">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.2</data>
+    </edge>
+    <edge id="e6" source="PW-2" target="DIS-4">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.3</data>
+    </edge>
+    <edge id="e7" source="CPD-1" target="GENE-3">
+      <data key="e_metaedge">binds</data>
+      <data key="e_importance">0.4</data>
+    </edge>
+    <edge id="e8" source="GENE-3" target="PW-3">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.1</data>
+    </edge>
+    <edge id="e9" source="PW-3" target="DIS-4">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.2</data>
+    </edge>
+    <edge id="e10" source="GENE-3 (copy)" target="DIS-5">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.91</data>
+    </edge>
+    <edge id="e11" source="PW-1" target="DIS-5">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">1.0</data>
+    </edge>
+    <edge id="e12" source="GENE-5" target="PW-2">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.91</data>
+    </edge>
+    <edge id="e13" source="GENE-7" target="PW-6">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.63</data>
+    </edge>
+    <edge id="e14" source="GENE-9" target="GENE-15">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.94</data>
+    </edge>
+    <edge id="e15" source="PW-5" target="GENE-1">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.5</data>
+    </edge>
+    <edge id="e16" source="GENE-16" target="GENE-9">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.77</data>
+    </edge>
+    <edge id="e17" source="GENE-16" target="PW-3">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.89</data>
+    </edge>
+    <edge id="e18" source="GENE-5" target="GENE-3 (copy)">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.57</data>
+    </edge>
+    <edge id="e19" source="PW-6" target="PW-3">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.92</data>
+    </edge>
+    <edge id="e20" source="GENE-3 (copy)" target="GENE-11">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.9</data>
+    </edge>
+    <edge id="e21" source="CPD-4" target="PW-6">
+      <data key="e_metaedge">binds</data>
+      <data key="e_importance">0.91</data>
+    </edge>
+    <edge id="e22" source="GENE-16" target="GENE-8">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.57</data>
+    </edge>
+    <edge id="e23" source="GENE-5" target="DIS-3">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.92</data>
+    </edge>
+    <edge id="e24" source="CPD-6" target="GENE-7">
+      <data key="e_metaedge">binds</data>
+      <data key="e_importance">0.59</data>
+    </edge>
+    <edge id="e25" source="GENE-4" target="PW-2">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.52</data>
+    </edge>
+    <edge id="e26" source="PW-4" target="GENE-7">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.94</data>
+    </edge>
+    <edge id="e27" source="GENE-7" target="DIS-2">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.07</data>
+    </edge>
+    <edge id="e28" source="GENE-2" target="GENE-14">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.23</data>
+    </edge>
+    <edge id="e29" source="GENE-3 (copy)" target="PW-6">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.03</data>
+    </edge>
+    <edge id="e30" source="GENE-13" target="GENE-2">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.11</data>
+    </edge>
+    <edge id="e31" source="GENE-1" target="GENE-11">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.11</data>
+    </edge>
+    <edge id="e32" source="GENE-8" target="PW-5">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.36</data>
+    </edge>
+    <edge id="e33" source="CPD-2" target="PW-1">
+      <data key="e_metaedge">binds</data>
+      <data key="e_importance">0.46</data>
+    </edge>
+    <edge id="e34" source="GENE-15" target="DIS-1">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.11</data>
+    </edge>
+    <edge id="e35" source="PW-1" target="GENE-11">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.16</data>
+    </edge>
+    <edge id="e36" source="PW-2" target="PW-4">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.26</data>
+    </edge>
+    <edge id="e37" source="GENE-1" target="DIS-6">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.46</data>
+    </edge>
+    <edge id="e38" source="GENE-8" target="GENE-2">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.38</data>
+    </edge>
+    <edge id="e39" source="GENE-2" target="DIS-5">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.15</data>
+    </edge>
+    <edge id="e40" source="GENE-5" target="GENE-8">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.08</data>
+    </edge>
+    <edge id="e41" source="GENE-9" target="GENE-4">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.21</data>
+    </edge>
+    <edge id="e42" source="PW-5" target="GENE-4">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.12</data>
+    </edge>
+    <edge id="e43" source="PW-1" target="PW-6">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.06</data>
+    </edge>
+    <edge id="e44" source="CPD-4" target="GENE-11">
+      <data key="e_metaedge">binds</data>
+      <data key="e_importance">0.21</data>
+    </edge>
+    <edge id="e45" source="GENE-13" target="GENE-3 (copy)">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.26</data>
+    </edge>
+    <edge id="e46" source="GENE-8" target="GENE-9">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.25</data>
+    </edge>
+    <edge id="e47" source="GENE-17" target="DIS-6">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.4</data>
+    </edge>
+    <edge id="e48" source="GENE-2" target="PW-5">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.4</data>
+    </edge>
+    <edge id="e49" source="GENE-3" target="GENE-10">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.08</data>
+    </edge>
+    <edge id="e50" source="CPD-6" target="GENE-9">
+      <data key="e_metaedge">binds</data>
+      <data key="e_importance">0.1</data>
+    </edge>
+    <edge id="e51" source="GENE-9" target="GENE-17">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.37</data>
+    </edge>
+    <edge id="e52" source="GENE-12" target="GENE-5">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.07</data>
+    </edge>
+    <edge id="e53" source="GENE-8" target="GENE-4">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.39</data>
+    </edge>
+    <edge id="e54" source="PW-3" target="PW-5">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.25</data>
+    </edge>
+    <edge id="e55" source="GENE-12" target="PW-1">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.07</data>
+    </edge>
+    <edge id="e56" source="GENE-14" target="DIS-2">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.06</data>
+    </edge>
+    <edge id="e57" source="GENE-2" target="PW-6">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.13</data>
+    </edge>
+    <edge id="e58" source="CPD-6" target="DIS-6">
+      <data key="e_metaedge">binds</data>
+      <data key="e_importance">0.02</data>
+    </edge>
+    <edge id="e59" source="PW-6" target="PW-2">
+      <data key="e_metaedge">participates</data>
+      <data key="e_importance">0.32</data>
+    </edge>
+    <edge id="e60" source="PW-5" target="GENE-3">
+      <data key="e_metaedge">associates</data>
+      <data key="e_importance">0.31</data>
+    </edge>
+  </graph>
+</graphml>

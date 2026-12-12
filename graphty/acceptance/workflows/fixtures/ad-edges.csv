@@ -1,0 +1,12 @@
+source,target,kind,time
+alice,helpdesk,MemberOf,2026-10-01
+helpdesk,ws01,AdminTo,2026-10-01
+ws01,svc-sql,HasSession,2026-10-01
+svc-sql,srv01,AdminTo,2026-10-01
+srv01,it-admins,HasSession,2026-10-01
+it-admins,domain-admins,MemberOf,2026-10-01
+bob,ws01,CanRDP,2026-10-01
+bob,svc-sql,GenericAll,2026-10-01
+domain-admins,dc01,AdminTo,2026-10-01
+alice,bob,SameDepartment,2026-10-01
+ws01,dc01,HasSession,2026-11-01

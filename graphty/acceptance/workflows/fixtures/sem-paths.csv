@@ -1,0 +1,8 @@
+from,to,op,estimate,p,sig
+Stress,s1,=~,0.81,0.000,yes
+Stress,s2,=~,0.74,0.000,yes
+Stress,s3,=~,0.66,0.000,yes
+Health,h1,=~,0.88,0.000,yes
+Health,h2,=~,0.71,0.000,yes
+Stress,Health,~,-0.42,0.001,yes
+s1,s2,~~,0.12,0.200,no

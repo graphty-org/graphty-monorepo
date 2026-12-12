@@ -1,0 +1,591 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="type" for="node" attr.name="type" attr.type="string"/>
+  <key id="name" for="node" attr.name="name" attr.type="string"/>
+  <key id="e_predicate" for="edge" attr.name="predicate" attr.type="string"/>
+  <key id="e_source" for="edge" attr.name="source" attr.type="string"/>
+  <key id="e_uncertainty" for="edge" attr.name="uncertainty" attr.type="double"/>
+  <key id="e_evidence" for="edge" attr.name="evidence" attr.type="string"/>
+  <graph id="G" edgedefault="directed">
+    <node id="CPD-1">
+      <data key="type">Compound</data>
+      <data key="name">CPD-1</data>
+    </node>
+    <node id="CPD-2">
+      <data key="type">Compound</data>
+      <data key="name">CPD-2</data>
+    </node>
+    <node id="CPD-3">
+      <data key="type">Compound</data>
+      <data key="name">CPD-3</data>
+    </node>
+    <node id="CPD-4">
+      <data key="type">Compound</data>
+      <data key="name">CPD-4</data>
+    </node>
+    <node id="CPD-5">
+      <data key="type">Compound</data>
+      <data key="name">CPD-5</data>
+    </node>
+    <node id="CPD-6">
+      <data key="type">Compound</data>
+      <data key="name">CPD-6</data>
+    </node>
+    <node id="CPD-7">
+      <data key="type">Compound</data>
+      <data key="name">CPD-7</data>
+    </node>
+    <node id="CPD-8">
+      <data key="type">Compound</data>
+      <data key="name">CPD-8</data>
+    </node>
+    <node id="CPD-9">
+      <data key="type">Compound</data>
+      <data key="name">CPD-9</data>
+    </node>
+    <node id="CPD-10">
+      <data key="type">Compound</data>
+      <data key="name">CPD-10</data>
+    </node>
+    <node id="GENE-1">
+      <data key="type">Gene</data>
+      <data key="name">GENE-1</data>
+    </node>
+    <node id="GENE-2">
+      <data key="type">Gene</data>
+      <data key="name">GENE-2</data>
+    </node>
+    <node id="GENE-3">
+      <data key="type">Gene</data>
+      <data key="name">GENE-3</data>
+    </node>
+    <node id="GENE-4">
+      <data key="type">Gene</data>
+      <data key="name">GENE-4</data>
+    </node>
+    <node id="GENE-5">
+      <data key="type">Gene</data>
+      <data key="name">GENE-5</data>
+    </node>
+    <node id="GENE-6">
+      <data key="type">Gene</data>
+      <data key="name">GENE-6</data>
+    </node>
+    <node id="GENE-7">
+      <data key="type">Gene</data>
+      <data key="name">GENE-7</data>
+    </node>
+    <node id="GENE-8">
+      <data key="type">Gene</data>
+      <data key="name">GENE-8</data>
+    </node>
+    <node id="GENE-9">
+      <data key="type">Gene</data>
+      <data key="name">GENE-9</data>
+    </node>
+    <node id="GENE-10">
+      <data key="type">Gene</data>
+      <data key="name">GENE-10</data>
+    </node>
+    <node id="GENE-11">
+      <data key="type">Gene</data>
+      <data key="name">GENE-11</data>
+    </node>
+    <node id="GENE-12">
+      <data key="type">Gene</data>
+      <data key="name">GENE-12</data>
+    </node>
+    <node id="GENE-13">
+      <data key="type">Gene</data>
+      <data key="name">GENE-13</data>
+    </node>
+    <node id="GENE-14">
+      <data key="type">Gene</data>
+      <data key="name">GENE-14</data>
+    </node>
+    <node id="GENE-15">
+      <data key="type">Gene</data>
+      <data key="name">GENE-15</data>
+    </node>
+    <node id="GENE-16">
+      <data key="type">Gene</data>
+      <data key="name">GENE-16</data>
+    </node>
+    <node id="GENE-17">
+      <data key="type">Gene</data>
+      <data key="name">GENE-17</data>
+    </node>
+    <node id="GENE-18">
+      <data key="type">Gene</data>
+      <data key="name">GENE-18</data>
+    </node>
+    <node id="Fibrosis">
+      <data key="type">Disease</data>
+      <data key="name">Fibrosis</data>
+    </node>
+    <node id="DIS-2">
+      <data key="type">Disease</data>
+      <data key="name">DIS-2</data>
+    </node>
+    <node id="DIS-3">
+      <data key="type">Disease</data>
+      <data key="name">DIS-3</data>
+    </node>
+    <node id="DIS-4">
+      <data key="type">Disease</data>
+      <data key="name">DIS-4</data>
+    </node>
+    <node id="DIS-5">
+      <data key="type">Disease</data>
+      <data key="name">DIS-5</data>
+    </node>
+    <node id="DIS-6">
+      <data key="type">Disease</data>
+      <data key="name">DIS-6</data>
+    </node>
+    <node id="DIS-7">
+      <data key="type">Disease</data>
+      <data key="name">DIS-7</data>
+    </node>
+    <node id="DIS-8">
+      <data key="type">Disease</data>
+      <data key="name">DIS-8</data>
+    </node>
+    <node id="DIS-9">
+      <data key="type">Disease</data>
+      <data key="name">DIS-9</data>
+    </node>
+    <node id="DIS-10">
+      <data key="type">Disease</data>
+      <data key="name">DIS-10</data>
+    </node>
+    <node id="DIS-11">
+      <data key="type">Disease</data>
+      <data key="name">DIS-11</data>
+    </node>
+    <node id="DIS-12">
+      <data key="type">Disease</data>
+      <data key="name">DIS-12</data>
+    </node>
+    <edge id="e1" source="CPD-7" target="GENE-1">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.1</data>
+      <data key="e_evidence">CPD-7 binds GENE-1 (curated evidence).</data>
+    </edge>
+    <edge id="e2" source="GENE-1" target="GENE-2">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.2</data>
+      <data key="e_evidence">GENE-1 up-regulates GENE-2 in fibroblasts (text-mined from an abstract).</data>
+    </edge>
+    <edge id="e3" source="GENE-2" target="Fibrosis">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.1</data>
+      <data key="e_evidence">GENE-2 associates Fibrosis (curated evidence).</data>
+    </edge>
+    <edge id="e4" source="CPD-7" target="GENE-3">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.2</data>
+      <data key="e_evidence">CPD-7 binds GENE-3 (curated evidence).</data>
+    </edge>
+    <edge id="e5" source="GENE-3" target="GENE-4">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.2</data>
+      <data key="e_evidence">GENE-3 regulates GENE-4 (curated evidence).</data>
+    </edge>
+    <edge id="e6" source="GENE-4" target="GENE-5">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.2</data>
+      <data key="e_evidence">GENE-4 regulates GENE-5 (curated evidence).</data>
+    </edge>
+    <edge id="e7" source="GENE-5" target="Fibrosis">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.2</data>
+      <data key="e_evidence">GENE-5 associates Fibrosis (curated evidence).</data>
+    </edge>
+    <edge id="e8" source="CPD-5" target="GENE-6">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.52</data>
+      <data key="e_evidence">CPD-5 binds GENE-6 (text-mined evidence).</data>
+    </edge>
+    <edge id="e9" source="DIS-7" target="GENE-9">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.78</data>
+      <data key="e_evidence">DIS-7 regulates GENE-9 (text-mined evidence).</data>
+    </edge>
+    <edge id="e10" source="CPD-10" target="GENE-11">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.29</data>
+      <data key="e_evidence">CPD-10 binds GENE-11 (curated evidence).</data>
+    </edge>
+    <edge id="e11" source="CPD-1" target="DIS-4">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.72</data>
+      <data key="e_evidence">CPD-1 binds DIS-4 (text-mined evidence).</data>
+    </edge>
+    <edge id="e12" source="DIS-2" target="GENE-10">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.85</data>
+      <data key="e_evidence">DIS-2 regulates GENE-10 (curated evidence).</data>
+    </edge>
+    <edge id="e13" source="GENE-15" target="GENE-9">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.4</data>
+      <data key="e_evidence">GENE-15 regulates GENE-9 (curated evidence).</data>
+    </edge>
+    <edge id="e14" source="GENE-8" target="GENE-9">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.49</data>
+      <data key="e_evidence">GENE-8 regulates GENE-9 (text-mined evidence).</data>
+    </edge>
+    <edge id="e15" source="GENE-10" target="CPD-9">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.5</data>
+      <data key="e_evidence">GENE-10 regulates CPD-9 (curated evidence).</data>
+    </edge>
+    <edge id="e16" source="CPD-6" target="GENE-7">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.34</data>
+      <data key="e_evidence">CPD-6 binds GENE-7 (curated evidence).</data>
+    </edge>
+    <edge id="e17" source="GENE-10" target="DIS-7">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.57</data>
+      <data key="e_evidence">GENE-10 associates DIS-7 (text-mined evidence).</data>
+    </edge>
+    <edge id="e18" source="GENE-12" target="CPD-8">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.5</data>
+      <data key="e_evidence">GENE-12 regulates CPD-8 (text-mined evidence).</data>
+    </edge>
+    <edge id="e19" source="GENE-15" target="GENE-16">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.17</data>
+      <data key="e_evidence">GENE-15 regulates GENE-16 (curated evidence).</data>
+    </edge>
+    <edge id="e20" source="GENE-10" target="DIS-8">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.41</data>
+      <data key="e_evidence">GENE-10 associates DIS-8 (curated evidence).</data>
+    </edge>
+    <edge id="e21" source="GENE-18" target="DIS-7">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.3</data>
+      <data key="e_evidence">GENE-18 associates DIS-7 (curated evidence).</data>
+    </edge>
+    <edge id="e22" source="CPD-2" target="DIS-10">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.35</data>
+      <data key="e_evidence">CPD-2 binds DIS-10 (text-mined evidence).</data>
+    </edge>
+    <edge id="e23" source="DIS-11" target="GENE-15">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.33</data>
+      <data key="e_evidence">DIS-11 regulates GENE-15 (curated evidence).</data>
+    </edge>
+    <edge id="e24" source="GENE-9" target="GENE-18">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.25</data>
+      <data key="e_evidence">GENE-9 regulates GENE-18 (curated evidence).</data>
+    </edge>
+    <edge id="e25" source="GENE-7" target="GENE-18">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.36</data>
+      <data key="e_evidence">GENE-7 regulates GENE-18 (curated evidence).</data>
+    </edge>
+    <edge id="e26" source="CPD-4" target="GENE-18">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.19</data>
+      <data key="e_evidence">CPD-4 binds GENE-18 (curated evidence).</data>
+    </edge>
+    <edge id="e27" source="DIS-9" target="DIS-2">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.23</data>
+      <data key="e_evidence">DIS-9 associates DIS-2 (text-mined evidence).</data>
+    </edge>
+    <edge id="e28" source="GENE-6" target="DIS-11">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.64</data>
+      <data key="e_evidence">GENE-6 associates DIS-11 (curated evidence).</data>
+    </edge>
+    <edge id="e29" source="GENE-13" target="GENE-18">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.51</data>
+      <data key="e_evidence">GENE-13 regulates GENE-18 (curated evidence).</data>
+    </edge>
+    <edge id="e30" source="GENE-12" target="GENE-10">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.21</data>
+      <data key="e_evidence">GENE-12 regulates GENE-10 (curated evidence).</data>
+    </edge>
+    <edge id="e31" source="CPD-5" target="CPD-1">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.81</data>
+      <data key="e_evidence">CPD-5 binds CPD-1 (text-mined evidence).</data>
+    </edge>
+    <edge id="e32" source="GENE-18" target="CPD-8">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.5</data>
+      <data key="e_evidence">GENE-18 regulates CPD-8 (curated evidence).</data>
+    </edge>
+    <edge id="e33" source="DIS-3" target="CPD-5">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.5</data>
+      <data key="e_evidence">DIS-3 regulates CPD-5 (curated evidence).</data>
+    </edge>
+    <edge id="e34" source="GENE-14" target="GENE-6">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.67</data>
+      <data key="e_evidence">GENE-14 regulates GENE-6 (curated evidence).</data>
+    </edge>
+    <edge id="e35" source="CPD-8" target="CPD-9">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.67</data>
+      <data key="e_evidence">CPD-8 binds CPD-9 (curated evidence).</data>
+    </edge>
+    <edge id="e36" source="GENE-10" target="GENE-9">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.72</data>
+      <data key="e_evidence">GENE-10 regulates GENE-9 (curated evidence).</data>
+    </edge>
+    <edge id="e37" source="DIS-8" target="GENE-15">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.19</data>
+      <data key="e_evidence">DIS-8 regulates GENE-15 (text-mined evidence).</data>
+    </edge>
+    <edge id="e38" source="CPD-2" target="GENE-12">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.47</data>
+      <data key="e_evidence">CPD-2 binds GENE-12 (text-mined evidence).</data>
+    </edge>
+    <edge id="e39" source="GENE-6" target="CPD-8">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.18</data>
+      <data key="e_evidence">GENE-6 regulates CPD-8 (text-mined evidence).</data>
+    </edge>
+    <edge id="e40" source="CPD-2" target="DIS-2">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.61</data>
+      <data key="e_evidence">CPD-2 binds DIS-2 (curated evidence).</data>
+    </edge>
+    <edge id="e41" source="DIS-12" target="GENE-14">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.4</data>
+      <data key="e_evidence">DIS-12 regulates GENE-14 (curated evidence).</data>
+    </edge>
+    <edge id="e42" source="DIS-11" target="GENE-12">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.19</data>
+      <data key="e_evidence">DIS-11 regulates GENE-12 (curated evidence).</data>
+    </edge>
+    <edge id="e43" source="CPD-9" target="GENE-13">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.56</data>
+      <data key="e_evidence">CPD-9 binds GENE-13 (curated evidence).</data>
+    </edge>
+    <edge id="e44" source="DIS-11" target="GENE-7">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.64</data>
+      <data key="e_evidence">DIS-11 regulates GENE-7 (text-mined evidence).</data>
+    </edge>
+    <edge id="e45" source="CPD-5" target="CPD-8">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.23</data>
+      <data key="e_evidence">CPD-5 binds CPD-8 (curated evidence).</data>
+    </edge>
+    <edge id="e46" source="GENE-9" target="CPD-5">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.89</data>
+      <data key="e_evidence">GENE-9 regulates CPD-5 (curated evidence).</data>
+    </edge>
+    <edge id="e47" source="GENE-17" target="GENE-9">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.74</data>
+      <data key="e_evidence">GENE-17 regulates GENE-9 (curated evidence).</data>
+    </edge>
+    <edge id="e48" source="DIS-5" target="DIS-11">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.25</data>
+      <data key="e_evidence">DIS-5 associates DIS-11 (curated evidence).</data>
+    </edge>
+    <edge id="e49" source="DIS-7" target="DIS-9">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.32</data>
+      <data key="e_evidence">DIS-7 associates DIS-9 (text-mined evidence).</data>
+    </edge>
+    <edge id="e50" source="CPD-2" target="DIS-3">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.78</data>
+      <data key="e_evidence">CPD-2 binds DIS-3 (curated evidence).</data>
+    </edge>
+    <edge id="e51" source="DIS-4" target="GENE-11">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.49</data>
+      <data key="e_evidence">DIS-4 regulates GENE-11 (curated evidence).</data>
+    </edge>
+    <edge id="e52" source="DIS-8" target="GENE-14">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.49</data>
+      <data key="e_evidence">DIS-8 regulates GENE-14 (curated evidence).</data>
+    </edge>
+    <edge id="e53" source="GENE-6" target="GENE-16">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.64</data>
+      <data key="e_evidence">GENE-6 regulates GENE-16 (curated evidence).</data>
+    </edge>
+    <edge id="e54" source="GENE-10" target="GENE-15">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.67</data>
+      <data key="e_evidence">GENE-10 regulates GENE-15 (curated evidence).</data>
+    </edge>
+    <edge id="e55" source="CPD-9" target="DIS-5">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.32</data>
+      <data key="e_evidence">CPD-9 binds DIS-5 (text-mined evidence).</data>
+    </edge>
+    <edge id="e56" source="DIS-5" target="CPD-6">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.73</data>
+      <data key="e_evidence">DIS-5 regulates CPD-6 (curated evidence).</data>
+    </edge>
+    <edge id="e57" source="GENE-16" target="GENE-11">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.49</data>
+      <data key="e_evidence">GENE-16 regulates GENE-11 (curated evidence).</data>
+    </edge>
+    <edge id="e58" source="DIS-6" target="CPD-6">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.4</data>
+      <data key="e_evidence">DIS-6 regulates CPD-6 (text-mined evidence).</data>
+    </edge>
+    <edge id="e59" source="CPD-3" target="GENE-8">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.59</data>
+      <data key="e_evidence">CPD-3 binds GENE-8 (text-mined evidence).</data>
+    </edge>
+    <edge id="e60" source="GENE-10" target="DIS-4">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.57</data>
+      <data key="e_evidence">GENE-10 associates DIS-4 (curated evidence).</data>
+    </edge>
+    <edge id="e61" source="CPD-6" target="CPD-5">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.62</data>
+      <data key="e_evidence">CPD-6 binds CPD-5 (curated evidence).</data>
+    </edge>
+    <edge id="e62" source="DIS-7" target="GENE-11">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.72</data>
+      <data key="e_evidence">DIS-7 regulates GENE-11 (curated evidence).</data>
+    </edge>
+    <edge id="e63" source="DIS-12" target="GENE-8">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.42</data>
+      <data key="e_evidence">DIS-12 regulates GENE-8 (curated evidence).</data>
+    </edge>
+    <edge id="e64" source="GENE-11" target="GENE-7">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.49</data>
+      <data key="e_evidence">GENE-11 regulates GENE-7 (curated evidence).</data>
+    </edge>
+    <edge id="e65" source="DIS-3" target="DIS-8">
+      <data key="e_predicate">associates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.87</data>
+      <data key="e_evidence">DIS-3 associates DIS-8 (text-mined evidence).</data>
+    </edge>
+    <edge id="e66" source="GENE-17" target="GENE-7">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">text-mined</data>
+      <data key="e_uncertainty">0.5</data>
+      <data key="e_evidence">GENE-17 regulates GENE-7 (text-mined evidence).</data>
+    </edge>
+    <edge id="e67" source="DIS-12" target="CPD-6">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.68</data>
+      <data key="e_evidence">DIS-12 regulates CPD-6 (curated evidence).</data>
+    </edge>
+    <edge id="e68" source="CPD-1" target="DIS-2">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.75</data>
+      <data key="e_evidence">CPD-1 binds DIS-2 (curated evidence).</data>
+    </edge>
+    <edge id="e69" source="CPD-6" target="CPD-9">
+      <data key="e_predicate">binds</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.39</data>
+      <data key="e_evidence">CPD-6 binds CPD-9 (curated evidence).</data>
+    </edge>
+    <edge id="e70" source="DIS-7" target="CPD-5">
+      <data key="e_predicate">regulates</data>
+      <data key="e_source">curated</data>
+      <data key="e_uncertainty">0.86</data>
+      <data key="e_evidence">DIS-7 regulates CPD-5 (curated evidence).</data>
+    </edge>
+  </graph>
+</graphml>

@@ -1,0 +1,4 @@
+from,to,sign
+Rent,Stress,+
+Stress,Sleep,-
+Debt,Stress,+

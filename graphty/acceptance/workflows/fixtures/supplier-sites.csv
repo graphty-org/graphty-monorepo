@@ -1,0 +1,13 @@
+id,name,lat,lon,status,alternates
+ST01,Site 1,29.610,-95.520,at-risk,0
+ST02,Site 2,29.710,-95.420,active,1
+ST03,Site 3,29.810,-95.320,active,0
+ST04,Site 4,29.910,-95.220,at-risk,1
+ST05,Site 5,34.760,-101.770,active,0
+ST06,Site 6,35.260,-102.370,active,1
+ST07,Site 7,35.760,-102.970,at-risk,0
+ST08,Site 8,36.260,-103.570,active,1
+ST09,Site 9,36.760,-104.170,active,0
+ST10,Site 10,37.260,-104.770,at-risk,1
+ST11,Site 11,37.760,-105.370,active,0
+ST12,Site 12,38.260,-105.970,active,1

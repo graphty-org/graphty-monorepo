@@ -1,0 +1,13 @@
+trial,from,to,population,included
+T01,P,A,adults,yes
+T02,P,B,adults,yes
+T03,A,B,adults,yes
+T04,P,C,adults,yes
+T05,B,D,adults,yes
+T06,C,E,adults,yes
+T07,D,E,adults,yes
+T08,P,D,adults,yes
+T09,E,G,adults,yes
+T10,G,C,children,yes
+T11,P,A,children,yes
+T12,B,C,children,yes

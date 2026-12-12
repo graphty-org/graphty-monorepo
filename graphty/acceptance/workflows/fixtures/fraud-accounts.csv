@@ -1,0 +1,15 @@
+id,kind,known_fraud
+a01,account,true
+a02,account,true
+a03,account,true
+a04,account,false
+a05,account,false
+a06,account,false
+a07,account,false
+a08,account,false
+a09,account,false
+a10,account,false
+d1,device,false
+d2,device,false
+d3,device,false
+d4,device,false

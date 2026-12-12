@@ -1,0 +1,313 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    { "note": "Index", "folder": "root", "tag": "hub", "id": "Index", "_source.loads": ["s2"] },
+                    { "note": "Graphs", "folder": "cs", "tag": "topic", "id": "Graphs", "_source.loads": ["s2"] },
+                    { "note": "Layouts", "folder": "cs", "tag": "topic", "id": "Layouts", "_source.loads": ["s2"] },
+                    { "note": "Recipes", "folder": "home", "tag": "topic", "id": "Recipes", "_source.loads": ["s2"] },
+                    { "note": "Bread", "folder": "home", "tag": "recipe", "id": "Bread", "_source.loads": ["s2"] },
+                    { "note": "Soup", "folder": "home", "tag": "recipe", "id": "Soup", "_source.loads": ["s2"] },
+                    { "note": "Garden", "folder": "home", "tag": "topic", "id": "Garden", "_source.loads": ["s2"] },
+                    { "note": "Tomatoes", "folder": "home", "tag": "plant", "id": "Tomatoes", "_source.loads": ["s2"] }
+                ],
+                "links": [
+                    { "source": "Index", "target": "Graphs", "_source.loads": ["s2"] },
+                    { "source": "Index", "target": "Recipes", "_source.loads": ["s2"] },
+                    { "source": "Index", "target": "Garden", "_source.loads": ["s2"] },
+                    { "source": "Graphs", "target": "Layouts", "_source.loads": ["s2"] },
+                    { "source": "Recipes", "target": "Bread", "_source.loads": ["s2"] },
+                    { "source": "Recipes", "target": "Soup", "_source.loads": ["s2"] },
+                    { "source": "Garden", "target": "Tomatoes", "_source.loads": ["s2"] },
+                    { "source": "Soup", "target": "Tomatoes", "_source.loads": ["s2"] }
+                ]
+            },
+            "source": { "type": "csv", "name": "note-vault-nodes.csv + note-vault-links.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "note-vault-nodes.csv + note-vault-links.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "note" },
+                                "edges": { "rowsAre": "edges", "source": "from", "target": "to" }
+                            }
+                        },
+                        "directed": true
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "note", "label": null, "time": null },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "from" },
+                                "target": { "column": "to" },
+                                "weight": null,
+                                "time": null,
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["note-vault-nodes.csv", "note-vault-links.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 8, "edges": 8 },
+                    "loadedAt": "2026-12-02T11:23:25.844Z",
+                    "counts": { "nodes": 8, "edges": 8 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": ["Index", "Graphs", "Layouts", "Recipes", "Bread", "Soup", "Garden", "Tomatoes"],
+                    "edges": [0, 1, 2, 3, 4, 5, 6, 7]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "971b5ad5c4187150578987559d81fc55",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": null,
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -2.2730696201324463, "y": 22.553046703338623, "z": 0.37914085388183594 },
+                        "target": { "x": -2.2730696201324463, "y": -2.0160107612609863, "z": 0.37914085388183594 },
+                        "cameraDistance": 24.56905746459961,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -2.2730696201324463, "y": -26.585068225860596, "z": 0.37914085388183594 },
+                        "target": { "x": -2.2730696201324463, "y": -2.0160107612609863, "z": 0.37914085388183594 },
+                        "cameraDistance": 24.56905746459961,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -2.2730696201324463, "y": -2.0160107612609863, "z": 24.948198318481445 },
+                        "target": { "x": -2.2730696201324463, "y": -2.0160107612609863, "z": 0.37914085388183594 },
+                        "cameraDistance": 24.56905746459961,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 22.295987844467163, "y": -2.0160107612609863, "z": 0.37914085388183594 },
+                        "target": { "x": -2.2730696201324463, "y": -2.0160107612609863, "z": 0.37914085388183594 },
+                        "cameraDistance": 24.56905746459961,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 24.56905746459961,
+                        "target": { "x": -2.2730696201324463, "y": -2.0160107612609863, "z": 0.37914085388183594 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["Index", "Graphs", "Layouts", "Recipes", "Bread", "Soup", "Garden", "Tomatoes"],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAQLbMBcAAAABgLdcAQAAAACB5few/AAAAwAUDB0AAAACgOngfwAAAAAD3kQpAAAAAIHCf+78AAACAAS8ZwA=="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAwMslB0AAAABAQkABwAAAAKBeBBbAAAAAYLvJFsAAAACgxgr/vwAAAKAipvM/AAAAILCzG8AAAACguXvePw=="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAoKRO678AAACA/z0cwAAAAGAJF8G/AAAAYIggFsAAAABgWEoUQAAAAEAX/BtAAAAAQJQEDsAAAACAekYfQA=="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "a029c46e1271430d", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "note-vault-nodes.csv + note-vault-links.csv",
+                    "loadedAt": "2026-12-02T11:23:25.844Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "note" },
+                            "edges": { "rowsAre": "edges", "source": "from", "target": "to" }
+                        }
+                    },
+                    "tables": ["note-vault-nodes.csv", "note-vault-links.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 8, "edges": 8 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

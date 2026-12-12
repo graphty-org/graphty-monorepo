@@ -1,0 +1,427 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    {
+                        "id": "p1",
+                        "name": "explorer.exe",
+                        "cmdline": "explorer.exe",
+                        "severity": "none",
+                        "alert": "no",
+                        "category": "process",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "p2",
+                        "name": "winword.exe",
+                        "cmdline": "winword.exe report.docx",
+                        "severity": "low",
+                        "alert": "no",
+                        "category": "process",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "p3",
+                        "name": "cmd.exe",
+                        "cmdline": "cmd.exe /c powershell",
+                        "severity": "medium",
+                        "alert": "no",
+                        "category": "process",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "p4",
+                        "name": "powershell.exe",
+                        "cmdline": "powershell -enc AAA",
+                        "severity": "high",
+                        "alert": "yes",
+                        "category": "process",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "p5",
+                        "name": "rundll32.exe",
+                        "cmdline": "rundll32 evil.dll",
+                        "severity": "high",
+                        "alert": "yes",
+                        "category": "process",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "p6",
+                        "name": "net.exe",
+                        "cmdline": "net user",
+                        "severity": "low",
+                        "alert": "no",
+                        "category": "network",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "p7",
+                        "name": "svchost.exe",
+                        "cmdline": "svchost -k netsvcs",
+                        "severity": "none",
+                        "alert": "no",
+                        "category": "process",
+                        "_source.loads": ["s2"]
+                    }
+                ],
+                "links": [
+                    {
+                        "time": "2026-11-01T09:00:00",
+                        "category": "process",
+                        "source": "p1",
+                        "target": "p2",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-11-01T09:00:05",
+                        "category": "process",
+                        "source": "p2",
+                        "target": "p3",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-11-01T09:00:06",
+                        "category": "process",
+                        "source": "p3",
+                        "target": "p4",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-11-01T09:00:09",
+                        "category": "process",
+                        "source": "p4",
+                        "target": "p5",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-11-01T09:00:12",
+                        "category": "network",
+                        "source": "p4",
+                        "target": "p6",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "time": "2026-11-01T08:59:00",
+                        "category": "process",
+                        "source": "p7",
+                        "target": "p1",
+                        "_source.loads": ["s2"]
+                    }
+                ]
+            },
+            "source": { "type": "csv", "name": "w111-processes.csv + w111-tree.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "w111-processes.csv + w111-tree.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "id", "label": "name" },
+                                "edges": { "rowsAre": "edges", "source": "parent", "target": "child", "time": "time" }
+                            }
+                        },
+                        "directed": true
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "label": "name", "time": null },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "parent" },
+                                "target": { "column": "child" },
+                                "weight": null,
+                                "time": "time",
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["w111-processes.csv", "w111-tree.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 7, "edges": 6 },
+                    "loadedAt": "2026-12-04T14:53:46.219Z",
+                    "counts": { "nodes": 7, "edges": 6 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": { "s2": { "nodes": ["p1", "p2", "p3", "p4", "p5", "p6", "p7"], "edges": [0, 1, 2, 3, 4, 5] } }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "b8f7ce01e5074447bada0a198afb5cc2",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": "name",
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "weight",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": "time",
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": true,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.9614114761352539, "y": 30.044415712356567, "z": -1.3155698776245117 },
+                        "target": { "x": 0.9614114761352539, "y": -1.2194812297821045, "z": -1.3155698776245117 },
+                        "cameraDistance": 31.263896942138672,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.9614114761352539, "y": -32.483378171920776, "z": -1.3155698776245117 },
+                        "target": { "x": 0.9614114761352539, "y": -1.2194812297821045, "z": -1.3155698776245117 },
+                        "cameraDistance": 31.263896942138672,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 0.9614114761352539, "y": -1.2194812297821045, "z": 29.94832706451416 },
+                        "target": { "x": 0.9614114761352539, "y": -1.2194812297821045, "z": -1.3155698776245117 },
+                        "cameraDistance": 31.263896942138672,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 32.225308418273926, "y": -1.2194812297821045, "z": -1.3155698776245117 },
+                        "target": { "x": 0.9614114761352539, "y": -1.2194812297821045, "z": -1.3155698776245117 },
+                        "cameraDistance": 31.263896942138672,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 31.263896942138672,
+                        "target": { "x": 0.9614114761352539, "y": -1.2194812297821045, "z": -1.3155698776245117 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["p1", "p2", "p3", "p4", "p5", "p6", "p7"],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAYCNWEsAAAACgKB0QQAAAAGAd+BJAAAAAoIuOAsAAAADgGwcaQAAAAGCwv+Y/AAAAgIGYCsA="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAQAVNx78AAABgkj4OwAAAAGDslR1AAAAAQFK33T8AAACAi3LxPwAAACB+KBxAAAAA4LWrI8A="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAAMSpE0AAAAAAiQjjvwAAAGAi/b0/AAAAABCpEcAAAAAAtzX5PwAAAOBG+SXAAAAAICK2IEA="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "766964e74da98796", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "edge.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "node.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": [
+                "everything_1",
+                "everything_2",
+                "timeline-hidden_1",
+                "timeline-hidden_2",
+                "pinned_1",
+                "selected_1",
+                "selected_2",
+                "hovered_1"
+            ],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 3, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 6, "pin": "top" },
+                { "layer": 7, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "w111-processes.csv + w111-tree.csv",
+                    "loadedAt": "2026-12-04T14:53:46.219Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "label": "name" },
+                            "edges": { "rowsAre": "edges", "source": "parent", "target": "child", "time": "time" }
+                        }
+                    },
+                    "tables": ["w111-processes.csv", "w111-tree.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 7, "edges": 6 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

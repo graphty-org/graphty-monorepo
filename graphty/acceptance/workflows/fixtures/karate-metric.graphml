@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="nx_pagerank" for="node" attr.name="nx_pagerank" attr.type="double"/>
+  <graph id="karate" edgedefault="undirected">
+    <node id="1"><data key="nx_pagerank">0.097002</data></node>
+    <node id="2"><data key="nx_pagerank">0.052878</data></node>
+    <node id="3"><data key="nx_pagerank">0.057078</data></node>
+    <node id="4"><data key="nx_pagerank">0.035861</data></node>
+    <node id="5"><data key="nx_pagerank">0.021979</data></node>
+    <node id="6"><data key="nx_pagerank">0.029113</data></node>
+    <node id="7"><data key="nx_pagerank">0.029113</data></node>
+    <node id="8"><data key="nx_pagerank">0.024491</data></node>
+    <node id="9"><data key="nx_pagerank">0.029765</data></node>
+    <node id="10"><data key="nx_pagerank">0.014309</data></node>
+    <node id="11"><data key="nx_pagerank">0.021979</data></node>
+    <node id="12"><data key="nx_pagerank">0.009565</data></node>
+    <node id="13"><data key="nx_pagerank">0.014645</data></node>
+    <node id="14"><data key="nx_pagerank">0.029536</data></node>
+    <node id="15"><data key="nx_pagerank">0.014535</data></node>
+    <node id="16"><data key="nx_pagerank">0.014535</data></node>
+    <node id="17"><data key="nx_pagerank">0.016785</data></node>
+    <node id="18"><data key="nx_pagerank">0.014559</data></node>
+    <node id="19"><data key="nx_pagerank">0.014535</data></node>
+    <node id="20"><data key="nx_pagerank">0.019604</data></node>
+    <node id="21"><data key="nx_pagerank">0.014535</data></node>
+    <node id="22"><data key="nx_pagerank">0.014559</data></node>
+    <node id="23"><data key="nx_pagerank">0.014535</data></node>
+    <node id="24"><data key="nx_pagerank">0.031521</data></node>
+    <node id="25"><data key="nx_pagerank">0.021075</data></node>
+    <node id="26"><data key="nx_pagerank">0.021006</data></node>
+    <node id="27"><data key="nx_pagerank">0.015043</data></node>
+    <node id="28"><data key="nx_pagerank">0.025639</data></node>
+    <node id="29"><data key="nx_pagerank">0.019573</data></node>
+    <node id="30"><data key="nx_pagerank">0.026287</data></node>
+    <node id="31"><data key="nx_pagerank">0.024589</data></node>
+    <node id="32"><data key="nx_pagerank">0.037157</data></node>
+    <node id="33"><data key="nx_pagerank">0.071692</data></node>
+    <node id="34"><data key="nx_pagerank">0.100918</data></node>
+    <edge id="e1" source="1" target="2"/>
+    <edge id="e2" source="1" target="3"/>
+    <edge id="e3" source="1" target="4"/>
+    <edge id="e4" source="1" target="5"/>
+    <edge id="e5" source="1" target="6"/>
+    <edge id="e6" source="1" target="7"/>
+    <edge id="e7" source="1" target="8"/>
+    <edge id="e8" source="1" target="9"/>
+    <edge id="e9" source="1" target="11"/>
+    <edge id="e10" source="1" target="12"/>
+    <edge id="e11" source="1" target="13"/>
+    <edge id="e12" source="1" target="14"/>
+    <edge id="e13" source="1" target="18"/>
+    <edge id="e14" source="1" target="20"/>
+    <edge id="e15" source="1" target="22"/>
+    <edge id="e16" source="1" target="32"/>
+    <edge id="e17" source="2" target="3"/>
+    <edge id="e18" source="2" target="4"/>
+    <edge id="e19" source="2" target="8"/>
+    <edge id="e20" source="2" target="14"/>
+    <edge id="e21" source="2" target="18"/>
+    <edge id="e22" source="2" target="20"/>
+    <edge id="e23" source="2" target="22"/>
+    <edge id="e24" source="2" target="31"/>
+    <edge id="e25" source="3" target="4"/>
+    <edge id="e26" source="3" target="8"/>
+    <edge id="e27" source="3" target="9"/>
+    <edge id="e28" source="3" target="10"/>
+    <edge id="e29" source="3" target="14"/>
+    <edge id="e30" source="3" target="28"/>
+    <edge id="e31" source="3" target="29"/>
+    <edge id="e32" source="3" target="33"/>
+    <edge id="e33" source="4" target="8"/>
+    <edge id="e34" source="4" target="13"/>
+    <edge id="e35" source="4" target="14"/>
+    <edge id="e36" source="5" target="7"/>
+    <edge id="e37" source="5" target="11"/>
+    <edge id="e38" source="6" target="7"/>
+    <edge id="e39" source="6" target="11"/>
+    <edge id="e40" source="6" target="17"/>
+    <edge id="e41" source="7" target="17"/>
+    <edge id="e42" source="9" target="31"/>
+    <edge id="e43" source="9" target="33"/>
+    <edge id="e44" source="9" target="34"/>
+    <edge id="e45" source="10" target="34"/>
+    <edge id="e46" source="14" target="34"/>
+    <edge id="e47" source="15" target="33"/>
+    <edge id="e48" source="15" target="34"/>
+    <edge id="e49" source="16" target="33"/>
+    <edge id="e50" source="16" target="34"/>
+    <edge id="e51" source="19" target="33"/>
+    <edge id="e52" source="19" target="34"/>
+    <edge id="e53" source="20" target="34"/>
+    <edge id="e54" source="21" target="33"/>
+    <edge id="e55" source="21" target="34"/>
+    <edge id="e56" source="23" target="33"/>
+    <edge id="e57" source="23" target="34"/>
+    <edge id="e58" source="24" target="26"/>
+    <edge id="e59" source="24" target="28"/>
+    <edge id="e60" source="24" target="30"/>
+    <edge id="e61" source="24" target="33"/>
+    <edge id="e62" source="24" target="34"/>
+    <edge id="e63" source="25" target="26"/>
+    <edge id="e64" source="25" target="28"/>
+    <edge id="e65" source="25" target="32"/>
+    <edge id="e66" source="26" target="32"/>
+    <edge id="e67" source="27" target="30"/>
+    <edge id="e68" source="27" target="34"/>
+    <edge id="e69" source="28" target="34"/>
+    <edge id="e70" source="29" target="32"/>
+    <edge id="e71" source="29" target="34"/>
+    <edge id="e72" source="30" target="33"/>
+    <edge id="e73" source="30" target="34"/>
+    <edge id="e74" source="31" target="33"/>
+    <edge id="e75" source="31" target="34"/>
+    <edge id="e76" source="32" target="33"/>
+    <edge id="e77" source="32" target="34"/>
+    <edge id="e78" source="33" target="34"/>
+  </graph>
+</graphml>

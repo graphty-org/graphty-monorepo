@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="label" for="node" attr.name="label" attr.type="string"/>
+  <key id="type" for="node" attr.name="type" attr.type="string"/>
+  <key id="relation" for="edge" attr.name="relation" attr.type="string"/>
+  <graph id="G" edgedefault="directed">
+    <node id="Trust"><data key="label">Trust</data><data key="type">code</data></node>
+    <node id="Risk"><data key="label">Risk</data><data key="type">code</data></node>
+    <node id="Safety"><data key="label">Safety</data><data key="type">code</data></node>
+    <node id="Q1"><data key="label">I never trusted them</data><data key="type">quotation</data></node>
+    <node id="Q2"><data key="label">It felt risky</data><data key="type">quotation</data></node>
+    <node id="M1"><data key="label">Why trust falls</data><data key="type">memo</data></node>
+    <edge id="e1" source="Q1" target="Trust"><data key="relation">is evidence for</data></edge>
+    <edge id="e2" source="Q2" target="Risk"><data key="relation">is evidence for</data></edge>
+    <edge id="e3" source="Trust" target="Risk"><data key="relation">contradicts</data></edge>
+    <edge id="e4" source="Safety" target="Trust"><data key="relation">is part of</data></edge>
+    <edge id="e5" source="M1" target="Risk"><data key="relation">explains</data></edge>
+  </graph>
+</graphml>

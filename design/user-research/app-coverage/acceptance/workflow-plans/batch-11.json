@@ -1,0 +1,2831 @@
+{
+    "workflows": [
+        {
+            "id": "W302",
+            "name": "Time and Location Columns at Import",
+            "scope": "in scope",
+            "deliverable": "Graph with parsed time and place attributes and a visible count and list of rows that failed to parse or place",
+            "data": "design/ui/studio/tool/files/gauges-dated.csv (new fixture, to create) as the node table: header id,station,installed,removed,lat,lon; the 11 rows of gauges.csv (id, station, installed, lat, lon copied) with these changes: G04 installed = 'unknown', G08 installed = '2015-13-40' (both unparsable), G09 lat empty, G10 lon empty (both unplaceable); removed = '2019-04-01T09:00:00' (no zone) for G02, '2020-11-15T00:00:00-05:00' for G05, empty elsewhere. Edge table: design/ui/studio/tool/files/flows.csv (15 rows; end G12 is not in the node table and G03-G04 appears twice).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "flows.csv",
+                        "why": "creates the workspace so Quick actions offers 'New from data...'; the walk then loads the two tables on the Data page, which is this workflow's subject"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "read-the-import-report"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Load the node and edge tables on the Data page, marking installed as Date or time and lat / lon as Latitude / Longitude before Load (the Data page walk is the workflow's own: which roles a column gets at import is its deliverable; step 6's location roles are set in the same pass)",
+                    "uiPath": "Quick actions (Mod+K) > 'New from data...' > choose gauges-dated.csv and flows.csv > 'Role of installed' = 'Date or time (suggested)' > 'Role of lat' = 'Latitude' > 'Role of lon' = 'Longitude' > 'Role of id' = 'Key' > Load",
+                    "check": "session.time.field.nodes.start is 'installed'; session.layout.locationColumns() names lat and lon; 9 node records carry a parsed installed time (G04 and G08 do not)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Add the End column to the time field to build intervals (walked: it must follow the walked load; shared step declare-a-field-role proves the control)",
+                    "uiPath": "Data place > Fields > Nodes > the Time entry > End = removed",
+                    "check": "session.time.field.nodes.end is 'removed'; G02 and G05 have intervals, the other placed rows are open-ended",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Choose the time zone for dates written without one",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "element-only: graphty-element's time field accepts parseZone (graphty-element/src/session/time/zone.ts), but the app only carries an existing parseZone forward (graphty/src/workspace/data-place/Fields.tsx designateTime); the Timeline settings 'Zone' control changes the zone dates are shown in, not the zone they are parsed in"
+                },
+                {
+                    "n": 7,
+                    "action": "Geocode place names or join a cell-site reference list",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "time-location-parsing (missing): geocoding by place name needs @graphty/gazetteer (PR 7799) and a join of a cell-site list on cell id and sector has no UI"
+                }
+            ],
+            "deliverableCheck": "Through the API after the walk: session.time.field names installed (start) and removed (end) on nodes; session.layout.locationColumns() names lat and lon; session.data.lastImport() (and the Data place source line or its 'Issues in gauges-dated.csv' chip) reports G04 and G08 as unparsable times and G09 and G10 as rows without a coordinate, and flows.csv's G12 as an unmatched end; session.time.bins() sums to 9 timed nodes; the Timeline settings show the 'Untimed' control because untimed rows exist.",
+            "notes": "Step numbers are the workflow's step file numbers. Steps 5 and 8 (read the issues) are read-the-import-report's api-read and are folded into the deliverable check. The walk opens the Data page through Quick actions because the start page's 'Open a file' loads a CSV at once with guessed roles (graphty/src/workspace/start/open.ts)."
+        },
+        {
+            "id": "W303",
+            "name": "Multilayer and Multiplex Data Import and First Assessment",
+            "scope": "in scope",
+            "deliverable": "Multilayer graph with layers kept distinct, per-layer statistics and a colored or stacked view",
+            "data": "design/ui/studio/tool/files/events.csv (new fixture, to create): header source,target,time,end,layer,amount; 64 rows, row i = 0..63: s = i mod 8, t = (s + 1 + (floor(i/8) mod 4)) mod 8, source = 'p0'+(s+1), target = 'p0'+(t+1), time = 2024-03-01T00:00:00Z plus 3*i hours (ISO 8601 with Z), end = time plus 2 hours, layer = 'advice' for i < 32 and 'friendship' for i >= 32, amount = 100 + 5*i. Facts: 8 nodes p01..p08, 64 directed edges over 32 distinct ordered pairs (each pair once per layer), no self-loops, 8 events per calendar day from 2024-03-01 to 2024-03-08, every node has 8 outgoing and 8 incoming events; p01's targets are p02, p03, p04 and p05. Opened alone (an edge list, so 'Open a file' guesses source and target).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "events.csv"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind",
+                        "side": "edges",
+                        "column": "layer"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "layer equals 'advice'",
+                        "name": "Advice layer",
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: <layer = advice on edges>, name: 'Advice layer' })"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components",
+                        "note": "runs on the filtered (advice) graph"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "layer",
+                        "layer": "edge Everything layer"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "layers",
+                        "options": {
+                            "seed": 1,
+                            "partition": "the Connected components result"
+                        },
+                        "appName": "Columns by group"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "declare-a-field-role",
+                "add-a-filter-card",
+                "read-the-graph-overview",
+                "run-an-algorithm",
+                "bind-an-edge-style-to-a-column",
+                "show-the-legend",
+                "apply-a-layout"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Confirm parallel edges of different layers were kept separate at load",
+                    "uiPath": "Click empty canvas > inspector 'Values' > Overview (switch the 'Use Advice layer' card off first: Data place > Filters)",
+                    "check": "the Overview shows 64 edges and a '<n> repeated edge(s)' row whose n equals session.data.statistics({ scope: 'all' }).repeatedEdgeCount and is above 0 (each pair appears once per layer)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Import a dedicated multilayer format (one file per layer, multilayer GML or MuxViz)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "multilayer-format-import (missing): no multilayer file format importer in graph-io or the app"
+                },
+                {
+                    "n": 6,
+                    "action": "Read graph-wide statistics per layer (kept in the walk: the first assessment is the deliverable)",
+                    "uiPath": "Data place > Filters > 'Use Advice layer' on > click empty canvas > inspector 'Values' > Overview; then the card off",
+                    "check": "with the card on the Overview reads 8 nodes and 32 edges and equals session.data.statistics({ scope: 'visible' }); with it off, 64 edges",
+                    "status": "runnable"
+                },
+                {
+                    "n": 9,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); two edge entries, 'advice' and 'friendship'",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "session.data.edges() has 64 records with layer values advice x32 and friendship x32; the Advice layer card shows 32; the edge Everything layer binds edge.color to layer and the two layers draw in two distinct colors; session.runs.list() holds a finished Connected components run.",
+            "notes": "Step 10's 'Columns by group' needs a node column; events.csv has none, so the prepared layout groups by the components result. Comparing layers side by side needs one node copy per layer, which neither the app nor graphty-element builds (multilayer-networks is partial)."
+        },
+        {
+            "id": "W304",
+            "name": "Load Temporal Data and Play It Back (Gephi Style)",
+            "scope": "in scope",
+            "deliverable": "Playback of the network over time with window dates, stills, a per-window statistics table and the dynamic file",
+            "data": "design/ui/studio/tool/files/dynamic.gexf (new fixture, to create): GEXF 1.3, <graph mode=\"dynamic\" timeformat=\"dateTime\" defaultedgetype=\"directed\">, nodes p01..p08 with label = the actors.csv names, edges e0..e63 equal to events.csv's rows with start = time and end = end (graph-io reads them as the start and end columns, graph-io/src/formats/gexf/schema.ts). Facts as events.csv.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "dynamic.gexf"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time with End",
+                        "side": "edges",
+                        "start": "start",
+                        "end": "end",
+                        "call": "await s.time.setField({ edges: { start: 'start', end: 'end' } }, { asDates: true })"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "degree range at least 2",
+                        "name": "Degree 2+",
+                        "expect": "keeps all 8 nodes (every node has degree 16)"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2024-03-01T00:00:00Z",
+                            "to": "2024-03-02T00:00:00Z"
+                        },
+                        "settings": {
+                            "mode": "sliding",
+                            "step": "1 day"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "declare-a-field-role",
+                "apply-a-layout",
+                "add-a-filter-card",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Keep node positions fixed while the window moves",
+                    "uiPath": "Canvas toolbar 'Timeline' (T) first (the dock's open state is app state, so the walk opens it; a prepared time field does not) > Timeline dock > 'Step forward' (.)",
+                    "check": "a positions snapshot read before the click equals the one after (every node within a small tolerance) while session.time.current moved by one day",
+                    "status": "runnable"
+                },
+                {
+                    "n": 9,
+                    "action": "Make Degree rerun for every window (per-window metrics are this workflow's deliverable, so the setting and the step-and-check are walked; the dock is already open from step 8)",
+                    "uiPath": "Timeline dock > 'Timeline settings' > Animation > 'When window moves' = 'Rerun' (tooltip 'Rerun automatically') > close the popout > 'Step forward' (.)",
+                    "check": "settings.results is 'rerun'; after the step the Degree run is not stale and every node's degree equals its incident edges in session.data.edges({ scope: 'visible' }) (2 per node on any one day)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Check time validity: overlapping spells, edges outside their nodes' lifetimes",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "temporal-validity-checks (missing): no temporal validity check in graphty-element or the app"
+                },
+                {
+                    "n": 12,
+                    "action": "Export the playback as a video or image sequence",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "playback-video-export (missing): the only video export is a camera tour (Views > Tours > Export video...); timeline playback cannot be recorded"
+                }
+            ],
+            "deliverableCheck": "After the walk (two steps): session.time.current is 2024-03-03T00:00Z to 2024-03-04T00:00Z; session.data.edges({ scope: 'visible' }) holds exactly rows 16..23 (8 edges); the Degree result matches that window; positions equal the pre-step snapshot.",
+            "notes": "The per-window statistics table and the dynamic file are pending with steps 10 and 12; 'stills' are export-an-image, proven once."
+        },
+        {
+            "id": "W305",
+            "name": "Filter and Play a Case with a Time Bar",
+            "scope": "in scope",
+            "deliverable": "Exhibit image captioned with the time window, per-pair summary table and saved window bookmarks",
+            "data": "design/ui/studio/tool/files/events.csv (new fixture, to create): header source,target,time,end,layer,amount; 64 rows, row i = 0..63: s = i mod 8, t = (s + 1 + (floor(i/8) mod 4)) mod 8, source = 'p0'+(s+1), target = 'p0'+(t+1), time = 2024-03-01T00:00:00Z plus 3*i hours (ISO 8601 with Z), end = time plus 2 hours, layer = 'advice' for i < 32 and 'friendship' for i >= 32, amount = 100 + 5*i. Facts: 8 nodes p01..p08, 64 directed edges over 32 distinct ordered pairs (each pair once per layer), no self-loops, 8 events per calendar day from 2024-03-01 to 2024-03-08, every node has 8 outgoing and 8 incoming events; p01's targets are p02, p03, p04 and p05. design/ui/studio/tool/files/actors.csv (new fixture, to create): header id,name,role,lat,lon,sex,age_class; rows p01,Ana,buyer,40.70,-74.00,F,adult / p02,Ben,buyer,40.72,-73.98,M,adult / p03,Cy,buyer,40.74,-73.96,F,juvenile / p04,Dee,buyer,40.76,-73.94,M,juvenile / p05,Eli,seller,40.78,-73.92,F,adult / p06,Fay,seller,40.80,-73.90,M,adult / p07,Gus,seller,40.82,-73.88,F,juvenile / p08,Hal,seller,40.84,-73.86,M,juvenile.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table actors.csv (id = Key, name = Name, lat = Latitude, lon = Longitude), edge table events.csv (source = From, target = To, time = Date or time, amount = Weight), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "edges",
+                        "start": "time"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "location-map",
+                        "options": {
+                            "seed": 1,
+                            "mapScale": 6,
+                            "flatNodeScale": 2
+                        },
+                        "why": "state for step 12's map check; nodes sit at actors.csv lat/lon"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2024-03-03T00:00:00Z",
+                            "to": "2024-03-04T00:00:00Z"
+                        },
+                        "settings": {
+                            "mode": "sliding",
+                            "step": "1 day",
+                            "outside": "hide"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": ["p01"],
+                        "cause": "user"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "amount",
+                        "why": "stands in for 'event count' until per-pair aggregation exists (step 9)"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "save": "Window 2024-03-03"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "select-nodes-on-the-canvas",
+                "bind-an-edge-style-to-a-column",
+                "save-and-open-a-camera-view",
+                "show-the-legend",
+                "export-an-image",
+                "export-data",
+                "apply-a-layout"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Read the event histogram to find busy periods",
+                    "uiPath": "Canvas toolbar 'Timeline' (T) first (the dock's open state is app state, so the walk opens it; a prepared time field does not) > Timeline dock chart: hover the bars (each bar's tooltip gives its range and count)",
+                    "check": "the bars' counts equal session.time.bins() and sum to 64; each day holds 8 events",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "See when the selected entity was active",
+                    "uiPath": "Timeline dock with p01 selected: the 'Selection over time' line over the bars, its 'Selection' legend",
+                    "check": "the line is drawn and its value in each day bin equals p01's incident events that day (2), as session.time.bins({ of: { nodes: ['p01'], incident: true } }) reports",
+                    "status": "runnable"
+                },
+                {
+                    "n": 8,
+                    "action": "Show periodicity (hour-of-day, day-of-week) views",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "periodicity-views (missing): no periodicity chart in the app or graphty-element"
+                },
+                {
+                    "n": 9,
+                    "action": "Aggregate parallel events between a pair into one edge with a count",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "edge-merge-policy (partial): 'Edges: Per pair' exists only on the join card of a second edge source (source-steps experiment, graphty/src/workspace/source-steps/joinCards.ts); one loaded event table cannot be collapsed to one edge per pair with a count"
+                },
+                {
+                    "n": 12,
+                    "action": "Sync the map with the time window",
+                    "uiPath": "Timeline dock > 'Step forward' (.)",
+                    "check": "session.time.current moved to 2024-03-04; the visible edges are exactly that day's 8 rows; every node keeps its map position (lat/lon) across the step",
+                    "status": "runnable"
+                },
+                {
+                    "n": 13,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); an edge width entry for amount",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "After the walk: the window is 2024-03-04 to 2024-03-05; session.views lists 'Window 2024-03-03'; the visible edges (what Export > Data > Scope 'Shown' would write) are the 8 rows of that day; p01 stays selected.",
+            "notes": "The per-pair summary table is pending with step 9. Map tiles are not needed: the check reads node positions."
+        },
+        {
+            "id": "W306",
+            "name": "Time-Sliced Evolution of a Research Field",
+            "scope": "in scope",
+            "deliverable": "Timeline figure, cluster table (size, label, mean year), burst table and saved parameters",
+            "data": "design/ui/studio/tool/files/field-papers.csv (new fixture, to create): header source,target,year; cluster X: a1-a2 2010, a1-a3 2010, a2-a3 2011, a2-a4 2011, a3-a4 2012, a3-a5 2012, a4-a5 2013, a1-a5 2014; cluster Y: the same eight with b1..b5 and years plus 6 (2016, 2016, 2017, 2017, 2018, 2018, 2019, 2020); bridge a5-b1 2015. 10 nodes, 17 edges, undirected. Edges per year: 2010-2012 2 each, 2013-2015 1 each, 2016-2018 2 each, 2019-2020 1 each.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "field-papers.csv"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "edges",
+                        "start": "year",
+                        "unit": "year"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "appName": "Leiden",
+                        "style": "app style: folder of 'Group N' layers"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "appName": "Betweenness"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "the Leiden result"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "declare-a-field-role",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-an-image",
+                "export-data",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Build one network per time slice and merge the slices",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "network-collection-small-multiples (missing): no per-slice network collection or small multiples in the app"
+                },
+                {
+                    "n": 5,
+                    "action": "Profile each cluster: size and members (kept in the walk: the cluster table is the deliverable)",
+                    "uiPath": "Data place > Calculated > Leiden > inspector Summary / Sizes > each group row",
+                    "check": "two groups of size 5 and 5 whose members are a1..a5 and b1..b5, equal to session.results.get(<leiden run>)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 8,
+                    "action": "Find bursts: read the year histogram and step the window",
+                    "uiPath": "Canvas toolbar 'Timeline' (T) first (the dock's open state is app state, so the walk opens it; a prepared time field does not) > Timeline dock chart bars (tooltips); 'Step forward' (.)",
+                    "check": "the bars per year equal 2,2,2,1,1,1,2,2,2,1,1 for 2010..2020 (session.time.bins()); stepping moves the window one year",
+                    "status": "runnable"
+                },
+                {
+                    "n": 9,
+                    "action": "Track when communities formed, merged or split across slices",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "community-evolution-tracking (missing): no community matching across time slices"
+                },
+                {
+                    "n": 10,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); one entry per Leiden group",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Leiden finds the two clusters; Betweenness is highest at a5 and b1 (the bridge ends) in session.results; node colors follow the Leiden groups (two distinct colors); the histogram matches the per-year counts.",
+            "notes": "A cluster's mean year is not shown anywhere: year is on edges, and the inspector lists over-represented values, not means. Recorded here rather than as a pending step because the step file folds it into profiling."
+        },
+        {
+            "id": "W307",
+            "name": "Per-Window Metrics and Animation from an Event Log",
+            "scope": "in scope",
+            "deliverable": "Tidy CSV of metrics per window, small-multiple figure, animation, reachability table and parameter record",
+            "data": "design/ui/studio/tool/files/events.csv (new fixture, to create): header source,target,time,end,layer,amount; 64 rows, row i = 0..63: s = i mod 8, t = (s + 1 + (floor(i/8) mod 4)) mod 8, source = 'p0'+(s+1), target = 'p0'+(t+1), time = 2024-03-01T00:00:00Z plus 3*i hours (ISO 8601 with Z), end = time plus 2 hours, layer = 'advice' for i < 32 and 'friendship' for i >= 32, amount = 100 + 5*i. Facts: 8 nodes p01..p08, 64 directed edges over 32 distinct ordered pairs (each pair once per layer), no self-loops, 8 events per calendar day from 2024-03-01 to 2024-03-08, every node has 8 outgoing and 8 incoming events; p01's targets are p02, p03, p04 and p05. design/ui/studio/tool/files/actors.csv (new fixture, to create): header id,name,role,lat,lon,sex,age_class; rows p01,Ana,buyer,40.70,-74.00,F,adult / p02,Ben,buyer,40.72,-73.98,M,adult / p03,Cy,buyer,40.74,-73.96,F,juvenile / p04,Dee,buyer,40.76,-73.94,M,juvenile / p05,Eli,seller,40.78,-73.92,F,adult / p06,Fay,seller,40.80,-73.90,M,adult / p07,Gus,seller,40.82,-73.88,F,juvenile / p08,Hal,seller,40.84,-73.86,M,juvenile.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table actors.csv (id = Key, name = Name, lat = Latitude, lon = Longitude), edge table events.csv (source = From, target = To, time = Date or time, amount = Weight), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "edges",
+                        "start": "time"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2024-03-01T00:00:00Z",
+                            "to": "2024-03-02T00:00:00Z"
+                        },
+                        "settings": {
+                            "mode": "cumulative",
+                            "step": "1 day"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "role equals 'buyer'",
+                        "name": "Buyers"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "clustering-coefficient",
+                        "appName": "Clustering coefficient"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "copy-a-methods-record"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Make Degree and Clustering coefficient rerun for every window (the per-window metrics are the deliverable)",
+                    "uiPath": "Canvas toolbar 'Timeline' (T) first (the dock's open state is app state, so the walk opens it; a prepared time field does not) > Timeline dock > 'Timeline settings' > Animation > 'When window moves' = 'Rerun' (tooltip 'Rerun automatically') > close the popout > 'Step forward' (.)",
+                    "check": "settings.results is 'rerun'; after the step (window 2024-03-01 to 2024-03-03, Grow mode) both runs are not stale and every shown buyer's degree equals its incident edges in session.data.edges({ scope: 'visible' })",
+                    "status": "runnable"
+                },
+                {
+                    "n": 9,
+                    "action": "Play the window forward one more step and re-check",
+                    "uiPath": "Timeline dock > 'Step forward' (.)",
+                    "check": "the window's start is unchanged (Grow) and its end moved one day; degree values were recomputed and match the visible edges again; a node's degree never decreases from the previous step",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Export one row of metrics per window as a tidy CSV",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "per-window-metrics (partial): results rerun per window but no export collects them across all windows"
+                },
+                {
+                    "n": 11,
+                    "action": "Find who could reach whom in event order",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "time-respecting-paths (partial): the path's edges have increasing timestamps"
+                },
+                {
+                    "n": 12,
+                    "action": "Small multiples: one panel per window",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "network-collection-small-multiples (missing): no small-multiple view or export"
+                },
+                {
+                    "n": 13,
+                    "action": "Export the animation as video",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "playback-video-export (missing): timeline playback cannot be recorded"
+                }
+            ],
+            "deliverableCheck": "After the walk: session.runs.get(<degree>).record names the algorithm and its params (what 'Copy methods text' writes); the Degree and Clustering coefficient results describe the window 2024-03-01 to 2024-03-04 restricted to buyers p01..p04.",
+            "notes": "The tidy per-window CSV, small multiples, animation and reachability table are pending; the methods record is copy-a-methods-record's api-read."
+        },
+        {
+            "id": "W308",
+            "name": "Time-Respecting Path Checks",
+            "scope": "in scope",
+            "deliverable": "Highlighted time-ordered path, ordered timestamped path table, reachable set and flagged-link CSV",
+            "data": "design/ui/studio/tool/files/events.csv (new fixture, to create): header source,target,time,end,layer,amount; 64 rows, row i = 0..63: s = i mod 8, t = (s + 1 + (floor(i/8) mod 4)) mod 8, source = 'p0'+(s+1), target = 'p0'+(t+1), time = 2024-03-01T00:00:00Z plus 3*i hours (ISO 8601 with Z), end = time plus 2 hours, layer = 'advice' for i < 32 and 'friendship' for i >= 32, amount = 100 + 5*i. Facts: 8 nodes p01..p08, 64 directed edges over 32 distinct ordered pairs (each pair once per layer), no self-loops, 8 events per calendar day from 2024-03-01 to 2024-03-08, every node has 8 outgoing and 8 incoming events; p01's targets are p02, p03, p04 and p05. design/ui/studio/tool/files/actors.csv (new fixture, to create): header id,name,role,lat,lon,sex,age_class; rows p01,Ana,buyer,40.70,-74.00,F,adult / p02,Ben,buyer,40.72,-73.98,M,adult / p03,Cy,buyer,40.74,-73.96,F,juvenile / p04,Dee,buyer,40.76,-73.94,M,juvenile / p05,Eli,seller,40.78,-73.92,F,adult / p06,Fay,seller,40.80,-73.90,M,adult / p07,Gus,seller,40.82,-73.88,F,juvenile / p08,Hal,seller,40.84,-73.86,M,juvenile.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table actors.csv (id = Key, name = Name, lat = Latitude, lon = Longitude), edge table events.csv (source = From, target = To, time = Date or time, amount = Weight), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "edges",
+                        "start": "time"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": ["p01", "p08"],
+                        "cause": "user"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "p01",
+                        "target": "p08",
+                        "follow": "out",
+                        "styleName": "Shortest path"
+                    }
+                },
+                {
+                    "sharedStep": "find-every-route",
+                    "params": {
+                        "call": "await s.selection.apply({ nodes: ['p01', 'p08'] }, 'replace'); s.runs.start('all-paths', { source: 'p01', target: 'p08', maxLength: 2, direction: 'out' }, { style: { name: 'Every route' } })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "select-nodes-on-the-canvas",
+                "find-a-path",
+                "inspect-a-node-or-edge",
+                "export-data",
+                "export-a-report",
+                "find-every-route"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Set a maximum waiting time between hops",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "time-respecting-paths (partial): the Path form hides timeOrder and has no waiting limit; only the AI Assistant reaches time order"
+                },
+                {
+                    "n": 5,
+                    "action": "Search for a path that respects event order",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step find-a-time-respecting-path: graphty-element's path takes a time order (timeOrder, graphty-element/src/catalog/algorithms.ts) but the Path form hides it; only the AI Assistant reaches it"
+                },
+                {
+                    "n": 9,
+                    "action": "Check transmission validity windows (onset and exposure)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "temporal-validity-checks (missing): no validity check against exposure windows"
+                }
+            ],
+            "deliverableCheck": "The shortest-path run's nodes in order are p01, p04 or p05, p08 (2 hops) and equal graphty-element's result; the selection (what Export > Data > Scope 'Selection' writes) holds p01 and p08; each path edge's time is readable from session.data.edges(). The prepared every-route run (direction 'out', longest route 2) lists exactly two routes, p01>p04>p08 and p01>p05>p08, in session.results; the shortest path is one of them.",
+            "notes": "The time-respecting path, waiting limit and validity checks are pending; the ordered timestamped table is today only the plain path's edges with their times."
+        },
+        {
+            "id": "W309",
+            "name": "Community Evolution and Two-Period Comparison",
+            "scope": "in scope",
+            "deliverable": "Alluvial figure, community event table, two-period diff figure and rewiring ranking CSV",
+            "data": "Period 1: design/ui/studio/tool/files/messages.csv (23 edges, 13 nodes p01..p13). Period 2: design/ui/studio/tool/files/messages-v2.csv (new fixture, to create): messages.csv without the row p08,p01,2 and with two added rows p12,p05,4 and p07,p10,3 (24 rows). Runs with ?features=source-steps.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "messages.csv"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "appName": "Louvain",
+                        "style": "app style: folder of 'Group N' layers"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "messages-v2.csv",
+                        "experiment": "source-steps",
+                        "call": "const key = await s.data.stage({ config: { file }, name }, { guess: 'values' }); await s.data.add(key)"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "call": "await s.data.editJoin(<key of messages-v2.csv>, <JoinChoices: merge messages-v2.csv nodes into messages.csv by id>), left uncommitted so the join workspace and its Before / After switch stay open",
+                        "note": "partial: source-steps experiment; join workspace PRs 10393 and 10427 open"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "add-a-second-source",
+                "compare-before-and-after",
+                "show-the-legend",
+                "export-an-image",
+                "export-data",
+                "merge-matching-nodes"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Profile each community (kept in the walk: the community table is the deliverable)",
+                    "uiPath": "Data place > Calculated > Louvain > inspector Sizes > each 'Group N' row",
+                    "check": "the group sizes and members equal session.results.get(<louvain run>)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Compare before and after the second source (the comparison is the deliverable, so the switch is walked)",
+                    "uiPath": "Join workspace preview header: 'Before / After' switch (B)",
+                    "check": "Before shows 13 nodes and 23 edges; After shows 13 nodes (every id matches) and holds the new edges p12>p05 and p07>p10; the merged / new / changed counts shown equal s.data.editJoinReport(<key>, <same JoinChoices>). A join only adds, so the removal of p08>p01 cannot appear here; it stays in the pending period diff (diff-two-graph-versions).",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Match communities across periods and draw the flow (alluvial)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "community-evolution-tracking (missing): no community matching or alluvial view"
+                },
+                {
+                    "n": 7,
+                    "action": "Small multiples of each period",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "network-collection-small-multiples (missing): no small-multiple view"
+                },
+                {
+                    "n": 8,
+                    "action": "Color or size edges by new / removed / persistent state",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "no edge column records whether an edge is new, removed or persistent: the period diff is graphty-element-only (pending shared step diff-two-graph-versions), so there is nothing to bind"
+                },
+                {
+                    "n": 9,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); one entry per Louvain group",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "session.data.sources() lists both files; the Louvain run is finished; the B switch's counts match s.data.editJoinReport for the prepared join.",
+            "notes": "Alluvial, small multiples and the change-state coloring are pending; the change table export is export-data."
+        },
+        {
+            "id": "W310",
+            "name": "Signals to Per-Window Networks (Dynamic Functional Connectivity)",
+            "scope": "in scope",
+            "deliverable": "Metric time series CSV, state sequence and per-state figures",
+            "data": "design/ui/studio/tool/files/events.csv (new fixture, to create): header source,target,time,end,layer,amount; 64 rows, row i = 0..63: s = i mod 8, t = (s + 1 + (floor(i/8) mod 4)) mod 8, source = 'p0'+(s+1), target = 'p0'+(t+1), time = 2024-03-01T00:00:00Z plus 3*i hours (ISO 8601 with Z), end = time plus 2 hours, layer = 'advice' for i < 32 and 'friendship' for i >= 32, amount = 100 + 5*i. Facts: 8 nodes p01..p08, 64 directed edges over 32 distinct ordered pairs (each pair once per layer), no self-loops, 8 events per calendar day from 2024-03-01 to 2024-03-08, every node has 8 outgoing and 8 incoming events; p01's targets are p02, p03, p04 and p05. design/ui/studio/tool/files/actors.csv (new fixture, to create): header id,name,role,lat,lon,sex,age_class; rows p01,Ana,buyer,40.70,-74.00,F,adult / p02,Ben,buyer,40.72,-73.98,M,adult / p03,Cy,buyer,40.74,-73.96,F,juvenile / p04,Dee,buyer,40.76,-73.94,M,juvenile / p05,Eli,seller,40.78,-73.92,F,adult / p06,Fay,seller,40.80,-73.90,M,adult / p07,Gus,seller,40.82,-73.88,F,juvenile / p08,Hal,seller,40.84,-73.86,M,juvenile. amount stands for the connectivity weight.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table actors.csv (id = Key, name = Name, lat = Latitude, lon = Longitude), edge table events.csv (source = From, target = To, time = Date or time, amount = Weight), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "edges",
+                        "start": "time"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "amount at least 200",
+                        "name": "Strong links",
+                        "expect": "44 edges (rows 20..63)"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2024-03-03T00:00:00Z",
+                            "to": "2024-03-04T00:00:00Z"
+                        },
+                        "settings": {
+                            "mode": "sliding",
+                            "step": "1 day"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "appName": "Louvain",
+                        "style": "app style"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "add-a-filter-card",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Import a node-by-time signal matrix or a matrix stack and build a network per window",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "matrix-stack-import (missing): no matrix or matrix-stack importer; correlation per window is outside the app"
+                },
+                {
+                    "n": 6,
+                    "action": "Make Louvain rerun for every window",
+                    "uiPath": "Canvas toolbar 'Timeline' (T) first (the dock's open state is app state, so the walk opens it; a prepared time field does not) > Timeline dock > 'Timeline settings' > Animation > 'When window moves' = 'Rerun' (tooltip 'Rerun automatically') > close the popout > 'Step forward' (.)",
+                    "check": "settings.results is 'rerun'; after the step the Louvain run is not stale and its groups cover exactly the nodes with a visible edge",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Read graph-wide statistics for the window (the metric per window is the deliverable)",
+                    "uiPath": "Click empty canvas > inspector 'Values' > Overview",
+                    "check": "the Overview's nodes and edges equal session.data.statistics({ scope: 'visible' }) for the 2024-03-04 window (8 edges, all above amount 200)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 8,
+                    "action": "Cluster windows into recurring states and report dwell times",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "per-window-metrics (partial): no window clustering or per-window metric export"
+                }
+            ],
+            "deliverableCheck": "Per window, the statistics and the Louvain result describe only that window's strong links.",
+            "notes": "Building networks from a signal matrix and clustering windows into states are pending."
+        },
+        {
+            "id": "W311",
+            "name": "Positions to Association Networks per Period (Animal Social Networks)",
+            "scope": "in scope",
+            "deliverable": "Per-period association networks, observed-versus-random metric table and map-plus-network figures",
+            "data": "design/ui/studio/tool/files/actors.csv (new fixture, to create): header id,name,role,lat,lon,sex,age_class; rows p01,Ana,buyer,40.70,-74.00,F,adult / p02,Ben,buyer,40.72,-73.98,M,adult / p03,Cy,buyer,40.74,-73.96,F,juvenile / p04,Dee,buyer,40.76,-73.94,M,juvenile / p05,Eli,seller,40.78,-73.92,F,adult / p06,Fay,seller,40.80,-73.90,M,adult / p07,Gus,seller,40.82,-73.88,F,juvenile / p08,Hal,seller,40.84,-73.86,M,juvenile. design/ui/studio/tool/files/sightings.csv (new fixture, to create): header animal,place,date,visit; 32 rows, animal index a = 0..7 (p01..p08) on day d = 0..3 (date 2024-05-01 plus d days), place = [north, east, south, west][(a + d*(a mod 2)) mod 4], visit = place + '/' + date. Animals sharing a visit were seen together.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "node table actors.csv (id = Key, name = Name, lat = Latitude, lon = Longitude, sex and age_class Attribute); no edge table"
+                    }
+                },
+                {
+                    "sharedStep": "project-shared-value-edges",
+                    "params": {
+                        "table": "sightings.csv",
+                        "match": "animal to id",
+                        "joinType": "Edge between animals sharing visit, Minimum shared 1",
+                        "experiment": "source-steps",
+                        "alternative": "a fixture holding the projected edges with a date column, since this workflow only consumes the projection"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "edges",
+                        "start": "date",
+                        "unit": "day",
+                        "note": "needs the projected edges to carry the visit's date; until they do, step 5 is pending"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "location-map",
+                        "options": {
+                            "seed": 1,
+                            "mapScale": 6,
+                            "flatNodeScale": 2
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "sex"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "project-shared-value-edges",
+                "declare-a-field-role",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Make Degree rerun for every period",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "projected shared-value edges carry no date column, so no per-period time field exists (file a bug if confirmed when the test is written); unblocked sooner by a fixture of the projected edges with a date column"
+                },
+                {
+                    "n": 6,
+                    "action": "Compare against randomized movement (null models)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "comparison-view (partial): no randomization or null-model comparison in the app"
+                },
+                {
+                    "n": 9,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); two node entries, F and M",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "The association edges exist only between animals that share a visit; nodes sit at their lat/lon on the map and are colored by sex. (Per-day degree against visible associations waits on step 5.)",
+            "notes": "The null-model comparison and the per-period rerun are pending. The projection is the shared step project-shared-value-edges (source-steps experiment)."
+        },
+        {
+            "id": "W312",
+            "name": "Growing or Live Network History",
+            "scope": "in scope",
+            "deliverable": "Live view of a growing network and a saved history file",
+            "data": "A network source answered by Playwright page.route() (prepare phase only) with canned results: the first answer is events.csv's 64 rows as edges (8 nodes); the refreshed answer adds three rows p09>p01 2024-03-09T00:00Z, p10>p02 2024-03-09T03:00Z, p09>p10 2024-03-09T06:00Z (10 nodes, 67 edges). Source type: the first variant load-from-a-network-source proves (for example SPARQL).",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "answer": "the 64-row result",
+                        "mock": "page.route on the source address"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "edges",
+                        "start": "time"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        },
+                        "then": "store a positions snapshot of p01..p08 in window.__beforeRefresh"
+                    }
+                },
+                {
+                    "sharedStep": "refresh-a-network-source",
+                    "params": {
+                        "answer": "the 67-row result",
+                        "call": "await s.data.refresh(load)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "time on or after 2024-03-08T00:00:00Z",
+                        "name": "Most recent window"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "refresh-a-network-source",
+                "declare-a-field-role",
+                "apply-a-layout",
+                "open-a-sample",
+                "add-a-filter-card",
+                "save-and-reopen-a-project"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Follow the latest time (window pinned to the end)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: neither the Timeline dock nor graphty-element's time API has a follow-latest mode (graphty/src/workspace/time, graphty-element/src/session/time/TimeApi.ts)"
+                },
+                {
+                    "n": 5,
+                    "action": "New nodes appear near their neighbors without moving the rest",
+                    "uiPath": "Canvas after the prepared refresh (no input; the check reads positions)",
+                    "check": "p01..p08 positions equal window.__beforeRefresh within a small tolerance; p09 and p10 have positions, and each lies closer to the centroid of its neighbors than the mean distance between the original eight nodes",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "After the prepared refresh: session.data.nodes() has 10 and edges() 67, node ids p01..p08 kept; the refresh receipt reports +2 nodes and +3 edges; session.project.save({ format: 1 }) round-trips the time field and the network source.",
+            "notes": "Step 6 (loading progress) is shown with a Large sample in open-a-sample's own test; it does not use this workflow's data."
+        },
+        {
+            "id": "W313",
+            "name": "Journal Figure and Network Deposit",
+            "scope": "in scope",
+            "deliverable": "Print-resolution figure files with legend, methods paragraph, saved session and an exported network file",
+            "data": "design/ui/studio/tool/files/volunteers-shifts.graphml (24 nodes, 63 edges; node name, hours, role; edge shifts).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "volunteers-shifts.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "largest component",
+                        "name": "Largest component"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "appName": "Leiden",
+                        "style": "app style"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "the Leiden result"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "shifts"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-display-options",
+                    "params": {
+                        "setting": "Hide overlapping labels",
+                        "how": "page.addInitScript seeds the app's kept store with the value the shared-step test saved"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Coordinator hub",
+                        "target": "the node with the highest hours"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "set-graph-display-options",
+                "add-a-note",
+                "show-the-legend",
+                "export-an-image",
+                "copy-a-methods-record",
+                "save-and-reopen-a-project",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 10,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); one entry per Leiden group and an edge width entry for shifts",
+                    "status": "runnable"
+                },
+                {
+                    "n": 13,
+                    "action": "Matrix view panel for the figure",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "matrix-view (missing): no matrix view in the app"
+                }
+            ],
+            "deliverableCheck": "The figure's state: legend visible with the Leiden groups; labels.declutter on in the element's labels config; node colors follow Leiden; the widest edge has the most shifts; the note is in session.notes.list(); each run's record names its algorithm and params (the methods paragraph); session.project.save({ format: 1 }) holds all of it; the visible graph (what a GraphML export writes) is the largest component.",
+            "notes": "Every step but the legend key and the pending matrix view is shared, so the test is the prepared state plus the deliverable check."
+        },
+        {
+            "id": "W314",
+            "name": "Court Exhibit from a Working Chart",
+            "scope": "in scope",
+            "deliverable": "Exhibit image files for screen and print, the schedule table, a source index and a record copy",
+            "data": "design/ui/studio/tool/files/case-entities.csv (new fixture): header id,name,type,exhibit; e01 Acme Holdings company EX-1 / e02 J. Doe person EX-2 / e03 R. Roe person (empty) / e04 First Bank acct 1234 account EX-3 / e05 Shell Co company (empty) / e06 M. Poe person EX-4. design/ui/studio/tool/files/case-links.csv (new fixture): header source,target,relation,exhibit; e02>e01 officer EX-5, e03>e01 officer (empty), e01>e04 owns EX-3, e04>e05 wire EX-6, e06>e05 officer (empty), e02>e06 call EX-7. Second source design/ui/studio/tool/files/case-wires.csv (new fixture): header source,target,relation,exhibit,amount; e04>e05 wire EX-8 50000, e05>e03 wire (empty) 20000. Edges with an exhibit: 5 of 8. Runs with ?features=source-steps.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "node table case-entities.csv (id = Key, name = Name), edge table case-links.csv (source = From, target = To), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "case-wires.csv",
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "call": "await s.data.editJoin(<key of case-wires.csv>, <JoinChoices: connect case-wires.csv's source and target onto case-entities.csv's id>)",
+                        "why": "with source-steps the added file is drawn as its own nodes until joined; the checks assume the wires sit on the chart's entities",
+                        "note": "partial: source-steps experiment; join workspace PRs 10393 and 10427 open"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "exhibit is not empty",
+                        "name": "Trial evidence"
+                    }
+                },
+                {
+                    "sharedStep": "select-by-source",
+                    "params": {
+                        "source": "case-wires.csv"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "hierarchical",
+                        "options": {
+                            "seed": 1
+                        },
+                        "appName": "Tree"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "type",
+                        "palette": "a gray (neutral) palette from the binding popover"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Account opened 2019 (EX-3)",
+                        "target": "e04"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "save": "Exhibit A"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "add-a-filter-card",
+                "select-by-source",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "add-a-note",
+                "show-the-legend",
+                "save-and-open-a-camera-view",
+                "export-an-image",
+                "export-data",
+                "merge-matching-nodes"
+            ],
+            "steps": [
+                {
+                    "n": 9,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); three node entries: company, person, account",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "The schedule (Scope 'Shown'): session.data.edges({ scope: 'visible' }) holds the 5 exhibit-backed edges; the source index: the selection made by source holds e03, e04, e05 (the ends of case-wires.csv's rows) and session.data.sources() lists both files; the note on e04 and the 'Exhibit A' view exist; session.layout.id is hierarchical.",
+            "notes": "Saving the evidence filter for reuse (step 4) is the named card itself (add-a-filter-card's on/off variant)."
+        },
+        {
+            "id": "W315",
+            "name": "Regulatory SAR Output from a Graph Investigation",
+            "scope": "in scope",
+            "deliverable": "Narrative facts, one CSV of at most 1 MB, a case file with chart images and tables, and a quality control record",
+            "data": "design/ui/studio/tool/files/events.csv (new fixture, to create): header source,target,time,end,layer,amount; 64 rows, row i = 0..63: s = i mod 8, t = (s + 1 + (floor(i/8) mod 4)) mod 8, source = 'p0'+(s+1), target = 'p0'+(t+1), time = 2024-03-01T00:00:00Z plus 3*i hours (ISO 8601 with Z), end = time plus 2 hours, layer = 'advice' for i < 32 and 'friendship' for i >= 32, amount = 100 + 5*i. Facts: 8 nodes p01..p08, 64 directed edges over 32 distinct ordered pairs (each pair once per layer), no self-loops, 8 events per calendar day from 2024-03-01 to 2024-03-08, every node has 8 outgoing and 8 incoming events; p01's targets are p02, p03, p04 and p05. design/ui/studio/tool/files/actors.csv (new fixture, to create): header id,name,role,lat,lon,sex,age_class; rows p01,Ana,buyer,40.70,-74.00,F,adult / p02,Ben,buyer,40.72,-73.98,M,adult / p03,Cy,buyer,40.74,-73.96,F,juvenile / p04,Dee,buyer,40.76,-73.94,M,juvenile / p05,Eli,seller,40.78,-73.92,F,adult / p06,Fay,seller,40.80,-73.90,M,adult / p07,Gus,seller,40.82,-73.88,F,juvenile / p08,Hal,seller,40.84,-73.86,M,juvenile. The rows are read as transfers between accounts.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table actors.csv (id = Key, name = Name, lat = Latitude, lon = Longitude), edge table events.csv (source = From, target = To, time = Date or time, amount = Weight), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "save": "Overview"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "time from 2024-03-03T00:00:00Z to before 2024-03-05T00:00:00Z",
+                        "name": "Suspicious period",
+                        "expect": "16 edges"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": ["p01", "p02", "p03", "p04"],
+                        "cause": "user"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "p01",
+                        "target": "p08",
+                        "follow": "out"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "appName": "Betweenness"
+                    }
+                },
+                {
+                    "sharedStep": "combine-results-into-a-score",
+                    "params": {
+                        "call": "await s.data.deriveScore('Risk', [{ path: s.results.path(<degree run>), weight: 1 }, { path: s.results.path(<betweenness run>), weight: 1 }], { kind: 'node' })"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "save-and-open-a-camera-view",
+                "add-a-filter-card",
+                "read-the-selection-summary",
+                "find-a-path",
+                "run-an-algorithm",
+                "export-data",
+                "export-an-image",
+                "export-a-report",
+                "save-and-reopen-a-project",
+                "combine-results-into-a-score"
+            ],
+            "steps": [
+                {
+                    "n": 11,
+                    "action": "Mark the deliverable with handling caveats",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "deliverable-handling-marking (missing): no handling or classification marking in exports"
+                }
+            ],
+            "deliverableCheck": "Within the 'Suspicious period' card the shown edges are the 16 rows of 2024-03-03 and 2024-03-04; the selection summary equals await session.selection.statistics(); the path p01 to p08 is 2 hops; the Risk column read through session.data holds a finite value on every shown node; the 'Overview' view exists; the CSV that Export > Data > Scope 'Shown' would write has 16 rows.",
+            "notes": "The 1 MB cap and the handling marking are not app features; the marking is pending (step 11)."
+        },
+        {
+            "id": "W316",
+            "name": "ONA Executive Readout and Recurring Dashboard",
+            "scope": "in scope",
+            "deliverable": "10-20 slide readout images titled with findings, a monthly dashboard and optional personal reports",
+            "data": "Organization network: load-tables-with-column-roles: node table design/ui/studio/tool/files/people.csv (id = Key, name = Name, team Attribute, 12 rows), edge table design/ui/studio/tool/files/messages.csv (from = From, to = To, emails = Weight, 23 rows; its end p13 is not in people.csv: Unmatched ends = Add), Directed.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table design/ui/studio/tool/files/people.csv (id = Key, name = Name, team Attribute, 12 rows), edge table design/ui/studio/tool/files/messages.csv (from = From, to = To, emails = Weight, 23 rows; its end p13 is not in people.csv: Unmatched ends = Add), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "appName": "Louvain",
+                        "style": "app style"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-display-options",
+                    "params": {
+                        "part": "remove the node label from the node Everything layer",
+                        "call": "s.styles.update(<layer id>, { set: <its set without node.label> })"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "team"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Director is the only bridge to Operations",
+                        "target": "p12"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "save": ["Readout 1", "Readout 2"]
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "nodes": ["p12"]
+                    }
+                },
+                {
+                    "sharedStep": "build-and-play-a-tour",
+                    "params": {
+                        "name": "Readout",
+                        "stops": ["Readout 1", "Readout 2"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "run-an-algorithm",
+                "set-graph-display-options",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "add-a-note",
+                "save-and-open-a-camera-view",
+                "simulate-removing-nodes",
+                "build-and-play-a-tour",
+                "export-an-image",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); five node entries: Programs, Finance, Outreach, Operations, Director (13th node p13 has no team)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 12,
+                    "action": "Aggregate to teams so no individual is exposed",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "privacy-aggregation (missing): no aggregation to group level"
+                },
+                {
+                    "n": 14,
+                    "action": "Mark slides with handling caveats",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "deliverable-handling-marking (missing): no handling marking"
+                }
+            ],
+            "deliverableCheck": "No node label is drawn (node.label empty on every node); five team colors; the removal-impact result for p12 equals graphty-element's and leaves the graph's counts unchanged; session.tours has 'Readout' with two stops; the note is listed.",
+            "notes": "Aggregating to teams and handling marks are pending."
+        },
+        {
+            "id": "W317",
+            "name": "Narrated Systems Map and Bibliometric Map Links",
+            "scope": "in scope",
+            "deliverable": "A guided story of saved views with text, an interactive link or embed, and a methods note",
+            "data": "Sample 'Les Miserables' (77 nodes, 254 edges) from the start page's Samples.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Les Miserables"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "appName": "Louvain",
+                        "style": "app style"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "the Louvain result"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Valjean ties the story's groups together",
+                        "target": "Valjean"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "save": ["Whole story", "Valjean"],
+                        "how": "the second after framing Valjean's neighborhood"
+                    }
+                },
+                {
+                    "sharedStep": "build-and-play-a-tour",
+                    "params": {
+                        "name": "Story",
+                        "stops": ["Whole story", "Valjean"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "add-a-note",
+                "save-and-open-a-camera-view",
+                "build-and-play-a-tour",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); one entry per Louvain group",
+                    "status": "runnable"
+                },
+                {
+                    "n": 8,
+                    "action": "Play the tour with animated camera moves",
+                    "uiPath": "Views place > Tours > 'Play Story'",
+                    "check": "while playing, the camera is observed at least once at a state between the two stops (equal to neither), and at the end it equals the 'Valjean' view; the wait is on those camera states, never a clock",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Publish as a shareable interactive link or iframe embed",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "guided-presentation (partial): no publish or embed link from the app"
+                }
+            ],
+            "deliverableCheck": "session.tours has 'Story' with two camera stops; session.views has both names; the note on Valjean is listed; the legend shows the Louvain groups.",
+            "notes": "The video export of the tour is build-and-play-a-tour's export variant; publishing a link or embed is pending."
+        },
+        {
+            "id": "W318",
+            "name": "Interactive Web Exports, Newsroom Embeds and Public Databases",
+            "scope": "in scope",
+            "deliverable": "Standalone interactive page or embed, share link and downloadable data with no leaked fields",
+            "data": "design/ui/studio/tool/files/sources.graphml (24 nodes, 59 edges; node name, kind, donations, on_record, email). It replaces the step file's CSV because it holds a verified flag (on_record) and a field that must not leak (email).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "sources.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "on_record is true",
+                        "name": "On the record"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "text": "Rita Vance",
+                        "select": true
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "s02",
+                        "hops": 1
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "column": "kind",
+                        "layer": "node Everything layer"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-display-options",
+                    "params": {
+                        "part": "remove the node label from the node Everything layer"
+                    }
+                },
+                {
+                    "sharedStep": "pin-a-node",
+                    "params": {
+                        "node": "s02"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "add-a-filter-card",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "add-a-tooltip",
+                "show-the-legend",
+                "set-graph-display-options",
+                "export-data",
+                "save-and-reopen-a-project",
+                "pin-a-node",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Show a tooltip on hover (the tooltip is drawn only on the pointer path, so the walk moves the real pointer)",
+                    "uiPath": "Move the pointer over s02 on the canvas (its screen position from the readers)",
+                    "check": "a tooltip appears whose text is s02's kind, 'person'; no label is drawn",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); no entry shows a node's name",
+                    "status": "runnable"
+                },
+                {
+                    "n": 12,
+                    "action": "Export a standalone interactive HTML page or phone-readable embed",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "phone-readable-embed (element-only): graphty-element can be embedded but the app exports no HTML page or embed"
+                },
+                {
+                    "n": 13,
+                    "action": "Private share link",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "private-share-link (missing): no share links"
+                }
+            ],
+            "deliverableCheck": "Shown nodes are s02 and its on-the-record neighbors (session.visibility); no node label is drawn; s02 is pinned; the data that Export > Data > Scope 'Shown' would write holds only on_record nodes, and a 'Share without notes' save holds no notes.",
+            "notes": "Which columns leave in an export (unticking email) is checked once in export-data's test; the standalone page, embed and share link are pending."
+        },
+        {
+            "id": "W319",
+            "name": "Public Health Cluster Communication without Network Diagrams",
+            "scope": "in scope",
+            "deliverable": "Internal line list and narrative, plus aggregate cluster tables and a short report for partners",
+            "data": "design/ui/studio/tool/files/cases.csv (new fixture): header id,age_group,sex,onset; c01..c14; c01..c06 are age_group 50+ and sex F; c07..c14 are sex M with age_group 0-17 for odd k and 18-49 for even k (no other case is 50+ or F); onset 2024-02-01 plus 2*(k-1) days. design/ui/studio/tool/files/contacts.csv (new fixture): header source,target; c01-c02, c01-c03, c02-c04, c03-c05, c05-c06, c07-c08, c08-c09, c09-c10, c07-c10, c10-c11, c12-c13; c14 has no contact. Components of size 6, 5, 2, 1.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "node table cases.csv (id = Key), edge table contacts.csv, Undirected"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "appName": "Connected components",
+                        "style": "app style: 'Group N' layers"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "nodes",
+                        "start": "onset"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "Connected components group in {the group of c01, the group of c07}",
+                        "name": "Clusters of 5+",
+                        "note": "use a group-size condition instead if the Filters card offers one"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "declare-a-field-role",
+                "add-a-filter-card",
+                "export-data",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Profile clusters: size, members, demographics (kept in the walk: the cluster tables are the deliverable)",
+                    "uiPath": "Data place > Calculated > Connected components > inspector Sizes > each 'Group N' row",
+                    "check": "sizes 6, 5, 2 and 1 equal session.results.get(<components run>); the size-6 group lists c01..c06 and its over-represented values include age_group 50+ and sex F",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Aggregate to cluster level and suppress small cells",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "privacy-aggregation (missing): no aggregation or small-cell suppression"
+                },
+                {
+                    "n": 9,
+                    "action": "Mark outputs with handling caveats",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "deliverable-handling-marking (missing): no handling marking"
+                }
+            ],
+            "deliverableCheck": "The line list (Scope 'Shown') is the 11 cases c01..c11; the cluster sizes match the result; the timeline's extent is 2024-02-01 to 2024-02-27.",
+            "notes": "Small-cell suppression and handling marks are pending."
+        },
+        {
+            "id": "W320",
+            "name": "Cybersecurity Attack-Path Findings and Exposure Tracking",
+            "scope": "in scope",
+            "deliverable": "Per-path findings with label-hidden images, hop table CSV, threat bundles and an exposure trend",
+            "data": "design/ui/studio/tool/files/assets.csv (new fixture): header id,name,kind,critical; internet,Internet,zone,no / web01,web01.corp.example,server,no / web02,web02.corp.example,server,no / vpn01,vpn01.corp.example,gateway,no / app01,app01.corp.example,server,no / app02,app02.corp.example,server,no / db01,db01.corp.example,database,yes / admin,Domain admin,account,yes / dc01,dc01.corp.example,controller,yes. design/ui/studio/tool/files/attack-paths.csv (new fixture): header source,target,technique; internet>web01 exploit, internet>web02 exploit, internet>vpn01 credential, web01>app01 lateral, web02>app01 lateral, web02>app02 lateral, vpn01>app02 lateral, app01>db01 credential, app02>db01 credential, app02>admin credential, admin>dc01 privilege (11 edges). Facts (directed): every route internet to dc01 is internet>web02>app02>admin>dc01 or internet>vpn01>app02>admin>dc01 (4 hops); removing app02 cuts admin and dc01 off. design/ui/studio/tool/files/attack-paths-v2.csv (new fixture, for the replace step): attack-paths.csv without vpn01>app02 and with db01>dc01 lateral.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "node table assets.csv (id = Key, name = Name), edge table attack-paths.csv, Directed"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "internet",
+                        "target": "dc01",
+                        "follow": "out"
+                    }
+                },
+                {
+                    "sharedStep": "find-every-route",
+                    "params": {
+                        "call": "s.runs.start('all-paths', { source: 'internet', target: 'dc01', direction: 'out' }, { style: { name: 'Every route' } })"
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "nodes": ["app02"]
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-display-options",
+                    "params": {
+                        "part": "remove the node label from the node Everything layer"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "find-a-path",
+                "simulate-removing-nodes",
+                "set-graph-display-options",
+                "export-an-image",
+                "export-data",
+                "replace-a-source-with-a-file",
+                "export-a-report",
+                "find-every-route"
+            ],
+            "steps": [
+                {
+                    "n": 9,
+                    "action": "Diff two collections to show exposure change",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "graph-diff (element-only): graphty-element has a graph diff; the app shows only the replace receipt counts"
+                },
+                {
+                    "n": 11,
+                    "action": "Gate comparisons on collection coverage",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "comparison-coverage-gate (missing): no coverage gate"
+                },
+                {
+                    "n": 12,
+                    "action": "Export STIX bundles and blocklists",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "structured-findings-export (partial): no STIX export"
+                }
+            ],
+            "deliverableCheck": "Labels are hidden; the shortest path internet to dc01 is 4 hops; the prepared every-route run (direction 'out') holds exactly two routes, internet>web02>app02>admin>dc01 and internet>vpn01>app02>admin>dc01, with app02, admin and dc01 on both; the removal-impact result for app02 names admin and dc01 as cut off and leaves the counts unchanged; the hop table (Scope 'Selection') would hold the path's edges.",
+            "notes": "The replace with attack-paths-v2.csv is proven in replace-a-source-with-a-file and its consumers here (diff, coverage gate) are pending, so the test does not prepare it."
+        },
+        {
+            "id": "W321",
+            "name": "Temporal Deliverables - Timelines, Animations and Small Multiples",
+            "scope": "in scope",
+            "deliverable": "Timeline chart, animation, small-multiple figure and a caption with time parameters",
+            "data": "design/ui/studio/tool/files/events.csv (new fixture, to create): header source,target,time,end,layer,amount; 64 rows, row i = 0..63: s = i mod 8, t = (s + 1 + (floor(i/8) mod 4)) mod 8, source = 'p0'+(s+1), target = 'p0'+(t+1), time = 2024-03-01T00:00:00Z plus 3*i hours (ISO 8601 with Z), end = time plus 2 hours, layer = 'advice' for i < 32 and 'friendship' for i >= 32, amount = 100 + 5*i. Facts: 8 nodes p01..p08, 64 directed edges over 32 distinct ordered pairs (each pair once per layer), no self-loops, 8 events per calendar day from 2024-03-01 to 2024-03-08, every node has 8 outgoing and 8 incoming events; p01's targets are p02, p03, p04 and p05. design/ui/studio/tool/files/actors.csv (new fixture, to create): header id,name,role,lat,lon,sex,age_class; rows p01,Ana,buyer,40.70,-74.00,F,adult / p02,Ben,buyer,40.72,-73.98,M,adult / p03,Cy,buyer,40.74,-73.96,F,juvenile / p04,Dee,buyer,40.76,-73.94,M,juvenile / p05,Eli,seller,40.78,-73.92,F,adult / p06,Fay,seller,40.80,-73.90,M,adult / p07,Gus,seller,40.82,-73.88,F,juvenile / p08,Hal,seller,40.84,-73.86,M,juvenile.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table actors.csv (id = Key, name = Name, lat = Latitude, lon = Longitude), edge table events.csv (source = From, target = To, time = Date or time, amount = Weight), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "edges",
+                        "start": "time"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "layer"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": {
+                            "from": "2024-03-01T00:00:00Z",
+                            "to": "2024-03-02T00:00:00Z"
+                        },
+                        "settings": {
+                            "mode": "sliding",
+                            "step": "1 day"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "First day: one 8-cycle",
+                        "target": "p01"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "apply-a-layout",
+                "move-the-timeline-window",
+                "add-a-note",
+                "show-the-legend",
+                "export-an-image",
+                "copy-a-methods-record",
+                "bind-an-edge-style-to-a-column"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Animate layout changes smoothly",
+                    "uiPath": "Canvas toolbar 'Layout' > Circle > 'Transition' = 'Glide' > Apply",
+                    "check": "positions are observed at least once between the old and new layouts (equal to neither), then every node is equidistant from the centroid within a tolerance; session.layout.id is circular",
+                    "status": "runnable"
+                },
+                {
+                    "n": 8,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); an edge color entry for layer with two values, advice and friendship",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Export the playback as HTML animation or video",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "playback-video-export (missing): timeline playback cannot be recorded"
+                },
+                {
+                    "n": 11,
+                    "action": "Small multiples for print",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "comparison-view (partial): no small multiples"
+                }
+            ],
+            "deliverableCheck": "The window is the first day (8 edges shown); the note is listed; the final layout is a circle; the caption's time parameters (window, step, mode) read from session.time.current and settings.",
+            "notes": "Animation and small-multiple exports are pending."
+        },
+        {
+            "id": "W322",
+            "name": "From 3D to a Deliverable (Connectomics)",
+            "scope": "in scope",
+            "deliverable": "Multi-view figure with shared color bar, ordered matrix heatmap, edge table CSV and optional rotating movie",
+            "data": "design/ui/studio/tool/files/connectome.graphml (new fixture, to create): undirected; node keys region, module, x, y, z; nodes r01..r12, module A for r01-r04, B for r05-r08, C for r09-r12, x = 10*((k-1) mod 4), y = 10*floor((k-1)/4), z = 5*((k-1) mod 2); edges with key weight: each module a 4-ring (r01-r02, r02-r03, r03-r04, r04-r01 and the same for B and C) at 0.8, plus r04-r05, r08-r09, r12-r01 at 0.2 (15 edges).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "connectome.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "X / Y / Z",
+                        "columns": ["x", "y", "z"]
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "fixed",
+                        "appName": "Keep positions"
+                    }
+                },
+                {
+                    "sharedStep": "switch-2d-and-3d",
+                    "params": {
+                        "dimension": "3d"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "module"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "weight"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "save": ["Lateral", "Top"]
+                    }
+                },
+                {
+                    "sharedStep": "build-and-play-a-tour",
+                    "params": {
+                        "name": "Rotate",
+                        "stops": ["Lateral", "Top"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "declare-a-field-role",
+                "switch-2d-and-3d",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "show-the-legend",
+                "save-and-open-a-camera-view",
+                "export-an-image",
+                "export-data",
+                "build-and-play-a-tour",
+                "save-and-reopen-a-project",
+                "apply-a-layout"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); three node entries A, B, C and an edge width entry",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Matrix heatmap ordered by module, and connectogram",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "matrix-view (missing): no matrix view"
+                }
+            ],
+            "deliverableCheck": "Positions equal the x, y, z columns; session.layout.dimension is 3d; three module colors; within-module edges are wider than between-module ones; both views and the 'Rotate' tour exist and survive session.project.save({ format: 1 }).",
+            "notes": "Per-view image export is save-and-open-a-camera-view's export variant; the rotating movie is the tour's video export."
+        },
+        {
+            "id": "W323",
+            "name": "Recurring Deliverables Regenerated from Refreshed Data",
+            "scope": "in scope",
+            "deliverable": "Regenerated deliverable files, a change table with coverage figures and trend lines",
+            "data": "load-tables-with-column-roles: node table design/ui/studio/tool/files/people.csv (id = Key, name = Name, team Attribute, 12 rows), edge table design/ui/studio/tool/files/messages.csv (from = From, to = To, emails = Weight, 23 rows; its end p13 is not in people.csv: Unmatched ends = Add), Directed. Refreshed period: design/ui/studio/tool/files/messages-v2.csv (new fixture, also used by W309): messages.csv without p08,p01,2 and with p12,p05,4 and p07,p10,3 added (24 rows).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table design/ui/studio/tool/files/people.csv (id = Key, name = Name, team Attribute, 12 rows), edge table design/ui/studio/tool/files/messages.csv (from = From, to = To, emails = Weight, 23 rows; its end p13 is not in people.csv: Unmatched ends = Add), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "except",
+                        "rule": "team equals 'Director'",
+                        "name": "Scope"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "team"
+                    }
+                },
+                {
+                    "sharedStep": "export-a-report",
+                    "params": {
+                        "savedSetup": "the setup the shared-step test saved, seeded with page.addInitScript"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "save": "Monthly"
+                    }
+                },
+                {
+                    "sharedStep": "replace-a-source-with-a-file",
+                    "params": {
+                        "source": "messages.csv",
+                        "file": "messages-v2.csv",
+                        "call": "s.data.replaceSource(<key>, <the file request>) as graphty/src/workspace/replace/commands.ts calls it"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "export-and-reuse-styles",
+                "export-a-report",
+                "save-and-open-a-camera-view",
+                "replace-a-source-with-a-file",
+                "read-the-import-report",
+                "join-columns-onto-nodes",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 10,
+                    "action": "Show the period-to-period diff and suppress small counts",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "graph-diff (element-only): graphty-element diffs graphs; the app shows only the replace receipt; small-count suppression missing"
+                },
+                {
+                    "n": 11,
+                    "action": "Coverage gate before publishing comparisons",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "comparison-coverage-gate (missing): no coverage gate"
+                }
+            ],
+            "deliverableCheck": "After the replace: 24 edges, p08>p01 gone and p12>p05, p07>p10 present, node ids kept; the 'Scope' card still hides p12; the team binding is still in the node Everything layer; the 'Monthly' view exists; Export > Report > Saved still lists the seeded setup (read in the page); session.data.lastImport() gives the replace's read and dropped counts.",
+            "notes": "Every step left is shared or pending. Entity review across periods (step 9) has nothing to match beyond the replace's own id matching in this data."
+        },
+        {
+            "id": "W324",
+            "name": "Local Graph Docked Beside the Note Being Written",
+            "scope": "in scope",
+            "deliverable": "No file: the user's next action in the editor (open a note, add a link)",
+            "data": "design/ui/studio/tool/files/notes-nodes.csv (new fixture, to create): header id,title,kind,folder; 21 rows: n01 Graph basics note projects / n02 Layouts note projects / n03 Centrality note projects / n04 Communities note projects / n05 Paths note projects / n06 Reading list note reading / n07 Paper A notes note reading / n08 Paper B notes note reading / n09 Paper C notes note reading / n10 Paper D notes note reading / n11 Idea: time note ideas / n12 Idea: maps note ideas / n13 Stray thought note ideas / n14 Old draft note ideas / d01 2024-03-01 daily journal / d02 2024-03-02 daily journal / d03 2024-03-03 daily journal / t01 #graph tag (empty folder) / t02 #method tag / a01 diagram.png attachment / u01 Missing page unresolved. design/ui/studio/tool/files/notes-links.csv (new fixture, to create): header source,target,kind; 24 rows: kind link: n01>n02, n01>n03, n02>n03, n03>n04, n04>n05, n05>n01, n06>n07, n07>n08, n08>n06, n06>n09, n06>n10, n02>n06, n11>n12, n12>n03, d01>n01, d01>n11, d02>n06, d03>n12; kind unresolved: n10>u01; kind tag: n01>t01, n06>t01, n07>t02, n11>t02; kind attachment: n04>a01. Facts (directed): notes with in-degree 0 are n13 and n14 (both isolated); the only note with in-degree above 0 and out-degree 0 is n09; the only broken link is n10>u01; n06's out-neighbors are n07, n09, n10, t01 and its in-neighbors n02, n08, d02.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table notes-nodes.csv (id = Key, title = Name, kind and folder Attribute), edge table notes-links.csv (source = From, target = To, kind = Kind), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind",
+                        "side": "edges",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "except",
+                        "rule": "kind in {tag, attachment}",
+                        "name": "Notes only"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "text": "Reading list",
+                        "select": true
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "add-a-filter-card",
+                "hover-a-node",
+                "inspect-a-node-or-edge",
+                "pin-a-node"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read a note app's link index and follow the active note",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "host-link-index-adapter (missing): the app has no note-app adapter and no host input for the active note (active-item-sync is element-only)"
+                },
+                {
+                    "n": 6,
+                    "action": "Read the note's outgoing links only (choose link direction)",
+                    "uiPath": "With n06 selected: 'Neighborhood' (G) > in the inspector's neighborhood view: Hops 1, Follow 'Out' (read the list; 'Filter to neighbors' is offered only for Follow 'All')",
+                    "check": "the neighbor list names n07, n09, n10 and t01 (the list reads the whole graph, not the 'Notes only' card), equal to session.data.neighbors('n06', { direction: 'out' }) and to await s.selection.members({ neighborsOf: ['n06'], depth: 1, direction: 'out' })",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Filter the canvas to the note's outgoing links only",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "bug to file: 'Filter to neighbors' ignores the Follow direction. The app shows the button only for Follow 'All' (graphty/src/workspace/inspector/NodeValues.tsx, follow === \"all\"), and graphty-element's neighborhood filter rule has no direction (graphty-element/src/session/visibility/filter.ts neighborhoodTest walks every edge both ways), so a directed neighborhood cannot be filtered to"
+                },
+                {
+                    "n": 9,
+                    "action": "Read the next note's details in the inspector (kept in the walk: what the reader reads decides the next action)",
+                    "uiPath": "Click n07 on the canvas > inspector 'Values'",
+                    "check": "the values read 'Paper A notes', kind note, folder reading, equal to its record in session.data.nodes()",
+                    "status": "runnable"
+                },
+                {
+                    "n": 11,
+                    "action": "Filter first, then expand from the filtered set",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "filter-then-expand (missing): no expansion that respects an active filter"
+                }
+            ],
+            "deliverableCheck": "The inspector's Follow 'Out' list for n06 names its outgoing neighbors n07, n09, n10 and t01; the 'Notes only' card hides tags and attachments on the canvas; the inspector shows the note the reader would open next (n07). Filtering the canvas to the outgoing neighborhood is pending (step 6, second part).",
+            "notes": "Step 5's neighborhood is not prepared: the walk's Follow 'Out' builds it. Hover (step 8) is not prepared because the walk's real pointer would replace a prepared hover. Pinning (step 10) is proven in pin-a-node."
+        },
+        {
+            "id": "W325",
+            "name": "Replace or Extend the Built-in Note Graph with a Plugin",
+            "scope": "in scope",
+            "deliverable": "Open-note requests sent back to the host and saved pinned positions and view settings",
+            "data": "design/ui/studio/tool/files/notes-nodes.csv (new fixture, to create): header id,title,kind,folder; 21 rows: n01 Graph basics note projects / n02 Layouts note projects / n03 Centrality note projects / n04 Communities note projects / n05 Paths note projects / n06 Reading list note reading / n07 Paper A notes note reading / n08 Paper B notes note reading / n09 Paper C notes note reading / n10 Paper D notes note reading / n11 Idea: time note ideas / n12 Idea: maps note ideas / n13 Stray thought note ideas / n14 Old draft note ideas / d01 2024-03-01 daily journal / d02 2024-03-02 daily journal / d03 2024-03-03 daily journal / t01 #graph tag (empty folder) / t02 #method tag / a01 diagram.png attachment / u01 Missing page unresolved. design/ui/studio/tool/files/notes-links.csv (new fixture, to create): header source,target,kind; 24 rows: kind link: n01>n02, n01>n03, n02>n03, n03>n04, n04>n05, n05>n01, n06>n07, n07>n08, n08>n06, n06>n09, n06>n10, n02>n06, n11>n12, n12>n03, d01>n01, d01>n11, d02>n06, d03>n12; kind unresolved: n10>u01; kind tag: n01>t01, n06>t01, n07>t02, n11>t02; kind attachment: n04>a01. Facts (directed): notes with in-degree 0 are n13 and n14 (both isolated); the only note with in-degree above 0 and out-degree 0 is n09; the only broken link is n10>u01; n06's out-neighbors are n07, n09, n10, t01 and its in-neighbors n02, n08, d02. Step 3 runs on design/ui/studio/tool/files/staff-50k.graphml (written by big-50k.py in that folder; git ignores it, so run python3 big-50k.py first).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table notes-nodes.csv (id = Key, title = Name, kind and folder Attribute), edge table notes-links.csv (source = From, target = To, kind = Kind), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": ["n06"],
+                        "cause": "user"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "n06",
+                        "hops": 1
+                    }
+                },
+                {
+                    "sharedStep": "pin-a-node",
+                    "params": {
+                        "node": "n06"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "save": "Vault"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "select-nodes-on-the-canvas",
+                "inspect-a-node-or-edge",
+                "filter-to-a-neighborhood",
+                "pin-a-node",
+                "save-and-open-a-camera-view",
+                "refresh-a-network-source",
+                "save-and-reopen-a-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Install as a note-app plugin and read the host's link index",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "host-link-index-adapter (missing): no plugin or adapter; embedded-host-view is element-only"
+                },
+                {
+                    "n": 3,
+                    "action": "Render a large vault (its own test with its own base open)",
+                    "uiPath": "Setup before the test: python3 design/ui/studio/tool/files/big-50k.py (writes the gitignored staff-50k.graphml next to it). Then Start page > 'Open a file' > staff-50k.graphml; then click a node on the canvas",
+                    "check": "session.data.nodes().length is 50000 and edges 100000; the click selects the node under the pointer (session.selection.nodes holds it)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Send the clicked note back to the host editor",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "active-item-sync (element-only): graphty-element has selection events; the app hands no id back"
+                }
+            ],
+            "deliverableCheck": "session.project.save({ format: 1 }) holds n06 in positions.pinned and the 'Vault' view; reopened (open-a-saved-project), both are back.",
+            "notes": "Refreshing when the vault changes (step 9) needs a network source; it is proven in refresh-a-network-source and the notes here load from files."
+        },
+        {
+            "id": "W326",
+            "name": "Orphan and Dead-End Note Sweep",
+            "scope": "in scope",
+            "deliverable": "A list of notes to fix (orphans, dead ends, broken links) and the decision for each",
+            "data": "design/ui/studio/tool/files/notes-nodes.csv (new fixture, to create): header id,title,kind,folder; 21 rows: n01 Graph basics note projects / n02 Layouts note projects / n03 Centrality note projects / n04 Communities note projects / n05 Paths note projects / n06 Reading list note reading / n07 Paper A notes note reading / n08 Paper B notes note reading / n09 Paper C notes note reading / n10 Paper D notes note reading / n11 Idea: time note ideas / n12 Idea: maps note ideas / n13 Stray thought note ideas / n14 Old draft note ideas / d01 2024-03-01 daily journal / d02 2024-03-02 daily journal / d03 2024-03-03 daily journal / t01 #graph tag (empty folder) / t02 #method tag / a01 diagram.png attachment / u01 Missing page unresolved. design/ui/studio/tool/files/notes-links.csv (new fixture, to create): header source,target,kind; 24 rows: kind link: n01>n02, n01>n03, n02>n03, n03>n04, n04>n05, n05>n01, n06>n07, n07>n08, n08>n06, n06>n09, n06>n10, n02>n06, n11>n12, n12>n03, d01>n01, d01>n11, d02>n06, d03>n12; kind unresolved: n10>u01; kind tag: n01>t01, n06>t01, n07>t02, n11>t02; kind attachment: n04>a01. Facts (directed): notes with in-degree 0 are n13 and n14 (both isolated); the only note with in-degree above 0 and out-degree 0 is n09; the only broken link is n10>u01; n06's out-neighbors are n07, n09, n10, t01 and its in-neighbors n02, n08, d02.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table notes-nodes.csv (id = Key, title = Name, kind and folder Attribute), edge table notes-links.csv (source = From, target = To, kind = Kind), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree",
+                        "params": {
+                            "direction": "in"
+                        },
+                        "label": "Degree (In)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree",
+                        "params": {
+                            "direction": "out"
+                        },
+                        "label": "Degree (Out)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "kind = note and Degree (In) = 0",
+                        "name": "Orphans"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "kind = note and Degree (Out) = 0 and Degree (In) > 0",
+                        "name": "Dead ends",
+                        "on": false
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "add-a-filter-card",
+                "select-nodes-on-the-canvas",
+                "inspect-a-node-or-edge",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Read each orphan's details to decide what to do with it (kept in the walk: the decision list is the deliverable)",
+                    "uiPath": "Click n13 on the canvas > inspector 'Values'; then n14",
+                    "check": "n13 reads 'Stray thought', folder ideas, Degree (In) 0; n14 reads 'Old draft', folder ideas, Degree (In) 0; both equal session.data.nodes() and session.results",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "With 'Orphans' on the shown nodes are n13 and n14; with 'Dead ends' on instead (switched through the API in the check) the shown node is n09; the broken link n10>u01 ends at the kind 'unresolved' node; the orphan list (Scope 'Shown') has 2 rows.",
+            "notes": "Step 6 (save the orphan filter) is the named card itself."
+        },
+        {
+            "id": "W327",
+            "name": "Filter, Group, Focus and Expand from a Topic in a Note Graph",
+            "scope": "in scope",
+            "deliverable": "Saved view preset, screenshot and the notes reached during exploration",
+            "data": "design/ui/studio/tool/files/notes-nodes.csv (new fixture, to create): header id,title,kind,folder; 21 rows: n01 Graph basics note projects / n02 Layouts note projects / n03 Centrality note projects / n04 Communities note projects / n05 Paths note projects / n06 Reading list note reading / n07 Paper A notes note reading / n08 Paper B notes note reading / n09 Paper C notes note reading / n10 Paper D notes note reading / n11 Idea: time note ideas / n12 Idea: maps note ideas / n13 Stray thought note ideas / n14 Old draft note ideas / d01 2024-03-01 daily journal / d02 2024-03-02 daily journal / d03 2024-03-03 daily journal / t01 #graph tag (empty folder) / t02 #method tag / a01 diagram.png attachment / u01 Missing page unresolved. design/ui/studio/tool/files/notes-links.csv (new fixture, to create): header source,target,kind; 24 rows: kind link: n01>n02, n01>n03, n02>n03, n03>n04, n04>n05, n05>n01, n06>n07, n07>n08, n08>n06, n06>n09, n06>n10, n02>n06, n11>n12, n12>n03, d01>n01, d01>n11, d02>n06, d03>n12; kind unresolved: n10>u01; kind tag: n01>t01, n06>t01, n07>t02, n11>t02; kind attachment: n04>a01. Facts (directed): notes with in-degree 0 are n13 and n14 (both isolated); the only note with in-degree above 0 and out-degree 0 is n09; the only broken link is n10>u01; n06's out-neighbors are n07, n09, n10, t01 and its in-neighbors n02, n08, d02.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table notes-nodes.csv (id = Key, title = Name, kind and folder Attribute), edge table notes-links.csv (source = From, target = To, kind = Kind), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "except",
+                        "rule": "kind equals 'daily'",
+                        "name": "No daily notes"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "folder"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "text": "Reading list",
+                        "select": true
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "n06",
+                        "hops": 1,
+                        "follow": "both"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "n07",
+                        "target": "n09",
+                        "follow": "both"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "save": "Topic: Reading list"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-and-reuse-styles",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "find-a-path",
+                "apply-a-layout",
+                "save-and-open-a-camera-view",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); one entry per folder value shown",
+                    "status": "runnable"
+                },
+                {
+                    "n": 8,
+                    "action": "Filter first, then expand",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "filter-then-expand (missing): no expansion that respects an active filter"
+                }
+            ],
+            "deliverableCheck": "Shown nodes are n06, n02, n07, n08, n09, n10 and t01 (d02 removed by 'No daily notes'); the path is n07, n06, n09; the 'Topic: Reading list' view exists; node colors follow folder.",
+            "notes": "The saved view preset is the view plus the style layers (export-and-reuse-styles proves the preset file)."
+        },
+        {
+            "id": "W328",
+            "name": "Logseq Journals First, Page Graph Second",
+            "scope": "in scope",
+            "deliverable": "Restructured notes; no file output",
+            "data": "design/ui/studio/tool/files/notes-nodes.csv (new fixture, to create): header id,title,kind,folder; 21 rows: n01 Graph basics note projects / n02 Layouts note projects / n03 Centrality note projects / n04 Communities note projects / n05 Paths note projects / n06 Reading list note reading / n07 Paper A notes note reading / n08 Paper B notes note reading / n09 Paper C notes note reading / n10 Paper D notes note reading / n11 Idea: time note ideas / n12 Idea: maps note ideas / n13 Stray thought note ideas / n14 Old draft note ideas / d01 2024-03-01 daily journal / d02 2024-03-02 daily journal / d03 2024-03-03 daily journal / t01 #graph tag (empty folder) / t02 #method tag / a01 diagram.png attachment / u01 Missing page unresolved. design/ui/studio/tool/files/notes-links.csv (new fixture, to create): header source,target,kind; 24 rows: kind link: n01>n02, n01>n03, n02>n03, n03>n04, n04>n05, n05>n01, n06>n07, n07>n08, n08>n06, n06>n09, n06>n10, n02>n06, n11>n12, n12>n03, d01>n01, d01>n11, d02>n06, d03>n12; kind unresolved: n10>u01; kind tag: n01>t01, n06>t01, n07>t02, n11>t02; kind attachment: n04>a01. Facts (directed): notes with in-degree 0 are n13 and n14 (both isolated); the only note with in-degree above 0 and out-degree 0 is n09; the only broken link is n10>u01; n06's out-neighbors are n07, n09, n10, t01 and its in-neighbors n02, n08, d02. Stands in for a Logseq page graph.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table notes-nodes.csv (id = Key, title = Name, kind and folder Attribute), edge table notes-links.csv (source = From, target = To, kind = Kind), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind",
+                        "side": "edges",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "kind equals 'link'",
+                        "name": "Page references"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "except",
+                        "rule": "kind equals 'daily'",
+                        "name": "No journals"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "text": "Communities",
+                        "select": true
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "n04",
+                        "hops": 1,
+                        "follow": "both"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "add-a-filter-card",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "hover-a-node",
+                "inspect-a-node-or-edge"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Import a Logseq graph (journal blocks with page references)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "note-format-import (missing): no Logseq or Markdown vault importer"
+                },
+                {
+                    "n": 8,
+                    "action": "Read the linked pages' details (kept in the walk: reading them is how the notes get restructured)",
+                    "uiPath": "Click n03 on the canvas > inspector 'Values'; then n05",
+                    "check": "n03 reads 'Centrality', n05 reads 'Paths', both folder projects, equal to session.data.nodes()",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Shown nodes are n03, n04, n05 and a01: the neighborhood filter walks the whole graph, so n04>a01 makes a01 a neighbor even though the 'Page references' card hides that edge; no daily node is shown. Restricting the neighborhood to page-reference links is filter-then-expand (missing).",
+            "notes": "No file is produced; the check is what the reader sees."
+        },
+        {
+            "id": "W329",
+            "name": "Structured Neighborhood Navigation (TheBrain Plex)",
+            "scope": "in scope",
+            "deliverable": "New thoughts and links; navigation history",
+            "data": "design/ui/studio/tool/files/notes-nodes.csv (new fixture, to create): header id,title,kind,folder; 21 rows: n01 Graph basics note projects / n02 Layouts note projects / n03 Centrality note projects / n04 Communities note projects / n05 Paths note projects / n06 Reading list note reading / n07 Paper A notes note reading / n08 Paper B notes note reading / n09 Paper C notes note reading / n10 Paper D notes note reading / n11 Idea: time note ideas / n12 Idea: maps note ideas / n13 Stray thought note ideas / n14 Old draft note ideas / d01 2024-03-01 daily journal / d02 2024-03-02 daily journal / d03 2024-03-03 daily journal / t01 #graph tag (empty folder) / t02 #method tag / a01 diagram.png attachment / u01 Missing page unresolved. design/ui/studio/tool/files/notes-links.csv (new fixture, to create): header source,target,kind; 24 rows: kind link: n01>n02, n01>n03, n02>n03, n03>n04, n04>n05, n05>n01, n06>n07, n07>n08, n08>n06, n06>n09, n06>n10, n02>n06, n11>n12, n12>n03, d01>n01, d01>n11, d02>n06, d03>n12; kind unresolved: n10>u01; kind tag: n01>t01, n06>t01, n07>t02, n11>t02; kind attachment: n04>a01. Facts (directed): notes with in-degree 0 are n13 and n14 (both isolated); the only note with in-degree above 0 and out-degree 0 is n09; the only broken link is n10>u01; n06's out-neighbors are n07, n09, n10, t01 and its in-neighbors n02, n08, d02. Stands in for a TheBrain export.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "load-tables-with-column-roles: node table notes-nodes.csv (id = Key, title = Name, kind and folder Attribute), edge table notes-links.csv (source = From, target = To, kind = Kind), Directed"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "text": "Reading list",
+                        "select": true
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "n06",
+                        "hops": 1,
+                        "follow": "both"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "radial",
+                        "options": {
+                            "seed": 1,
+                            "center": "n06"
+                        },
+                        "appName": "Rings around a node"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "apply-a-layout",
+                "save-and-open-a-camera-view"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Import a TheBrain export",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "note-format-import (missing): no TheBrain importer"
+                },
+                {
+                    "n": 7,
+                    "action": "Move to the next neighborhood with an animated layout change",
+                    "uiPath": "Click n07 > 'Neighborhood' (G) > 'Filter to neighbors' > canvas toolbar 'Layout' > 'Rings around a node' (center n07) > 'Transition' = 'Glide' > Apply",
+                    "check": "positions are observed at least once between the old and new arrangement (equal to neither); at the end n07 is at the center and every other shown node is on the first ring; 'Filter to neighbors' for n07 adds a second keep card and n06's stays on, so the shown set is their intersection: n06, n07 and n08 (t02 stays hidden), equal to session.visibility",
+                    "status": "runnable"
+                },
+                {
+                    "n": 9,
+                    "action": "Add thoughts and typed links by hand; navigation history back",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "analysis-history (partial): no node or edge authoring in the app; no navigation history"
+                }
+            ],
+            "deliverableCheck": "The active node n07 is centered with its one-hop neighbors around it.",
+            "notes": "Step 6 (hierarchical layout) is an alternative arrangement proven in apply-a-layout and not prepared here, since the radial one is what step 7 moves from. Saving a view (step 8) is proven in its own test. Moving on keeps the previous neighborhood card on (graphty/src/workspace/inspector/NodeValues.tsx looks up a card only for the same center); if the workflow needs the new neighborhood to replace the old, that is a bug to file."
+        },
+        {
+            "id": "W330",
+            "name": "Canvas Mapping with Obsidian Canvas and JSON Canvas",
+            "scope": "in scope",
+            "deliverable": "A saved .canvas file, screenshots and new notes from promoted cards",
+            "data": "design/ui/studio/tool/files/canvas-cards.csv (new fixture): header id,text,type,x,y; c01 Research question text 0 0 / c02 Method text 200 0 / c03 paper.pdf file 0 150 / c04 https://example.org link 200 150 / c05 Results text 400 75 / c06 Group: Sources group 100 300. design/ui/studio/tool/files/canvas-edges.csv (new fixture): header source,target,label_kind; c01>c02 supports, c02>c05 leads to, c03>c02 cites, c04>c02 cites, c05>c01 answers.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "node table canvas-cards.csv (id = Key, text = Name, x = X, y = Y), edge table canvas-edges.csv, Directed; opens on Keep positions"
+                    }
+                },
+                {
+                    "sharedStep": "pin-a-node",
+                    "params": {
+                        "node": "c05",
+                        "position": {
+                            "x": 450,
+                            "y": 75
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Turn into a note",
+                        "target": "c02"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "label_kind"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "pin-a-node",
+                "add-a-note",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "zoom-pan-and-fit",
+                "save-and-reopen-a-project",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Open or save a JSON Canvas file",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "json-canvas-io (missing): no JSON Canvas importer or exporter"
+                },
+                {
+                    "n": 9,
+                    "action": "Group cards into regions",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "annotation (partial): no group regions drawn around node sets"
+                }
+            ],
+            "deliverableCheck": "Every card but c05 sits at its x, y; c05 is pinned at 450, 75; the note on c02 is listed; four type colors and four label_kind colors; all of it survives session.project.save({ format: 1 }).",
+            "notes": "Every runnable step is shared, so the test is the prepared state plus this check."
+        },
+        {
+            "id": "W331",
+            "name": "Academic Literature Notes from Zotero to a Concept and Citation Graph",
+            "scope": "in scope",
+            "deliverable": "Chapter outlines and literature tables, with the concept and citation graph read for which papers share a concept",
+            "data": "design/ui/studio/tool/files/literature-nodes.csv (new fixture): header id,title,type,year; P1..P8 type paper with years 2015..2022 in order (P1 2015 ... P8 2022), titles 'Paper 1'..'Paper 8'; C1 centrality, C2 community detection, C3 temporal networks, C4 visualization, type concept, year empty. design/ui/studio/tool/files/literature-edges.csv (new fixture): header source,target,kind; kind cites: P2>P1, P3>P1, P4>P2, P5>P3, P6>P4, P7>P5, P8>P6, P8>P7; kind about: P1>C1, P2>C1, P4>C1, P5>C1, P3>C2, P4>C2, P5>C2, P6>C3, P7>C3, P8>C4. Facts: 12 nodes, 18 edges; with 'about' edges only, in-degree C1 4, C2 3, C3 2, C4 1; papers sharing C1 are P1, P2, P4, P5.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "how": "node table literature-nodes.csv (id = Key, title = Name), edge table literature-edges.csv, Directed"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind",
+                        "side": "edges",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "kind equals 'about'",
+                        "name": "About"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "appName": "Degree",
+                        "params": {
+                            "direction": "in"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "C1",
+                        "hops": 1,
+                        "follow": "both"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "hierarchical",
+                        "options": {
+                            "seed": 1
+                        },
+                        "appName": "Tree"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "nodes",
+                        "start": "year",
+                        "unit": "year"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "show-the-legend",
+                "filter-to-a-neighborhood",
+                "apply-a-layout",
+                "inspect-a-node-or-edge"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Import literature notes from Zotero or a vault",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "data-import (partial): no note-vault importer"
+                },
+                {
+                    "n": 8,
+                    "action": "Show the legend (key card); the card's open state is app state, so the walk presses the key (shared step show-the-legend proves the control)",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal session.styles.legend(); two node entries (paper, concept) and the edge kind entries",
+                    "status": "runnable"
+                },
+                {
+                    "n": 12,
+                    "action": "Read the concept's details to see which papers share it (kept in the walk: that reading is the deliverable)",
+                    "uiPath": "Click C1 on the canvas > inspector 'Values'",
+                    "check": "C1 reads 'centrality' with Degree (In) 4; the shown nodes are C1, P1, P2, P4, P5, equal to session.visibility",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Papers sharing C1 are P1, P2, P4 and P5; the Degree (In) result ranks C1 (4) above C2 (3), C3 (2), C4 (1).",
+            "notes": "Importing from Zotero or a vault is pending; the CSV pair stands in."
+        }
+    ]
+}

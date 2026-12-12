@@ -1,0 +1,8 @@
+id,name,cmdline,severity,alert,category
+p1,explorer.exe,explorer.exe,none,no,process
+p2,winword.exe,winword.exe report.docx,low,no,process
+p3,cmd.exe,cmd.exe /c powershell,medium,no,process
+p4,powershell.exe,powershell -enc AAA,high,yes,process
+p5,rundll32.exe,rundll32 evil.dll,high,yes,process
+p6,net.exe,net user,low,no,network
+p7,svchost.exe,svchost -k netsvcs,none,no,process

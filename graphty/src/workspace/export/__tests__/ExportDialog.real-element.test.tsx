@@ -259,6 +259,41 @@ describe("Export: save a picture and the numbers (task T13)", () => {
         }
     });
 
+    it("counts a layer the recipe leaves out, and saves the whole project with its counts", async () => {
+        const saved = catchDownloads();
+        const session = await openScoredGraph();
+        // A layer that names its nodes one by one: a recipe names columns, never nodes.
+        await session.styles.add({
+            name: "Picked",
+            target: "node",
+            selector: { match: "ids", nodes: ["n0"] },
+            set: { "node.color": "#d55e00" },
+        });
+        await session.styles.settled();
+
+        // Recipe: the layer is counted as left out.
+        let dialog = await openExport();
+        await pick(dialog, "Recipe");
+        await within(dialog).findByText("Left out 1");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Cancel", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Export" }));
+        });
+
+        // Project: its node, edge and layer counts, no preview, and the whole project file.
+        dialog = await openExport();
+        await pick(dialog, "Project");
+        await within(dialog).findByText("Nodes 6");
+        assert.isNotNull(within(dialog).getByText("Edges 7"));
+        assert.isNotNull(within(dialog).getByText(`Layers ${String(session.styles.list().length)}`));
+        assert.isNull(within(dialog).queryByLabelText("Preview of the project file"), "a project has no preview");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Export", exact: true }));
+        await screen.findByText("Exported untitled.graphty.json", TOAST);
+        const file = saved.find(({ name }) => name === "untitled.graphty.json");
+        assert.isDefined(file, "the project file is saved");
+        assert.include((await file?.blob.text()) ?? "", '"Picked"', "the file holds the layer the recipe left out");
+    });
+
     it("closes only the format's settings on Escape, leaving the dialog open", async () => {
         await openScoredGraph();
         const dialog = await openExport();
@@ -557,6 +592,34 @@ describe("Export from a camera or a tour", () => {
         await screen.findByText("Exported untitled_overview.png", TOAST);
         const picture = saved.find(({ name }) => name === "untitled_overview.png");
         assert.equal(picture?.blob.type, "image/png");
+    });
+
+    it("in 2D grays out the 3D-only cameras with their reason, and picks the current camera", async () => {
+        await page.viewport(1440, 900);
+        await openScoredGraph();
+        const toolbar = screen.getByRole("toolbar", { name: "Canvas tools" });
+        await userEvent.click(page.elementLocator(toolbar).getByRole("button", { name: /^Mode, / }));
+        const picker = await screen.findByRole("dialog", { name: /^Mode/ });
+        await userEvent.click(page.elementLocator(picker).getByText("2D", { exact: true }));
+        await userEvent.keyboard("{Escape}");
+
+        const dialog = await exportFrom("Top", /^Export image/, "Export image");
+        const camera = within(dialog).getByRole<HTMLInputElement>("combobox", { name: "Camera" });
+        assert.equal(camera.value, "Top");
+        await userEvent.click(page.elementLocator(dialog).getByRole("combobox", { name: "Camera", exact: true }));
+        const front = await screen.findByRole("option", { name: /^Front/ });
+        assert.equal(front.textContent, "Front3D only");
+        assert.isTrue(front.hasAttribute("data-combobox-disabled"), "it cannot be picked");
+        const top = screen.getByRole("option", { name: /^Top/ });
+        assert.equal(top.textContent, "Top", "a camera that works in 2D shows its name alone");
+        await userEvent.click(page.getByRole("option", { name: "Current camera", exact: true }));
+        await waitFor(() => {
+            assert.equal(camera.value, "Current camera");
+        });
+        assert.isFalse(
+            within(dialog).getByRole<HTMLButtonElement>("button", { name: "Export" }).disabled,
+            "the current camera can be exported",
+        );
     });
 
     it("copies a camera's image and says so", async () => {

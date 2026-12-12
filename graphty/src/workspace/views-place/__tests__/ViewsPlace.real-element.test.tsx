@@ -1126,4 +1126,37 @@ describe("the Views place", () => {
         assert.isNotNull(within(place()).queryByRole("button", { name: /^Expand Stop 1/ }));
         assert.isNull(within(place()).queryByRole("button", { name: /^Expand Stop 2/ }));
     });
+
+    it("saves on V with the place closed into a notice whose Undo takes the camera back", async () => {
+        const { session } = await openRing();
+        const rail = screen.getByRole("toolbar", { name: "Places" });
+        await userEvent.click(page.elementLocator(rail).getByRole("button", { name: "Data", exact: true }));
+        assert.isNull(screen.queryByRole("region", { name: "Views place" }));
+        await userEvent.click(document.body);
+        await userEvent.keyboard("v");
+        const receipt = await screen.findByText("Saved Camera 1", { selector: ".cm-toast-message" });
+        assert.isTrue(session.views.has("Camera 1"));
+        const toast = receipt.closest<HTMLElement>('[role="group"]');
+        if (toast === null) {
+            throw new Error("the receipt is not in a notice");
+        }
+        await userEvent.click(page.elementLocator(toast).getByRole("button", { name: "Undo", exact: true }));
+        await waitFor(() => {
+            assert.isFalse(session.views.has("Camera 1"));
+        });
+    });
+
+    it("names a second copy of a camera Front 3, after Front 2", async () => {
+        await openRing();
+        for (const copy of ["Front 2", "Front 3"]) {
+            await userEvent.click(
+                page.elementLocator(cameraCard("Front")).getByRole("button", { name: "More for Front", exact: true }),
+            );
+            await userEvent.click(page.getByRole("menuitem", { name: /^Duplicate/ }));
+            await waitFor(() => {
+                assert.include(listedCameras(), copy);
+            });
+        }
+        assert.deepEqual(listedCameras(), [...STARTING, "Front 2", "Front 3"]);
+    });
 });

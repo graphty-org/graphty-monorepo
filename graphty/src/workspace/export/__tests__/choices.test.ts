@@ -231,6 +231,7 @@ describe("the Export dialog's choices", () => {
             ["interrupted", "The camera was moved, so the recording stopped."],
             ["replaced", "Another camera move took over, so the recording stopped."],
             ["mode-changed", "The drawing mode changed, so the recording stopped."],
+            ["removed", "The tour was deleted, so the recording stopped."],
         ] as const) {
             assert.equal(failureWords(thrown("E_CAPTURE_FAILED", { reason })), words);
         }

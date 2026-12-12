@@ -205,6 +205,26 @@ describe("recording a tour", () => {
         assert.strictEqual((await switched)?.params.reason, "mode-changed");
     });
 
+    test("deleting the recorded tour fails the recording with removed", async () => {
+        await graph.getSession().tours.save([{ name: "long", tour: { stops: [{ view: "a", hold: FOREVER }] } }]);
+        const holding = reaches(graph, 0, "hold");
+        const recording = refusalOf(graph.captureAnimation({ tour: "long" }));
+        await holding;
+        await graph.getSession().tours.remove(["long"]);
+        assert.deepStrictEqual(await recording, {
+            code: "E_CAPTURE_FAILED",
+            params: { media: "video", reason: "removed" },
+        });
+
+        // A saved tour that is played, not recorded, ends the same way; a rename takes its name away too.
+        await graph.getSession().tours.save([{ name: "long", tour: { stops: [{ view: "a", hold: FOREVER }] } }]);
+        const played = reaches(graph, 0, "hold");
+        const playing = graph.playTour("long");
+        await played;
+        await graph.getSession().tours.rename("long", "longer");
+        assert.strictEqual((await playing).reason, "removed");
+    });
+
     test("a resize while recording at a fixed size fails it with resized", async () => {
         const holding = reaches(graph, 0, "hold");
         const recording = refusalOf(

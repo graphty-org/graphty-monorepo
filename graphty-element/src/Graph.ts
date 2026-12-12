@@ -2555,6 +2555,11 @@ export class Graph implements GraphContext {
             if (slices.includes("views") || slices.includes("tours")) {
                 this.eventManager.emit("views-changed", {});
             }
+            // A saved tour playing or recording ends when its tour is gone, or nothing would end it.
+            const playing = this.#tour?.name;
+            if (slices.includes("tours") && typeof playing === "string" && !this.session.tours.has(playing)) {
+                this.#endTour("removed");
+            }
         });
         this.session.on("views:seeded", () => {
             this.eventManager.emit("views-changed", {});
@@ -9886,7 +9891,7 @@ export class Graph implements GraphContext {
      *     `{ reason: "xr", mode }` while immersive; `E_CANCELED` (an `AnimationCanceledError`) when
      *     canceled; `E_CAPTURE_FAILED` `{ media: "video", reason }` when the tab is hidden
      *     (`"hidden"`), the canvas changes size (`"resized"`), or the tour ends early
-     *     (`"interrupted"`, `"replaced"`, `"mode-changed"`).
+     *     (`"interrupted"`, `"replaced"`, `"mode-changed"`, `"removed"`).
      * @example
      * ```typescript
      * // A 5-second still video
@@ -10361,8 +10366,9 @@ export class Graph implements GraphContext {
      * It ends `"finished"` after the last hold, `"canceled"` on `signal` or
      * `cancelCameraAnimation()`, `"interrupted"` when the reader moves the camera or presses the
      * canvas, `"replaced"` when another tour, a recording, `setCameraState`, `applyCameraView`, the
-     * `view.camera` op or a screenshot with a `camera` moves the camera, and `"mode-changed"`
-     * when the drawing mode switches. `tour-progress` marks each stop and phase, `tour-ended`
+     * `view.camera` op or a screenshot with a `camera` moves the camera, `"mode-changed"`
+     * when the drawing mode switches, and `"removed"` when the saved tour it plays is removed or
+     * renamed (an undo or a project load included). `tour-progress` marks each stop and phase, `tour-ended`
      * says how it ended. The element's own framing comes back as it was before the tour, except
      * after `"interrupted"`, where the reader's move stands.
      * @param tour - A saved tour's name, a tour, or stops.

@@ -2,6 +2,8 @@
     "env": {
         "GIT_CONFIG_GLOBAL": "/home/apowers/.config/git-agent/config",
         "GH_CONFIG_DIR": "/home/apowers/.config/gh-agent",
+        "NPM_CONFIG_USERCONFIG": "/home/apowers/.config/npm-agent/npmrc",
+        "GNUPGHOME": "/home/apowers/.config/gnupg-agent",
         "GIT_CONFIG_COUNT": "0",
         "SSH_AUTH_SOCK": ""
     },

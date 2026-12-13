@@ -45,6 +45,7 @@ let s;
 
 export default {
     id: "shapehunt-dive",
+    undercrank: K,
     ...CINE_CLIP,
     caption: "Shape-shifter: dive and lock-on",
     tag: "Synthetic data",

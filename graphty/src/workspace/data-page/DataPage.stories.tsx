@@ -5,6 +5,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { userEvent, waitFor, within } from "storybook/test";
 
 import { freshStore, storeOf } from "../../stories/freshStore";
+import { paintSettled } from "../../stories/paintSettled";
 import { Workspace } from "../Workspace";
 import { type DataPageRequest, openDataPage } from "./request";
 
@@ -77,6 +78,31 @@ async function read(canvasElement: HTMLElement): Promise<void> {
 }
 
 /**
+ * Ends a play that opened something: the "..." menu closing, a pop-out's focus and its queued
+ * placement all arrive on frames after the click, and the browser redraws only what changed. The
+ * Load options pop-out opens over where the menu was, so its close button was drawn in a partial
+ * repaint whose edge cut it, and two captures of one build differed in the X's edge pixels
+ * (#11441). Wait until focus has left the page for the pop-out, if one is open, and no pop-out has a
+ * move queued (`data-cm-repositioning`), then draw the page afresh as a whole.
+ * @param doc - the story's document.
+ */
+async function settled(doc: Document): Promise<void> {
+    await new Promise<void>((resolve) => {
+        const check = (): void => {
+            const dialog = doc.querySelector('[role="dialog"]');
+            const focused = dialog === null || dialog.contains(doc.activeElement);
+            if (focused && doc.querySelector("[data-cm-repositioning]") === null) {
+                resolve();
+            } else {
+                requestAnimationFrame(check);
+            }
+        };
+        requestAnimationFrame(check);
+    });
+    await paintSettled(doc);
+}
+
+/**
  * A story that opens the Data page as a data door does, once the element is up. A new graph
  * opens from the start screen, with no project; an add opens inside a project.
  * @param request - what the door hands over.
@@ -95,7 +121,10 @@ function pageStory(request: DataPageRequest, after?: (canvas: ReturnType<typeof 
             if (request.files !== undefined && request.files.length > 0) {
                 await read(canvasElement);
             }
-            await after?.(within(canvasElement));
+            if (after !== undefined) {
+                await after(within(canvasElement));
+                await settled(canvasElement.ownerDocument);
+            }
         },
     };
 }

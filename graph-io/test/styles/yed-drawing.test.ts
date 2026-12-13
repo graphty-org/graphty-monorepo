@@ -35,6 +35,7 @@ ${shape("f::a", 10)}
 </graph></node>
 <edge source="f::a" target="f::g::b"><data key="d10"><y:PolyLineEdge/></data></edge>
 <edge source="out" target="f"><data key="d10"><y:PolyLineEdge/></data></edge>
+<edge source="out" target="f::a"><data key="d10"><y:PolyLineEdge/></data></edge>
 </graph></graphml>`;
 }
 
@@ -57,7 +58,8 @@ describe("yEd GraphML closed folders", () => {
     it("hides every node inside a closed folder, at any depth, and the edges between them", async () => {
         const { nodes, edges } = await visible(doc(true));
         expect(nodes).toEqual({ out: null, f: null, "f::a": false, "f::g": false, "f::g::b": false });
-        expect(edges).toEqual([false, null]);
+        // an edge with one end outside the folder yEd draws to the folder, so it stays drawn
+        expect(edges).toEqual([false, null, null]);
     });
 
     it("paints an open group inside another group 20 darker in each channel than its file's color", async () => {
@@ -83,7 +85,7 @@ describe("yEd GraphML closed folders", () => {
     it("hides nothing inside an open folder", async () => {
         const { nodes, edges } = await visible(doc(false));
         expect(Object.values(nodes).every((v) => v === null)).toBe(true);
-        expect(edges).toEqual([null, null]);
+        expect(edges).toEqual([null, null, null]);
     });
 });
 

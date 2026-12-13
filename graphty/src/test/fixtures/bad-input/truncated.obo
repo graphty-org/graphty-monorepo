@@ -1,0 +1,14 @@
+ontology: test
+remark: test manus ontology
+
+[Term]
+id: UBERON:0002398 ! manus
+name: manus
+def: "." []
+is_a: UBERON:0002470 ! autopod region
+relationship: part_of UBERON:0002102 ! forelimb
+
+[Term]
+id: UBERON:0002470 ! autopod region
+name: autopod region
+relationship: part_of UBE

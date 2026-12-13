@@ -215,7 +215,7 @@ describe("the scope selector", () => {
         assert.deepStrictEqual(kept?.selector, { match: "member", of: { set: "set_elsewhere" } });
         assert.deepStrictEqual(
             h.session.styles.toDocument().layers.map((layer) => layer.name),
-            ["Suspects"],
+            ["Everything", "Everything", "Suspects"],
         );
     });
 });

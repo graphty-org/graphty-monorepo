@@ -180,7 +180,7 @@ status word is wrong it is corrected here; everything not listed is right.
 
 | Button or row | Revision says | Actually | Why |
 |---|---|---|---|
-| Select: "double-click a node selects its neighbours" | proposed | **conflicts with a shipped behavior**: double-click is the server-expansion gesture (`NodeBehavior.ts:555-565`, registered unconditionally, fires `fetchNodes` when `layoutBehavior` names one). Two meanings on one gesture | pick one: double-click expands when a fetcher exists, else selects neighbors; or move expansion to the node's overflow only |
+| Select: "double-click a node selects its neighbors" | proposed | **conflicts with a shipped behavior**: double-click is the server-expansion gesture (`NodeBehavior.ts:555-565`, registered unconditionally, fires `fetchNodes` when `layoutBehavior` names one). Two meanings on one gesture | pick one: double-click expands when a fetcher exists, else selects neighbors; or move expansion to the node's overflow only |
 | Hand: "wheel zooms toward the cursor" | today (2D) | 2D zoom is about the center | #290 covers 2D too; mark it proposed |
 | Filter > By id list | today | today as a Set (`{nodes}` scope, `scope.save`); NOT today as a filter or a Focus (`Filter` has no `ids` kind) | mark "Create today; Focus with decision 2" |
 | Filter > By range on a Measure | today for attributes, #192 for results | correct; add that `{above}` exists as a selection target so "Select" works on a result today even though "Create" does not |
@@ -466,7 +466,7 @@ sheet, which the revision names but never lays out; that sheet is the missing sc
 | Channels `node.wireframe`, `node.flat`, `node.glowStrength` (5.1) | shipped | the Nodes "+" list (5.4) omits them; add or say they are advanced |
 | Label billboarding (6) | shipped | the label-style popover, Placement |
 | Reset camera, starting distance (7) | shipped | the zoom menu: "Reset view (Home)"; Settings > Camera |
-| Skybox background (7) | shipped | Canvas > Background: "Colour / Image..." |
+| Skybox background (7) | shipped | Canvas > Background: "Color / Image..." |
 | XR: teleportation, hand tracking, controllers, reference space, z-axis amplification (8) | shipped | Settings > Headset; the revision's 6.4 covers entry only |
 | AI: enable with a provider, API key persistence, WebLLM in-browser (9) | shipped | Settings > Assistant: provider, model, key, "keep the key [session / local / never]"; the Assistant tab's first-run state ("Choose a provider") |
 | Multi-turn tool use (9) | partial | the Assistant transcript; say a follow-up turn is one request |

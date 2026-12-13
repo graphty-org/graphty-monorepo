@@ -8,12 +8,12 @@ import { assert, test } from "vitest";
 import { sampleData, samplePictureUrls } from "../../../graphty-element/test/fidelity/load-sample";
 import { ORACLE_IDS } from "../../../graphty-element/test/fidelity/oracle/oracle-library";
 // A sample with no oracle: the oracle pictures are Git LFS files the browser shard does not fetch.
-import sampleUrl from "../../test/corpus/styles/cx2/fidelity/imatinib-smpdb.cx2?url";
+import sampleUrl from "../../test/corpus/styles/gexf/fidelity/synth-13-hierarchy.gexf?url";
 // A sheet whose image annotations name the cytoscape.js logo on raw.githubusercontent.com.
 import picturesSheetUrl from "../../test/fidelity/specimens/cx2/specimen-images-charts-p4.cx2?url";
 import { fidelityStory } from "./fidelity";
 
-const SAMPLE = "cx2-imatinib-smpdb";
+const SAMPLE = "gexf-synth-13-hierarchy";
 
 type Root = HTMLElement & { whenDone: () => Promise<void> };
 

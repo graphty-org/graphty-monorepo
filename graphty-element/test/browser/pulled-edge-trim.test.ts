@@ -95,7 +95,7 @@ function bodyRadius(element: Graphty): number {
 }
 
 /**
- * Pixels of two frames that differ by more than a level, inside a disc around each node's drawn centre.
+ * Pixels of two frames that differ by more than a level, inside a disc around each node's drawn center.
  * @param element - The element both frames were read from.
  * @param a - One frame.
  * @param b - The other.

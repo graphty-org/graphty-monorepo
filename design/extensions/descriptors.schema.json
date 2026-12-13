@@ -3,7 +3,7 @@
     "$id": "https://graphty.app/schemas/extensions/descriptors-1.json",
     "title": "graphty-element extension descriptors",
     "x-format-version": { "major": 1, "minor": 0 },
-    "description": "Serialised form of every catalogue descriptor an extension contributes. Normative for what may be published or persisted; see design/extensions/README.md section 1. Objects are open: a reader MUST ignore unknown members (README section 6.3 item 3). The enum lists of OPEN unions (README section 6.3 table), each marked \"x-open-union\": true, are documentation of the known values: a consumer MUST NOT refuse a descriptor over an unknown value of an open union, and reads it as the table says. Members marked PROPOSED are not normative until the open decision they name is taken. x-format-version is the two-part version of the container this schema validates (README section 6.3 item 6).",
+    "description": "Serialized form of every catalog descriptor an extension contributes. Normative for what may be published or persisted; see design/extensions/README.md section 1. Objects are open: a reader MUST ignore unknown members (README section 6.3 item 3). The enum lists of OPEN unions (README section 6.3 table), each marked \"x-open-union\": true, are documentation of the known values: a consumer MUST NOT refuse a descriptor over an unknown value of an open union, and reads it as the table says. Members marked PROPOSED are not normative until the open decision they name is taken. x-format-version is the two-part version of the container this schema validates (README section 6.3 item 6).",
     "$defs": {
         "OptionBound": {
             "type": "object",
@@ -198,7 +198,7 @@
                     "items": {
                         "type": "string"
                     },
-                    "description": "As authored: any CSS colour. As published: six-digit hex; registered palettes are normalised to upper case, built-in palettes use both cases today. Compare case-insensitively."
+                    "description": "As authored: any CSS color. As published: six-digit hex; registered palettes are normalized to upper case, built-in palettes use both cases today. Compare case-insensitively."
                 },
                 "capacity": {
                     "type": ["integer", "null"],
@@ -228,7 +228,7 @@
                     "items": {
                         "type": "string"
                     },
-                    "description": "PROPOSED, open decision 3: members an element must understand to honour this descriptor; an element that does not know one refuses the registration."
+                    "description": "PROPOSED, open decision 3: members an element must understand to honor this descriptor; an element that does not know one refuses the registration."
                 }
             },
             "allOf": [
@@ -329,11 +329,11 @@
                     "items": {
                         "type": "string"
                     },
-                    "description": "PROPOSED, open decision 3: members an element must understand to honour this descriptor; an element that does not know one refuses the registration."
+                    "description": "PROPOSED, open decision 3: members an element must understand to honor this descriptor; an element that does not know one refuses the registration."
                 },
                 "writerOptions": {
                     "$ref": "#/$defs/Options",
-                    "description": "PROPOSED, open decision 24: the writer's options, so an export dialog can be built from the catalogue. Present only when canExport is true."
+                    "description": "PROPOSED, open decision 24: the writer's options, so an export dialog can be built from the catalog. Present only when canExport is true."
                 },
                 "serves": {
                     "type": "array",
@@ -388,7 +388,7 @@
                     "items": {
                         "type": "string"
                     },
-                    "description": "PROPOSED, open decision 3: members an element must understand to honour this descriptor; an element that does not know one refuses the registration."
+                    "description": "PROPOSED, open decision 3: members an element must understand to honor this descriptor; an element that does not know one refuses the registration."
                 }
             }
         },
@@ -554,7 +554,7 @@
                     "items": {
                         "type": "string"
                     },
-                    "description": "PROPOSED, open decision 3: members an element must understand to honour this descriptor; an element that does not know one refuses the registration."
+                    "description": "PROPOSED, open decision 3: members an element must understand to honor this descriptor; an element that does not know one refuses the registration."
                 },
                 "requires": {
                     "type": "object",
@@ -625,7 +625,7 @@
                     "items": {
                         "type": "string"
                     },
-                    "description": "PROPOSED, open decision 3: members an element must understand to honour this descriptor; an element that does not know one refuses the registration."
+                    "description": "PROPOSED, open decision 3: members an element must understand to honor this descriptor; an element that does not know one refuses the registration."
                 }
             }
         },
@@ -704,7 +704,7 @@
                     "items": {
                         "type": "string"
                     },
-                    "description": "PROPOSED, open decision 3: members an element must understand to honour this descriptor; an element that does not know one refuses the registration."
+                    "description": "PROPOSED, open decision 3: members an element must understand to honor this descriptor; an element that does not know one refuses the registration."
                 }
             }
         }

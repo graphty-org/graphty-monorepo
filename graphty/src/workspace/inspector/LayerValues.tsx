@@ -394,6 +394,7 @@ function MemberValues({
     const resolved = useAsyncValue(
         () => (scope === null ? null : session.scope.resolve(scope)),
         `${version}:${layer.id}`,
+        layer.id,
     );
     const nodes: readonly NodeId[] | undefined = listed ?? (resolved === undefined ? undefined : [...resolved.nodes]);
     if (nodes === undefined || nodes.length === 0) {
@@ -423,8 +424,10 @@ const STATE_NAMES = {
     selected: "Is selected",
     hovered: "Is hovered",
     ghosted: "Is held out by the condition being edited",
+    filteredOut: "Is filtered out",
     outsideWindow: "Is outside the time window",
     pinned: "Is pinned",
+    peeked: "Is peeked",
 } as const;
 
 /**
@@ -646,7 +649,11 @@ export function LayerValues({
                 </ControlSection>
             )}
             {[...new Set(states)].map((state) =>
-                state === "ghosted" || state === "outsideWindow" || state === "pinned" ? null : (
+                state === "ghosted" ||
+                state === "filteredOut" ||
+                state === "outsideWindow" ||
+                state === "pinned" ||
+                state === "peeked" ? null : (
                     <StateValues key={state} session={session} state={state} />
                 ),
             )}

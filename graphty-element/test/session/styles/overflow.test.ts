@@ -294,3 +294,47 @@ describe('overflow: "extend"', () => {
         assert.notInclude(painted, undefined);
     });
 });
+
+describe('overflow: "wrap"', () => {
+    // Ten components numbered 0-9, sized so that size order and number order disagree: the
+    // largest is group 2, and groups 0, 8 and 9 hold one element each.
+    const sizes = [1, 3, 7, 1, 3, 1, 1, 1, 1, 1];
+    const values = sizes.flatMap((count, group) => Array.from({ length: count }, () => group));
+    const binding = bindingOf(
+        plan({ run: "louvain", channel: "node.color", palette: "okabe-ito", overflow: "wrap" }),
+        "node.color",
+    );
+    const prepared = prepare("node.color", binding, values);
+
+    it("paints group v in colour v mod 8, whatever the group's size", () => {
+        assert.deepEqual(
+            sizes.map((_, group) => hex(prepared.paint(group))),
+            sizes.map((_, group) => okabe[group % okabe.length]),
+        );
+    });
+
+    it("gives groups eight apart one colour, as graphty-element 1.x did, rather than refusing them", () => {
+        assert.strictEqual(hex(prepared.paint(8)), hex(prepared.paint(0)));
+        assert.strictEqual(hex(prepared.paint(9)), hex(prepared.paint(1)));
+        assert.notInclude(
+            sizes.map((_, group) => hex(prepared.paint(group))),
+            grey,
+        );
+    });
+
+    it("is an overflow policy a layer may name", () => {
+        const elements: SelectorSource = {
+            nodeValue: () => undefined,
+            edgeValue: () => undefined,
+            nodeIdOf: (index) => `n${String(index)}`,
+            edgeIdOf: (index) => `e${String(index)}`,
+        };
+        const checked = checkLayerSpec(plan({ run: "louvain", channel: "node.color", overflow: "wrap" }), {
+            id: "l0",
+            elements,
+            scales,
+        });
+
+        assert.isNotNull(checked.layer, JSON.stringify(checked.result.errors));
+    });
+});

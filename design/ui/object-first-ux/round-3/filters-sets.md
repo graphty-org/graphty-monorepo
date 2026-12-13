@@ -240,8 +240,8 @@ the cost gate (30 s) lands waiting, as every expensive run does (`revision.md` 4
 
 **Screen 64.**
 
-**Entry points.** The Neighbors tool (E); a node's Links tab "Neighbours (E)" button; a node's
-right-click "Neighbours"; double-click on a node selects neighbors when no server fetcher is
+**Entry points.** The Neighbors tool (E); a node's Links tab "Neighbors (E)" button; a node's
+right-click "Neighbors"; double-click on a node selects neighbors when no server fetcher is
 configured (round-2 decision T6).
 
 **Main state.** The tool arms seeded with the selected node or nodes (with nothing selected the

@@ -1,18 +1,18 @@
 // Tests of tools/gpu-bench-lock.mjs, the GPU benchmark lock wrapper: runs take the lock in arrival order, a hold
 // past its cap is ended, a wait past --wait gives up behind a plain flock holder, and `status` shows the holder and
-// the queue, including plain flock users.
+// the queue, including plain flock users, and a holder whose lease lapsed is taken over without being killed.
 //
 //   node --test tools/gpu-bench-lock.test.mjs
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { CAP_EXIT, LOCK_TIMEOUT_EXIT, parseArgs } from "./gpu-bench-lock.mjs";
+import { CAP_EXIT, LOCK_TIMEOUT_EXIT, parseArgs, staleReason, takeoverLog } from "./gpu-bench-lock.mjs";
 
 const TMP = mkdtempSync(join(tmpdir(), "gpu-bench-lock-"));
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -31,8 +31,11 @@ function setup() {
         GRAPHTY_GPUBENCH_SLOTS_DIR: join(dir, "queue"),
         PIPELINE_WAIT_LOG: join(dir, "waits.jsonl"),
     };
-    const start = (args) => {
-        const child = spawn(process.execPath, [SCRIPT, ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+    const start = (args, extra = {}) => {
+        const child = spawn(process.execPath, [SCRIPT, ...args], {
+            env: { ...env, ...extra },
+            stdio: ["pipe", "pipe", "pipe"],
+        });
         children.push(child);
         child.out = "";
         child.err = "";
@@ -60,7 +63,7 @@ describe("gpu-bench-lock", () => {
     });
 
     it("runs waiters in arrival order and shows the holder and the queue", async () => {
-        const { dir, start, status } = setup();
+        const { dir, lock, start, status } = setup();
         const log = join(dir, "order.log");
         // A holds until its stdin closes; B and C each append their letter.
         const a = start(["sh", "-c", `echo started; cat >/dev/null; echo A >> ${log}`]);
@@ -74,11 +77,15 @@ describe("gpu-bench-lock", () => {
         assert.match(lines[1], new RegExp(`^holds: pid ${a.pid} sh -c echo started`));
         assert.match(lines[2], new RegExp(`^waits 1: pid ${b.pid} `));
         assert.match(lines[3], new RegExp(`^waits 2: pid ${c.pid} `));
+        const lease = JSON.parse(readFileSync(`${lock}.lease`, "utf8"));
+        assert.equal(lease.pid, a.pid);
+        assert.equal(staleReason({ holder: lease.holder, lease, seen: null }), null);
 
         a.stdin.end();
         const codes = await Promise.all([a, b, c].map(async (p) => (await once(p, "exit"))[0]));
         assert.deepEqual(codes, [0, 0, 0]);
         assert.equal(readFileSync(log, "utf8"), "A\nB\nC\n");
+        assert.equal(existsSync(`${lock}.lease`), false);
         assert.match(status(), /free: nobody holds or waits/);
     });
 
@@ -104,5 +111,46 @@ describe("gpu-bench-lock", () => {
         assert.equal(run.out, "");
         plain.stdin.end();
         await once(plain, "exit");
+    });
+
+    it("judges a holder stale only when its lease lapses", () => {
+        const now = 10_000_000;
+        const lease = { pid: 1, holder: 2, since: now - 60_000, capMs: 20 * 60_000, beat: now - 10_000 };
+        const plainMs = 30 * 60_000;
+        const judge = (o) => staleReason({ holder: 2, now, plainMs, lease: null, seen: null, ...o });
+        assert.equal(judge({ lease }), null);
+        assert.match(
+            judge({ lease: { ...lease, beat: now - 120_000 } }),
+            /wrapper \(pid 1\) stopped its heartbeat 2m ago/,
+        );
+        assert.match(judge({ lease: { ...lease, since: now - 25 * 60_000 } }), /held 25m, past its 20m cap/);
+        assert.equal(judge({ seen: { pid: 2, first: now - 29 * 60_000 } }), null);
+        assert.match(judge({ seen: { pid: 2, first: now - 31 * 60_000 } }), /no lease, seen holding for 31m/);
+        // a lease or a sighting of another pid says nothing about this holder
+        assert.equal(judge({ lease: { ...lease, holder: 3, beat: 0 }, seen: { pid: 3, first: 0 } }), null);
+        assert.equal(staleReason({ holder: null, lease, seen: null, now }), null);
+    });
+
+    it("takes the lock over from a plain holder past its lease, logs it and leaves the holder running", async () => {
+        const { lock, start } = setup();
+        const plain = spawn("flock", [lock, "sh", "-c", "echo held; cat >/dev/null"], { stdio: "pipe" });
+        children.push(plain);
+        await until(plain.stdout, /held/);
+
+        const run = start(["sh", "-c", "echo ran"], { GPU_BENCH_PLAIN_LEASE_MIN: "0.001" });
+        const [code] = await once(run, "exit");
+        assert.equal(code, 0);
+        assert.equal(run.out, "ran\n");
+        assert.match(
+            run.err,
+            new RegExp(`took the lock over from pid ${plain.pid} \\(flock .*\\): no lease, seen holding`),
+        );
+        assert.match(
+            readFileSync(takeoverLog(lock), "utf8"),
+            new RegExp(`from pid ${plain.pid} .*now: sh -c echo ran\n$`),
+        );
+        assert.equal(plain.exitCode, null);
+        plain.stdin.end();
+        assert.equal((await once(plain, "exit"))[0], 0);
     });
 });

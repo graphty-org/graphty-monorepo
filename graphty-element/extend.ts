@@ -82,7 +82,7 @@ export { isOptionType, OPTION_TYPES } from "./src/catalog/types";
 // ---------------------------------------------------------------------------------------------
 
 /*
- * NOTHING IN THE ELEMENT EVER ASKS A PALETTE FOR BEHAVIOUR. The categorical index path, the
+ * NOTHING IN THE ELEMENT EVER ASKS A PALETTE FOR BEHAVIOR. The categorical index path, the
  * continuous interpolation, the step table, the over-subscription refusal, the legend and the
  * reversal flag are all implemented by code that reads six fields off a descriptor -- so the
  * descriptor is the whole unit. Anchors are normalized to six-digit hex at registration, so an

@@ -65,7 +65,7 @@ graphty-element's style stack; a **scope** is which elements a piece of work may
 
 | # | Decision | Reason | Reversible? |
 |---|---|---|---|
-| Y1 | **One grammar on every Style tab**: NODES and EDGES headers with a "+" each, every paint row and encoding block led by its channel name; "Edge colour" is not a channel name | the first draft had three grammars for "which element kind and channel this row paints" | reversible |
+| Y1 | **One grammar on every Style tab**: NODES and EDGES headers with a "+" each, every paint row and encoding block led by its channel name; "Edge color" is not a channel name | the first draft had three grammars for "which element kind and channel this row paints" | reversible |
 | Y2 | **A Path's default node paint is an Outline in the path color, not a fill** | a filled path node hid the community color under it; an outline keeps both | reversible |
 | Y3 | **The highlight palette is disjoint from every categorical palette the element ships**, replacing "blue, green, orange, then the categorical palette" | the first cycle collided with Okabe-Ito, so a green path through green community nodes vanished | reversible in the design; the palette itself is an element asset a consumer might see change |
 | Y4 | **The legend's highlight block carries width and pattern** | the legend listed a Path by swatch only; two paths of one color were indistinguishable in it | one-way once built (a field on `LegendBlock`) |

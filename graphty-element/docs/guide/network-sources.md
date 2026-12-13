@@ -202,9 +202,11 @@ A load is one undoable step. Undo and redo replay the rows that were read; they 
 and redo puts it back.
 
 A capped load (`limits: { maxNodes: 500, onLimit: "stop" }`) records where it stopped;
-`session.data.more()` loads the next page into the graph. The cap is checked after each page the
-service returns, so a load can end one page past it: one OpenAlex page of 200 works, with the
-works they cite as nodes, is about 11,000 nodes. A graph database applies the cap in its query. `session.data.loads()` lists every load
+`session.data.more()` loads the next page into the graph. A load from a web API such as OpenAlex
+stops at the cap even inside a page (one OpenAlex page of 200 works, with the works they cite as
+nodes, is about 11,000 nodes), and `session.data.more()` goes on from the first row it left out. A
+graph database applies the cap in its query; a SPARQL or Gremlin load checks it after each page,
+so it can end one page past it. `session.data.loads()` lists every load
 with its source, parameters, endpoint and whether more is available, never a secret.
 Each entry of `session.data.sources()` has `total` when the source said how many nodes it holds
 for the load (a Neo4j `mode: "all"` load with one label counts them in one cheap query), or when a
@@ -212,7 +214,8 @@ complete read counted them, so an application can show "100 of 28,455"; `session
 keeps it, and a saved project records it.
 
 `mode: "merge"` adds to the graph instead of replacing it. A node already there keeps its
-attributes unless you pass `existing: "update"`.
+attribute values and gains only the attributes it lacks, unless you pass `existing: "update"`,
+which makes the incoming values win.
 
 ## Showing what is loaded
 

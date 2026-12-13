@@ -12,7 +12,7 @@
 
 import "../../src/graphty-element";
 
-import { type AbstractMesh, InstancedMesh, Mesh } from "@babylonjs/core";
+import { InstancedMesh, type Material, Mesh } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../index.js";
@@ -149,31 +149,39 @@ async function holdMeshes(graph: Graph, ids: readonly number[]): Promise<void> {
 const EVERY = NODES.map(({ id }) => id);
 
 /**
- * The order one frame draws the fill and border sources of nodes 0 and 1, by name.
+ * The order one frame draws the fill and border sources of nodes 0 and 1 (or the batches drawing them), by name.
  * @param graph - The graph.
  * @returns Labels such as "fill 0" and "border 1", in draw order.
  */
 async function fillBorderOrder(graph: Graph): Promise<string[]> {
-    const labels = new Map<AbstractMesh, string>();
+    const labels = new Map<Material, string>();
     for (const id of [0, 1]) {
         const node = graph.getNode(id);
         assert.isDefined(node);
         const { border } = nodeInternals.drawn(node);
         assert.instanceOf(border, InstancedMesh, `node ${String(id)} has a ring`);
-        labels.set(node.drawnSourceMesh, `fill ${String(id)}`);
-        labels.set(border.sourceMesh, `border ${String(id)}`);
+        // A batch draws its look's rows, and its ring's, with the source's material.
+        for (const [mesh, label] of [
+            [node.drawnSourceMesh, `fill ${String(id)}`],
+            [border.sourceMesh, `border ${String(id)}`],
+        ] as const) {
+            assert.isNotNull(mesh.material);
+            labels.set(mesh.material, label);
+        }
     }
 
     const order: string[] = [];
-    const watched = [...labels].map(([mesh, label]) => {
-        assert.instanceOf(mesh, Mesh);
-        const observer = mesh.onBeforeRenderObservable.add(() => {
-            if (!order.includes(label)) {
-                order.push(label);
-            }
+    const watched = graph.scene.meshes
+        .filter((mesh) => mesh instanceof Mesh)
+        .map((mesh) => {
+            const observer = mesh.onBeforeRenderObservable.add(() => {
+                const label = mesh.material === null ? undefined : labels.get(mesh.material);
+                if (label !== undefined && !order.includes(label)) {
+                    order.push(label);
+                }
+            });
+            return () => mesh.onBeforeRenderObservable.remove(observer);
         });
-        return () => mesh.onBeforeRenderObservable.remove(observer);
-    });
     await readCanvas(graph);
     for (const unwatch of watched) {
         unwatch();
@@ -227,7 +235,8 @@ describe("a node whose mesh was read under batched", () => {
 
             await holdMeshes(graph, ids);
             const held = await readCanvas(graph);
-            assert.equal(graph.rowCounts.objectNodes, NODES.length, "no batch draws a ringed node");
+            // A batch draws a flat ringed look (issue #10928): only the read rows leave it.
+            assert.equal(graph.rowCounts.objectNodes, ids.length, "only the read rows");
             assert.equal(pixelsOverBar(objects, held), 0);
         });
     }
@@ -241,7 +250,7 @@ describe("a node whose mesh was read under batched", () => {
 
         await holdMeshes(graph, EVERY);
         assert.deepEqual(await fillBorderOrder(graph), objects);
-        assert.equal(graph.getNode(0)?.drawnSourceMesh, shared, "no batch hides a ringed look's source: it is shared");
+        assert.equal(graph.getNode(0)?.drawnSourceMesh, shared, "a read node keeps its look's source: it is shared");
     });
 
     it("is drawn by its look's batch from its own mesh, when a batch draws its look", async () => {

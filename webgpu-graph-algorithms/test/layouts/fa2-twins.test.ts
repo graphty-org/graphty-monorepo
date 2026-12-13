@@ -7,7 +7,7 @@
  * 1. every stage's output of one iteration from the seeded start, within the traced fa2-twins.force / fa2-twins.trace
  *    / fa2-twins.positions tolerances (the stage twin);
  * 2. one iteration from EACH of ten iteration-start states of the f64 oracle's free-running trajectory (positions
- *    after t = 0 .. 9 iterations, oracleStates(), loaded into both twins: the RE-SYNCHRONISED per-iteration twin,
+ *    after t = 0 .. 9 iterations, oracleStates(), loaded into both twins: the RE-SYNCHRONIZED per-iteration twin,
  *    P3-T5 PLAN DECISION 17), the trace record within fa2-twins.trace and the positions within fa2-twins.positions
  *    -- ten different geometries (the layout expands from the unit square to a radius of ~1e2) through the same
  *    reductions; the states are the oracle's, not a twin's, so the states10 noise member that measures this floor

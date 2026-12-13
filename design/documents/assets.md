@@ -26,6 +26,7 @@ interface AssetEntry {
     files?: AssetFile[]; // absent (and not stored by URL): the files of the earlier entry with the same sha256
     skipped?: string[]; // parts drawn without: pictures and .mtl files, by path in the set; not in the digest
     plainName?: string; // the reader's name for it (assets.rename), at most 256 characters; not in the digest
+    defaults?: { style: Record<string, unknown>; hiddenTextures: string[] }; // its settings (assets.setDefaults); not in the digest
 }
 
 interface AssetFile {

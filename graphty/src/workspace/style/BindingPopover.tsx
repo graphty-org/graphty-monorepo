@@ -812,6 +812,17 @@ function openLayerFor(
 }
 
 /**
+ * The two sizes a size's ramp paints, drawn as a wedge under its histogram: the binding's own, which keep a reversed
+ * ramp's direction, else the element's default range (the key reads it low to high).
+ * @param binding - the binding
+ * @param range - the key's range for it
+ * @returns the sizes at the ramp's start and end, or undefined when there are none
+ */
+function sizesOf(binding: DataBinding, range: { min: number; max: number } | undefined): [number, number] | undefined {
+    return binding.range ?? (range === undefined ? undefined : [range.min, range.max]);
+}
+
+/**
  * A numeric binding: the ramp editor, a clamp, and for a stepped scale its steps with counts.
  * @param props - Component props
  * @param props.session - the element's session
@@ -841,8 +852,9 @@ function Ramp({
         .filter((s) => s.domainKind === "numeric")
         .map((s) => ({ value: s.name, label: SCALE_WORDS[s.name] ?? enumWords(s.name) }));
     const palettes = session.catalog.palettes().filter((p) => p.kind !== "categorical");
-    const shownPalette = session.styles.legendOf(layerId).find((block) => block.channel === descriptor.channel)
-        ?.palette?.name;
+    const block = session.styles.legendOf(layerId).find((each) => each.channel === descriptor.channel);
+    const shownPalette = block?.palette?.name;
+    const sizes = isColor ? undefined : sizesOf(binding, block?.range);
     const diverging = palettes.find((p) => p.id === (binding.palette ?? shownPalette))?.kind === "diverging";
     const stepped = preview.steps.length > 0;
     // A number with few distinct values (College football's conference codes) can take one color
@@ -899,6 +911,7 @@ function Ramp({
                 // The handle's name is the editor's own ("Ramp start"); its value is said in the data's terms.
                 describe={(_handle: RampEditorHandle, value) => `${source} ${valueWords(value)}`}
                 labels={{ from: "Values from", to: "Values to" }}
+                sizes={sizes}
                 scale={binding.scale}
                 defaultScale={preview.scale}
                 // Inside a binding every field shows what it paints now, a default included.

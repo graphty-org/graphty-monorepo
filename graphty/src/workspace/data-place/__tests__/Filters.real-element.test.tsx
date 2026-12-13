@@ -185,6 +185,31 @@ describe("Filter cards on the real element", () => {
         assert.equal(session.visibility.summary.visibleNodes, 5);
     });
 
+    it("a card with no selection names its count chip, so a screen reader hears it", async () => {
+        const { session } = await openWithGraph();
+        await session.visibility.addCondition({
+            id: "heavy",
+            effect: "keep",
+            name: "Heavy",
+            rule: { kind: "range", attribute: "data.value", min: 9 },
+        });
+        // An edge value card has no selection to edit; its count is the chip, and the group's name says it.
+        const found = await waitFor(() => {
+            const group = filters().querySelector<HTMLElement>(":scope > li > [role=group][data-id=heavy]");
+            assert.isNotNull(group);
+            return group;
+        });
+        await waitFor(() => {
+            assert.equal(found.getAttribute("aria-label"), "Heavy, 4 of 9 edges");
+        });
+        // Off, it still says its count.
+        await session.visibility.updateCondition("heavy", { on: false });
+        await waitFor(() => {
+            assert.isTrue(found.hasAttribute("data-off"));
+            assert.match(found.getAttribute("aria-label") ?? "", /^Heavy, 4 of 9 edges/);
+        });
+    });
+
     it("a row's More renames the card: Enter writes the name as one step, Escape keeps it, an empty name goes back to the summary", async () => {
         const { session } = await openWithGraph();
         await addValueCard(session);

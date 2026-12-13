@@ -102,21 +102,21 @@ const meta: Meta = {
             table: { category: "Font" },
             name: "node.labelStyle.textAlign",
         },
-        labelTextColor: { control: "color", table: { category: "Colours" }, name: "node.labelStyle.color" },
+        labelTextColor: { control: "color", table: { category: "Colors" }, name: "node.labelStyle.color" },
         labelBackgroundColor: {
             control: "color",
-            table: { category: "Colours" },
+            table: { category: "Colors" },
             name: "node.labelStyle.background",
         },
-        labelOutlineColor: { control: "color", table: { category: "Colours" }, name: "node.labelStyle.outline" },
+        labelOutlineColor: { control: "color", table: { category: "Colors" }, name: "node.labelStyle.outline" },
         labelOutlineWidth: {
             control: { type: "range", min: 0, max: 20, step: 1 },
-            table: { category: "Colours" },
+            table: { category: "Colors" },
             name: "node.labelStyle.outlineWidth",
         },
         labelPadding: {
             control: { type: "range", min: 0, max: 50, step: 1 },
-            table: { category: "Colours" },
+            table: { category: "Colors" },
             name: "node.labelStyle.padding",
         },
         labelCornerRadius: {
@@ -1092,7 +1092,7 @@ export const BackgroundGradient: Story = {
         await holds(
             flat.length === 0,
             `Styles/Label BackgroundGradient: the panel is asked to run from indigo on the left to green on the ` +
-                `right, and on ${String(flat.length)} labels the two sides are the same colour -- ${flat
+                `right, and on ${String(flat.length)} labels the two sides are the same color -- ${flat
                     .map((label) => `${label.id} ${label.sides.left} to ${label.sides.right}`)
                     .join("; ")}`,
         );
@@ -1871,7 +1871,7 @@ export const EmojiLabels: Story = {
         // WHAT THIS CAN AND CANNOT CHECK. The four glyphs are the same four on every node, so
         // every label must cover the same amount of canvas, and covering none of it is a label
         // that drew nothing -- which is the failure worth catching. It cannot check that they are
-        // drawn IN COLOUR: the headless Chromium this lane runs in has no color-emoji font
+        // drawn IN COLOR: the headless Chromium this lane runs in has no color-emoji font
         // installed, so the glyphs come back as one near-black ink, and asserting otherwise would
         // be asserting a property of the test machine.
         await assertLabelInkAtLeast(scene, 200);

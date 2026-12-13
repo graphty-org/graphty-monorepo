@@ -16,15 +16,14 @@ import {
 } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
-import { siteFileStyles } from "../../siteConfig";
 import { AiProviderPage, type PageCommit } from "../assistant-door/AssistantPlace";
 import { AI_PROVIDER_SECTION } from "../assistant-door/commands";
 import { providerDisclosure } from "../assistant-door/provider";
-import { fileStylesOn } from "../features";
 import { useAccelerationStatus } from "../frame/useAccelerationStatus";
 import { ANONYMOUS_COUNTS, answerUsageData, useAnalyticsSends, useUsageAnswer } from "../privacy/usageData";
 import { UsageDataText } from "../privacy/UsageDataText";
 import { useAssistantSendsTo } from "../privacy/useAssistantSendsTo";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { keepProjectStyle, readDefaultStyle, writeDefaultStyle } from "./defaultStyle";
 import { setNumberFormat, useNumberFormats } from "./numberFormat";
@@ -59,7 +58,12 @@ type SectionId = (typeof SECTIONS)[number]["id"];
  */
 function YourName(): React.JSX.Element {
     const { session } = useWorkspace();
-    const [name, setName] = useState(readAuthor);
+    // Kept while the field is shown, so a reload puts back a name typed and not yet taken.
+    const [kept, keep] = useKeptEntry("textDrafts", "settings:name");
+    const name = kept?.words ?? readAuthor();
+    const setName = (words: string): void => {
+        keep({ words });
+    };
     const take = (): void => {
         writeAuthor(name);
         const next = name.trim() === "" ? undefined : name.trim();
@@ -166,11 +170,10 @@ function DefaultStyleField(): React.JSX.Element {
 function General(): React.JSX.Element {
     const { colorScheme, setColorScheme } = useMantineColorScheme();
     const numberFormat = useNumberFormats().choice;
+    // on reload: fresh: read: the choice is read again from the browser's storage
     const [importStyles, setImportStyles] = useState(() => fileStylesChoice() === "file");
-    // The switch belongs to the element's file styles experiment; the stored preference is kept. The
-    // start screen has no session yet, so there the site's feature list decides, as the element will.
     const { session, store } = useWorkspace();
-    const styled = session ? fileStylesOn(session) : siteFileStyles();
+    // on reload: fresh: read: the choice is read again from the browser's storage
     const [timelineStyle, setTimelineStyle] = useState(() => readPreference(TIMELINE_STYLE));
     const mapAuto = useWorkspaceState((state) => state.mapDepthIndependentSize);
     return (
@@ -230,18 +233,16 @@ function General(): React.JSX.Element {
                 />
             </Input.Wrapper>
             <DefaultStyleField />
-            {styled ? (
-                <Switch
-                    label="Import styles from files"
-                    description="When a file gives its nodes and edges colors, sizes or shapes, draw them as style layers."
-                    checked={importStyles}
-                    onChange={(event) => {
-                        const next = event.currentTarget.checked;
-                        setImportStyles(next);
-                        writeFileStylesChoice(next);
-                    }}
-                />
-            ) : null}
+            <Switch
+                label="Import styles from files"
+                description="When a file gives its nodes and edges colors, sizes or shapes, draw them as style layers."
+                checked={importStyles}
+                onChange={(event) => {
+                    const next = event.currentTarget.checked;
+                    setImportStyles(next);
+                    writeFileStylesChoice(next);
+                }}
+            />
             <Switch
                 label="Map layout automatically enables depth-independent size"
                 description="While the map layout is drawn, nodes keep their size on screen at any depth and zoom."
@@ -361,6 +362,7 @@ function accelerationLine(status: AccelerationStatus | null): string {
  */
 function Performance(): React.JSX.Element {
     const { element } = useWorkspace();
+    // on reload: fresh: read: the policy is read again from the browser's storage
     const [policy, setPolicy] = useState(() => readPreference(ACCELERATION));
     const status = useAccelerationStatus();
     return (
@@ -414,8 +416,10 @@ export function SettingsDialog(): React.JSX.Element {
         }
     };
     // Mantine's modal sees Escape before anything inside it: a pop-out on a page closes alone.
+    // on reload: fresh: derived: reported again by the page whose pop-out is open
     const [popoutOpen, setPopoutOpen] = useState(false);
     // Saving a provider sends focus to the composer, not back to what opened Settings.
+    // on reload: fresh: request: a one-time ask to send focus to the composer on close
     const [toComposer, setToComposer] = useState(false);
     useEffect(() => {
         if (opened) {

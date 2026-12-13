@@ -14,11 +14,10 @@ import type {
 
 import { count } from "../../lib/analytics";
 import { formatCount } from "../settings/numberFormat";
-import type { WorkspaceStore } from "../state/store";
+import { PHONE_WIDTH, type WorkspaceStore } from "../state/store";
 import { countWords, instantWords, intervalOf, noticeOf, refusalWords, unitLabel, windowWords } from "./timeWords";
 
-/** Where the dock gives way to the phone's: the width frame.css folds the workspace's columns at. */
-export const PHONE_WIDTH = "(max-width: 720px)";
+export { PHONE_WIDTH } from "../state/store";
 
 /**
  * The unit the designated field reads numbers in.
@@ -291,20 +290,11 @@ export function jumpToSelection(session: GraphSession, store: WorkspaceStore): v
 }
 
 /**
- * Whether the window is a phone's, where the brush lives in a sheet and the dock replaces the panels.
+ * Whether the window is a phone's, where the brush lives in a sheet.
  * @returns true on a phone.
  */
 function onPhone(): boolean {
     return globalThis.matchMedia(PHONE_WIDTH).matches;
-}
-
-/**
- * What going to a place writes besides the place: a phone's open dock hides the panels the place
- * shows in, so it closes.
- * @returns the store's change.
- */
-export function panelsInView(): { readonly timelineOpen?: boolean } {
-    return onPhone() ? { timelineOpen: false } : {};
 }
 
 /** Puts focus on the brush, at the window's start. */

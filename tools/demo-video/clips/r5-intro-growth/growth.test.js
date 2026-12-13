@@ -22,6 +22,7 @@ import {
     stretch,
     treeFraming,
     VIBRANT,
+    watchDrawn,
     watchEdges,
 } from "./growth.js";
 
@@ -478,7 +479,11 @@ function standIn(edges) {
         session: {
             styles: {
                 explain: ({ edge }) => ({
-                    merged: { "edge.color": state.get(edge).color, "edge.shaders": state.get(edge).shaders },
+                    merged: {
+                        "edge.color": state.get(edge).color,
+                        "edge.opacity": state.get(edge).opacity,
+                        "edge.shaders": state.get(edge).shaders,
+                    },
                 }),
                 list: () => [],
             },
@@ -524,4 +529,36 @@ test("watchEdges reports an edge that changes width on screen, color, glow or vi
     const s = standIn([["a", { ...edge, shaders: [{ shader: "comet-tracers" }] }]]);
     watchEdges(s.el, { minPx: 3 });
     assert.match(edgeWatchProblems(globalThis.__edgeWatch.stop())[0], /a shader/);
+});
+
+test("watchDrawn reports a route edge that fades, hides or leaves before the close-up ends (owner, 2026-11-29)", () => {
+    const edge = { shown: true, visibility: 1, width: 0.1, z: 2, color: "#d81b3c", shaders: [], opacity: 1 };
+    const run = (change) => {
+        const s = standIn([
+            ["r1", { ...edge }],
+            ["r2", { ...edge }],
+            ["other", { ...edge }],
+        ]);
+        watchDrawn(s.el, ["r1", "r2"]);
+        s.frame();
+        change(s.state);
+        s.frame();
+        return globalThis.__drawnWatch.stop().gone;
+    };
+    // the flight closing in (the line wider on screen) and another edge fading change nothing
+    assert.deepEqual(
+        run((st) => {
+            st.get("r1").z = 0.1;
+            st.get("other").opacity = 0;
+        }),
+        [],
+    );
+    // the old take's timed fade of the route layer (LINE_OFF: edge.opacity tweened to 0)
+    assert.deepEqual(
+        run((st) => (st.get("r2").opacity = 0.4)),
+        [{ id: "r2", frame: 2, was: "opacity 0.4" }],
+    );
+    assert.equal(run((st) => (st.get("r1").shown = false))[0].was, "not drawn");
+    assert.equal(run((st) => (st.get("r1").visibility = 0.5))[0].was, "visibility 0.5");
+    assert.equal(run((st) => st.delete("r1"))[0].was, "removed");
 });

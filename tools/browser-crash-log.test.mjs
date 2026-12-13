@@ -145,3 +145,22 @@ test("a crash report is quoted whole, header to end, however many lines Chromium
     }
     assert.ok(report.includes("later.cc:299]"), "the tail is still quoted");
 });
+
+test("V8's fatal error is quoted whole with the lines before it, however many lines Chromium wrote after it (#11234)", async () => {
+    const { provider } = fakeProvider();
+    logBrowserCrashes(provider);
+    const at = "2026-12-02T19:18:23.583Z pw:browser [pid=3337][err]";
+    const v8 = ["Stacktrace:", "    ptr0=0x4ed11d2e234", "    ptr5=(nil)", "    failure_message_object=0x7f699dff0928"];
+    const later = Array.from({ length: 300 }, (_, i) => `${at} [3337:1:INFO:later.cc:${String(i)}] later`);
+    process.stderr.write(
+        [`${at} # Fatal error in ../../v8/src/heap/heap.cc, line 1`, ...v8.map((l) => `${at} ${l}`), ...later, ""].join(
+            "\n",
+        ),
+    );
+    const page = await provider.providerFactory().openBrowserPage("s1");
+    const report = printed(() => page.emit("crash"));
+    for (const expected of ["# Fatal error in ../../v8/src/heap/heap.cc", "Stacktrace:", "failure_message_object="]) {
+        assert.ok(report.includes(expected), expected);
+    }
+    assert.ok(report.includes("later.cc:299]"), "the tail is still quoted");
+});

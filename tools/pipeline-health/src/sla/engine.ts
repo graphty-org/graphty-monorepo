@@ -6,7 +6,6 @@
 // 5-minute step of the last 24 h come from one path. Slow members and costs read daily buckets.
 
 import { groupTimes } from "../model/groups.js";
-import { quantile } from "../model/histogram.js";
 import { type Agg, type Bucket, DAY, floorTo, HOUR, type SourceItem, sourceKey, STEP_MS } from "../model/items.js";
 import { quotaUsed } from "../model/raw.js";
 import { aggQuantile, emptyAgg, loadSeries, mergeAgg, mergeBucket } from "../model/rollup.js";
@@ -231,7 +230,7 @@ export function measureValue(m: Measure, b: Bucket, spanMs: number): number | un
             return b.n > 0 ? (b.sum / b.n) * scale : undefined;
         case "median":
         case "p90": {
-            const q = b.hist && quantile(b.hist, m.type === "median" ? 0.5 : 0.9);
+            const q = aggQuantile(b, m.type === "median" ? 0.5 : 0.9);
             return q === undefined ? undefined : q * scale;
         }
         case "sum":

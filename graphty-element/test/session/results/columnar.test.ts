@@ -65,8 +65,11 @@ describe("a columnar run result", () => {
         assert.isAtLeast(bytes, columns);
         assert.isAtMost(bytes, columns * 1.1);
 
-        // A ranking is cached as a permutation: four bytes per ranked element.
+        // The best few are ranked and kept nowhere.
         result.ranking("value", 5);
+        assert.strictEqual(retentionOf(result).bytes, bytes);
+        // A whole ranking is cached as a permutation: four bytes per ranked element.
+        result.ranking("value");
         assert.strictEqual(retentionOf(result).bytes - bytes, 4 * count);
     });
 

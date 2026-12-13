@@ -95,7 +95,7 @@ import { createScaleRegistry, type ScaleRegistry } from "./scales";
 /**
  * Everything one element is painted, as one object.
  *
- * MATERIALISED ONE ELEMENT AT A TIME, NEVER IN A LOOP. Building this for every element is what
+ * MATERIALIZED ONE ELEMENT AT A TIME, NEVER IN A LOOP. Building this for every element is what
  * the design's columnar rule forbids: it is 46.7 ms at 50,000 nodes for an answer the
  * repaint already holds in its columns. It exists for the two callers that genuinely ask about a
  * single element -- "why is this node red" and an element inspector.
@@ -170,12 +170,10 @@ export interface RepaintSources {
     readonly shown?: (target: "node" | "edge") => Uint8Array | null;
     /** The scales a binding may name. Absent builds a registry holding the built-ins. */
     readonly scales?: ScaleRegistry;
-    /** Whether the file styles experiment is on, which decides the values a binding spreads over; absent reads on. */
-    readonly fileStyles?: () => boolean;
     /**
      * Whether an element no enabled layer paints anything on is drawn hidden (`visible: false`),
-     * read at the start of every pass. The project setting `editableBase` turns it on, so hiding
-     * the row that holds the base look hides what no other layer paints. Absent is off.
+     * read at the start of every pass. The project setting `hideUnpainted` turns it on, so hiding
+     * the Everything row hides what no other layer paints. Absent is off.
      * @returns True to hide what nothing paints.
      */
     readonly hideUnpainted?: () => boolean;
@@ -189,8 +187,8 @@ export interface RepaintSources {
     /**
      * Whether a pass may fill the mesh keys of a dirty set in one go when every mesh-keying
      * channel is absent or the same over it, interning one sequence instead of one per element.
-     * Read at the start of every interning; absent is off. The element turns it on, on both render
-     * paths (design/rendering/cosmos-gap.md, G6); the keys come out the same either way, so this is
+     * Read at the start of every interning; absent is off. The element turns it on, on every render
+     * path (design/rendering/cosmos-gap.md, G6); the keys come out the same either way, so this is
      * a cost switch and nothing else.
      * @returns True to allow the fill.
      */
@@ -390,6 +388,24 @@ export interface RepaintEngine extends ElementPaint {
      */
     encodingRevision(): number;
     /**
+     * Prepare one layer's bindings now, ahead of the pass that will paint it, and answer what
+     * {@link RepaintEngine.encoding} then answers. The pass that follows reuses them.
+     *
+     * For a layer that has never been painted: until its pass, `encoding` answers nothing, and
+     * every reading of the stack would read it as painting nothing and be read again once the pass
+     * lands (issue #11770). Nor does a pass under way: preparing reads columns and fills only the
+     * engine's cache, never what the pass is painting, and on 50,000 nodes the panel reads between
+     * the slices of the pass a run's result starts, before its layer's own pass (issue #11798).
+     * Declined -- answering `encoding` unchanged -- while the stores are not sized to the elements
+     * there are now (a domain settled against the wrong count would be invented, then reused by
+     * the pass).
+     * @param entry - The compiled layer, as `styles.compiled()` holds it.
+     * @param before - Called just before preparing outside a pass, once the engine has agreed to;
+     *     a pass under way has already brought the engine up to the current data.
+     * @returns Its prepared bindings.
+     */
+    prepare(entry: CompiledLayer, before?: () => void): readonly PreparedBinding[];
+    /**
      * Forget every prepared binding.
      *
      * A binding's domain, its percentile clamp and its category list are properties of the COLUMN
@@ -515,6 +531,9 @@ const CHUNK = 4096;
 /** What {@link RepaintEngine.encoding} answers for a layer nothing was prepared for. */
 const NO_PREPARED_BINDINGS: readonly PreparedBinding[] = Object.freeze([]);
 
+/** An element a layer's preparation did not read, so its paint reads it itself. */
+const UNREAD = Symbol("unread");
+
 /** How long the pass may hold the thread before it hands it back, in milliseconds. */
 const SLICE_MS = 8;
 
@@ -528,11 +547,28 @@ const SLICE_MS = 8;
 const SLICE_SHARE = 0.25;
 
 /**
+ * How long the thread has to be away before the next slice takes as long as it was away.
+ *
+ * The renderer's rule for a slow frame (`SLOW_FRAME_MS` in UpdateManager.ts), here for the pass
+ * that feeds it. A quarter share keeps frames short only while the pass is what makes them long;
+ * behind a running layout's 250-450 ms frames on 50,000 nodes it spread a repaint of about 120 ms
+ * over three of them, and the new color reached the screen about 1.9 s after Enter (#10322).
+ * Past this, a slice takes the time the thread was away, so a frame at most doubles and the pass
+ * ends in one or two of them.
+ */
+const SLOW_AWAY_MS = 100;
+
+/**
  * How long a pass's next slice may hold the thread.
  * @param awayMs - How long the thread was away after the last slice handed it back.
- * @returns The slice, in milliseconds: {@link SLICE_MS} on a page that answers at once.
+ * @returns The slice, in milliseconds: {@link SLICE_MS} on a page that answers at once, a share of
+ *     a longer absence, and a slow absence's own length.
  */
 export function sliceAfter(awayMs: number): number {
+    if (awayMs >= SLOW_AWAY_MS) {
+        return awayMs;
+    }
+
     return Math.max(SLICE_MS, awayMs * SLICE_SHARE);
 }
 
@@ -1012,7 +1048,7 @@ function clearColumn(column: ChannelColumn, index: number): void {
  * announces its own kind and therefore its own length, so a sequence decodes one way only however
  * many tokens each channel contributed -- see NUMBER_TOKEN in `./intern`.
  *
- * A COLOUR IS ITS FOUR COMPONENTS, AND LEAVING IT OUT WAS A SILENT DEFECT. A resolved color
+ * A COLOR IS ITS FOUR COMPONENTS, AND LEAVING IT OUT WAS A SILENT DEFECT. A resolved color
  * arrives here as a `ColorValue` object, so until this branch existed it fell past the
  * three `typeof` tests and was pushed as ABSENT: every color folded into the key as "nothing
  * painted this", which made every color equal to every other color and to no color at all.
@@ -1414,6 +1450,18 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
     let prepared = new WeakMap<CompiledLayer, PreparedLayer>();
 
     /**
+     * What preparing a layer read from each element during the pass under way, by channel and
+     * then by element index, so painting that layer reads none of them again (issue #11204).
+     *
+     * Preparing a bound channel walks its whole column to settle the domain, and painting walked
+     * it again element by element: two record reads per element for one restyle, which at 500,000
+     * edges was most of an edge label restyle. Only reads taken inside the pass are kept, and each
+     * channel's are dropped once its layer is painted, so a value read before a later edit of the
+     * data is never painted from. {@link UNREAD} marks an element preparing skipped (a hidden one).
+     */
+    let passReads: Map<PreparedChannel, unknown[]> | null = null;
+
+    /**
      * What the last pass painted each layer FROM, which is a different fact with a different
      * lifetime.
      *
@@ -1464,6 +1512,8 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
 
     /** How many passes have been asked for and not finished: the one running and those behind it. */
     let unfinished = 0;
+    /** Whether a pass is running now, and so has brought the engine up to the current data; one waiting its turn has not. */
+    let passing = false;
 
     /** Who is told what a pass painted, in the order they asked. */
     const painted = new Set<() => void>();
@@ -1635,7 +1685,11 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
         return order;
     };
 
-    const readWholeColumn = (store: TargetStore, path: Path): { values: unknown[]; unmeasured: number } => {
+    const readWholeColumn = (
+        store: TargetStore,
+        path: Path,
+        byIndex?: unknown[],
+    ): { values: unknown[]; unmeasured: number } => {
         const measured = sources.measured?.(path, store.target);
         const shown = sources.shown?.(store.target) ?? null;
         const counted = (index: number): boolean => shown === null || shown[index] === 1;
@@ -1661,6 +1715,9 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
 
             const value = store.elements.value(index, path);
             values.push(value);
+            if (byIndex !== undefined) {
+                byIndex[index] = value;
+            }
 
             if (value === undefined || value === null) {
                 unmeasured++;
@@ -1704,10 +1761,15 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
             }
 
             const { channel } = descriptor;
-            const column = path === null ? undefined : readWholeColumn(store, path);
+            // A run's measured column is read at its own rows, which are not the element indices.
+            const byIndex =
+                path === null || passReads === null || sources.measured?.(path, store.target) !== undefined
+                    ? undefined
+                    : new Array<unknown>(store.count).fill(UNREAD);
+            const column = path === null ? undefined : readWholeColumn(store, path, byIndex);
             const labelField = labelFieldOf(channel);
 
-            channels.push({
+            const ready: PreparedChannel = {
                 // A label field writes into its label style's column, so the two merge field by
                 // field in layer order however the stack mixes them.
                 column: columnFor(store, labelField?.into ?? channel),
@@ -1720,12 +1782,15 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
                     channel: name as Channel,
                     binding,
                     scales,
-                    fileStyles: sources.fileStyles?.() !== false,
                     order: indexOrder(layer.id, name),
                     columnOf: (read) => readWholeColumn(store, read).values,
                     ...(column === undefined ? {} : { column: column.values, unmeasured: column.unmeasured }),
                 }),
-            });
+            };
+            channels.push(ready);
+            if (byIndex !== undefined) {
+                passReads?.set(ready, byIndex);
+            }
 
             touchesMesh = touchesMesh || meshChannelsFor(layer.target).includes(channel);
         };
@@ -1784,6 +1849,23 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
         preparedRevision++;
 
         return built;
+    };
+
+    /**
+     * What {@link RepaintEngine.encoding} answers.
+     * @param entry - The compiled layer.
+     * @returns The bindings it was last prepared with.
+     */
+    const encodingOf = (entry: CompiledLayer): readonly PreparedBinding[] => {
+        const layer = lastPreparedFrom.get(entry);
+
+        if (layer === undefined || layer.channels.length === 0) {
+            return NO_PREPARED_BINDINGS;
+        }
+
+        // Built per call rather than kept, because the pass holds the channel and the reader
+        // wants the binding, and a legend is read once a picture rather than once an element.
+        return layer.channels.map((channel) => channel.binding);
     };
 
     /**
@@ -2040,6 +2122,20 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
         const shapes = store.columns.get("node.shape");
         const shaders = store.columns.get("node.shaders");
 
+        // What preparing this layer in this pass already read, by channel position.
+        const alreadyRead = channels.map((channel) => passReads?.get(channel));
+        /**
+         * One element's value for one channel: what preparing the layer read, else read now.
+         * @param which - The channel's position.
+         * @param index - The element.
+         * @param path - The path the channel reads.
+         * @returns The value.
+         */
+        const valueAt = (which: number, index: number, path: Path): unknown => {
+            const reads = alreadyRead[which];
+            const held = reads !== undefined && index < reads.length ? reads[index] : UNREAD;
+            return held === UNREAD ? elements.value(index, path) : held;
+        };
         /**
          * Paint one element: every channel of the layer. Built once per layer, not per element.
          * @param index - The element.
@@ -2054,7 +2150,7 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
                 const channel = channels[which];
                 let read: unknown = channel.template ? readCurrent : undefined;
                 if (channel.path !== null) {
-                    read = elements.value(index, channel.path);
+                    read = valueAt(which, index, channel.path);
                 }
 
                 const painted = channel.binding.paint(read);
@@ -2384,6 +2480,9 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
 
             store.meshWritten = store.meshWritten || layer.touchesMesh;
             slice = await paintLayer(store, entry, layer, context, slice, reached);
+            for (const channel of layer.channels) {
+                passReads?.delete(channel);
+            }
         }
 
         charged(() => {
@@ -2437,10 +2536,17 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
         context.report({ phase: "painting", completed: 0, total });
 
         const deadline = ownMs + SLICE_MS;
-        const node = await paintTarget(nodes, stack, context, deadline, skipBelow);
-        context.report({ phase: "painting", completed: node.painted, total });
-        const edge = await paintTarget(edges, stack, context, node.deadline, skipBelow);
-        context.report({ phase: "painting", completed: total, total });
+        passReads = new Map();
+        let node: Awaited<ReturnType<typeof paintTarget>>;
+        let edge: Awaited<ReturnType<typeof paintTarget>>;
+        try {
+            node = await paintTarget(nodes, stack, context, deadline, skipBelow);
+            context.report({ phase: "painting", completed: node.painted, total });
+            edge = await paintTarget(edges, stack, context, node.deadline, skipBelow);
+            context.report({ phase: "painting", completed: total, total });
+        } finally {
+            passReads = null;
+        }
         rowsOnly = context.rowsOnly === true;
         announcePainted();
 
@@ -2470,7 +2576,15 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
     const exclusively = async (body: () => Promise<RepaintReport>): Promise<RepaintReport> => {
         unfinished++;
 
-        const mine = inFlight.then(body, body);
+        const run = async (): Promise<RepaintReport> => {
+            passing = true;
+            try {
+                return await body();
+            } finally {
+                passing = false;
+            }
+        };
+        const mine = inFlight.then(run, run);
 
         // Counted down on the chain the next pass waits on, so the caller's promise is `mine`
         // itself. Nothing depends on that any more: a style edit writes the stack when it is
@@ -2844,20 +2958,31 @@ export function createLayerRepaint(sources: RepaintSources): RepaintEngine {
             return problems;
         },
 
-        encoding(entry: CompiledLayer): readonly PreparedBinding[] {
-            const layer = lastPreparedFrom.get(entry);
-
-            if (layer === undefined || layer.channels.length === 0) {
-                return NO_PREPARED_BINDINGS;
-            }
-
-            // Built per call rather than kept, because the pass holds the channel and the reader
-            // wants the binding, and a legend is read once a picture rather than once an element.
-            return layer.channels.map((channel) => channel.binding);
-        },
+        encoding: encodingOf,
 
         encodingRevision(): number {
             return preparedRevision;
+        },
+
+        prepare(entry: CompiledLayer, before?: () => void): readonly PreparedBinding[] {
+            const store = stores[entry.layer.target];
+            const count = entry.layer.target === "node" ? sources.nodeCount() : sources.edgeCount();
+            if (store.count === count) {
+                if (!passing) {
+                    before?.();
+                }
+                // What the pass under way read is kept for the layers it paints; this layer reads
+                // its own columns.
+                const reads = passReads;
+                passReads = null;
+                try {
+                    prepareLayer(entry);
+                } finally {
+                    passReads = reads;
+                }
+            }
+
+            return encodingOf(entry);
         },
 
         invalidate(): void {

@@ -476,8 +476,8 @@ defineAlgorithm({
 **Use it:**
 
 ```ts
-element.run("acme-confidence-degree", {}, { as: "strength" }); // colours the nodes
-element.run("acme-confidence-share", {}, { as: "share" }); // colours the edges
+element.run("acme-confidence-degree", {}, { as: "strength" }); // colors the nodes
+element.run("acme-confidence-share", {}, { as: "share" }); // colors the edges
 ```
 
 The middle `{}` is the run's options (none here); `{ as: "strength" }` names the result

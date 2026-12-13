@@ -167,17 +167,17 @@ engine, and it fails for real defects. There are fewer than thirty such tests in
 
 Only two files in the package read real pixels, and between them they hold three tests:
 
-| Test                                                                                                               | What it proves                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `test/browser/style-paint-pixels.test.ts:251` "draws the element's own default colour, and says it is drawing it"  | The element's base-layer node color reaches the canvas                                           |
-| `test/browser/style-paint-pixels.test.ts:269` "draws an algorithm's ramp, node by node, in the colours it reports" | An algorithm's color encoding reaches the canvas at two nodes                                    |
-| `test/browser/node-instance-color.test.ts:151` "two nodes of ONE source mesh are drawn in two colours"             | Babylon can draw one source mesh in two per-instance colors. Two meshes placed by hand; no graph |
+| Test                                                                                                              | What it proves                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `test/browser/style-paint-pixels.test.ts:251` "draws the element's own default color, and says it is drawing it"  | The element's base-layer node color reaches the canvas                                           |
+| `test/browser/style-paint-pixels.test.ts:269` "draws an algorithm's ramp, node by node, in the colors it reports" | An algorithm's color encoding reaches the canvas at two nodes                                    |
+| `test/browser/node-instance-color.test.ts:151` "two nodes of ONE source mesh are drawn in two colors"             | Babylon can draw one source mesh in two per-instance colors. Two meshes placed by hand; no graph |
 
 `style-paint-pixels.test.ts` is good work and it explains itself well (`:11`):
 
 ```
  * So there is a join nothing covered: a whole chain from a style layer, through the columnar
- * repaint, through the painter, through the mesh cache and the instanced colour buffer, to the
+ * repaint, through the painter, through the mesh cache and the instanced color buffer, to the
  * frame. Every link had a test and the chain had none, and a chain like that can be right at
  * every link and still draw the wrong picture
 ```
@@ -450,9 +450,9 @@ looking for was already there. Its header records why the existing pixel test co
 this:
 
 ```
- * `style-paint-pixels.test.ts` samples the MOST COLOURFUL pixel near a node and skips anything
- * whose channel spread is under 24, because grey is the background, the edges and a specular
- * highlight. The default label is black text on whitesmoke -- pure grey by that measure -- so the
+ * `style-paint-pixels.test.ts` samples the MOST COLORFUL pixel near a node and skips anything
+ * whose channel spread is under 24, because gray is the background, the edges and a specular
+ * highlight. The default label is black text on whitesmoke -- pure gray by that measure -- so the
  * one instrument in the repository that reads pixels is calibrated to ignore precisely what a
  * label is.
 ```

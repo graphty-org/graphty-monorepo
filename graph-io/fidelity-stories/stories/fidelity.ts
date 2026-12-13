@@ -305,8 +305,6 @@ function render(sample: FidelitySample, fileUrl: string, live: boolean, imageBas
 const NO_ORACLE: Readonly<Record<string, string>> = {
     "pajek-iliad":
         "the file stores no coordinates and Pajek itself never ran, so there is no drawing of it to compare against.",
-    "cx2-imatinib-smpdb":
-        'Cytoscape 3.10.5\'s CX2 reader fails on this file every time ("Network view is null"), so there is no drawing to compare against.',
 };
 
 const ALL: readonly FidelitySample[] = [...SAMPLES, ...CORPUS_SAMPLES, ...SPECIMEN_SAMPLES];

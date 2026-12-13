@@ -8,9 +8,10 @@
  * - `data.collapse`: what a node's expansions alone brought, removed, and the seed's facts reset.
  */
 
-import type { EdgeId, NodeId } from "../../catalog/types";
+import type { EdgeId, NodeId, SourceKey } from "../../catalog/types";
 import type { SessionCommand } from "../planning";
 import type { CommandDefinition, UndoableDefinition } from "../project/Dispatcher";
+import { type Provenance, PROVENANCE_VALUE, withSupplied } from "../sources/provenance";
 import type { RowUpdate } from "../types";
 import { serviceOf } from "./data";
 import { refreshDerivedAfter } from "./derive";
@@ -30,6 +31,11 @@ export interface SourceExpandCommand {
     readonly edges: readonly Record<string, unknown>[];
     /** "continue" plays the layout so it places the new nodes; "none" leaves it as it is. */
     readonly layout: "continue" | "none";
+    /**
+     * The `data.sources()` entry of the load expanded: the nodes and edges the expansion adds are
+     * recorded as that load's, so `data.sourcesOf` names it for them. Absent when no entry lists it.
+     */
+    readonly sourceKey?: SourceKey;
 }
 
 /** `data.collapse`: what a node's expansions alone brought, removed. */
@@ -66,6 +72,7 @@ const sourceExpand: UndoableDefinition<SourceExpandCommand> = {
     execute: (command, ctx) => {
         const service = serviceOf(ctx.services.data);
         refreshDerivedAfter(ctx);
+        const edgesBefore = new Set(ctx.state.graph.edges.keys());
         service.apply({ kind: "add-nodes", records: command.nodes }, ctx.draft, ctx.after);
         if (command.updates.length > 0) {
             service.apply({ kind: "update-rows", target: "node", rows: command.updates }, ctx.draft, ctx.after);
@@ -77,6 +84,19 @@ const sourceExpand: UndoableDefinition<SourceExpandCommand> = {
             ctx.draft,
             ctx.after,
         );
+        const provenance = ctx.state.graph.values.get(PROVENANCE_VALUE) as Provenance | undefined;
+        const supplied = command.sourceKey === undefined ? undefined : provenance?.[command.sourceKey];
+        if (command.sourceKey !== undefined && supplied !== undefined && service.values !== undefined) {
+            // What the expansion added is the load's, as its own rows are (issue #11686).
+            const added = [...ctx.state.graph.edges.keys()].filter((id) => !edgesBefore.has(id));
+            const value = withSupplied(provenance, command.sourceKey, {
+                ...supplied,
+                nodes: new Set([...supplied.nodes, ...command.nodes.map((node) => node.id as NodeId)]),
+                edges: new Set([...supplied.edges, ...added]),
+            });
+            service.values({ [PROVENANCE_VALUE]: value }, ctx.draft);
+        }
+
         if (command.layout === "continue") {
             ctx.services.layout?.transport("play");
         }

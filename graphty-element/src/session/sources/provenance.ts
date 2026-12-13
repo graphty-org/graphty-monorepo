@@ -93,6 +93,46 @@ export function provenanceIndex(provenance: Provenance | undefined): ProvenanceI
     return index;
 }
 
+/**
+ * Whether a load read only edge tables, so every node it lists is an end its edges named and none
+ * is a row of its own, whatever its `named` list says (a load from a mapping draft recorded before
+ * issue #11691 lists its ends as rows).
+ * @param tableRows - what the rows of each table it read were
+ * @returns true when every table it read held edges
+ */
+export function edgeRowsOnly(tableRows: readonly ("nodes" | "edges")[] | undefined): boolean {
+    return tableRows !== undefined && tableRows.length > 0 && tableRows.every((rows) => rows === "edges");
+}
+
+/**
+ * The loads that would make each node on a fresh read of them. A load read with unmatched ends
+ * left out makes no node its edges only named, and one of those that read only edge tables makes
+ * none at all; any other load makes every node it lists, its edges' ends included.
+ * @param provenance - the value, or undefined when no load recorded one
+ * @param leftOut - the loads read with unmatched ends left out, each with what its tables held
+ * @returns the loads by node id, oldest first
+ */
+export function nodeMakers(
+    provenance: Provenance | undefined,
+    leftOut: ReadonlyMap<SourceKey, readonly ("nodes" | "edges")[] | undefined>,
+): Map<NodeId, SourceKey[]> {
+    const map = new Map<NodeId, SourceKey[]>();
+    for (const [key, supplied] of Object.entries(provenance ?? {})) {
+        if (leftOut.has(key) && edgeRowsOnly(leftOut.get(key))) {
+            continue;
+        }
+
+        const named = new Set(leftOut.has(key) ? (supplied.named ?? []) : []);
+        for (const id of supplied.nodes) {
+            if (!named.has(id)) {
+                map.set(id, [...(map.get(id) ?? []), key]);
+            }
+        }
+    }
+
+    return map;
+}
+
 /** Each load's edge ids as counters, parsed once per frozen list. */
 const countersOf = new WeakMap<readonly EdgeId[], Float64Array>();
 

@@ -12,7 +12,7 @@ describe("frames between a load's chunks", () => {
         assert.isUndefined(loadSlicer()(1, { rendering: false }));
     });
 
-    it("spends no longer drawing between chunks than reading them, however long a frame takes (#10741)", async () => {
+    it("spends at most half as long drawing between chunks as reading them, however long a frame takes (#10741, #11665)", async () => {
         // A clock the test moves: reading a chunk takes READ_MS, drawing a frame FRAME_MS, as a
         // software-rendered frame of a large graph does.
         const READ_MS = 10;
@@ -55,8 +55,8 @@ describe("frames between a load's chunks", () => {
             drawing += now - before;
         }
 
-        // The first chunk is drawn at once, whatever it costs; after it, drawing never outruns reading.
+        // The first chunk is drawn at once, whatever it costs; after it, drawing takes at most a third of the load.
         assert.isAbove(drawing, 0, "the load draws a frame");
-        assert.isAtMost(drawing - FRAME_MS, reading, `drew for ${drawing} ms while reading for ${reading} ms`);
+        assert.isAtMost(2 * (drawing - FRAME_MS), reading, `drew for ${drawing} ms while reading for ${reading} ms`);
     });
 });

@@ -7,7 +7,7 @@
     "route": "cytoscape-gml",
     "command": "session new; network load file file=<file>; view set current (the largest view); hide the WEST, SOUTH and EAST panels; resize the main window until the view is 1200 x 900; view fit content; GET /v1/networks/{net}/views/{view}.svg",
     "standIn": true,
-    "standInReason": "no program that writes GML can be automated on this machine (yEd's license forbids it; Graphlet is gone); this is Cytoscape desktop's own drawing of the sheet through Cytoscape's GML reader, with the style that reader builds.",
+    "standInReason": "the sheet is written in Cytoscape 2.x's GML keys (Creator \"Cytoscape\"), and Cytoscape 2.x no longer runs; this is Cytoscape desktop 3's own drawing of the sheet through Cytoscape's GML reader, with the style that reader builds. A GML that yEd wrote is drawn by yEd itself (TOOLS.md, \"yEd's oracles\").",
     "network": {
         "title": "specimen-arrows-p4.gml",
         "nodes": 115,

@@ -9,7 +9,7 @@
  *      (an `exports` pattern with `*` must match at least one packed file);
  *   2. an entry of `files` (not a `!` exclusion) that matches no packed file.
  *
- * One exception: a `files` entry naming a README, LICENSE or LICENCE file (any case, with or without an
+ * One exception: a `files` entry naming a `README`, `LICENSE` or `LICENCE` file (any case, with or without an
  * extension) that matches nothing is printed as a warning and does not fail. npm packs those files
  * whenever they exist and ignores a missing one, so such an entry breaks nobody (issue #5325).
  *
@@ -61,7 +61,7 @@ export function entryTargets(manifest) {
     return out;
 }
 
-/** README, LICENSE and LICENCE, which npm packs when present and skips when absent. */
+/** `README`, `LICENSE` and `LICENCE`, which npm packs when present and skips when absent. */
 const NPM_ALWAYS_PACKED = /^(readme|license|licence)(\.[^/]*)?$/i;
 
 /**

@@ -10,6 +10,7 @@ import {
     credentials,
     defineSource,
     type GraphSource,
+    type ImportGraphResult,
     loadFromSource,
     type RecordBatch,
     replayFetch,
@@ -106,6 +107,52 @@ describe("records sources", () => {
         expect(next).toEqual({ page: 1, "~v": 2 });
         const rest = await loadFromSource(paged, {}, { cursor: next });
         expect([...rest.snapshot.ids].sort()).toEqual([2, 3, 4, 5]);
+    });
+
+    it("stops inside a single batch at maxNodes and resumes from the first record left out", async () => {
+        const single = defineSource({
+            id: "single",
+            records: () =>
+                Promise.resolve({
+                    nodes: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }],
+                    edges: [{ source: 1, target: 2 }],
+                }),
+        });
+        const ids = new Set<unknown>();
+        let cursor: SourceCursor | null | undefined = undefined;
+        const sizes: number[] = [];
+        do {
+            const part: ImportGraphResult = await loadFromSource(
+                single,
+                {},
+                { limits: { maxNodes: 2 }, cursor: cursor ?? undefined },
+            );
+            sizes.push(part.snapshot.nodeCount);
+            expect(part.snapshot.nodeCount).toBeLessThanOrEqual(2);
+            for (const id of part.snapshot.ids) {
+                ids.add(id);
+            }
+            cursor = part.report.source?.next;
+            if (cursor !== null && cursor !== undefined) {
+                expect(part.report.issues.map((i) => [i.code, i.params])).toEqual([
+                    ["W_SOURCE_LIMIT", { limit: "maxNodes", value: part.snapshot.nodeCount }],
+                ]);
+            }
+        } while (cursor !== null && cursor !== undefined && sizes.length < 10);
+        // the third load stops before the edge, whose two ends would take it to 3 nodes
+        expect(sizes).toEqual([2, 2, 1, 2]);
+        expect([...ids].sort()).toEqual([1, 2, 3, 4, 5]);
+    });
+
+    it("stops inside a page at maxEdges", async () => {
+        const star = defineSource({
+            id: "star",
+            records: () => Promise.resolve({ edges: [1, 2, 3, 4].map((n) => ({ source: 0, target: n })) }),
+        });
+        const { snapshot, report } = await loadFromSource(star, {}, { limits: { maxEdges: 2 } });
+        expect([snapshot.nodeCount, snapshot.edgeCount]).toEqual([3, 2]);
+        expect(report.issues.map((i) => i.code)).toEqual(["W_SOURCE_LIMIT"]);
+        expect(report.source?.next).toEqual({ "~r": 2, "~v": 1 });
     });
 
     it("fails with E_SOURCE_LIMIT under onLimit error", async () => {

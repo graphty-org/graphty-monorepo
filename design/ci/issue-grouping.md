@@ -121,7 +121,7 @@ A regression from any member reverts the whole group, which is why the size is c
 | tests  | 8      | 12            |
 | source | 2      | 3             |
 
-Points: `effort:low` 1, `medium` 2, `high` 3, unlabelled 2. A triage lead counts as one issue with its full points. A
+Points: `effort:low` 1, `medium` 2, `high` 3, unlabeled 2. A triage lead counts as one issue with its full points. A
 T1 fold counts 0 points but still counts as an issue. The caps come from a measurement of 1,140 agent pull requests
 (2026-11-02 to 11-16): the share whose first CI run failed on its own change was 3.6% for docs, 4.9% for tests and 15.9%
 for source. With p that rate, issues merged per CI run peak near n = -1/ln(1-p): about 6 for source (5 to 7 across
@@ -133,7 +133,9 @@ on the per-class guardrails (section 9). The source cap was lowered from 5 issue
 2026-11-29, after grouped source pull requests breached three guardrails (15% closed unmerged, 59% with commits after
 opening, 13 h to merge at p75; #10646), and to 2 and 3 on 2026-11-30 when they still did (16%, 57%, 13 h; #10795): the
 three grouped source pull requests opened since the first change were too few to judge, and two of their three
-measures were still over (one in three took commits after opening, 14 h to merge at p75).
+measures were still over (one in three took commits after opening, 14 h to merge at p75), and to 2 and 2 on 2026-12-10
+when the 25 grouped source pull requests opened since still breached two (8% closed unmerged, 8.6 h to merge at p75;
+#11940).
 Never wait to fill a group: the median time from opening
 to master is 26 minutes.
 
@@ -214,8 +216,9 @@ reader picks the same newest marker.
 `jobs` prints one line per job, `job #a #b <priority> <group> tests a:<test> b:<test>[@<with>] -- <why>; files
 <path>...`, in strict priority order. Members of started, ready, frozen and held groups, members recorded under an
 exclusion, issues with a live wait and follow-up groups whose base is still open are not offered. A top-10 queue issue
-in no group is offered alone as `unscanned` and named on a `rescan:` line, unless the last scan listed it as blocked
-(owner-only, waiting on a decision, colliding with an open pull request); a ledger whose last scan is over 2 hours old
+in no group is offered alone as `unscanned` and named on a `rescan:` line. An issue the last scan listed as blocked
+(owner-only, waiting on a decision, colliding with an open pull request) is never offered, in a group or not, until
+its `due` time passes or the pull request, branch, claim or group it names ends; a ledger whose last scan is over 2 hours old
 also asks for a rescan. While the ledger is empty, `jobs` runs `tools/issue-queue.mjs jobs` instead, so the round works
 as before.
 
@@ -313,7 +316,7 @@ ones it can: a `taken` marker starts a proposed group, `ready` readies it, `open
 request closes or dissolves it, a `released` member leaves, every member's newest marker being another branch's
 `ready` or `opened` folds a started or ready group into that branch's group (combining, above), a closed issue leaves a proposed group, an X9 commit that
 landed ends its wait, and an idle red or long-held pull request expires its follow-up waits. A proposed member's markers
-count only while it is labelled `in-progress`, so an old job's markers are history. In a proposed group only the members
+count only while it is labeled `in-progress`, so an old job's markers are history. In a proposed group only the members
 whose own marker names the job's branch move (a `taken` marker is written on every issue of its job); the others stay
 proposed, so a join by one member never drags the rest of its group along. A group over the cap (a ready branch's class
 is also read from its diff, so a group declared docs that changed source is held to the source cap), an issue in two
@@ -345,7 +348,7 @@ then the collision check of the issue-round skill keeps lane branches apart.
 
 ## 6. Bounded growth
 
-- **Size:** the class caps of section 1 (source 2 issues and 3 points); trackers never count. A combined branch
+- **Size:** the class caps of section 1 (source 2 issues and 2 points); trackers never count. A combined branch
   stays within its family's class cap.
 - **Joins:** a ready branch takes at most 2 joins over its life.
 - **Follow-ups:** a frozen group has at most one follow-up group, which itself grows only to the cap; it gets its
@@ -431,7 +434,7 @@ an issue waiting for a group's branch or pull request); an X6 wait is a dependen
 owner, another branch, a measurement), counted beside it and never a breach (on 2026-11-30 all 96 waits over 24 hours
 were X6). `metrics` lists any breach, named with its class.
 **One breach:** issue-round files a `priority:high` issue naming it; its fix lowers that class's cap by about a quarter
-(source 2 issues and 3 points to 2 and 2) and sets that class's `CAP_SINCE`. **Two breaches in a week:** that issue
+(as source went from 2 issues and 3 points to 2 and 2 on 2026-12-10, #11940) and sets that class's `CAP_SINCE`. **Two breaches in a week:** that issue
 becomes `priority:critical` and the round runs `node tools/issue-groups.mjs folds-only <class> --issue <n>`: until it
 closes, `jobs` splits that class's groups into a lead with its T1 folds and single issues, and `check --fix` ends it
 once the issue closes. Reverts caused by a member's fix and members reopened within 7

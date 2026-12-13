@@ -324,11 +324,13 @@ try {
                 ...(s.route === "cytoscape-gml"
                     ? {
                           standInReason: s.specimen
-                              ? "no program that writes GML can be automated on this machine (yEd's license forbids " +
-                                "it; Graphlet is gone); this is Cytoscape desktop's own drawing of the sheet through " +
-                                "Cytoscape's GML reader, with the style that reader builds."
-                              : "yEd, which wrote this file, cannot run on this machine; this is Cytoscape desktop's own " +
-                                "drawing of the file through Cytoscape's GML reader, with the style that reader builds.",
+                              ? 'the sheet is written in Cytoscape 2.x\'s GML keys (Creator "Cytoscape"), and Cytoscape ' +
+                                "2.x no longer runs; this is Cytoscape desktop 3's own drawing of the sheet through " +
+                                "Cytoscape's GML reader, with the style that reader builds. A GML that yEd wrote is drawn " +
+                                'by yEd itself (TOOLS.md, "yEd\'s oracles").'
+                              : "a stand-in for the program that wrote this file; this is Cytoscape desktop's own drawing " +
+                                "of the file through Cytoscape's GML reader, with the style that reader builds. A file yEd " +
+                                "wrote is never drawn here: oracle-provenance.test.ts fails on one.",
                       }
                     : {}),
                 network: { title, nodes: n, views: viewed.length, chosen: "the view with the most nodes", style },

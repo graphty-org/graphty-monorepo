@@ -270,6 +270,57 @@ describe("modelPreview", () => {
         assert.notStrictEqual(getComputedStyle(canvas).outlineStyle, "none", "keyboard focus drew no ring");
     });
 
+    // A menu opened from the preview takes focus and hands it back from script as it closes; the
+    // canvas cleared its pointer state on blur, so a mouse-closed menu left the ring (#10998).
+    it("focus returned by a menu closed with the mouse shows no ring; Tab to the preview shows it", async () => {
+        const element = await mount();
+        const ball = await element.session.assets.add({ files: new Map([["ball.glb", sphereGlb(8, 4)]]) });
+        const preview = await element.modelPreview(ball.id, previewBox());
+        cleanups.push(() => {
+            preview.dispose();
+        });
+        const { canvas } = preview;
+        const before = document.createElement("button");
+        before.textContent = "Before";
+        // Just before the preview's box, so Tab goes from it straight to the preview.
+        canvas.parentElement?.before(before);
+        const menu = document.createElement("div");
+        const field = document.createElement("input");
+        // A menu item that keeps focus where it is on a press, as menus do, so focus goes from the
+        // field, which shows a ring, straight back to the preview, and Chrome carries the ring over.
+        const close = document.createElement("div");
+        close.textContent = "Close";
+        close.addEventListener("pointerdown", (event) => {
+            event.preventDefault();
+        });
+        close.addEventListener("mousedown", (event) => {
+            event.preventDefault();
+        });
+        close.addEventListener("click", () => {
+            canvas.focus();
+        });
+        menu.append(field, close);
+        document.body.appendChild(menu);
+        cleanups.push(() => {
+            before.remove();
+            menu.remove();
+        });
+
+        await userEvent.click(canvas);
+        await userEvent.click(field);
+        await userEvent.keyboard("5");
+        await userEvent.click(close);
+        assert.strictEqual(document.activeElement, canvas, "closing the menu did not return focus");
+        assert.strictEqual(getComputedStyle(canvas).outlineStyle, "none", "a menu closed by the mouse left a ring");
+
+        // The reader tabs from the button before the preview onto it: the ring shows.
+        await userEvent.click(before);
+        canvas.tabIndex = 0;
+        await userEvent.tab();
+        assert.strictEqual(document.activeElement, canvas, "Tab did not reach the preview");
+        assert.notStrictEqual(getComputedStyle(canvas).outlineStyle, "none", "Tab to the preview drew no ring");
+    });
+
     it("draws preview after preview without using up the browser's drawing contexts", async () => {
         const element = await mount();
         const ball = await element.session.assets.add({ files: new Map([["ball.glb", sphereGlb(8, 4)]]) });

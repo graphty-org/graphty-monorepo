@@ -172,8 +172,8 @@ members, Focus on this, Locate); summary row: chip #d55e00, "11 nodes, 32% of th
 reading row: "Group 2 of 4 in Communities.  ?" (written from the run's group fields); tabs:
 Define | Members | **Style** (selected) | Record.
 
-Style rows: NODES header with "+"; "Colour [chit #d55e00] D55E00  100 %  [eye] [-]" (the
-override, editable); "Colour [chit #56b4e9] From Communities  [lock]" in secondary
+Style rows: NODES header with "+"; "Color [chit #d55e00] D55E00  100 %  [eye] [-]" (the
+override, editable); "Color [chit #56b4e9] From Communities  [lock]" in secondary
 text, no fields; EDGES header with "+" and one row in secondary text "Inside edges 20" (the
 group's edges are paintable because the induced-edge selector is assumed present in this mock;
 the row is the empty-section header otherwise). Under the sections, in secondary text:
@@ -318,7 +318,7 @@ five swatch rows (one carrying an override dot) then "and 7 more", the Other col
 overflow policy and "Show the largest"; and the Groups tab's rows one click away.
 
 **State.** College football. Objects: 1. "Conference" - Grouping by `value`, 12 groups, Style:
-NODES > Color, palette "Nine Soft Colours" (the element's tol-muted, capacity 9), overflow
+NODES > Color, palette "Nine Soft Colors" (the element's tol-muted, capacity 9), overflow
 Other, Largest 8; conference "4" (Conference USA, 10 teams) overridden to #d55e00; selected;
 expanded to its 8 largest Group rows plus one collapsed "Other" row. No element selection.
 Tool: Select. Mask: everything. Legend on. Mode 2D. The sizes are the real conference sizes of
@@ -327,7 +327,7 @@ football.gml (13, 12, 12, 11, 10, 10, 10, 9, 8, 8, 7, 5).
 **Left panel.** Header "College football". VIEWS: "Overview". OBJECTS: "v College football"
 (the root row carries no count); "v Conference  12 groups" (strip chip; selected); then "6
 13", "3  12", "9  12", "2  11", "4  10" (chip #d55e00 with the override dot), "8  10", "11
-10", "0  9", "Other  28" (a collapsed row with a grey chip and a chevron; its tooltip "Other (4
+10", "0  9", "Other  28" (a collapsed row with a gray chip and a chevron; its tooltip "Other (4
 more)"). Names are the raw values because "Names from" is none.
 
 **Canvas.** 115 nodes colored by conference; conference 4's ten nodes orange; the four
@@ -339,8 +339,8 @@ size, Name groups from an attribute..., Delete); summary row: strip chip, "12 gr
 row: "12 conferences; the largest has 13 teams.  ?"; tabs: Groups | Define | **Style**
 (selected) | Record.
 
-Style rows: NODES header with "+" (Shape, Outline, Label); "Colour [strip chip]  [eye] [-]  v"
-(the block header); "Palette [the nine-colour strip v]  9 colours" (the select's face is the
+Style rows: NODES header with "+" (Shape, Outline, Label); "Color [strip chip]  [eye] [-]  v"
+(the block header); "Palette [the nine-color strip v]  9 colors" (the select's face is the
 palette itself, its name in the tooltip); five swatch rows "[chit] 6  13", "[chit] 3  12",
 "[chit] 9  12", "[chit] 2  11", "[chit #d55e00, dot] 4  10" (the chit is a 14 x 14 button; the
 list is in group order by size); "and 3 more" in secondary text (expands in place to the eight
@@ -351,7 +351,7 @@ named groups); "Other [chit #b3b3b3]"; "Overflow [Other v]"; "Largest [8 v]  res
 
 **Interaction.** Click a chit: the picker opens and the pick becomes that Group's override (a
 layer directly above the palette's); the dot marks it; the Group's own Style tab shows the
-override row above "Colour  From Conference". "Largest" bounds both the tree
+override row above "Color  From Conference". "Largest" bounds both the tree
 and the legend.
 
 ## Screen 8: two Paths layered as edge styles, with the legend
@@ -445,7 +445,7 @@ section 6.12.)
 
 **Right panel.** Header block: "Node  id 0" above "BrighamYoung"; actions Locate, Pin (off),
 "..." (Style its group (Conference 7)..., Add to [set], Copy id, Copy as JSON, Copy position,
-Follow, What breaks if removed, Remove from data...); summary row: no chip, "12 neighbours";
+Follow, What breaks if removed, Remove from data...); summary row: no chip, "12 neighbors";
 no reading row; tabs: **About** (selected) | Attributes | Links.
 
 About rows: "label  BrighamYoung"; "value  7"; "id  0"; "All 3 attributes >" (this sample has

@@ -312,10 +312,10 @@ an analyst does with a column. A "Grouping: dept_from" row appears at the top of
 Tableau: one drag to the Color shelf. Gephi: Appearance, Partition, attribute, Apply: four.
 
 The model does offer two shortcuts, both undrawn: the Table dock's column header "..." has
-the same verbs (feature-fit 2, 2.6), and the palette can carry "Colour by dept_from" once
+the same verbs (feature-fit 2, 2.6), and the palette can carry "Color by dept_from" once
 the palette indexes attributes. Neither is in the mocks. Proposed: move Attributes above
 Canvas in the Dataset inspector and open it by default when the file has fewer than ten
-columns; and put "Colour by..." / "Group by..." in the Filter flyout's neighbor, or in
+columns; and put "Color by..." / "Group by..." in the Filter flyout's neighbor, or in
 Ctrl+K, so an analyst never has to find the section. (F10)
 
 ## 7. Task 6: handle a re-run on changed data
@@ -419,7 +419,7 @@ result the reader cannot see; **minor** means friction.
 | F10 | major | Color or group by an imported column takes six actions through the Attributes section, collapsed by default at the bottom of the Dataset inspector; Tableau is one drag, Gephi four clicks. Move Attributes above Canvas, open it by default for small schemas, and put the column verbs in Ctrl+K and the table column menu (both already planned, neither drawn) | `object-model.md` 4.1 (section order, Attributes collapsed); `mocks/screens.md` screen 2 and 7; `feature-fit/2-selection.md` 2.6 |
 | F11 | major | On weighted, directed data the first betweenness result cannot say whether it used the weights or the direction until #313 lands; W23's reproducibility criterion fails on the analyst's first export. Element gap, but it lands on the walkthrough's first result | `feature-fit/3-algorithms.md` rows Bridges, Reach; gap #313 |
 | F12 | minor | A tool that needs nothing from the canvas (Rank, Groups) runs on the click, so the secondary bar's scope line ("Rank what is showing (34 nodes)") is never read before the run, and the tool's face (last-used variant) makes the first R run whatever was last chosen | `object-model.md` section 3 table rows Groups, Rank |
-| F13 | minor | Changing a Measure's Channel from Size to Color replaces the paint row, dropping the size; keeping both is Channel, "+", Channel. A "Colour and size" preset in the "+" list would make the two-channel state one click | `object-model.md` 4.3 Fill; `mocks/screens.md` screen 6 |
+| F13 | minor | Changing a Measure's Channel from Size to Color replaces the paint row, dropping the size; keeping both is Channel, "+", Channel. A "Color and size" preset in the "+" list would make the two-channel state one click | `object-model.md` 4.3 Fill; `mocks/screens.md` screen 6 |
 | F14 | minor | The Measure inspector puts six parameter rows (Definition) above Values, so the analyst scrolls past parameters to reach the top 10 every time (screen 6 is shown scrolled for this reason). Put Values first on a Measure, or collapse Definition while the state is current | `object-model.md` 4.3 section order; `mocks/screens.md` screen 6 |
 | F15 | minor | The mocks draw Export rows with no exporter behind them (Data [GraphML] Export, Ranked list [CSV] Export); the model's own rule for keys ("a binding that does not exist is not listed") should apply. "Share" for a menu of exports is flagged elsewhere; noted because it is the one filled button | `mocks/screens.md` screens 2 and 6; `feature-fit/7-.md` section 5 last row; `feature-fit/6-camera.md` 2.9 |
 | F16 | minor | The top-10 intersection across three methods (W23) is three "Top N set" cuts plus one Combine: six new rows for one answer, each cut placed above its Measure so the tree interleaves. Acceptable; a "Top N across several..." on the multi-row inspector would make it one row | `object-model.md` 4.3 Values "+", 4.6 Combine, 2.4 placement |

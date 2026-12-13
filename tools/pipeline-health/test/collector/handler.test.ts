@@ -1,7 +1,11 @@
 // The collector Lambda's handler with the AWS SDK mocked: today's live state, no GitHub App in SSM.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { APP_PARAMS } from "../../src/collector/github.ts";
 import { MemoryStore } from "../../src/model/store.ts";
+import { fakeGitHub, NOW } from "./fake-github.ts";
 
 const ssmSend = vi.fn();
 const docSend = vi.fn();
@@ -46,6 +50,10 @@ vi.mock("@aws-sdk/lib-dynamodb", () => ({
 vi.mock("../../src/dynamo.ts", () => ({ dynamoStore: () => mem }));
 
 describe("collector handler", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
     beforeEach(() => {
         vi.resetModules();
         mem = new MemoryStore();
@@ -87,6 +95,39 @@ describe("collector handler", () => {
         expect(cwSend).toHaveBeenCalledTimes(1);
         expect(mem.items.has("META#source#cloudflare-token\u0000-")).toBe(false);
         // Then the rollups and page items are recomputed.
+        expect([...mem.items.keys()].some((k) => k.startsWith("PAGE#status"))).toBe(true);
+    });
+
+    it("stops GitHub collection when its share of the run is spent, and still writes the views in time (#11335)", async () => {
+        // 2026-12-04: GitHub answered 502 after 10 s to job pages of stuck queued runs; collection took the whole
+        // 240 s and the Lambda was killed before it wrote the views, every run.
+        const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+        const app: Record<string, string> = {
+            [APP_PARAMS.appId]: "1",
+            [APP_PARAMS.installationId]: "2",
+            [APP_PARAMS.privateKey]: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        };
+        ssmSend.mockImplementation((cmd: { input: { Names: string[] } }) =>
+            Promise.resolve({
+                Parameters: cmd.input.Names.filter((n) => app[n]).map((n) => ({ Name: n, Value: app[n] })),
+            }),
+        );
+        vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+        const fake = fakeGitHub({ coveralls: "2026-10-25T23:00:00Z" });
+        // Every GitHub request takes 10 s of the run's clock.
+        let requests = 0;
+        vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+            if (new URL(url).hostname === "api.github.com") {
+                requests++;
+                vi.setSystemTime(Date.now() + 10_000);
+            }
+            return fake.fetch(url, init);
+        });
+        const { handler } = await import("../../src/handlers/collector.ts");
+        const r = await handler(undefined, { getRemainingTimeInMillis: () => 240_000 });
+        expect(r.skipped.some((s) => s.includes("time for GitHub is spent"))).toBe(true);
+        // GitHub gets the first 120 s of the 240 s: 12 requests of 10 s (the App token's among them), then none.
+        expect(requests).toBe(12);
         expect([...mem.items.keys()].some((k) => k.startsWith("PAGE#status"))).toBe(true);
     });
 

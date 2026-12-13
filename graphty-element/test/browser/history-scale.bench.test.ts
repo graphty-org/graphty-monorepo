@@ -66,6 +66,7 @@ import { afterAll, assert, beforeAll, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
 import { DEFAULT_LIMITS } from "../../src/session/limits";
+import { meshAnnouncementsDelivered } from "../helpers/mesh-announcements";
 
 const NODES = DEFAULT_LIMITS.renderCeiling;
 const EDGES = NODES / 2;
@@ -103,6 +104,11 @@ interface MeshWork {
  */
 async function meshesDuring(scene: Scene, work: () => Promise<unknown>): Promise<MeshWork> {
     const counted: MeshWork = { added: 0, removed: 0, longestSearch: 0 };
+    // Babylon announces a new mesh from a timer after adding it: the announcements of earlier work
+    // are delivered before counting starts, and this work's before it stops. Counted without the
+    // second wait, an undo whose promise settled before its announcements fired built nothing
+    // (issue #11189).
+    await meshAnnouncementsDelivered();
     const added = scene.onNewMeshAddedObservable.add(() => {
         counted.added++;
     });
@@ -117,6 +123,7 @@ async function meshesDuring(scene: Scene, work: () => Promise<unknown>): Promise
 
     try {
         await work();
+        await meshAnnouncementsDelivered();
     } finally {
         scene.removeMesh = original;
         scene.onNewMeshAddedObservable.remove(added);

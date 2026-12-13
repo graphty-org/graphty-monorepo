@@ -85,6 +85,8 @@ export interface ResolvedSpringElectricalOptions {
     readonly gravity: number | null;
     readonly dragCoefficient: number;
     readonly timeStep: number;
+    /** Iterations over which the step cools from `timeStep` to a thousandth of it; null: no cooling. */
+    readonly coolingIterations: number | null;
     readonly dim: 2 | 3;
     readonly scale: number;
     readonly center: readonly [number, number, number];

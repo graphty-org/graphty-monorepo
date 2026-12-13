@@ -174,6 +174,27 @@ describe("a source draft's preview held still", () => {
         assert.isAbove(farthest(held, places(d.graph, PEOPLE)), 0, "the people the preview held move");
     });
 
+    test("a commit with relayout lays the joined graph out afresh in the commit's one undo step (issue #11630)", async () => {
+        const d = await drawn((graph) => graph.setLayout("ngraph", { seed: 7 }));
+        link(d);
+        await d.draft.display(true, { hold: true });
+        await d.graph.waitForStableFrame();
+        const steps = d.session.history.steps.length;
+        await d.draft.commit({ relayout: true });
+        await d.graph.waitForStableFrame();
+        assert.strictEqual(d.session.history.steps.length, steps + 1, "one undo step");
+        assert.strictEqual(d.session.history.steps.at(-1)?.fact.code, "data.steps-set", "named for the commit");
+        const committed = places(d.graph);
+        // A seeded layout run from the start over the same graph draws the same picture: the commit's is that one.
+        await d.session.layout.rerun();
+        await d.graph.waitForStableFrame();
+        assert.isBelow(farthest(committed, places(d.graph)), 1e-6, "the commit laid the joined graph out afresh");
+        await d.session.undo();
+        await d.session.undo();
+        await d.graph.waitForStableFrame();
+        assert.strictEqual(d.session.data.nodes().length, PEOPLE.length, "one Undo takes the join back");
+    });
+
     test.each([
         ["cancelled", (draft: SourceDraft) => Promise.resolve(draft.dispose())],
         ["no longer shown", (draft: SourceDraft) => draft.display(false)],

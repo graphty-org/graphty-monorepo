@@ -7,54 +7,67 @@ const meta = {
 export default meta;
 
 /**
- * Degree centrality - colors nodes by connection count.
+ * Degree centrality - colors nodes by connection count, purple (low) to yellow (high).
  *
- * Every centrality below draws the same way, because the element derives one suggestion for every
- * node metric rather than one per algorithm: the default orange-to-brown ramp (Paul Tol's YlOrBr;
- * orange = lowest, dark brown = highest) over the extent the run measured, and no size
- * unless the run asks for one (PageRank and HITS below do). The per-algorithm palettes of 1.x
- * (plasma, greens, oranges, blues) and its value-over-maximum scaling went with the hand-written
- * blocks; see the `suggestedStyles` rows of design/element-api/element-api-migration.md.
+ * A node metric suggests a color over the extent the run measured, in the default orange-to-brown
+ * ramp unless the run names another. Each story below names the palette 1.x drew that algorithm
+ * in, the way a consumer does: `algorithmsOnLoad = [{ algorithm: "graphty:degree", style: {
+ * palette: "viridis" } }]`.
  */
-export const Degree: Story = createAlgorithmStory("graphty:degree", { varies: "hex", atLeast: 3 });
+export const Degree: Story = createAlgorithmStory("graphty:degree", { varies: "hex", atLeast: 3, palette: "viridis" });
 
 /**
- * PageRank - colors AND sizes nodes by importance; the most important node is the largest and
- * darkest.
+ * PageRank - sizes nodes by importance, 1 to 5 as 1.x drew it; the most important node is the
+ * largest, and every node keeps its own color.
  *
- * A node metric suggests a color and no size, so the size is asked for in the load-time list:
- * `algorithmsOnLoad = [{ algorithm: "graphty:pagerank", style: { size: [1, 5] } }]`, the 1 to 5
- * range 1.x drew.
- * The color is kept alongside it: the two channels say the same thing, which makes the ranking
- * easier to read rather than harder.
+ * A node metric suggests a color and no size, so the load-time list asks for the size and drops
+ * the color: `algorithmsOnLoad = [{ algorithm: "graphty:pagerank", style: { size: [1, 5], color:
+ * false } }]`.
  */
-export const PageRank: Story = createAlgorithmStory("graphty:pagerank", { varies: "hex", atLeast: 3, size: [1, 5] });
+export const PageRank: Story = createAlgorithmStory("graphty:pagerank", { size: [1, 5], color: false });
 
 /**
- * Betweenness centrality - colors bridge nodes; dark brown = high betweenness.
+ * Betweenness centrality - colors bridge nodes; plasma ramp, yellow = high betweenness.
  */
-export const Betweenness: Story = createAlgorithmStory("graphty:betweenness", { varies: "hex", atLeast: 3 });
+export const Betweenness: Story = createAlgorithmStory("graphty:betweenness", {
+    varies: "hex",
+    atLeast: 3,
+    palette: "plasma",
+});
 
 /**
- * Closeness centrality - colors by average distance to others; dark brown = high closeness.
+ * Closeness centrality - colors by average distance to others; shades of green, darkest = high closeness.
  */
-export const Closeness: Story = createAlgorithmStory("graphty:closeness", { varies: "hex", atLeast: 3 });
+export const Closeness: Story = createAlgorithmStory("graphty:closeness", {
+    varies: "hex",
+    atLeast: 3,
+    palette: "greens",
+});
 
 /**
- * Eigenvector centrality - colors by influence; dark brown = high influence.
+ * Eigenvector centrality - colors by influence; shades of orange, darkest = high influence.
  */
-export const Eigenvector: Story = createAlgorithmStory("graphty:eigenvector", { varies: "hex", atLeast: 3 });
+export const Eigenvector: Story = createAlgorithmStory("graphty:eigenvector", {
+    varies: "hex",
+    atLeast: 3,
+    palette: "oranges",
+});
 
 /**
  * HITS - hub and authority scores, colored and sized by the combined score, as 1.x drew it (size
- * 1 to 4); dark brown and large = most important.
+ * 1 to 4, viridis); yellow and large = most important.
  *
- * The size is asked for in the load-time list:
- * `algorithmsOnLoad = [{ algorithm: "graphty:hits", style: { size: [1, 4] } }]`.
+ * The size and palette are asked for in the load-time list:
+ * `algorithmsOnLoad = [{ algorithm: "graphty:hits", style: { size: [1, 4], palette: "viridis" } }]`.
  */
-export const HITS: Story = createAlgorithmStory("graphty:hits", { varies: "hex", atLeast: 3, size: [1, 4] });
+export const HITS: Story = createAlgorithmStory("graphty:hits", {
+    varies: "hex",
+    atLeast: 3,
+    size: [1, 4],
+    palette: "viridis",
+});
 
 /**
- * Katz centrality - colors by attenuated paths; dark brown = high Katz centrality.
+ * Katz centrality - colors by attenuated paths; shades of blue, darkest = high Katz centrality.
  */
-export const Katz: Story = createAlgorithmStory("graphty:katz", { varies: "hex", atLeast: 3 });
+export const Katz: Story = createAlgorithmStory("graphty:katz", { varies: "hex", atLeast: 3, palette: "blues" });

@@ -44,10 +44,13 @@ async function painted(bindings: Record<string, Record<string, unknown>>, groups
  */
 function saved(session: GraphSession): Record<string, unknown> {
     return Object.fromEntries(
-        session.styles.toDocument().layers.map((layer) => {
-            const binding = layer.encode?.["node.color"] as { palette?: unknown; stops?: unknown } | undefined;
-            return [layer.name, binding?.palette ?? binding?.stops];
-        }),
+        session.styles
+            .toDocument()
+            .layers.filter((layer) => layer.encode !== undefined)
+            .map((layer) => {
+                const binding = layer.encode?.["node.color"] as { palette?: unknown; stops?: unknown } | undefined;
+                return [layer.name, binding?.palette ?? binding?.stops];
+            }),
     );
 }
 

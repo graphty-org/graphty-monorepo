@@ -147,6 +147,7 @@ export function graphmlStyles(snapshot: GraphSnapshot, context: StyleReadContext
             units: "px",
             node: { values: yfiles3.node },
             edge: { values: yfiles3.edge },
+            ...(yfiles3.graph === undefined ? {} : { graph: yfiles3.graph }),
             notes: notes.list(),
             readFrom,
         };

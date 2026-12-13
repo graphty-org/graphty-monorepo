@@ -44,6 +44,6 @@ export default {
   status: { zoom: "100%" },
   caption: {
     title: "Screen 29: a file above the render ceiling.",
-    text: "The peek counted 350,000 nodes; this machine draws 200,000 (Settings > Performance > Render ceiling). Look at: both numbers and the memory estimate; one choice of what to load (the busiest N, the largest connected part, an id's neighbourhood within N hops, a time window, everything), each with its estimate; the busiest chosen by default; Load subset as the one filled button.",
+    text: "The peek counted 350,000 nodes; this machine draws 200,000 (Settings > Performance > Render ceiling). Look at: both numbers and the memory estimate; one choice of what to load (the busiest N, the largest connected part, an id's neighborhood within N hops, a time window, everything), each with its estimate; the busiest chosen by default; Load subset as the one filled button.",
   },
 };

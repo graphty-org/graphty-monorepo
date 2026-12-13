@@ -418,7 +418,7 @@ export class Reads {
      */
     issues(): Promise<IssueItem[]> {
         return this.once("issues", async () =>
-            (await this.store.query(ISSUES_PK))
+            (await this.store.query(ISSUES_PK, { eventual: true }))
                 .filter((i) => isLive(i, this.now))
                 .map((i) => i as unknown as IssueItem),
         );

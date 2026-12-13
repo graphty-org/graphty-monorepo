@@ -936,6 +936,8 @@ export class ElementAutosave {
         this.#store = store;
         this.#reloadPage = start.reloadPage;
         this.#camera = start.camera;
+        /** The entries this page's own changes started, as against one a restore brings back. */
+        const written = new Set<string>();
         const saver = new Autosaver({
             session: start.session,
             store,
@@ -948,11 +950,26 @@ export class ElementAutosave {
             locks: this.#env.locks,
             hidden: () => this.#env.document.visibilityState === "hidden",
             onEntryStart: (id) => {
+                written.add(id);
                 this.#noteOwn(key, id);
             },
         });
         this.#saver = saver;
+        // `status` reads the writer from here, and a flush the page asks for while the start waits
+        // writes: that write is told as it lands, or a page that keeps something with the work once
+        // it has an entry never hears that it has one (issue #11230). The start's own changes (the
+        // storage facts, a restore) are not: nothing fires at connect. A write to an entry this page
+        // started is the page's own, and is told even while the restore runs: on a loaded machine the
+        // restore's listing can outlast the page's whole open and flush, and the page then left with
+        // its work kept and nothing it keeps with that work written (issue #11245).
+        let restoring = false;
+        const tellEarly = saver.onStatus((status) => {
+            if (status.entry !== null && (!restoring || written.has(status.entry))) {
+                this.#tell(status);
+            }
+        });
         this.#stops.push(
+            tellEarly,
             saver.onAvailable((available: AutosaveAvailable) => {
                 this.#dispatch("graphty-autosave-available", available);
             }),
@@ -973,7 +990,9 @@ export class ElementAutosave {
             restore: options.restore ?? start.restore,
             pageConfig: start.pageConfig,
         };
+        restoring = true;
         const restored = this.#departed ? null : await saver.recover(recover);
+        restoring = false;
         if (this.#departed) {
             this.#finish(null);
             return;
@@ -988,6 +1007,7 @@ export class ElementAutosave {
         }
 
         this.#noteOwn(key, saver.status.entry, saver.status);
+        tellEarly();
         this.#stops.push(
             saver.onStatus((status) => {
                 this.#onStatus(status);
@@ -1191,17 +1211,24 @@ export class ElementAutosave {
     }
 
     /**
-     * React to a status change: tell the page, keep this tab's own entry, arm or disarm the
-     * guard, and do what follows a commit.
+     * Tell the page a status it has not been told.
      * @param status - The status.
      */
-    #onStatus(status: AutosaveStatus): void {
+    #tell(status: AutosaveStatus): void {
         const told = JSON.stringify(status);
         if (told !== this.#told) {
             this.#told = told;
             this.#dispatch("graphty-autosave-status", status);
         }
+    }
 
+    /**
+     * React to a status change: tell the page, keep this tab's own entry, arm or disarm the
+     * guard, and do what follows a commit.
+     * @param status - The status.
+     */
+    #onStatus(status: AutosaveStatus): void {
+        this.#tell(status);
         const saver = this.#saver;
         if (saver === null) {
             return;

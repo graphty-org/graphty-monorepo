@@ -348,6 +348,23 @@ describe("session.data.deriveScore", () => {
         session.dispose();
     });
 
+    it("refuses a term with no numbers (a text or yes-or-no field), naming its path", async () => {
+        const session = await people();
+        await session.data.updateNodes([
+            { id: "a", values: { size: 3, flag: true } },
+            { id: "b", values: { size: 1, flag: false } },
+        ]);
+        const text = await refusal(() => session.data.deriveScore("s", [{ path: "data.size" }, { path: "data.name" }]));
+        assert.strictEqual(text.code, "E_BAD_COMMAND");
+        assert.strictEqual(text.details.reason, "not-numeric");
+        assert.strictEqual(text.details.path, "data.name");
+        const flag = await refusal(() => session.data.deriveScore("s", [{ path: "data.flag" }]));
+        assert.strictEqual(flag.details.reason, "not-numeric");
+        assert.strictEqual(flag.details.path, "data.flag");
+        assert.deepStrictEqual(session.data.derivedColumns(), []);
+        session.dispose();
+    });
+
     it("SessionDataApi.deriveScore: no more than linear in the graph", async () => {
         await assertScalesLinearly(
             (size) =>

@@ -122,6 +122,9 @@ export function oracleFormatOptions(meta: Record<string, unknown>, format: strin
     ) {
         return { importOptions: { sigmaSettings: meta.settings } };
     }
+    if (format === "cx2" && meta.program === "Cytoscape Web") {
+        return { program: "cytoscape-web" };
+    }
     return format === "gexf" && typeof preview === "object" && preview !== null ? { gephiPreview: preview } : {};
 }
 
@@ -508,6 +511,8 @@ export async function judgeDrawing(id: string, graphty: PScene, inputs: JudgeInp
                 standIn: isStandIn(drawnBy),
                 ownLayouts: inputs.ownLayouts,
                 labelsAvoidOverlap: avoidsLabelOverlap(drawnBy),
+                loopOrderUnknown: drawnBy.program === "Cytoscape desktop",
+
                 ...(sheet === undefined ? {} : { judges: judgesFor(sheet, reference) }),
             },
         );

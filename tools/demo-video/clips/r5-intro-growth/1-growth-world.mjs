@@ -66,6 +66,7 @@ import {
     sweep,
     treeFraming,
     unfollow,
+    watchDrawn,
     watchEdges,
 } from "./growth.js";
 
@@ -319,6 +320,7 @@ const plainEdges = (color, width) => ({ "edge.color": color, "edge.arrowHead": "
 
 export default {
     id: "growth-world",
+    undercrank: K,
     ...CINE_CLIP,
     caption: "",
     dataset: FLIGHTS,
@@ -910,8 +912,20 @@ export default {
                 900,
             ),
         ]);
+        // from here, the route fully drawn, to the end of the close-up on San Francisco, its line is
+        // watched frame by frame through the element: an edge of it that stops being fully drawn
+        // (hidden, faded, removed) before San Francisco is in focus fails the take (owner, 2026-11-29)
+        await onElement(h, watchDrawn, path.edges);
         const sfRoutes = await dark;
         await flown;
+        const drawn = await onElement(h, () => globalThis.__drawnWatch.stop());
+        console.log(`  growth-world: route line watched over ${drawn.frames} frames`);
+        if (drawn.gone.length)
+            throw new Error(
+                `growth-world: the route's line left before San Francisco was in focus: ${drawn.gone
+                    .map((g) => `${g.id} ${g.was} at frame ${g.frame}`)
+                    .join("; ")}`,
+            );
         // ---- the globe: switched to in one frame (it cannot fade in, defects.md 8: the cut
         // dissolves from the plate before to the plate after), the camera put on San Francisco's place
         // on it where the flight's plate was SEAM before its end, at the reveal's start; then the

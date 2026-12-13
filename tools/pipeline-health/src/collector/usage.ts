@@ -73,6 +73,7 @@ export function cloudflareUsage(token: string, account: string, doFetch: Fetch =
                 query: CF_QUERY,
                 variables: { account, from, to, start: `${from}T00:00:00Z`, end: `${to}T23:59:59Z` },
             }),
+            signal: AbortSignal.timeout(15_000),
         });
         if (!res.ok) {
             throw new Error(`Cloudflare GraphQL: HTTP ${res.status}`);

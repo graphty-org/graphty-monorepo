@@ -20,7 +20,6 @@ import { valueWord } from "../inspector/words";
 import { selectionWords } from "../selection/words";
 import type { WorkspaceStore } from "../state/store";
 import { type Card, cardFields, cardOf, type Side } from "../style/cards";
-import { panelsInView } from "../time/timeActions";
 import { filterChangeWords, type Namer, ruleWords } from "./filterWords";
 import { filterFailureWords, sourceName } from "./words";
 
@@ -81,7 +80,7 @@ export const PLUS = "+";
  */
 export function openFilterDraft(store: WorkspaceStore, target: string): void {
     draftOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    store.set({ page: "panels", place: "data", filterDraft: target, ...panelsInView() });
+    store.set({ page: "panels", place: "data", filterDraft: target });
 }
 
 /** What held focus when `openFilterDraft` was asked: the card opens a render later, on the Data place. */

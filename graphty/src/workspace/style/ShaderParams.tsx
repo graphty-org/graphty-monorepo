@@ -115,6 +115,7 @@ function NumberParam({
     onCommit: (value: number) => void;
     children: (scrub: ReturnType<typeof useScrub>) => React.ReactNode;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: the value under a drag, written when the drag ends
     const [live, setLive] = useState<number | null>(null);
     const base = useRef(0);
     const latest = useRef<number | null>(null);

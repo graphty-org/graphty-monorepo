@@ -14,7 +14,8 @@ import { browserProjects, createGraphSession, type GraphSession } from "@graphty
 import { afterEach, assert, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
+import { watchDownloads } from "../../../test/downloads";
+import { pickSection } from "../../../test/sections-field";
 import { cleanup, render, screen, waitFor, within } from "../../../test/test-utils";
 import { OPEN_PROJECT_URLS, PROJECT_HOSTS_KEY, readPreference, readProjectHosts } from "../../settings/preferences";
 import { createWorkspaceStore } from "../../state/store";
@@ -22,10 +23,6 @@ import { addModel, openCustom, openModels, openShapes, written } from "../../sty
 import { dotPng, quadGlb } from "../../style/__tests__/quadGlb";
 import { Workspace } from "../../Workspace";
 import { clearRecent } from "../recent";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 const MODEL = "https://models.example.com/kit/panel.glb";
 const PICTURE = "https://pictures.example.com/dot.png";
@@ -398,6 +395,44 @@ describe("web addresses in the Style tab, with node models", () => {
         await userEvent.click(page.elementLocator(keep).getByRole("button", { name: "Save", exact: true }));
         await waitFor(() => {
             assert.deepEqual(downloads, ["Models.graphty.json"]);
+        });
+        assert.isTrue(session.project.dirty, "a copy leaves the project unsaved");
+        assert.lengthOf(await browserProjects.list(), 0);
+    });
+
+    it("Save as a copy of some sections asks too: Cancel downloads nothing, and the answer downloads the copy", async () => {
+        const { session, tab } = await openShapes();
+        await pasteModel(session, tab);
+        const downloads = watchDownloads();
+        const saveCopy = async (): Promise<HTMLElement> => {
+            await waitFor(() => {
+                assert.isNull(screen.queryByRole("dialog"));
+            });
+            await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
+            const saveAs = await screen.findByRole("dialog", { name: "Save Models as" });
+            await within(saveAs).findByLabelText("Sections", { exact: true });
+            await pickSection(saveAs, "Starting kit");
+            const save = page.elementLocator(saveAs).getByRole("button", { name: "Save copy", exact: true });
+            await waitFor(() => {
+                assert.isFalse(save.element().hasAttribute("disabled"));
+            });
+            await userEvent.click(save);
+            return screen.findByRole("dialog", { name: "Save files from the web" });
+        };
+
+        await userEvent.click(
+            page.elementLocator(await saveCopy()).getByRole("button", { name: "Cancel", exact: true }),
+        );
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Save files from the web" }));
+        });
+        assert.deepEqual(downloads, []);
+
+        const keep = await saveCopy();
+        await userEvent.click(page.elementLocator(keep).getByText("Use URL", { exact: true }));
+        await userEvent.click(page.elementLocator(keep).getByRole("button", { name: "Save", exact: true }));
+        await waitFor(() => {
+            assert.equal(downloads.at(-1)?.name, "Models.graphty.json");
         });
         assert.isTrue(session.project.dirty, "a copy leaves the project unsaved");
         assert.lengthOf(await browserProjects.list(), 0);

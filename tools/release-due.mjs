@@ -34,18 +34,29 @@
  * build, so it reads every merge since the last green master build, not only this one: a canceled build's `Fixes #N`
  * or `Refs #N` still restarts (lastGreenBuild), and a canceled build's approval merge still promotes (approvalsIn).
  *
+ * A restart checks first (#3454): when the red issue names the CI lane and the results store recorded its run's failing
+ * tests, release-due dispatches bisect.yml with `restart_issue` instead, which runs only those tests once on the
+ * restart commit; its judge job (`check-result` below) dispatches the restart when they pass, and when any still fails
+ * it lists them on the red issue and restarts nothing. With no recorded failing test, a store that did not answer or a
+ * check that reported no result, the restart is dispatched as before.
+ *
  * Usage: node tools/release-due.mjs [--dry-run]
+ *        node tools/release-due.mjs check-result --state <state.json> --results <dir>   (bisect.yml, env ISSUE)
  *   env GH_TOKEN, GITHUB_REPOSITORY, RESULTS_URL and the job's OIDC token; the checkout is the master commit, with
  *   its parents.
  */
 
 import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 
+import { LANES as BISECT_LANES } from "./bisect-ci.mjs";
+import { targetsOf } from "./bisect-core.mjs";
 import { referencesHold } from "./channel/candidate-fix.mjs";
 import { acceptsIn, resumeDecision } from "./channel/resume.mjs";
-import { listRedIssues, RED_TITLE, runsOnTitleCommit } from "./full-run.mjs";
+import { LANES, listRedIssues, RED_TITLE, runsOnTitleCommit } from "./full-run.mjs";
 import { LABEL } from "./release-status.mjs";
 import { call, config } from "./results/client.mjs";
 
@@ -87,6 +98,79 @@ export function attemptOf(raw) {
  */
 export function restartDispatch(mode, sha) {
     return ["workflow", "run", "release.yml", "--ref", "master", "-f", `mode=${mode}`, "-f", `sha=${sha}`];
+}
+
+// the room left for a restart check's state in a dispatch's 65,535 characters of inputs, the other inputs and keys aside
+const DISPATCH_MAX_CHARS = 60_000;
+
+/**
+ * The restart's first dispatch: bisect.yml's one-point check of the red run's failing CI tests on `sha`, or the
+ * restart itself when there is nothing to check.
+ * @param o the facts
+ * @param o.issue the red issue
+ * @param o.sha the restart's commit
+ * @param o.mode the plan's mode
+ * @param o.title the red issue's title
+ * @param o.text its body and comments, joined
+ * @param o.failures `GET /v1/failures`'s answer for the red run, or null
+ * @returns the `gh` arguments
+ */
+export function checkFirst({ issue, sha, mode, title, text, failures }) {
+    const restart = restartDispatch(mode, sha);
+    const lanes = new RegExp(`^${RED_TITLE} (.*) on [0-9a-f]+$`).exec(title ?? "")?.[1].split(", ") ?? [];
+    const run = Math.max(0, ...runsOnTitleCommit(title, text));
+    // the CI lane's tests only, as the bisect follows (full-run.mjs bisectPlan): the LLM shard pays per run
+    // the first 100, as the bisect follows (full-run.mjs MAX_TARGETS)
+    const tests = (failures?.tests ?? []).filter((t) => t.shard && t.shard !== BISECT_LANES.llm.shard).slice(0, 100);
+    if (!lanes.includes(LANES.ci.name) || !run || !tests.length) return restart;
+    // a confirm round of bisect-ci.mjs, so its plan and point jobs run it unchanged
+    const state = {
+        lane: "ci",
+        good: sha,
+        bad: sha,
+        targets: targetsOf({ tests }),
+        failedBefore: [],
+        candidates: [],
+        parents: {},
+        results: {},
+        t4Minutes: 0,
+        next: { points: [sha], runs: 1, confirm: true },
+    };
+    const inputs = { lane: "ci", good: sha, bad: sha, run_id: String(run), restart_issue: String(issue) };
+    // GitHub refuses a dispatch whose inputs pass 65,535 characters: such a check restarts unchecked instead
+    if (JSON.stringify(state).length > DISPATCH_MAX_CHARS) return restart;
+    const args = ["workflow", "run", "bisect.yml", "--ref", "master"];
+    for (const [k, v] of Object.entries({ ...inputs, state: JSON.stringify(state) })) args.push("-f", `${k}=${v}`);
+    return args;
+}
+
+/**
+ * The restart check's end (bisect.yml's judge job): the restart when the red run's tests passed, else a comment on
+ * the red issue naming those that still fail.
+ * @param state the check's state, as checkFirst wrote it
+ * @param results the point's results (none when its job was lost)
+ * @param issue the red issue
+ * @param url the check run's URL
+ * @param [gh] (args) => gh's output
+ */
+export function finishCheck(state, results, issue, url, gh = (args) => run("gh", args)) {
+    const r = results.find((x) => x.sha === state.bad);
+    const failing = r?.runs ? state.targets.filter((t) => (r.failed[t.id] ?? 0) > 0).map((t) => t.id) : [];
+    if (!failing.length) {
+        console.log(
+            `release-due: ${r?.runs ? "the red run's tests pass" : "the check reported no result"}: restarting`,
+        );
+        dispatchRelease(restartDispatch("restart", state.bad), issue, gh);
+        return;
+    }
+    const body = [
+        `Restart check on ${state.bad}: ${failing.length} of the red run's failing tests still fail there, so the full run was not restarted. The next merge that references this issue checks again.`,
+        "",
+        ...failing.map((id) => `- \`${id}\``),
+        "",
+        `Check: ${url}`,
+    ].join("\n");
+    gh(["issue", "comment", String(issue), "--body", body]);
 }
 
 /**
@@ -144,7 +228,7 @@ export function toCancel(runs, title, issueText) {
  */
 export function cancelNote(issue, url, attempt) {
     const rerun = attempt > 1 ? ` (re-run, attempt ${attempt})` : "";
-    return `**Full run red**${rerun}: see #${issue}. This run was cancelled to restart on a merge that fixes it.\n\nRun: ${url}`;
+    return `**Full run red**${rerun}: see #${issue}. This run was canceled to restart on a merge that fixes it.\n\nRun: ${url}`;
 }
 
 /**
@@ -208,11 +292,12 @@ const cause = (error) =>
  * missed promotion (tools/channel/resume.mjs), fix forward or restart.
  * @param args the `gh` arguments
  * @param issue the hold or red issue to tell, or null
+ * @param [gh] (args) => gh's output
  * @returns whether it was dispatched
  */
-function dispatchRelease(args, issue) {
+function dispatchRelease(args, issue, gh = (a) => run("gh", a)) {
     try {
-        run("gh", args);
+        gh(args);
         return true;
     } catch (error) {
         const why = String(error.stderr || error.message).trim();
@@ -226,7 +311,7 @@ function dispatchRelease(args, issue) {
 function tellFailed(issue, args, why) {
     const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: id } = process.env;
     const where = id ? ` (${server}/${repo}/actions/runs/${id})` : "";
-    const body = `release-due could not dispatch release.yml${where}: \`${why.split("\n")[0]}\`. The next 6-hour full run catches up; to start it now: \`gh ${args.join(" ")}\``;
+    const body = `release-due could not dispatch ${args[2]}${where}: \`${why.split("\n")[0]}\`. The next 6-hour full run catches up; to start it now: \`gh ${args.join(" ")}\``;
     try {
         run("gh", ["issue", "comment", String(issue), "--body", body]);
     } catch (error) {
@@ -243,6 +328,33 @@ function runAttempt(id) {
     }
 }
 
+// the issue's title, and its body and comments joined
+function readIssue(issue) {
+    const red = JSON.parse(run("gh", ["issue", "view", String(issue), "--json", "title,body,comments"]));
+    return { title: red.title, text: [red.body, ...(red.comments ?? []).map((c) => c.body)].join("\n") };
+}
+
+// The restart, or its check first (checkFirst); anything unreadable restarts as before
+async function restartArgs(plan, head) {
+    try {
+        const { title, text } = readIssue(plan.issue);
+        const red = Math.max(0, ...runsOnTitleCommit(title, text));
+        const cfg = config(process.env);
+        const r = cfg && red ? await call(cfg, "GET", `/v1/failures?run=${red}`) : { ok: false };
+        return checkFirst({
+            issue: plan.issue,
+            sha: head,
+            mode: plan.mode,
+            title,
+            text,
+            failures: r.ok ? r.data : null,
+        });
+    } catch (error) {
+        console.log(`::warning::reading the red run's failing tests failed: ${cause(error)}; restarting unchecked`);
+        return restartDispatch(plan.mode, head);
+    }
+}
+
 function cancelRedRun(issue, dryRun) {
     const inProgress = JSON.parse(
         run("gh", [
@@ -256,11 +368,10 @@ function cancelRedRun(issue, dryRun) {
             "databaseId,displayTitle,url",
         ]),
     );
-    const red = JSON.parse(run("gh", ["issue", "view", String(issue), "--json", "title,body,comments"]));
-    const issueText = [red.body, ...(red.comments ?? []).map((c) => c.body)].join("\n");
-    for (const id of toCancel(inProgress, red.title, issueText)) {
+    const red = readIssue(issue);
+    for (const id of toCancel(inProgress, red.title, red.text)) {
         const r = inProgress.find((x) => x.databaseId === id);
-        console.log(`release-due: cancelling release.yml run ${id}, the red run #${issue} names`);
+        console.log(`release-due: canceling release.yml run ${id}, the red run #${issue} names`);
         if (dryRun) continue;
         cancelWithNote(id, () => {
             const status = run("gh", [
@@ -301,7 +412,7 @@ export function cancelWithNote(id, postNote, gh = (args) => run("gh", args)) {
         gh(["run", "cancel", String(id)]);
     } catch (error) {
         // a run that ended meanwhile cannot be canceled; the restart still goes ahead
-        console.log(`::warning::cancelling run ${id} failed: ${cause(error)}`);
+        console.log(`::warning::canceling run ${id} failed: ${cause(error)}`);
         const comment = /#issuecomment-(\d+)/.exec(note ?? "")?.[1];
         if (!comment) return;
         try {
@@ -531,11 +642,26 @@ async function main() {
     try {
         if (plan.cancel) cancelRedRun(plan.issue, dryRun);
     } catch (error) {
-        console.log(`::warning::cancelling the red run failed: ${cause(error)}`);
+        console.log(`::warning::canceling the red run failed: ${cause(error)}`);
     }
-    if (!dryRun) dispatchRelease(restartDispatch(plan.mode, head), plan.issue);
+    const args = await restartArgs(plan, head);
+    if (args[2] === "bisect.yml") console.log("release-due: checking the red run's failing tests there first");
+    if (!dryRun) dispatchRelease(args, plan.issue);
+}
+
+function checkResult() {
+    const { values: v } = parseArgs({
+        args: process.argv.slice(3),
+        options: { state: { type: "string" }, results: { type: "string" } },
+    });
+    const read = (f) => JSON.parse(readFileSync(f, "utf8"));
+    const files = readdirSync(v.results, { recursive: true }).filter((f) => f.endsWith(".json"));
+    const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: id, ISSUE } = process.env;
+    const results = files.map((f) => read(join(v.results, f)));
+    finishCheck(read(v.state), results, Number(ISSUE), `${server}/${repo}/actions/runs/${id}`);
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    await main();
+    if (process.argv[2] === "check-result") checkResult();
+    else await main();
 }

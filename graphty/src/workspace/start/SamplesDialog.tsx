@@ -215,11 +215,15 @@ export function SamplesDialog(): React.JSX.Element {
     useSessionEvents(ctx.session, TOOLBAR_EVENTS);
     const dialog = useWorkspaceState((state) => state.dialog);
     const opened = dialog === "samples" || dialog === "generators";
+    // on reload: fresh: pointer: the search box narrows a list to pick from; nothing is added until a pick
     const [text, setText] = useState("");
     // Until the reader picks a group: all of them, or the generators when opened by Generator...
+    // on reload: fresh: pointer: the group filter narrows a list to pick from; nothing is added until a pick
     const [picked, setPicked] = useState<string | null>(null);
     const group = picked ?? (dialog === "generators" ? GENERATED : "");
+    // on reload: fresh: in flight: a large dataset's question before it opens, which a reload ends
     const [asking, setAsking] = useState<{ dataset: DatasetMeta; target: Target } | null>(null);
+    // on reload: fresh: in flight: a generator's settings before Generate, which a reload ends
     const [configuring, setConfiguring] = useState<{ generator: GeneratorDescriptor; target: Target } | null>(null);
     const close = (): void => {
         ctx.store.set({ dialog: null });

@@ -15,7 +15,7 @@ import { graphIdsOf } from "../../projectFile";
 import { createRunResult, type ResultElementValues } from "../../results/RunResult";
 import type { RunResult } from "../../results/types";
 import type { Caveats, Run, RunOutcome } from "../../runs";
-import type { GraphSession } from "../../types";
+import type { GraphSession, TransactionScope } from "../../types";
 import { markUpgraded, upgradeRun, wasUpgraded } from "../algorithmNames";
 import { canonicalText as canonical, isJsonObject } from "../framing";
 import { layoutRecordJson } from "../layoutRecord";
@@ -166,6 +166,21 @@ export function restoredPositions(
     const placed = RESTORED.get(session);
     RESTORED.delete(session);
     return placed;
+}
+
+/**
+ * Put back the positions an open restored, once the layout is chosen, and leave the layout at rest
+ * on them, as a restore does: choosing a live layout starts it, and a running layout would move
+ * every node it does not pin away from where the file put it (issue #11605).
+ * @param tx - The open's transaction.
+ * @param placed - The positions.
+ */
+export async function putBack(
+    tx: TransactionScope,
+    placed: readonly { id: NodeId; x: number; y: number; z: number }[],
+): Promise<void> {
+    await tx.positions.set(placed);
+    await tx.layout.pause();
 }
 
 /** The graph's node and edge ids, in order. */

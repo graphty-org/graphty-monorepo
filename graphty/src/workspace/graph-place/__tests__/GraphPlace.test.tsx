@@ -143,15 +143,17 @@ describe("the Graph place", () => {
 
     it("lists the element's style tree top first, each row named with its kind and what it paints", async () => {
         const session = await sessionWithGraph();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await session.styles.addFolder("Annotations");
         renderPlace(session);
         const rows = within(screen.getByRole("tree", { name: "Style layers" })).getAllByRole("treeitem");
         assert.deepEqual(
             rows.map((r) => r.getAttribute("aria-label")),
             [
+                "Peeked, node and edge layer, 0 nodes, 0 edges",
                 "Hovered, node layer, 0 nodes",
                 "Selected, node and edge layer, 0 nodes, 0 edges",
+                "Filtered Out, node and edge layer, 0 nodes, 0 edges",
                 "Annotations, folder, 0 layers",
                 "Everything, node and edge layer, 3 nodes, 2 edges",
             ],

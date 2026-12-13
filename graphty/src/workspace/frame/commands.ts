@@ -6,7 +6,6 @@ import { selectionClearedWords } from "../inspector/words";
 import { unlessUnsaved } from "../project/actions";
 import { askIfDraftOpen } from "../source-steps/preview";
 import { newProjectId, type WorkspaceStore } from "../state/store";
-import { panelsInView } from "../time/timeActions";
 import { nothingDrawn } from "../toolbar/disabledReasons";
 import { cyclePanel } from "./focus";
 import { historyTip, undoOrRedo } from "./historyWords";
@@ -109,7 +108,7 @@ export const registration = defineRegistration({
             label: "Graph",
             group: "Go to",
             run: ({ workspace }) => {
-                workspace.set({ page: "panels", place: "graph", ...panelsInView() });
+                workspace.set({ page: "panels", place: "graph" });
             },
         },
         {
@@ -117,7 +116,19 @@ export const registration = defineRegistration({
             label: "Data",
             group: "Go to",
             run: ({ workspace }) => {
-                workspace.set({ page: "panels", place: "data", ...panelsInView() });
+                workspace.set({ page: "panels", place: "data" });
+            },
+        },
+        {
+            // One button and one key hide and show both side panels together (owner, 2026-09-14:
+            // no locks, no autohide, no button per panel).
+            id: "view.toggle-panels",
+            label: "Hide or show panels",
+            group: "View",
+            keys: ["Mod+\\"],
+            tooltip: ({ workspace }) => (workspace.get().panelsHidden ? "Show panels" : "Hide panels"),
+            run: ({ workspace }) => {
+                workspace.set((state) => ({ panelsHidden: !state.panelsHidden }));
             },
         },
         {

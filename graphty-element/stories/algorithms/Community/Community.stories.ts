@@ -35,13 +35,52 @@ export const Leiden: Story = createAlgorithmStory("graphty:leiden", {
     distinct: false,
     // Leiden is randomized and unseeded by default; the story's picture is the one seed 42 draws.
     params: { randomSeed: 42 },
+    // Weighted modularity 0.560. The 1.x picture drew ten groups (four of them single nodes, such
+    // as Midnight_Howler cut off from its own neighbors) at modularity 0.404: that Leiden stopped
+    // before it settled, fixed on 2026-09-22, so these fewer, larger groups are the correct ones.
+    groups: {
+        indoor: ["Bella_Ballerina", "Princess_Fluffington", "Professor_Pawsington", "The_Vet", "Therapy_Cat_Whisper"],
+        outdoor: [
+            "Butterscotch",
+            "Chonky_Boy",
+            "Garbage_Bandit",
+            "Ghost_Cat",
+            "Mrs_Henderson",
+            "Old_Tom",
+            "Shadow_Ninja",
+        ],
+        rivals: ["Midnight_Howler", "Mittens_The_Destroyer", "Mr_Whiskers", "Neighbor_Dog_Rex"],
+        window: ["Sir_Naps_A_Lot", "Tiny_Terror", "Window_Watcher_Wendy", "Zoom_Zoom"],
+    },
 });
 
 /**
  * Label Propagation - fast community detection via label spreading
  * Draws with the default categorical palette, Okabe-Ito, like every community story here
  */
-export const LabelPropagation: Story = createAlgorithmStory("graphty:label-propagation", { varies: "hex", atLeast: 2 });
+export const LabelPropagation: Story = createAlgorithmStory("graphty:label-propagation", {
+    varies: "hex",
+    atLeast: 2,
+    // The same five groups the 1.x story drew (its label propagation, seed 42, on the edges'
+    // "value" weights). 1.x painted them with the old pastel palette, where "rivals" was light
+    // orange #FFD699 and "window" light yellow #FFF099, so two of the five read as one group.
+    groups: {
+        sofa: ["Bella_Ballerina", "Princess_Fluffington", "Professor_Pawsington"],
+        outdoor: [
+            "Butterscotch",
+            "Chonky_Boy",
+            "Garbage_Bandit",
+            "Ghost_Cat",
+            "Mrs_Henderson",
+            "Old_Tom",
+            "Shadow_Ninja",
+            "Tiny_Terror",
+        ],
+        rivals: ["Midnight_Howler", "Mittens_The_Destroyer", "Mr_Whiskers", "Neighbor_Dog_Rex"],
+        window: ["Sir_Naps_A_Lot", "Window_Watcher_Wendy", "Zoom_Zoom"],
+        vet: ["The_Vet", "Therapy_Cat_Whisper"],
+    },
+});
 
 /**
  * Eleven separate cliques, so Louvain finds exactly eleven communities. The eight largest have 5
@@ -104,11 +143,11 @@ export const LouvainMoreCommunitiesThanColours: Story = {
 
         await holds(
             colours.size === 9 && colours.has(OTHER_GREY),
-            `expected the 8 palette colours plus the grey, drew ${[...colours].join(", ")}`,
+            `expected the 8 palette colors plus the gray, drew ${[...colours].join(", ")}`,
         );
         await holds(
             [...greyed].sort().join(",") === SMALLEST_CLIQUES.join(","),
-            `expected the grey on exactly the three smallest communities, drew it on ${[...greyed].join(", ")}`,
+            `expected the gray on exactly the three smallest communities, drew it on ${[...greyed].join(", ")}`,
         );
 
         const block = session.styles.legend().find((entry) => entry.channel === "node.color");
@@ -211,7 +250,7 @@ export const KCore: Story = {
         await holds(
             [...byCore.values()].every((colours) => colours.size === 1) &&
                 new Set([...byCore.values()].map((c) => [...c][0])).size === 3,
-            `expected one colour per core number and three different colours, drew ${JSON.stringify([...byCore].map(([core, c]) => [core, [...c]]))}`,
+            `expected one color per core number and three different colors, drew ${JSON.stringify([...byCore].map(([core, c]) => [core, [...c]]))}`,
         );
     },
 };

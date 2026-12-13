@@ -232,7 +232,7 @@ a bar with the percentage, "Read 256 of 610 MB", "Rows 1,806,000 so far", Cancel
 name in the tree and the inspector, whose summary reads "Loading 42% [Cancel]" and whose tabs
 wait; every tool at 30 percent; the status chip "Loading big.csv 42% [Cancel]", or rows read
 when the size is unknown. Cancel (any of the three, or Esc) restores exactly the state before
-Load and the chip says "Load cancelled" for a few seconds.
+Load and the chip says "Load canceled" for a few seconds.
 
 **Element API.** `data-loading-progress` exists (bytes, percentage when the total is known,
 records so far). Missing: cancellation through an `AbortSignal` on every load call (issue #296,

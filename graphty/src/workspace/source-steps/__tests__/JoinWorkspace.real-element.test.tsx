@@ -694,7 +694,7 @@ describe("the join workspace (source-steps)", () => {
         stayed("edited");
     });
 
-    it("the preview keeps new nodes in sight framed whole, in Card colors and Styled", async () => {
+    it("the preview draws new nodes at their own size, and Styled draws no draft view (#11630)", async () => {
         const { session, modal } = await opened(false, { name: "doors.csv", text: "door,name\nD1,North\nD2,South" });
         await matchBadge(modal);
         await matchDoors(modal);
@@ -709,13 +709,16 @@ describe("the join workspace (source-steps)", () => {
                 assert.strictEqual(session.styles.shownDraft?.steps === undefined, styled);
             });
             await session.styles.settled();
-            assert.deepStrictEqual(
-                [look("D1")["node.sizeSpace"], look("D1")["node.size"]],
-                ["screen", 1],
-                `a new door keeps a size on screen (${styled ? "Styled" : "Card colors"})`,
-            );
-            assert.notStrictEqual(look("B1")["node.sizeSpace"], "screen", "a person keeps its own size");
+            const name = styled ? "Styled" : "Card colors";
+            assert.notStrictEqual(look("D1")["node.sizeSpace"], "screen", `a new door keeps its own size (${name})`);
+            // The layer that decides each size: a view sizing the new door alone would name its own layer for it.
+            const sizedBy = (id: string): string | null =>
+                session.styles.explain({ node: id }).channels.find((each) => each.channel === "node.size")?.layerId ??
+                null;
+            assert.strictEqual(sizedBy("D1"), sizedBy("B1"), `as big as a person (${name})`);
+            assert.isUndefined(look("D1")["node.borderStyle"], `with no border (${name})`);
         }
+        assert.isNull(session.styles.shownDraft, "Styled draws the graph's own style only");
     });
 
     it("a card that adds many nodes draws them at their own size, so they never bury the graph", async () => {
@@ -749,7 +752,7 @@ describe("the join workspace (source-steps)", () => {
         }
     });
 
-    it("a second card's merged nodes ring wider than an earlier card's, in Card colors and Styled", async () => {
+    it("a second card's merged nodes ring wider than an earlier card's in Card colors, and Styled rings none", async () => {
         const { session, modal } = await opened(false, { name: "flags.csv", text: "badge,flag\nB1,yes" });
         await matchBadge(modal);
         await joinAs(modal, FIELDS);
@@ -776,9 +779,12 @@ describe("the join workspace (source-steps)", () => {
                 assert.strictEqual(session.styles.shownDraft?.steps === undefined, styled);
             });
             await session.styles.settled();
-            const name = styled ? "Styled" : "Card colors";
-            assert.isAbove(Number(scale("B1")), Number(scale("B2")), `B1, the open card's, rings wider (${name})`);
-            assert.isAbove(Number(scale("B2")), 0, `B2, the first card's, keeps its ring (${name})`);
+            if (styled) {
+                assert.isNull(session.styles.shownDraft, "Styled draws the graph's own style only");
+                continue;
+            }
+            assert.isAbove(Number(scale("B1")), Number(scale("B2")), "B1, the open card's, rings wider");
+            assert.isAbove(Number(scale("B2")), 0, "B2, the first card's, keeps its ring");
         }
     });
 
@@ -1173,6 +1179,52 @@ describe("the join workspace's cards work as the selection workspace's cards do 
             assert.isDefined(row, "a Type row");
             const value = row?.closest("[data-testid=data-row]")?.querySelector(".cm-data-row-value");
             assert.strictEqual(value?.textContent, "entry");
+        });
+    });
+});
+
+describe("the join workspace over a draft that joins a staged edge table (#11458)", () => {
+    it("opens on the open draft when the graph's nodes were placed by their file, its preview on After", async () => {
+        await page.viewport(1280, 900);
+        const { store, session } = await emptyProject();
+        // x and y place each node: its record carries the position the import gave it, beside its columns.
+        const nodes = "id,sector,x,y\na-US,a,0,0\na-CN,a,0,10\nb-US,b,10,0";
+        const year = (y: number): string =>
+            [
+                "seller,buyer,value,year",
+                ...["a-US,a-CN,5", "a-CN,b-US,7", "b-US,a-US,9"].map((r) => `${r},${String(y)}`),
+            ].join("\n");
+        await session.data.import(
+            {
+                config: {
+                    nodeFile: new File([nodes], "nodes.csv", { type: "text/csv" }),
+                    edgeFile: new File([year(2020)], "2020.csv", { type: "text/csv" }),
+                },
+                name: "2020.csv",
+            },
+            {
+                mode: "replace",
+                mapping: {
+                    nodes: { rowsAre: "nodes", key: "id" },
+                    edges: { rowsAre: "edges", source: "seller", target: "buyer", weight: "value" },
+                },
+            },
+        );
+        store.set({ dockOpen: false, dockMaximized: false });
+        const draft = session.data.draft();
+        const key = await draft.stage(
+            { config: { file: new File([year(2021)], "2021.csv", { type: "text/csv" }) }, name: "2021.csv" },
+            { guess: "values" },
+        );
+        const [first] = draft.suggestMatches(key);
+        assert.isDefined(first, "a suggested match");
+        for (const match of first.matches) {
+            draft.connect(match);
+        }
+        const modal = await openJoins();
+        const side = within(modal).getByRole("radiogroup", { name: "Before / After" });
+        await waitFor(() => {
+            assert.isTrue(within(side).getByRole<HTMLInputElement>("radio", { name: "After" }).checked);
         });
     });
 });

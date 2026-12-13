@@ -15,6 +15,7 @@
 
 import { afterEach, assert, describe, it } from "vitest";
 
+import { CANVAS_KEY_DESCRIPTORS } from "../../src/catalog/canvasKeys";
 import { Graph, operationQueueOf } from "../../src/Graph";
 import type { CameraState } from "../../src/screenshot/types";
 import { dispatcherOf } from "../../src/session/GraphSession";
@@ -305,4 +306,37 @@ describe("camera doors", () => {
             );
         }
     });
+
+    for (const mode of ["3d", "2d"] as const) {
+        it(`cameraStep moves the ${mode} camera for every canvas key action, as a tap of its key does`, async () => {
+            const graph = await loadedGraph(mode);
+            const session = graph.getSession();
+            const dispatcher = dispatcherOf(session);
+            const digest = stateDigest(dispatcher.state);
+            const steps = session.history.steps.length;
+            const actions = new Set(
+                CANVAS_KEY_DESCRIPTORS.filter((entry) => entry.view === mode).map((entry) => entry.action),
+            );
+            const frame = (): Promise<string> =>
+                new Promise((resolve) => {
+                    requestAnimationFrame(() => {
+                        resolve(JSON.stringify(graph.getCameraState()));
+                    });
+                });
+            for (const action of actions) {
+                // At rest first, so the last step's coasting is not taken for this one's motion.
+                let start = await frame();
+                for (let next = await frame(); next !== start; next = await frame()) {
+                    start = next;
+                }
+                graph.cameraStep(action);
+                // The step is played out over the next frames; wait until a frame has moved it.
+                while ((await frame()) === start) {
+                    // nothing yet
+                }
+            }
+            assert.strictEqual(stateDigest(dispatcher.state), digest, `${mode}: project state unchanged`);
+            assert.lengthOf(session.history.steps, steps, `${mode}: no history step`);
+        });
+    }
 });

@@ -10,13 +10,14 @@
 import { unknownFormat } from "../catalog/detect";
 import type { NodeId } from "../catalog/types";
 import { CSVDataSource, readGephiTypeColumn } from "../data/CSVDataSource";
-import { DataSource, type DeclaredDirection, setReaderSignal } from "../data/DataSource";
+import { DataSource, type DeclaredDirection, readerClassOf, setReaderSignal } from "../data/DataSource";
 import { readEndpoint, resolveEndpoints } from "../data/endpoints";
 import type { DataLoadingError } from "../data/ErrorAggregator";
 import { JsonDataSource } from "../data/JsonDataSource";
 import type { LoadReport } from "../data/report";
 import { readSource as sourceBytes } from "../data/source-bytes";
 import { GraphtyError } from "../errors";
+import { LOCATION_KIND_FIELDS, LOCATION_KINDS } from "../layout/locationMap/source";
 import { describeRows } from "./attributes";
 import { resolveColumn } from "./columns";
 import type { BatchCommand } from "./commands";
@@ -119,10 +120,18 @@ export interface ReadSource {
     readonly graphtyDocument?: "project" | "document";
 }
 
+/** A node table's place roles: its drawn position's axes, then the location kinds. */
+const PLACE_ROLES = ["x", "y", "z", ...LOCATION_KINDS] as const;
+
+/** The `data.knownFields` key each axis role is written to. */
+const AXIS_FIELDS = { x: "nodeXPath", y: "nodeYPath", z: "nodeZPath" } as const;
+
 /**
  * The column roles a table of each kind takes (`takes`), and the ones a load cannot do without
- * (`requires`). A node table needs no role: without a `key` its rows are numbered. An edge table
- * needs both ends. Plain data, safe to import in Node.
+ * (`requires`). A node table needs no role: without a `key` its rows are numbered. Its place roles
+ * (`x`, `y`, `z` and the location kinds) are written to `data.knownFields` as `data.setRole` writes
+ * them, so the nodes load at their positions. An edge table needs both ends. Plain data, safe to
+ * import in Node.
  */
 export const LOAD_ROLES: Readonly<
     Record<
@@ -136,7 +145,7 @@ export const LOAD_ROLES: Readonly<
     >
 > = Object.freeze({
     nodes: Object.freeze({
-        takes: Object.freeze(["key", "label", "time", "kind"] as const),
+        takes: Object.freeze(["key", "label", "time", "kind", ...PLACE_ROLES] as const),
         requires: Object.freeze([]),
     }),
     edges: Object.freeze({
@@ -159,6 +168,7 @@ const KEPT_CHOICES = [
     "mapping",
     "unmatched",
     "duplicateIds",
+    "existing",
     "kindIds",
     "directed",
     // The source-steps choices (experimental): kept only when given.
@@ -174,7 +184,7 @@ const KEPT_CHOICES = [
  * @param choices - What the load was given.
  * @returns `{ choices }` or `{}`.
  */
-function keptChoices(choices: LoadedChoices): { choices?: LoadedChoices } {
+function keptChoices(choices: Partial<LoadedChoices>): { choices?: Partial<LoadedChoices> } {
     const kept: Record<string, unknown> = {};
     for (const name of KEPT_CHOICES) {
         if (choices[name] !== undefined) {
@@ -515,12 +525,44 @@ function delimiterOf(read: ReadSource): { delimiter?: DraftTable["delimiter"] } 
  * Whether a format's reader reads a graph file, whose format sets every column's role, rather
  * than a table (a CSV file, a JSON collection) whose roles a draft decides.
  * @param type - The format.
- * @param config - The source's options.
  * @returns False for a table, or a format no reader reads.
  */
-export function readsGraph(type: string, config: Readonly<Record<string, unknown>>): boolean {
-    const reader = DataSource.get(type, config);
-    return reader !== null && !(reader instanceof CSVDataSource || reader instanceof JsonDataSource);
+export function readsGraph(type: string): boolean {
+    return readsTable(type) === "graph";
+}
+
+/**
+ * Which table reader, if any, reads a format, asked of its class: making a reader to ask would
+ * run its constructor, and a registered source's constructor may act.
+ * @param type - The format.
+ * @returns `"csv"` or `"json"` for a table reader, `"graph"` for any other, undefined for none.
+ */
+function readsTable(type: string): "csv" | "json" | "graph" | undefined {
+    const SourceClass = readerClassOf(type);
+    if (SourceClass === undefined) {
+        return undefined;
+    }
+    const is = (base: abstract new (...args: never[]) => DataSource): boolean =>
+        SourceClass === base || SourceClass.prototype instanceof base;
+    if (is(CSVDataSource)) {
+        return "csv";
+    }
+    return is(JsonDataSource) ? "json" : "graph";
+}
+
+/** A graph file's tables, by id: the format sets the roles of both. */
+const GRAPH_TABLES: readonly string[] = Object.freeze(["nodes", "edges"]);
+
+/**
+ * The ids of a load's tables whose roles its format sets (`DraftTable.fixed`), as `readSource`
+ * reads it: a graph file's two, and none for a CSV file or the JSON collection a pointer names.
+ * @param type - The format.
+ * @param config - The source's options.
+ * @returns The ids, or undefined when no table's are or no reader reads the format.
+ */
+export function fixedTablesOf(type: string, config: Readonly<Record<string, unknown>>): readonly string[] | undefined {
+    const reads = readsTable(type);
+    return reads === "graph" || (reads === "json" && config.pointer === undefined) ? GRAPH_TABLES : undefined;
 }
 
 /**
@@ -835,7 +877,9 @@ function guessTable(
     }
 
     const { pair, idColumn } = readTableColumns(held, source, guess, has);
-    const readsAsNodes = source.variant === "node-list" || (pair === undefined && idColumn !== undefined);
+    // A table of one column has no edge's two ends: its rows are nodes, whatever its values.
+    const oneColumn = held.order.length === 1;
+    const readsAsNodes = source.variant === "node-list" || oneColumn || (pair === undefined && idColumn !== undefined);
     const ownKind: "nodes" | "edges" = readsAsNodes ? "nodes" : "edges";
     // One file of a pair says what it holds by its columns, whichever half it was handed over as;
     // only a file whose columns say nothing is read as the half it was handed over as.
@@ -1294,7 +1338,7 @@ export class Draft implements LoadDraft {
         const read = this.live("load");
         // Kept with the load by table id, so `data.sources()` never hands back a mapping by side.
         const { mapping, ...rest } = given;
-        const choices: LoadedChoices =
+        const choices: Partial<LoadedChoices> =
             mapping === undefined ? rest : { ...rest, mapping: byTableId(mapping, this.mapping) };
         const plan = this.plan(read, choices);
         // One entry per table name, the first table of a name giving what it held.
@@ -1897,6 +1941,28 @@ function checkedRole(held: HeldTable, rowsAre: "nodes" | "edges", role: string, 
 }
 
 /**
+ * The `data.knownFields` a node table's place roles write, as `data.setRole` writes them.
+ * @param choice - The reader's choice for the table.
+ * @returns The fields.
+ */
+function placeFields(choice: TableMapping): Record<string, string | null> {
+    const out: Record<string, string | null> = {};
+    for (const [role, field] of Object.entries({ ...AXIS_FIELDS, ...LOCATION_KIND_FIELDS })) {
+        const column = choice[role as keyof typeof AXIS_FIELDS | keyof typeof LOCATION_KIND_FIELDS];
+        if (column !== undefined) {
+            out[field] = column;
+        }
+    }
+
+    if (LOCATION_KINDS.some((kind) => typeof choice[kind] === "string")) {
+        // One column per kind, as `data.setRole` designates a location: the single-entry form is cleared.
+        Object.assign(out, { nodeLocationPath: null, nodeLocationWithinPath: null, nodeLocationRole: null });
+    }
+
+    return out;
+}
+
+/**
  * The `data.knownFields` one table's choice writes.
  * @param nodes - Whether its rows are nodes.
  * @param choice - The reader's choice for it.
@@ -1917,7 +1983,7 @@ function tableFields(nodes: boolean, choice: TableMapping): Record<string, strin
             out.nodeLabelPath = choice.label;
         }
 
-        return out;
+        return Object.assign(out, placeFields(choice));
     }
 
     if (choice.weight !== undefined) {

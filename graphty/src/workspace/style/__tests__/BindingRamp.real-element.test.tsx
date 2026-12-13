@@ -201,6 +201,32 @@ describe("a number binding's popover on the real element", () => {
         await within(popover).findByRole("switch", { name: "Clamp outliers" });
     });
 
+    it("a size shows its histogram and a ramp that grows between the sizes typed for it", async () => {
+        const { session, store, layer } = await open("node.size");
+        const popover = await openBinding(store, layer, "Size");
+        assert.isNotEmpty(popover.querySelectorAll("[data-testid=histogram-bar]"), "the histogram draws");
+        const wedge = within(popover).getByTestId("ramp-editor-wedge");
+        assert.isAbove(wedge.getBoundingClientRect().height, 0, "the ramp is drawn");
+        // The wedge's top at its two ends, in its box: a smaller y is a larger size.
+        const ends = (): number[] => {
+            const ys = (wedge.querySelector("polygon")?.getAttribute("points") ?? "")
+                .split(" ")
+                .map((point) => Number(point.split(",")[1]));
+            return [ys[1], ys[4]];
+        };
+        await typeInto(within(popover).getByLabelText("Size from"), "2");
+        await typeInto(within(popover).getByLabelText("Size to"), "8");
+        await waitFor(() => {
+            assert.deepEqual(bindingOf(session, layer, "node.size").range, [2, 8]);
+            assert.deepEqual(ends(), [9, 0], "it grows from size 2 to size 8");
+        });
+        await typeInto(within(popover).getByLabelText("Size from"), "8");
+        await typeInto(within(popover).getByLabelText("Size to"), "2");
+        await waitFor(() => {
+            assert.deepEqual(ends(), [0, 9], "and shrinks when the sizes are swapped");
+        });
+    });
+
     it("a size: its range, No value, and how it meets the layers beneath", async () => {
         const { session, store, layer } = await open("node.size");
         const popover = await openBinding(store, layer, "Size");

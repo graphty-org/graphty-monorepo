@@ -54,7 +54,7 @@ export default {
   inspector: {
     kind: "Node", sub: "id 34", name: "node 34",
     actions: [{ icon: "locate", title: "Locate" }, { icon: "pin", on: false, title: "Pin" }, { icon: "more" }],
-    summary: "17 neighbours",
+    summary: "17 neighbors",
     reading: null,
     tabs: ["About", "Attributes", "Links"], tab: "About",
     rows: [

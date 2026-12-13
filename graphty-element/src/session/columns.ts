@@ -8,6 +8,7 @@ import { GraphtyError } from "../errors";
 import { nearestNames } from "./results/ResultsApi";
 import type { ColumnRef } from "./shared";
 import { quotePath } from "./styles/predicate";
+import { readsAsDate } from "./time/parse";
 import type { TypeChangePreview, ValueType } from "./types";
 
 /**
@@ -109,7 +110,13 @@ function dateMs(value: unknown): number {
 
     if (typeof value === "string") {
         const text = value.trim();
-        return /^\d{4}$/u.test(text) ? Date.UTC(Number(text), 0, 1) : Date.parse(text);
+        if (/^\d{4}$/u.test(text)) {
+            return Date.UTC(Number(text), 0, 1);
+        }
+
+        // Date.parse finds a date in a name such as "Person 12" (#11229): only text that reads
+        // as a date on its face converts.
+        return readsAsDate(text) ? Date.parse(text) : Number.NaN;
     }
 
     return Number.NaN;

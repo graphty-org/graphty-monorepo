@@ -394,7 +394,7 @@ export function minuteStrip(s: StripSection): string {
         s.spans.map((sp) => [
             fmtTime(sp.start),
             fmtTime(sp.end),
-            sp.state === "gray" ? "cancelled, not counted" : sp.state,
+            sp.state === "gray" ? "canceled, not counted" : sp.state,
         ]),
     )}`;
 }

@@ -5,6 +5,7 @@ import { Chip, Group, Menu, Text, TextInput, Tooltip, UnstyledButton, VisuallyHi
 import React, { useId, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { roveTiles } from "./tileRoving";
 import {
     GALLERY_WORDS,
@@ -208,6 +209,8 @@ interface ShaderGalleryProps {
     readonly onNew?: () => void;
     /** Deletes a project shader from the project; absent: no Delete from project. */
     readonly onDelete?: (id: string) => void;
+    /** Where the search and the origin picked are kept; absent: under the list's own name. */
+    readonly keptAs?: string;
 }
 
 /**
@@ -228,6 +231,7 @@ interface ShaderGalleryProps {
  * @param props.onOption - picks a style option
  * @param props.onNew - opens the code dialog
  * @param props.onDelete - deletes a project shader, from its tile's context menu
+ * @param props.keptAs - where the search and the origin picked are kept
  * @returns The gallery
  */
 export function ShaderGallery({
@@ -239,11 +243,22 @@ export function ShaderGallery({
     onOption,
     onNew,
     onDelete,
+    keptAs = `${tab}:gallery:search`,
 }: Readonly<ShaderGalleryProps>): React.JSX.Element {
-    const [query, setQuery] = useState("");
-    const [origin, setOrigin] = useState("all");
+    // The search typed (as words) and the origin picked (as typing), kept in the workspace store
+    // while the gallery is open, so a reload opens it on them.
+    const [kept, keep] = useKeptEntry("textDrafts", keptAs);
+    const query = kept?.words ?? "";
+    const origin = kept?.typing ?? "all";
+    const setQuery = (words: string): void => {
+        keep((was) => ({ ...was, words: words === "" ? undefined : words }));
+    };
+    const setOrigin = (picked: string): void => {
+        keep((was) => ({ ...was, typing: picked === "all" ? undefined : picked }));
+    };
     const root = useRef<HTMLDivElement>(null);
     // The tile that is the gallery's one Tab stop: the last one focused, else the first.
+    // on reload: fresh: pointer: the tile Tab reaches, moved by focus
     const [stop, setStop] = useState<string | null>(null);
     const shaders = session.catalog
         .shaders()

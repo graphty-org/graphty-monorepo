@@ -148,6 +148,44 @@ describe("a tooltip a layer asks for", () => {
         assert.isNull(tooltipMesh(alpha()), "a tooltip is hover-only, so nothing is drawn yet");
     });
 
+    it("builds no texture for a tooltip on every node until one is shown, and one when it is (#11206)", async () => {
+        await settle();
+        const before = graph.scene.textures.length;
+
+        await graph.getSession().styles.add({
+            name: "a tooltip on every node",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.tooltip": { by: "data.id", scale: "passthrough" } },
+        });
+        await settle();
+        assert.strictEqual(graph.scene.textures.length, before, "a tooltip restyle drew a texture per node");
+
+        const node = alpha();
+        await pointerTo(screenPosition(node));
+        assert.strictEqual(node.tooltipText, "alpha");
+        assert.strictEqual(graph.scene.textures.length, before + 1, "hovering drew one tooltip");
+    });
+
+    it("says the new words when a layer changes them while the pointer rests on the node", async () => {
+        await graph.getSession().styles.add(TOOLTIP_LAYER);
+        await settle();
+
+        const node = alpha();
+        await pointerTo(screenPosition(node));
+        const first = node.tooltip;
+        assert.isNotNull(tooltipMesh(node), "hovering the node drew its tooltip");
+
+        await graph
+            .getSession()
+            .styles.add({ ...TOOLTIP_LAYER, name: "new words", set: { "node.tooltip": "quiet now" } });
+        await settle();
+
+        assert.strictEqual(node.tooltipText, "quiet now");
+        assert.isNotNull(tooltipMesh(node), "the tooltip is still drawn");
+        assert.isFalse(node.tooltip === first, "and was drawn again with the new words");
+    });
+
     it("is drawn when the pointer moves onto the node", async () => {
         await graph.getSession().styles.add(TOOLTIP_LAYER);
         await settle();

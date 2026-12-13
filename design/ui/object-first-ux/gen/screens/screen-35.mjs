@@ -33,7 +33,7 @@ export default {
     rows: [
       { heading: "messages: number, on nodes" },
       { heading: "Show" },
-      { label: "Colour by" },
+      { label: "Color by" },
       { label: "Size by", highlighted: true },
       { label: "Shape by", disabled: true, reason: "needs 12 values or fewer" },
       { label: "Label by" },
@@ -83,6 +83,6 @@ export default {
   status: { counts: { nodes: 1204, edges: 5830 }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 35: a column's menu drawn open.",
-    text: "Email network, nothing selected, Dataset > Data; the reader pressed \"...\" on the node column messages. Look at: the Data tab now separating node columns from edge columns; the menu in four groups: Show (Colour by, Size by, Label by; each makes a Measure or a Grouping row in the tree, as the Rank tool does), Pick out (Filter by range..., Group by ranges...), Role (the load-time roles; a role that reloads the file says so), Edit (the column operations of screen 36); items that cannot apply stay in place, disabled, with the reason in the row. The same menu opens from the table's column header and from a right-click on the row. Size by lands as screen 6 does: a new Measure row, selected, sizing every node.",
+    text: "Email network, nothing selected, Dataset > Data; the reader pressed \"...\" on the node column messages. Look at: the Data tab now separating node columns from edge columns; the menu in four groups: Show (Color by, Size by, Label by; each makes a Measure or a Grouping row in the tree, as the Rank tool does), Pick out (Filter by range..., Group by ranges...), Role (the load-time roles; a role that reloads the file says so), Edit (the column operations of screen 36); items that cannot apply stay in place, disabled, with the reason in the row. The same menu opens from the table's column header and from a right-click on the row. Size by lands as screen 6 does: a new Measure row, selected, sizing every node.",
   },
 };

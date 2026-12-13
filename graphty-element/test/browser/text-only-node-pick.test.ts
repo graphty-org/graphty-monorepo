@@ -13,10 +13,7 @@ import linuxKernelDot from "../../../graph-io/test/conformance/fixtures/dot/grap
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { drawnFrames } from "../helpers/drawn-frames";
-import { fileStylesOn } from "../helpers/file-styles-on";
 import { click, hover, type Point } from "../helpers/real-input";
-
-fileStylesOn();
 
 /** No wider than the test page's frame (414 px). */
 const WIDTH = 400;

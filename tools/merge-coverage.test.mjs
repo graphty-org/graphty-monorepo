@@ -4,11 +4,13 @@
 //   node --test tools/merge-coverage.test.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { COVERAGE_SHARDS } from "./ci-test-matrix.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./merge-coverage.sh", import.meta.url));
 
@@ -33,6 +35,43 @@ describe("merge-coverage.sh", () => {
             assert.match(r.stderr, /merger exploded/);
             assert.match(r.stdout, /Failed to merge shards for layout/);
             assert.doesNotMatch(r.stdout, /concatenation/);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    // A full run's shard cut at its job deadline writes no report; the merge must say so, not shrink the total (#11949).
+    it("in CI mode exits 1 naming every shard that uploaded no coverage", () => {
+        const dir = mkdtempSync(join(tmpdir(), "merge-coverage-"));
+        try {
+            const absent = ["graphty-element-browser-9", "graph-io"];
+            for (const shard of COVERAGE_SHARDS.filter((s) => !absent.includes(s))) {
+                mkdirSync(join(dir, "artifacts", `coverage-${shard}`), { recursive: true });
+                writeFileSync(
+                    join(dir, "artifacts", `coverage-${shard}`, "lcov.info"),
+                    "SF:src/a.ts\nDA:1,1\nend_of_record\n",
+                );
+            }
+            // graph-io's package still has a report, so only the shard check can catch it
+            mkdirSync(join(dir, "artifacts", "coverage-graph-io-other"), { recursive: true });
+            writeFileSync(
+                join(dir, "artifacts", "coverage-graph-io-other", "lcov.info"),
+                "SF:src/a.ts\nDA:1,1\nend_of_record\n",
+            );
+            mkdirSync(join(dir, "tools"));
+            copyFileSync(SCRIPT, join(dir, "tools/merge-coverage.sh"));
+            for (const m of ["ci-test-matrix.mjs", "ci-reuse-plan.mjs", "features-on.mjs"]) {
+                symlinkSync(fileURLToPath(new URL(`./${m}`, import.meta.url)), join(dir, "tools", m));
+            }
+            const r = spawnSync(
+                "bash",
+                [join(dir, "tools/merge-coverage.sh"), "--ci", "--artifacts", join(dir, "artifacts")],
+                {
+                    encoding: "utf8",
+                },
+            );
+            assert.equal(r.status, 1, r.stdout + r.stderr);
+            assert.match(r.stdout, /uploaded no coverage report: graph-io graphty-element-browser-9\n/);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

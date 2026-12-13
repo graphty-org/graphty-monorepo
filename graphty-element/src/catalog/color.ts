@@ -1,7 +1,7 @@
 /**
  * @file One color parse, for every place a palette anchor is read.
  *
- * WHY A PALETTE ANCHOR IS NORMALISED RATHER THAN STORED AS WRITTEN. The element's color parser
+ * WHY A PALETTE ANCHOR IS NORMALIZED RATHER THAN STORED AS WRITTEN. The element's color parser
  * accepts three, four, six or eight hex digits, CSS color names, `rgb()`, `hsl()` and `oklch()`.
  * The interpolation path that builds a ramp reads six hex digits and nothing else, and answers
  * magenta for anything it cannot read. So a sequential palette written in named colors passes

@@ -224,7 +224,7 @@ it is refused inline on its field before the run starts.
 |---|---|
 | Tree row | a red dot after the name; no count (or the previous count, dimmed, when a re-run failed and the old result is kept) |
 | Inspector summary row | "Failed at 42%: GPU device lost" |
-| Inspector reading row | "Nothing was painted; the colours are still Conference's." or, for a failed re-run, "The previous result is kept and still painted." |
+| Inspector reading row | "Nothing was painted; the colors are still Conference's." or, for a failed re-run, "The previous result is kept and still painted." |
 | First rows of the Define tab | [Retry], focused; for a GPU error a second button [Retry on the CPU (about 40 min)] with its cost; one sentence of cause with the code in brackets; "At 10:42, 42% [Copy details]"; then the settings, still editable |
 | Status bar | the notice "Bridges failed [Show]" replaces the computing chip that vanished; Show selects the row |
 
@@ -371,7 +371,7 @@ tree, and **stay armed** so the next pick can follow.
 | Path, directed | "No route from 12 to 40 following direction" | [Ignore direction] |
 | Filter | "Matches 0 nodes: the highest Connections is 17" | Select, Create and Create and focus are disabled with that sentence as their tooltip; the Options popover stays open to change the rule |
 | Pattern | "No matches for this pattern" | the same as Filter |
-| Neighbors | "Node 12 has no neighbours in that direction" | [All directions]; Create disabled |
+| Neighbors | "Node 12 has no neighbors in that direction" | [All directions]; Create disabled |
 | Find (Ctrl+F) | "No object or node matches 'bridgs'" | a close match when one exists ("Did you mean Bridges?") |
 
 If a run (not a tool bar) produces an empty Set, for example "Top 10 by Bridges" over an empty

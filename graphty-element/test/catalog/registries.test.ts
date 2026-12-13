@@ -499,6 +499,13 @@ describe("palette catalogue", () => {
         );
     });
 
+    it("puts every diverging palette's neutral color on its middle stop, so a midpoint paints neutral", () => {
+        for (const descriptor of palettesOfKind("diverging")) {
+            assert.strictEqual(descriptor.colors.length % 2, 1, `${descriptor.id} has an odd number of stops`);
+            assert.strictEqual(descriptor.colors[(descriptor.colors.length - 1) / 2], "#f7f7f7", descriptor.id);
+        }
+    });
+
     it("answers nothing for a palette it does not know", () => {
         assert.isUndefined(paletteDescriptor("chartreuse"));
     });

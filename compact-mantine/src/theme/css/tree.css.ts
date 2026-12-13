@@ -108,7 +108,7 @@ const css = `
     color: var(--cm-icon-tertiary);
     visibility: hidden;
 }
-/* The caret's pointer target: 24 wide, centered on the 16px slot and over its neighbours' edges,
+/* The caret's pointer target: 24 wide, centered on the 16px slot and over its neighbors' edges,
    and the row's full 32px height, so a click anywhere above or below the glyph opens the row. */
 .cm-tree-caret-hit {
     position: relative;

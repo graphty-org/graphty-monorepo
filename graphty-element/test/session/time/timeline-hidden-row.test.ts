@@ -92,7 +92,7 @@ describe("the Timeline Hidden row", () => {
         session.dispose();
     });
 
-    it("comes with the starting rows when they turn on over a timeline, directly below Selected", async () => {
+    it("comes with the starting rows when they turn on over a timeline, directly below Filtered Out", async () => {
         const session = createGraphSession();
         const nodes = Array.from({ length: 4 }, (_, i) => ({ id: `n${String(i)}`, t: i }));
         await session.data.import({ type: "json", config: { data: JSON.stringify({ nodes, edges: [] }) } });
@@ -100,11 +100,11 @@ describe("the Timeline Hidden row", () => {
         assert.lengthOf(named(session, "Timeline Hidden"), 0, "no starting rows, no row");
         await session.config.set({ startingRows: true });
         const tree = session.styles.tree().map((each) => each.name);
-        assert.strictEqual(tree.indexOf("Timeline Hidden"), tree.indexOf("Selected") - 1, tree.join(", "));
+        assert.strictEqual(tree.indexOf("Timeline Hidden"), tree.indexOf("Filtered Out") - 1, tree.join(", "));
         session.dispose();
     });
 
-    it("is added once when the timeline turns on, hiding what lies outside, directly below Selected", async () => {
+    it("is added once when the timeline turns on, hiding what lies outside, directly below Filtered Out", async () => {
         const session = await timed();
         const parts = named(session, "Timeline Hidden");
         assert.lengthOf(parts, 2);
@@ -118,7 +118,7 @@ describe("the Timeline Hidden row", () => {
         }
 
         const tree = session.styles.tree().map((row) => row.name);
-        assert.strictEqual(tree.indexOf("Timeline Hidden"), tree.indexOf("Selected") - 1, tree.join(", "));
+        assert.strictEqual(tree.indexOf("Timeline Hidden"), tree.indexOf("Filtered Out") - 1, tree.join(", "));
         assert.strictEqual(session.config.timelineHiddenLook, "hidden");
         assert.isTrue(session.config.timelineHiddenAdded);
 

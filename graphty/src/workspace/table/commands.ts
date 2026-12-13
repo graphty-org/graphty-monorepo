@@ -1,4 +1,5 @@
 import { defineRegistration } from "../commands/registry";
+import { focusOnceDrawn } from "../frame/focus";
 
 /** The Table dock package's commands: Table (Shift+T) opens the dock, with focus in its table, and closes it. */
 export const registration = defineRegistration({
@@ -25,15 +26,19 @@ export const registration = defineRegistration({
             },
             run: ({ workspace }) => {
                 const opening = !workspace.get().dockOpen;
-                workspace.set({ dockOpen: opening });
                 // While a selection workspace is open, the table waits hidden under it and focus stays
                 // in the workspace.
                 if (opening && workspace.get().selectionWorkspace === null) {
-                    // A command that opens a region puts focus in it: the table's own Tab stop,
-                    // once the dock is drawn.
-                    requestAnimationFrame(() => {
-                        document.querySelector<HTMLElement>('.ws-dock [role="grid"] [tabindex="0"]')?.focus();
-                    });
+                    // A command that opens a region puts focus in it: the table's own Tab stop, at
+                    // once, so keys typed right after Shift+T reach the table.
+                    focusOnceDrawn(
+                        () => {
+                            workspace.set({ dockOpen: opening });
+                        },
+                        () => document.querySelector<HTMLElement>('.ws-dock [role="grid"] [tabindex="0"]'),
+                    );
+                } else {
+                    workspace.set({ dockOpen: opening });
                 }
             },
         },

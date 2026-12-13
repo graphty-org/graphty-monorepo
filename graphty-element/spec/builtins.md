@@ -205,6 +205,21 @@ else `1 - (2 - 2u)^3 / 2`. `win(t, s, l)` is `clamp((t - s) / l, 0, 1)`.
 | `collapse-bloom`  | The old layout shrinks toward the origin to 4% of its size, holds for `hold` of the duration (default 0.1) while turning into the new layout at 4%, then blooms out (cubic ease out).                                               |                           |
 | `particle-morph`  | Each node bursts into `particles` (default 24) particles that stream through curl noise (`curl`, default 1) while the node glides during `win(t, seed * 0.35, 0.65)`, eased.                                                        |                           |
 
+## Overflow policies
+
+Source: `src/catalog/types.ts` (`BindingOverflow`). What a categorical color binding, or a run's
+`style.overflow` in `data.algorithms`, does with more groups than its palette has colors.
+
+<!-- registry: overflowPolicies -->
+
+| Name      | Definition                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `other`   | The largest groups keep the palette's colors, largest first, and every remaining group is painted one gray (the default).             |
+| `shape`   | Node bindings only. Group i is color i mod N and takes the next overflow shape each full cycle of the palette.                        |
+| `pattern` | Edge bindings only. Group i is color i mod N and takes the next overflow line pattern each full cycle of the palette.                 |
+| `extend`  | Every group gets a color of its own: a larger categorical palette when one fits, else the sequential default sampled once per group.  |
+| `wrap`    | Each group is color k mod N, k its own value when that is a whole number, else its place in size order; groups N apart share a color. |
+
 ## Overflow sequences
 
 Source: `src/session/styles/encoding.ts`. When a categorical binding has more groups than its
@@ -581,10 +596,12 @@ A file writes `true` and `false` as JSON booleans.
 
 <!-- registry: labelBackgroundShapes -->
 
-| Name        | Definition                                                   |
-| ----------- | ------------------------------------------------------------ |
-| `rectangle` | The panel is a rectangle around the words.                   |
-| `circle`    | The panel is a disc as wide as the rectangle's shorter side. |
+| Name        | Definition                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `rectangle` | The panel is a rectangle around the words.                                                    |
+| `circle`    | The panel is a disc as wide as the rectangle's shorter side.                                  |
+| `pill`      | The panel has half circles at its ends, reaching past the words by half its height each side. |
+| `hexagon`   | The panel's ends come to a point, reaching past the words by half its height each side.       |
 
 ### Label measures (`node.labelShiftOf`, `node.labelGapOf` and the edge label's)
 
@@ -675,6 +692,15 @@ A file writes `true` and `false` as JSON booleans.
 | `great-circle` | Along the great circle about the scene's origin between the two ends, lifted at its middle. |
 
 A self-loop ignores its route.
+
+### Edge fan origins (`edge.fanFrom`)
+
+<!-- registry: edgeFanFroms -->
+
+| Name       | Definition                                                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `centers`  | A curve between the two node centers whose middle is the fan's offset off the line (drawn when unset; informative).                                                         |
+| `outlines` | A curve through an anchor twice the fan's offset off the middle of the line, from where the lines to the anchor leave the two nodes, so close or wide nodes bow it further. |
 
 ### Arrow sides (`edge.arrowHeadSide` and every other arrow side)
 

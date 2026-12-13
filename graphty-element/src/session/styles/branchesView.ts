@@ -36,6 +36,26 @@ function heldLayers(state: "ghosted" | "outsideWindow", show: boolean): LayerSpe
 }
 
 /**
+ * The stack's layers that decide how what the filters leave out looks (they select the state
+ * `"filteredOut"`): the view suspends the stack's layers, so they are put back, or what the
+ * filters leave out would be drawn as any other element there.
+ * @param stack - The stack.
+ * @returns The layers, as they paint; none while no shown layer selects the state.
+ */
+function filteredOutInView(stack: readonly CompiledLayer[]): LayerSpec[] {
+    return stack
+        .filter(
+            ({ layer }) => layer.enabled && layer.selector.match === "state" && layer.selector.state === "filteredOut",
+        )
+        .map(({ layer }) => ({
+            name: "Held",
+            target: layer.target,
+            selector: layer.selector,
+            ...(layer.set === undefined ? {} : { set: layer.set }),
+        }));
+}
+
+/**
  * The layers a branches view draws what lies outside the time window with: the view suspends the
  * stack's layers, so what draws it faint, or hides it, is put back in their place.
  * @param stack - The stack.
@@ -59,13 +79,15 @@ export function outsideInView(stack: readonly CompiledLayer[]): LayerSpec[] {
 }
 
 /**
- * Whether a layer draws the selection ring or the hover mark: a layer reading the state
- * `"selected"` or `"hovered"`, whoever made it.
+ * Whether a layer draws the selection ring, the hover mark or a peek: a layer reading the state
+ * `"selected"`, `"hovered"` or `"peeked"`, whoever made it.
  * @param entry - A layer in the stack.
  * @returns True for one.
  */
 export function isStateMark(entry: CompiledLayer): boolean {
-    return selectorStates(entry.layer.selector).some((state) => state === "selected" || state === "hovered");
+    return selectorStates(entry.layer.selector).some(
+        (state) => state === "selected" || state === "hovered" || state === "peeked",
+    );
 }
 
 /**
@@ -168,7 +190,7 @@ export function branchLayers(
     const restLayers = view.rest === "faint" ? 2 : 0;
     const ghostAt = view.base === "full" ? restLayers : specs.length;
     const outside = outsideInView(stack);
-    specs.splice(ghostAt, 0, ...heldLayers("ghosted", false), ...outside);
+    specs.splice(ghostAt, 0, ...filteredOutInView(stack), ...heldLayers("ghosted", false), ...outside);
 
     const layers = compiled(specs, "branches", check);
     // What each layer draws, by which it is the same layer as the one a view drew before.
@@ -279,9 +301,6 @@ function mergedAgain(merged: readonly ({ readonly nodes: readonly NodeId[] } | n
  */
 const MARK_SCREEN_WIDTH = 3;
 
-/** A new node's fill: hollow, so it reads apart from the filled nodes where the edges it brings meet. */
-const NEW_FILL = "#FFFFFF";
-
 /** A new node's draw order among other ordered nodes in 2D; `node.onTop` keeps it in front of the edges in 3D too. */
 const NEW_DRAW_ORDER = 50;
 
@@ -292,20 +311,14 @@ const NEW_DRAW_ORDER = 50;
 const HELD_LOOK = { "node.onTop": true, "node.drawOrder": 100 } as const;
 
 /**
- * What a new node gets in a color: a dashed border round a hollow node, drawn in front of the edges.
+ * What a new node gets in a color: filled with it at its own size and shape, drawn in front of the edges. No border:
+ * a screen-width border on a node drawn small or large reads as a broken ring, not as "new" (#11630; the renderer
+ * defect behind the broken ring is #11635).
  * @param color - The color.
  * @returns The channels.
  */
 function newNodeLook(color: string): LayerSpec["set"] {
-    return {
-        "node.color": NEW_FILL,
-        "node.drawOrder": NEW_DRAW_ORDER,
-        "node.onTop": true,
-        "node.borderColor": color,
-        "node.borderStyle": "dashed",
-        "node.borderWidth": 0.1,
-        "node.borderScreenWidth": MARK_SCREEN_WIDTH,
-    };
+    return { "node.color": color, "node.drawOrder": NEW_DRAW_ORDER, "node.onTop": true };
 }
 
 /**
@@ -420,6 +433,9 @@ function focusLayers(view: DraftView, ids: DraftIds): LayerSpec[] {
  * @returns The kinds drawn on at least one node.
  */
 export function draftRings(view: DraftView, draftIds?: DraftIds): DraftRing[] {
+    if (view.changes === false) {
+        return [];
+    }
     const ids: DraftIds = draftIds ?? ((): null => null);
     const { focused, reached } = focusReach(view, ids);
     const focus = focused.length > 0 ? reached : new Set<NodeId>();
@@ -434,7 +450,7 @@ export function draftRings(view: DraftView, draftIds?: DraftIds): DraftRing[] {
 /**
  * The layers a draft view (`styles.showDraft`) draws, bottom first: the rest faint when asked, a
  * ring on each node the commit would merge and each edge it would fold a row into in that color, a
- * dashed border on each node it would add, and each edge it would add drawn dashed and curved, read from `graphty.draft`; a dotted border on the untouched nodes;
+ * fill on each node it would add, and each edge it would add drawn dashed and curved, read from `graphty.draft`; a dotted border on the untouched nodes;
  * each listed step's in its own color over those, a node two listed steps merge ringed wider; the focused steps' merged
  * nodes ringed at the focus ring; what it would remove dashed and dimmed; the marked elements at full strength; the ghosts
  * drawn faint as under a branches view.
@@ -451,10 +467,6 @@ export function draftLayers(
     draftIds?: DraftIds,
 ): CompiledLayer[] {
     const ids: DraftIds = draftIds ?? ((): null => null);
-    const marked = (mark: "merged" | "new"): { match: "expression"; where: string } => ({
-        match: "expression",
-        where: `${DRAFT_PATH} == '${mark}'`,
-    });
     const strong =
         view.mark === undefined
             ? null
@@ -477,8 +489,30 @@ export function draftLayers(
                   },
               ]
             : []),
+        ...filteredOutInView(stack),
         ...heldLayers("ghosted", false),
         ...outsideInView(stack),
+        // `changes: false` draws the marked elements over the graph's own style, and nothing the commit changes.
+        ...(view.changes === false ? [] : changeLayers(view, ids)),
+    ];
+    if (strong !== null) {
+        specs.push(...idLayers("Marked", strong, { "node.opacity": 1 }, { "edge.opacity": 1 }));
+    }
+    return compiled(specs, "draft", check);
+}
+
+/**
+ * The layers a draft view draws for what its commit changes, bottom first: see {@link draftLayers}.
+ * @param view - The colors.
+ * @param ids - The session ids of the drawn draft's elements.
+ * @returns The layers.
+ */
+function changeLayers(view: DraftView, ids: DraftIds): LayerSpec[] {
+    const marked = (mark: "merged" | "new"): { match: "expression"; where: string } => ({
+        match: "expression",
+        where: `${DRAFT_PATH} == '${mark}'`,
+    });
+    const specs: LayerSpec[] = [
         ...(view.untouched === undefined
             ? []
             : idLayers("Untouched", ids({ untouched: true }), untouchedLook(view.untouched))),
@@ -505,11 +539,11 @@ export function draftLayers(
                 ? []
                 : idLayers("Untouched", ids({ step, buckets: STEP_MARKS.untouched }), untouchedLook(color))),
             ...idLayers("Merged", ids({ step, buckets: STEP_MARKS.merged }), mergedLook(color), mergedEdgeLook(color)),
-            // The layers above draw what the commit adds dashed: what the step made before keeps its line whole.
+            // The layers above draw a new edge dashed: what the step made before keeps its line whole.
             ...idLayers(
                 "New",
                 ids({ step, buckets: STEP_MARKS.new }),
-                { "node.borderColor": color, "node.borderWidth": 0.1, "node.borderScreenWidth": MARK_SCREEN_WIDTH },
+                { "node.color": color },
                 { "edge.color": color },
             ),
         );
@@ -523,8 +557,5 @@ export function draftLayers(
     if (view.removed !== undefined) {
         specs.push(...removedLayers(view.removed, view.newSize));
     }
-    if (strong !== null) {
-        specs.push(...idLayers("Marked", strong, { "node.opacity": 1 }, { "edge.opacity": 1 }));
-    }
-    return compiled(specs, "draft", check);
+    return specs;
 }

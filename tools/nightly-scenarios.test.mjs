@@ -718,6 +718,7 @@ describe("the nightly path's scenario matrix", () => {
                 "links",
                 "browser-benchmarks",
                 "performance",
+                "load-time",
                 "story-tests",
             ].map((j) => `ci/${j}`),
         );

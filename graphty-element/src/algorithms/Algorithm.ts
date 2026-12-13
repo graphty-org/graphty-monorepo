@@ -841,7 +841,7 @@ export abstract class Algorithm<TOptions extends Record<string, unknown> = Recor
         const t = String(statics.type);
         const ns = String(statics.namespace);
 
-        /* THE CATALOGUE IS PUBLISHED BEFORE THE CLASS IS FILED, and the order is the whole
+        /* THE CATALOG IS PUBLISHED BEFORE THE CLASS IS FILED, and the order is the whole
            point. Filing first meant a registration the catalog refused -- a descriptor whose
            key disagrees with `static type`, a key a built-in already holds -- still left a
            runnable class behind under the address the refusal was about, so `graph.runAlgorithm`

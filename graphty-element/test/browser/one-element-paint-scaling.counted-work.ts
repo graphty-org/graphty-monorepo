@@ -3,5 +3,5 @@ import type { CountedWork } from "../cost-coverage/counted-work";
 
 export default {
     file: "test/browser/one-element-paint-scaling.test.ts",
-    methods: ["Edge.applySessionPaint"],
+    methods: ["Node.applySessionPaint", "Node.dispose", "Edge.applySessionPaint"],
 } satisfies CountedWork;

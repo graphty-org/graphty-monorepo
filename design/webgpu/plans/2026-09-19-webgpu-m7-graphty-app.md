@@ -317,7 +317,7 @@ middle clause.
 
 G12's middle clause is now: the GPU lane green on the master commits of the phase that claims G12.
 Concretely, `gpu.yml` runs on every push to master, on `workflow_dispatch` and on a same-repo pull
-request labelled `gpu`, and `release.yml`'s `gate` job waits for its run on the released commit and
+request labeled `gpu`, and `release.yml`'s `gate` job waits for its run on the released commit and
 refuses to publish unless it succeeded. A phase claiming G12 records the run id of the lane on its
 own merge commit, the way the G0-G3 records name their runs.
 
@@ -331,7 +331,7 @@ still needs BOTH the median and the minimum above threshold
 There is no nightly GPU lane. `2026-09-19-no-nightly-gpu-lane.md` removed the `schedule` trigger,
 the `changed` job and `gpu-nightly-report`; `.github/workflows/gpu.yml` says so in its own header
 ("there is NO nightly cron") and the root `CLAUDE.md` workflow table reads "Push to master,
-dispatch, labelled same-repo PRs (no nightly)". A gate clause that names a workflow which does not
+dispatch, labeled same-repo PRs (no nightly)". A gate clause that names a workflow which does not
 exist cannot be satisfied, cannot be falsified, and would be quietly dropped by whoever tried -- the
 worst of the three outcomes, because the drop leaves no record.
 
@@ -959,7 +959,7 @@ In `graphty/src/components/shell/AppShell.tsx`, beside the other shell state:
 ```ts
 /* The reader's acceleration preference. The shell owns it because the shell is what writes
        it onto the element and what remembers it between visits -- the element deliberately
-       persists nothing on a reader's behalf. Seeded from storage in the initialiser rather than
+       persists nothing on a reader's behalf. Seeded from storage in the initializer rather than
        an effect, so the control never draws the default for a frame before correcting itself. */
 const [gpuPreference, setGpuPreference] = useState<GpuPreferenceValue>(
     () => resolveGpuSettings(readPersistedGpuSettings()).gpu,
@@ -1121,8 +1121,8 @@ Create `graphty/src/components/shell/statusbar/accelerationChip.ts`:
  * states draw nothing, two draw the same label, and the three "not accelerating" states are
  * three different sentences rather than one.
  *
- * It carries a TONE rather than a colour. The drawing maps tone to PANEL_INK; a chip that read
- * its own label looking for ": on" to pick a colour would break the first time the copy changed.
+ * It carries a TONE rather than a color. The drawing maps tone to PANEL_INK; a chip that read
+ * its own label looking for ": on" to pick a color would break the first time the copy changed.
  */
 
 import type { Capabilities } from "@graphty/graphty-element";
@@ -1139,7 +1139,7 @@ export interface AccelerationChipModel {
     readonly label: string;
     /** The tooltip: which adapter, or why there is none, in the element's own words where it gave any. */
     readonly title: string;
-    /** Which of the three status colours the dot takes. */
+    /** Which of the three status colors the dot takes. */
     readonly tone: "on" | "off" | "stopped";
 }
 
@@ -1286,7 +1286,7 @@ In `graphty/src/components/shell/statusbar/statusBarModel.ts`, add the two inter
  *
  * The same three members as {@link StatusBarPerformanceMode} because it is the same KIND of
  * fact -- a machine-level mode the reader can change in Settings > Performance -- plus the tone,
- * which comes from the element's state and decides the dot's colour. The bar has one chip
+ * which comes from the element's state and decides the dot's color. The bar has one chip
  * register, not one per subject.
  */
 export interface StatusBarAccelerationMode {
@@ -1294,7 +1294,7 @@ export interface StatusBarAccelerationMode {
     readonly label: string;
     /** The adapter's own description, or why there is none. */
     readonly title: string;
-    /** Which of the three status colours the dot takes. */
+    /** Which of the three status colors the dot takes. */
     readonly tone: "on" | "off" | "stopped";
     /** Opens Settings > Performance, the same door the Performance mode chip opens. */
     readonly onClick: () => void;

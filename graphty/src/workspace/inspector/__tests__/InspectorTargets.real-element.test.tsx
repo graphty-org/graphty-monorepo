@@ -50,7 +50,7 @@ async function openRings(): Promise<{ session: GraphSession; store: WorkspaceSto
     // The starting rows the app gives every project it opens: Everything, Selected, Hovered.
     await session.config.set({
         startingRows: true,
-        editableBase: true,
+        hideUnpainted: true,
         runPlacement: "top",
         data: { knownFields: { nodeLabelPath: "label" } },
     });

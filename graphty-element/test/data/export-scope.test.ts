@@ -148,10 +148,10 @@ describe("styles.toFile", () => {
         const file = h.session.styles.toFile();
 
         assert.strictEqual(file.kind, "graphty-style");
-        assert.sameMembers(Object.keys(file), ["kind", "version", "layers"]);
+        assert.sameMembers(Object.keys(file), ["kind", "version", "layers", "defaultLookInLayers"]);
         assert.deepStrictEqual(
             file.layers.map((layer) => layer.name),
-            ["Big"],
+            ["Everything", "Everything", "Big"],
         );
         assert.notInclude(JSON.stringify(file), "n0");
 
@@ -195,7 +195,7 @@ describe("session.recipe", () => {
         assert.deepStrictEqual(recipe.filter.rule, { kind: "all", of: [FIRST_140] });
         assert.deepStrictEqual(
             recipe.styles.layers.map((layer) => layer.name),
-            ["Big"],
+            ["Everything", "Everything", "Big"],
         );
         assert.deepStrictEqual(recipe.leftOut, [
             { code: "names-elements", params: { part: "filter", count: 1 } },

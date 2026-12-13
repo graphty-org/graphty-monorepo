@@ -52,7 +52,7 @@ export default {
       { type: "select", label: "Showing", value: "Everything" },
       { type: "button", buttons: [{ label: "Export image from this view" }] },
       { type: "section", title: "What a view keeps" },
-      { type: "note", text: "The camera, the mode and what is showing. Not colours, eyes, the selection or node positions: applying a view never repaints anything." },
+      { type: "note", text: "The camera, the mode and what is showing. Not colors, eyes, the selection or node positions: applying a view never repaints anything." },
     ],
   },
   status: { ...STATE.status, selection: null, zoom: "Hub close-up" },

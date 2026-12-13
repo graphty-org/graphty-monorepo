@@ -1,7 +1,7 @@
 /**
  * @file The log destination catalog: where the element's log records can be delivered.
  *
- * WHY LOGGING HAS A CATALOGUE TABLE AT ALL. The alternative was to write down that Logging is
+ * WHY LOGGING HAS A CATALOG TABLE AT ALL. The alternative was to write down that Logging is
  * exempt from the "appears in `session.catalog`" clause. It is not exempt: once a destination has
  * a name and a plain name -- which the factory registry requires anyway, so a configuration can
  * say `{ use: "acme-collector" }` -- a settings panel can be built from the list, and the list

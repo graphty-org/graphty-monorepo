@@ -959,7 +959,7 @@ build, so the owner can read it (section 18).
       badge with padded images.
     - **Zoom** with `image-rendering: pixelated`, jumping to each box.
     - **Live Storybook links** with the mode and `&chromatic=true` in the URL, which Storybook
-      passes to the preview iframe, so the live story renders as captured; a "live behaviour"
+      passes to the preview iframe, so the live story renders as captured; a "live behavior"
       toggle removes it. One link is the pull request's Storybook, served by the development
       server's content server on another origin (never from the review page's origin); the other
       is `https://graphty.app/storybook/<path>/?path=/story/<id>`, labeled "current master (may be

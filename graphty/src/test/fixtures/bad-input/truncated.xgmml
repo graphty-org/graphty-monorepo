@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<graph label="g" xmlns="http://www.cs.rpi.edu/XGMML" directed="1">
+  <node id="1" label="a"/>
+ 

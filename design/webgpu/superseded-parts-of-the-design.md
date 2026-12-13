@@ -220,7 +220,7 @@ is not a range. The faked-capacity gate test stands and passes.
 
 ## Section 6, row 9, how `spmvPull` is built
 
-**The design says:** the "How" cell opens "`segmentedReduce` specialised", meaning the pull is a
+**The design says:** the "How" cell opens "`segmentedReduce` specialized", meaning the pull is a
 value snippet composed into the segmented-reduce kernel.
 
 **What is true instead:** `spmv-pull` is its own registry entry with its own WGSL body
@@ -629,7 +629,7 @@ stands.
 
 ## Section 12.1, the cost model
 
-**The design says:** "a 20-minute nightly is ~$1.04, ~$32 per month, plus the labelled PR runs".
+**The design says:** "a 20-minute nightly is ~$1.04, ~$32 per month, plus the labeled PR runs".
 
 **What is true instead:** the $32 a month of nightly runs is not spent. What remains is a run
 per push to master, per dispatch and per labeled pull request. Removing the nightly was the

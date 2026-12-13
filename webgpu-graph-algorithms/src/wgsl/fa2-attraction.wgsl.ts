@@ -55,7 +55,7 @@ fn row_force(i: u32, lane: u32, step: u32) -> vec3f {           // the arcs of r
         if (LAW == 1u) { w = length(d) / P.frK; }              // LAW 1 (FR, 7.20): |F| = d^2 / k along d / d, unfloored; the linear select below applies w as is
         if (LAW == 2u) { w = P.springCoefficient * (len - P.springLength) / len; }   // LAW 2 (spring, ngraph generateCreateSpringForce.js:33-36): Hooke k_s (d - L) toward j
         let mag = select(w, w * log(1.0 + len) / len, LINLOG); // linear: |F| = w len; linlog: |F| = w log(1 + len)
-        f = f + d * select(0.0, mag, pj.w > 0.0);              // an inert neighbour (mass 0) pulls nothing: masked, not branched (see the header)
+        f = f + d * select(0.0, mag, pj.w > 0.0);              // an inert neighbor (mass 0) pulls nothing: masked, not branched (see the header)
     }
     return f;
 }
@@ -72,12 +72,12 @@ fn row_force_dense(i: u32) -> vec3f {                          // TIER 0's strid
         let pn = pos[nbr];
         var weight = 1.0;
         if (HAS_WEIGHTS) { weight = weights[k]; }
-        let d = pn.xyz - pi.xyz;                               // toward the neighbour
+        let d = pn.xyz - pi.xyz;                               // toward the neighbor
         let len = max(length(d), FA2_DIST_FLOOR);
         if (LAW == 1u) { weight = length(d) / P.frK; }         // LAW 1 (FR, 7.20), as in row_force
         if (LAW == 2u) { weight = P.springCoefficient * (len - P.springLength) / len; }   // LAW 2 (spring), as in row_force
         let mag = select(weight, weight * log(1.0 + len) / len, LINLOG);
-        total = total + d * select(0.0, mag, pn.w > 0.0);      // an inert neighbour (mass 0) pulls nothing, as in row_force
+        total = total + d * select(0.0, mag, pn.w > 0.0);      // an inert neighbor (mass 0) pulls nothing, as in row_force
     }
     return total;
 }

@@ -9,6 +9,7 @@ import { Matrix, Vector3 } from "@babylonjs/core";
 import { afterAll, assert, beforeAll, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { labelPlanesOf } from "../../src/meshes/RichTextLabel";
 import { CHANNEL_DESCRIPTORS } from "../../src/session/styles/channels";
 import { lesMiserables } from "../helpers/les-miserables";
 
@@ -70,8 +71,8 @@ async function drawnHeights(size: number | undefined): Promise<{ world: number; 
         Vector3.Project(point, Matrix.Identity(), scene.getTransformMatrix(), viewport);
     const world: number[] = [];
     const pixels: number[] = [];
-    for (const mesh of scene.meshes) {
-        if (!mesh.name.startsWith("richTextPlane") || !mesh.isEnabled()) {
+    for (const mesh of labelPlanesOf(scene) ?? []) {
+        if (!mesh.isEnabled()) {
             continue;
         }
         const box = mesh.getBoundingInfo().boundingBox;

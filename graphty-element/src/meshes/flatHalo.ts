@@ -6,6 +6,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 
 import type { GraphSelectionStyleConfig } from "../config/GraphStyle";
 import type { NodeStyleConfig } from "../config/NodeStyle";
+import { mitredEdges, outlineOfTriangles, type Point2, signedArea } from "./shapeOutlines";
 
 /**
  * How far in front of the plane the edges lie on a 2D halo is drawn, in scene units, at most
@@ -25,20 +26,26 @@ const FLAT_HALO_LIFT = 0.003;
 export const FLAT_CAP_LIFT = 1.5 * FLAT_HALO_LIFT;
 
 /**
- * Build a 2D halo's geometry from its node's shape: the shape's camera-facing triangles,
- * flattened onto one sheet.
+ * Build a 2D halo's geometry from its node's shape: the outline the shape shows the camera, grown by the halo's band
+ * ({@link mitredEdges}, as a border's ring and the node's shadow, underlay and overlay are grown), filled as one sheet:
+ * the shape's camera-facing triangles, flattened, and the band round them.
  *
  * In 2D the node, its halo and the edges share one plane, and a halo that is a scaled copy of a
  * solid node shows only its far side, behind that plane, so every edge was drawn across it. As a
  * sheet it can be lifted just in front of the edges ({@link flatHaloLift}) while the node, whose
- * front reaches further toward the camera, still covers its middle. Only the triangles facing the
- * camera are kept, so a translucent halo is drawn once over each pixel rather than once per side.
+ * front reaches further toward the camera, still covers its middle. One sheet is drawn once over
+ * each pixel, so a translucent halo is not doubled.
+ *
+ * GROWN, NOT SCALED. A copy of the shape stretched on each axis moved a star's tips out further than its notches and a
+ * triangle's corners further than its sides, so the band was uneven all round (issue #10949). Grown from the outline
+ * the band is `band` wide everywhere, as the node's shadow, underlay and outer border are.
  * @param source - The halo's source mesh, which takes the geometry.
  * @param shape - The node's source mesh.
+ * @param band - How far the halo reaches past the shape's outline, in the shape's own units.
  * @returns The node's nearest depth along the 2D camera's view (it looks along +z), in its own
  *     units: negative when the node reaches in front of the edges' plane.
  */
-export function applyFlatHalo(source: Mesh, shape: Mesh): number {
+export function applyFlatHalo(source: Mesh, shape: Mesh, band = 0): number {
     const positions = shape.getVerticesData(VertexBuffer.PositionKind) ?? [];
     const normals = shape.getVerticesData(VertexBuffer.NormalKind);
     const indices = shape.getIndices() ?? Array.from({ length: positions.length / 3 }, (_, i) => i);
@@ -58,13 +65,100 @@ export function applyFlatHalo(source: Mesh, shape: Mesh): number {
     // A node behind the edges' plane (a negative `zIndex`) keeps its halo on its own front, where
     // the halo material's depth offset puts it just behind the node, as it is behind the edges.
     const plane = Math.max(front, 0);
+    const face = facing.length > 0 ? facing : Array.from(indices);
     const flat = Array.from(positions, (value, i) => (i % 3 === 2 ? plane : value));
+    const triangles = [...face];
+    if (band > 0) {
+        const points = Array.from({ length: positions.length / 3 }, (_, i): Point2 => [flat[i * 3], flat[i * 3 + 1]]);
+        const outline = boundaryOf(points, face) ?? outlineOfTriangles(points, face);
+        // the band, a ring from the outline out to the outline grown by it, point for point as a border's ring is
+        const [inner, outer] = mitredEdges(outline, [0, band]);
+        const first = flat.length / 3;
+        flat.push(...inner.flatMap(([x, y]) => [x, y, plane]), ...outer.flatMap(([x, y]) => [x, y, plane]));
+        inner.forEach((_, k) => {
+            const next = (k + 1) % inner.length;
+            const [a, b, c, d] = [first + k, first + next, first + inner.length + next, first + inner.length + k];
+            triangles.push(a, b, c, a, c, d);
+        });
+    }
     const data = new VertexData();
     data.positions = flat;
-    data.indices = facing.length > 0 ? facing : Array.from(indices);
+    data.indices = triangles;
     data.applyToMesh(source);
 
     return Number.isFinite(front) ? front : 0;
+}
+
+/**
+ * The outline of a set of triangles that face one way, exactly: the sides only one triangle has, chained into one
+ * loop, with points a rounding error apart taken as one (a sphere's seam). A star's front face gives the star, a
+ * sphere's front half its rim.
+ * @param points - The triangles' corners, projected.
+ * @param triangles - Each triangle's three corners, as indices into `points`.
+ * @returns The outline, counter-clockwise, or null when the sides do not make one loop.
+ */
+function boundaryOf(points: readonly Point2[], triangles: readonly number[]): Point2[] | null {
+    const { welded, next } = boundarySides(points, triangles);
+    const [start] = next.keys();
+    const loop: Point2[] = [];
+    let at: number | undefined = start;
+    while (at !== undefined && loop.length < next.size) {
+        loop.push(welded[at]);
+        at = next.get(at);
+        if (at === start) {
+            break;
+        }
+    }
+    if (at !== start || loop.length !== next.size || loop.length < 3) {
+        return null;
+    }
+    return signedArea(loop) < 0 ? loop.reverse() : loop;
+}
+
+/**
+ * The sides only one of a set of triangles has, each from its start to its end, with points a rounding error apart
+ * taken as one.
+ * @param points - The triangles' corners, projected.
+ * @param triangles - Each triangle's three corners, as indices into `points`.
+ * @returns The welded points, and each outer side's end by its start (empty when two outer sides start at one point).
+ */
+function boundarySides(
+    points: readonly Point2[],
+    triangles: readonly number[],
+): { welded: Point2[]; next: Map<number, number> } {
+    const span = points.reduce((most, [x, y]) => Math.max(most, Math.abs(x), Math.abs(y)), 0) || 1;
+    const ids = new Map<string, number>();
+    const welded: Point2[] = [];
+    const idOf = (i: number): number => {
+        const key = points[i].map((v) => Math.round((v / span) * 1e6)).join(",");
+        const id = ids.get(key) ?? welded.length;
+        if (id === welded.length) {
+            ids.set(key, id);
+            welded.push(points[i]);
+        }
+        return id;
+    };
+    const sideKey = (a: number, b: number): string => [Math.min(a, b), Math.max(a, b)].join(":");
+    const uses = new Map<string, number>();
+    const sides: [number, number][] = [];
+    for (let t = 0; t + 2 < triangles.length; t += 3) {
+        const corners = [idOf(triangles[t]), idOf(triangles[t + 1]), idOf(triangles[t + 2])];
+        if (new Set(corners).size === 3) {
+            corners.forEach((from, k) => {
+                const to = corners[(k + 1) % 3];
+                uses.set(sideKey(from, to), (uses.get(sideKey(from, to)) ?? 0) + 1);
+                sides.push([from, to]);
+            });
+        }
+    }
+    const next = new Map<number, number>();
+    for (const [from, to] of sides.filter(([a, b]) => uses.get(sideKey(a, b)) === 1)) {
+        if (next.has(from)) {
+            return { welded, next: new Map() };
+        }
+        next.set(from, to);
+    }
+    return { welded, next };
 }
 
 /**
@@ -119,6 +213,16 @@ export function haloLookOf(
     return lookSet
         ? { ...base, color: color ?? base.color, scale: scale ?? base.scale, opacity: opacity ?? base.opacity }
         : base;
+}
+
+/**
+ * Whether a halo is grown from its node's outline in its source ({@link applyFlatHalo}), so it is drawn at the node's
+ * own scale, not stretched by {@link haloAxisScale}.
+ * @param halo - A halo, or its source mesh.
+ * @returns True for a 2D halo.
+ */
+export function isGrownHalo(halo: AbstractMesh): boolean {
+    return haloFrontOf(halo instanceof InstancedMesh ? halo.sourceMesh : (halo as Mesh)) !== undefined;
 }
 
 /**

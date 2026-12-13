@@ -70,3 +70,15 @@ describe("dynamoStore.transact", () => {
         await expect(storeWith(vi.fn().mockRejectedValue(new Error("boom"))).transact(ops)).rejects.toThrow("boom");
     });
 });
+
+describe("dynamoStore reads", () => {
+    it("reads strongly consistent unless a read asks for eventual, which costs half the units", async () => {
+        const send = vi.fn().mockResolvedValue({ Items: [] });
+        const store = storeWith(send);
+        await store.get({ pk: "a", sk: "1" });
+        await store.get({ pk: "a", sk: "1" }, { eventual: true });
+        await store.query("a");
+        await store.query("a", { from: "1", eventual: true });
+        expect(send.mock.calls.map((c) => c[0].input.ConsistentRead)).toEqual([true, false, true, false]);
+    });
+});

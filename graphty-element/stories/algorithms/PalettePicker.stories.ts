@@ -30,7 +30,7 @@ const meta: Meta = {
             delay: 300, // Ensure DOM updates complete before snapshot
         },
         paintCheck: {
-            exempt: "draws the colour ramps as DOM swatches and puts no graph on screen at all",
+            exempt: "draws the color ramps as DOM swatches and puts no graph on screen at all",
         },
     },
 };
@@ -375,7 +375,7 @@ export const PalettePicker: Story = {
 
         await holds(
             swatches.length === 223,
-            `Algorithms/Palette Picker: draws 17 ramps totalling 223 swatches and rendered ${String(swatches.length)}`,
+            `Algorithms/Palette Picker: draws 17 ramps totaling 223 swatches and rendered ${String(swatches.length)}`,
         );
 
         const uncoloured = [...swatches].filter(
@@ -385,7 +385,7 @@ export const PalettePicker: Story = {
         await holds(
             uncoloured === 0,
             `Algorithms/Palette Picker: ${String(uncoloured)} swatches carry a data-color and are drawn with no ` +
-                "background colour at all",
+                "background color at all",
         );
     },
 };

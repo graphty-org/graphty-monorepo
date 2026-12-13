@@ -53,6 +53,18 @@ async function joined(
 }
 
 /**
+ * Whether every step of the join is off.
+ * @param session - the session
+ * @returns true when every one is
+ */
+function everyStepOff(session: GraphSession): boolean {
+    return session.data
+        .steps()
+        .filter((step) => step.join !== undefined)
+        .every((step) => step.off);
+}
+
+/**
  * Runs an item of a listed join's menu.
  * @param name - the join's line
  * @param item - the item
@@ -80,13 +92,7 @@ describe("the Data panel's Join list (source-steps)", () => {
         assert.isAbove(edges, 0);
         await fromMenu("people + entries", "Turn off");
         await waitFor(() => {
-            assert.isTrue(
-                session.data
-                    .steps()
-                    .filter((step) => step.join !== undefined)
-                    .every((step) => step.off),
-                "every step of the join is off",
-            );
+            assert.isTrue(everyStepOff(session), "every step of the join is off");
         });
         await waitFor(() => {
             assert.include(within(place).getByRole("grid", { name: "Joins" }).textContent ?? "", "Off");
@@ -103,13 +109,7 @@ describe("the Data panel's Join list (source-steps)", () => {
         assert.notInclude(within(place).getByRole("grid", { name: "Joins" }).textContent ?? "", "Off");
         await session.undo();
         await waitFor(() => {
-            assert.isTrue(
-                session.data
-                    .steps()
-                    .filter((step) => step.join !== undefined)
-                    .every((step) => step.off),
-                "one Undo takes back Turn on",
-            );
+            assert.isTrue(everyStepOff(session), "one Undo takes back Turn on");
         });
     });
 
@@ -154,5 +154,29 @@ describe("the Data panel's Join list (source-steps)", () => {
             assert.isNotNull(card()?.querySelector(".cm-card-head .sel-count"), "the open card counts its rows");
         });
         whole(card()?.querySelector(".cm-card-title"), "the open card");
+    });
+    it("Turn off with another draft open asks Draft open, and Discard then turns it off", async () => {
+        const { session } = await joined();
+        // Another consumer of the session, such as the assistant, holds a draft open.
+        session.data.draft();
+        await fromMenu("people + entries", "Turn off");
+        const dialog = await screen.findByRole("dialog", { name: "Draft open" });
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Discard", exact: true }));
+        await waitFor(() => {
+            assert.isTrue(everyStepOff(session), "every step of the join is off");
+        });
+    });
+
+    it("clearing the name of a join that has none adds no undo step", async () => {
+        const { session, place } = await joined();
+        const steps = session.history.steps.length;
+        await fromMenu("people + entries", "Rename");
+        await userEvent.clear(page.elementLocator(place).getByRole("textbox", { name: "Join name" }));
+        await userEvent.keyboard("{Enter}");
+        await waitFor(() => {
+            assert.isNull(within(place).queryByRole("textbox", { name: "Join name" }));
+        });
+        assert.strictEqual(session.history.steps.length, steps);
+        assert.deepStrictEqual(joinLines(place), ["people + entries"]);
     });
 });

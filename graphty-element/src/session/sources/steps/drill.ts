@@ -7,7 +7,7 @@
 
 import type { GraphtyErrorCode } from "../../../errors/codes";
 import { GraphtyError } from "../../../errors/GraphtyError";
-import { isSourceFactKey } from "../ids";
+import { isColumnEntry } from "../ids";
 import { isEmpty, normalize, tableRows } from "./build";
 import type { DraftState } from "./draft";
 import { numberedKey } from "./profile";
@@ -256,14 +256,17 @@ function effectOf(now: Built | null, was: Built | null): DrillRow["effect"] {
 }
 
 /**
- * A record's columns: without the facts the session keeps beside them (`_source.loads` and the rest)
- * and the key its source's rows were numbered by, which are no column of theirs.
+ * A record's columns: without the facts the session keeps beside them (`_source.loads` and the rest),
+ * the `position` a placed node carries, and the key its source's rows were numbered by, which are no
+ * column of theirs.
  * @param record - The record.
  * @param numbered - That key, if the rows were numbered.
  * @returns The columns.
  */
 function ownColumns<T>(record: Readonly<Record<string, T>>, numbered?: string): Readonly<Record<string, T>> {
-    return Object.fromEntries(Object.entries(record).filter(([name]) => !isSourceFactKey(name) && name !== numbered));
+    return Object.fromEntries(
+        Object.entries(record).filter(([name, value]) => isColumnEntry(name, value) && name !== numbered),
+    );
 }
 
 /**

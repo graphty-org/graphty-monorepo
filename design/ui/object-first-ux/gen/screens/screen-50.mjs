@@ -80,6 +80,6 @@ export default {
   status: { counts: { nodes: 115, edges: 613 }, tool: "Find: 24 matches", layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 50: Find open (Ctrl+F) with \"state\" typed.",
-    text: "Look at: the Objects header turned into the find field, with the count; the tree replaced in place by three sections: Objects (none), Nodes by label or id (four rows with the conference colour, then \"20 more\"), and Values in attributes with its scope select; the highlighted Values row lights its 24 matches and fades the rest; the dark bar offers Select, Make a set, Show in table; the table shows the same 24 rows, its search field carrying the same text. Arrow keys walk all sections; Enter on a node selects it and zooms to it; Esc restores the tree.",
+    text: "Look at: the Objects header turned into the find field, with the count; the tree replaced in place by three sections: Objects (none), Nodes by label or id (four rows with the conference color, then \"20 more\"), and Values in attributes with its scope select; the highlighted Values row lights its 24 matches and fades the rest; the dark bar offers Select, Make a set, Show in table; the table shows the same 24 rows, its search field carrying the same text. Arrow keys walk all sections; Enter on a node selects it and zooms to it; Esc restores the tree.",
   },
 };

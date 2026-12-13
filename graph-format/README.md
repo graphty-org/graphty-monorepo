@@ -90,7 +90,7 @@ for (let u = 0; u < snapshot.nodeCount; u++) {
     for (let a = rowPtr[u]; a < rowPtr[u + 1]; a++) {
         const v = colIdx[a];
         strength[u] += weights === null ? 1 : weights[a];
-        void v; // the neighbour index
+        void v; // the neighbor index
     }
 }
 
@@ -106,7 +106,7 @@ void degree;
 void simple;
 void edgeRemap;
 
-// 6. Serialise: one contiguous GSNP container (or toWire() for postMessage / IndexedDB).
+// 6. Serialize: one contiguous GSNP container (or toWire() for postMessage / IndexedDB).
 const bytes = snapshot.toBytes();
 const back = fromBytes(bytes); // validates fully by default
 console.log(back.ids.idOf(0), byId.get("bob")); // "alice" 3.5

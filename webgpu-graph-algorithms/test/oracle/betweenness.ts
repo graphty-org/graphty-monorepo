@@ -2,7 +2,7 @@
  * The Brandes reference for betweenness (design 11.3's oracle rule: independent, index-based, written from the
  * algorithm and never from a kernel). One breadth-first search per source over the CSR arcs recording `depth` and
  * `sigma`, then the reverse-order accumulation of the dependencies. It returns the per-vertex sums AND the per-arc
- * terms, both UNHALVED and UNNORMALISED (the tests compose the host convention themselves, so a wrong halving cannot
+ * terms, both UNHALVED and UNNORMALIZED (the tests compose the host convention themselves, so a wrong halving cannot
  * hide inside the reference), plus each source's `depth` and `sigma` so the forward pass can be judged on its own.
  * `precision: "f32"` rounds every term and every sum through Math.fround, which is what one f32 operation in a kernel
  * does. Parallel arcs count as distinct paths, as on the GPU; the CPU package refuses parallel edges or collapses

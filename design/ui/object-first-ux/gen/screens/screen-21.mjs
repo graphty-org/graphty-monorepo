@@ -83,6 +83,6 @@ export default {
   status: { counts: { nodes: 34, edges: EDGES.length }, selection: "2 graphs selected", layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 21: two datasets in one session.",
-    text: "tumor was loaded, then normal.csv opened as a second graph matched by gene_id (inset). Look at: two Dataset roots in the tree, each with its own objects, tumor marked as the one on the canvas (the brand bar); both selected; the inspector's side-by-side statistics; the canvas previewing the union with edges in both grey, tumor-only orange and normal-only blue dashed, the two tumor-only genes outlined, the legend keying all three; Union, Intersection and the two Differences (tumor - normal, normal - tumor) each add a third root made from the two; Compare side by side opens the second canvas. Clicking one root makes it the graph on the canvas.",
+    text: "tumor was loaded, then normal.csv opened as a second graph matched by gene_id (inset). Look at: two Dataset roots in the tree, each with its own objects, tumor marked as the one on the canvas (the brand bar); both selected; the inspector's side-by-side statistics; the canvas previewing the union with edges in both gray, tumor-only orange and normal-only blue dashed, the two tumor-only genes outlined, the legend keying all three; Union, Intersection and the two Differences (tumor - normal, normal - tumor) each add a third root made from the two; Compare side by side opens the second canvas. Clicking one root makes it the graph on the canvas.",
   },
 };

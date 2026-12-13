@@ -227,8 +227,9 @@ function mayHave(body, fields) {
 const bindable = (v) =>
     v == null || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.length <= VALUE_MAX);
 
-// INSERT OR IGNORE of many rows, as few statements as D1's parameter limit allows.
-function inserts(db, table, columns, rows, verb = "INSERT OR IGNORE") {
+// INSERT OR IGNORE of many rows, as few statements as D1's parameter limit allows; `verb` and `tail` (an upsert
+// clause) replace the IGNORE.
+function inserts(db, table, columns, rows, verb = "INSERT OR IGNORE", tail = "") {
     if (rows.length > ROWS_MAX) refuse(400, `a write holds at most ${ROWS_MAX} ${table} rows`);
     if (!rows.every((r) => r.every(bindable)))
         refuse(400, `${table} values must be numbers, or strings of at most ${VALUE_MAX} characters`);
@@ -237,7 +238,7 @@ function inserts(db, table, columns, rows, verb = "INSERT OR IGNORE") {
     const out = [];
     for (let i = 0; i < rows.length; i += per) {
         const chunk = rows.slice(i, i + per);
-        const sql = `${verb} INTO ${table} (${columns.join(",")}) VALUES ${chunk.map(() => one).join(",")}`;
+        const sql = `${verb} INTO ${table} (${columns.join(",")}) VALUES ${chunk.map(() => one).join(",")}${tail}`;
         out.push(db.prepare(sql).bind(...chunk.flat().map((v) => v ?? null)));
     }
     return out;
@@ -337,13 +338,17 @@ async function postInvocation(body, who, db, nowMs) {
             files.map((f) => [body.id, ...f]),
         ),
         // the record's text (its JUnit report) replaces what the live reporter sent for the same test, so every
-        // key and signature a pull request, a base check or an issue compares comes from the same text
+        // key and signature a pull request, a base check or an issue compares comes from the same text. An update,
+        // not OR REPLACE (a delete and an insert, each with its index entry), and none for the same text (#11610).
         ...inserts(
             db,
             "failure",
             FAILURE_COLUMNS,
             failureRows(body.id, body.failures ?? [], nowMs),
-            "INSERT OR REPLACE",
+            "INSERT",
+            ` ON CONFLICT (invocation, file, name) DO UPDATE SET status = excluded.status, signature = excluded.signature,
+              key = excluded.key, first_line = excluded.first_line, message = excluded.message, seen_at = excluded.seen_at
+              WHERE failure.message IS NOT excluded.message`,
         ),
     ]);
     const stored = first.meta.changes === 1;
@@ -449,19 +454,24 @@ async function postDurations(body, who, db, nowMs) {
         "ms",
         "conclusion",
     ];
-    const values = rows.map((r) => [
-        r.runId,
-        r.attempt,
-        r.workflow,
-        r.job,
-        r.step ?? "",
-        r.task ?? "",
-        r.sha,
-        who.kind,
-        r.startedAt,
-        r.ms,
-        r.conclusion,
-    ]);
+    // A row with no start, or of a canceled step, is one no read answers (the trend, medians and lastSeen read only
+    // started, not canceled rows), so it is not stored: each cost three rows written (the row and both duration
+    // indexes) and an nx task row carries no start (#11610).
+    const values = rows
+        .filter((r) => r.startedAt != null && r.conclusion !== "cancelled")
+        .map((r) => [
+            r.runId,
+            r.attempt,
+            r.workflow,
+            r.job,
+            r.step ?? "",
+            r.task ?? "",
+            r.sha,
+            who.kind,
+            r.startedAt,
+            r.ms,
+            r.conclusion,
+        ]);
     if (!values.length) return { stored: 0, kind: who.kind, trend: [], lastSeen: {} };
     await db.batch(inserts(db, "duration", columns, values));
     // absent, never a guess, until the summary tables are whole (summariesReady)
@@ -885,10 +895,13 @@ const ROUTES = {
 
 // The Worker's own D1 use (#9784): every statement's meta.rows_read and meta.rows_written, summed per UTC day and
 // route. Each isolate keeps its counts in memory and adds them to usage_day (one row per day and route) at most once
-// a minute or every 50 requests, then reads the day's totals back: what the daily caps are checked against. Past a
-// cap every route but /v1/health and /v1/usage answers 429 until the next UTC day. ponytail: counts an isolate holds
-// when it is evicted are lost, and isolates each see the others' use only up to their last flush, so a day may run
-// a little past its cap; both are small next to the caps.
+// a minute or every 50 requests, then reads the day's and the UTC month's totals back: what the caps are checked
+// against. The month caps are the plan's included rows; the daily caps are higher runaway guards, so a burst day
+// within the month's budget keeps answering (#11610). Past a read cap every route but /v1/health and /v1/usage
+// answers 429; past only a write cap, only the writes (every method but GET) do, and reads keep answering. Each
+// until the day or month ends. ponytail: counts an isolate holds when it is evicted are lost, and isolates each see
+// the others' use only up to their last flush, so a day may run a little past its cap; both are small next to the
+// caps.
 const FLUSH_MS = 60_000;
 const FLUSH_REQUESTS = 50;
 const USAGE_DAYS_MAX = 90;
@@ -898,6 +911,7 @@ const UNMETERED = new Set(["GET /v1/health", "GET /v1/usage"]);
  * @returns the meter
  */
 export const usageMeter = () => ({ day: null, pending: new Map(), requests: 0, flushedAt: -Infinity, total: null });
+const NO_USE = { read: 0, written: 0, monthRead: 0, monthWritten: 0 };
 const isolateMeter = usageMeter();
 const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 
@@ -939,27 +953,48 @@ function metered(db, count) {
 
 function capsOf(env) {
     const cap = (v) => (Number(v) > 0 ? Number(v) : Infinity);
-    return { rowsRead: cap(env.DAILY_ROWS_READ_CAP), rowsWritten: cap(env.DAILY_ROWS_WRITTEN_CAP) };
+    return {
+        rowsRead: cap(env.DAILY_ROWS_READ_CAP),
+        rowsWritten: cap(env.DAILY_ROWS_WRITTEN_CAP),
+        monthRowsRead: cap(env.MONTHLY_ROWS_READ_CAP),
+        monthRowsWritten: cap(env.MONTHLY_ROWS_WRITTEN_CAP),
+    };
 }
 
-// The day's use as this isolate knows it: the totals of its last flush and what it counted since.
-function usedToday(meter) {
-    let read = meter.total?.read ?? 0;
-    let written = meter.total?.written ?? 0;
+// The day's and month's use as this isolate knows it: the totals of its last flush and what it counted since.
+function usedNow(meter) {
+    const used = { ...(meter.total ?? NO_USE) };
     for (const c of meter.pending.values()) {
-        read += c.read;
-        written += c.written;
+        used.read += c.read;
+        used.written += c.written;
+        used.monthRead += c.read;
+        used.monthWritten += c.written;
     }
-    return { read, written };
+    return used;
 }
 
-function overCap(meter, env, day) {
+// The spent cap that refuses this request, or null: a read cap refuses every route, a write cap only writes. The
+// latest end of the spent caps is when the request may come again.
+function overCap(meter, env, day, method) {
     if (meter.day !== day) return null;
     const caps = capsOf(env);
-    const used = usedToday(meter);
-    if (used.read < caps.rowsRead && used.written < caps.rowsWritten) return null;
-    const next = Date.parse(`${day}T00:00:00Z`) + 86_400_000;
-    return { caps, used, next };
+    const used = usedNow(meter);
+    const dayEnd = Date.parse(`${day}T00:00:00Z`) + 86_400_000;
+    const monthEnd = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 1);
+    const spent = [
+        ["rows read today", used.read >= caps.rowsRead, dayEnd],
+        ["rows read this month", used.monthRead >= caps.monthRowsRead, monthEnd],
+        ...(method === "GET"
+            ? []
+            : [
+                  ["rows written today", used.written >= caps.rowsWritten, dayEnd],
+                  ["rows written this month", used.monthWritten >= caps.monthRowsWritten, monthEnd],
+              ]),
+    ].filter(([, over]) => over);
+    if (!spent.length) return null;
+    // the latest end among the spent caps: the request is refused until every one of them has reset
+    const next = Math.max(...spent.map(([, , end]) => end));
+    return { caps, used, next, which: spent.map(([name]) => name).join(", ") };
 }
 
 async function flushUsage(meter, db, now) {
@@ -980,13 +1015,22 @@ async function flushUsage(meter, db, now) {
             .bind(...r),
     );
     if (statements.length) await m.batch(statements);
+    // the month's rows of usage_day, about one per route and day: a few hundred
     const total = await m
         .prepare(
-            "SELECT coalesce(sum(rows_read), 0) AS read, coalesce(sum(rows_written), 0) AS written FROM usage_day WHERE day = ?",
+            `SELECT coalesce(sum(CASE WHEN day = ?1 THEN rows_read END), 0) AS read,
+               coalesce(sum(CASE WHEN day = ?1 THEN rows_written END), 0) AS written,
+               coalesce(sum(rows_read), 0) AS monthRead, coalesce(sum(rows_written), 0) AS monthWritten
+             FROM usage_day WHERE day >= ?2 AND day <= ?1`,
         )
-        .bind(day)
+        .bind(day, `${day.slice(0, 7)}-01`)
         .first();
-    meter.total = { read: total.read, written: total.written };
+    meter.total = {
+        read: total.read,
+        written: total.written,
+        monthRead: total.monthRead,
+        monthWritten: total.monthWritten,
+    };
     // the flush's own use is counted too, in the next flush
     meter.pending.set("(usage)", { requests: 0, ...count });
 }
@@ -1011,13 +1055,15 @@ async function recordUsage(meter, db, route, count, now) {
 
 /**
  * GET /v1/usage?days=N : the Worker's D1 use per UTC day (newest first) and route, the last N days (7 by default,
- * at most 90) with today; a minute or so behind, as each isolate adds its counts. Public, like /v1/health.
+ * at most 90) with today, and the UTC month's totals so far; a minute or so behind, as each isolate adds its counts.
+ * Public, like /v1/health.
  * @param query `days`
  * @param db the D1 database
  * @param now milliseconds
  * @param env the Worker's vars (the caps)
- * @returns `{ caps: { rowsRead, rowsWritten }, days: [{ day, requests, rowsRead, rowsWritten, routes: { "<METHOD
- *   path>": { requests, rowsRead, rowsWritten } } }] }`; a cap not set is null
+ * @returns `{ caps: { rowsRead, rowsWritten, monthRowsRead, monthRowsWritten }, month: { month, rowsRead,
+ *   rowsWritten }, days: [{ day, requests, rowsRead, rowsWritten, routes: { "<METHOD path>": { requests, rowsRead,
+ *   rowsWritten } } }] }`; a cap not set is null
  */
 async function getUsage(query, db, now, env) {
     const days = Math.min(Math.max(Math.trunc(Number(query.get("days") ?? 7)) || 7, 1), USAGE_DAYS_MAX);
@@ -1036,9 +1082,15 @@ async function getUsage(query, db, now, env) {
         d.rowsRead += r.rows_read;
         d.rowsWritten += r.rows_written;
     }
-    const caps = capsOf(env);
-    const finite = (n) => (Number.isFinite(n) ? n : null);
-    return { caps: { rowsRead: finite(caps.rowsRead), rowsWritten: finite(caps.rowsWritten) }, days: out };
+    const month = utcDay(now).slice(0, 7);
+    const sums = await db
+        .prepare(
+            "SELECT coalesce(sum(rows_read), 0) AS rowsRead, coalesce(sum(rows_written), 0) AS rowsWritten FROM usage_day WHERE day >= ?",
+        )
+        .bind(`${month}-01`)
+        .first();
+    const caps = Object.fromEntries(Object.entries(capsOf(env)).map(([k, n]) => [k, Number.isFinite(n) ? n : null]));
+    return { caps, month: { month, rowsRead: sums.rowsRead, rowsWritten: sums.rowsWritten }, days: out };
 }
 
 // The route key and its one path parameter: `/v1/durations/tests/<name>` names a history.
@@ -1094,7 +1146,7 @@ async function answer(request, env, { pathname, searchParams, doFetch, now, keys
         const [key, name] = routeOf(request.method, pathname);
         const route = ROUTES[key] ?? refuse(404, `no ${request.method} ${pathname}`);
         named(key);
-        const over = UNMETERED.has(key) ? null : overCap(meter, env, utcDay(now));
+        const over = UNMETERED.has(key) ? null : overCap(meter, env, utcDay(now), request.method);
         if (over) return capped(over, now);
         const who = await authenticate(request, env, doFetch, now, keys);
         const body =
@@ -1109,14 +1161,21 @@ async function answer(request, env, { pathname, searchParams, doFetch, now, keys
     }
 }
 
-// 429 past a daily cap, until the next UTC day: clients take it as the store unavailable and fail open
-function capped({ caps, used, next }, now) {
-    const which = used.read >= caps.rowsRead ? "rows read" : "rows written";
+// 429 past a cap, until it resets: clients take it as the store unavailable and fail open
+function capped({ caps, used, next, which }, now) {
     const error =
-        `the results store's daily D1 cap is spent (${which}: ${used.read} read of ${caps.rowsRead}, ` +
-        `${used.written} written of ${caps.rowsWritten}); it answers again at ${new Date(next).toISOString()}`;
+        `the results store's D1 cap is spent (${which}; today ${used.read} read of ${caps.rowsRead}, ` +
+        `${used.written} written of ${caps.rowsWritten}; this month ${used.monthRead} read of ${caps.monthRowsRead}, ` +
+        `${used.monthWritten} written of ${caps.monthRowsWritten}); it answers again at ${new Date(next).toISOString()}`;
     return Response.json(
-        { error, rowsRead: used.read, rowsWritten: used.written, caps },
+        {
+            error,
+            rowsRead: used.read,
+            rowsWritten: used.written,
+            monthRowsRead: used.monthRead,
+            monthRowsWritten: used.monthWritten,
+            caps,
+        },
         { status: 429, headers: { "retry-after": String(Math.ceil((next - now) / 1000)) } },
     );
 }

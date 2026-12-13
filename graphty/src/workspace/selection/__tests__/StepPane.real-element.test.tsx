@@ -76,7 +76,7 @@ async function openStep(
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "graph.gml", config: { data: graph } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await prepare?.(session);
     const layer = await session.styles.add({
         name: "Calm",

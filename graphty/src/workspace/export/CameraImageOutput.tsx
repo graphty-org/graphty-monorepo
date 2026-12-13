@@ -96,6 +96,7 @@ export function CameraImageOutput({
     const { element, session, project, legendShown } = useImageContext();
     // The transparency check's answer, kept with the format it was asked for: an answer for
     // another format is stale and must not reset the background.
+    // on reload: fresh: read: asked of graphty-element again as the output opens
     const [backgroundCheck, setBackgroundCheck] = useState<{ format: ImageFormat; reason: string | null } | null>(null);
     const backgroundReason = backgroundCheck?.format === choices.format ? backgroundCheck.reason : null;
 

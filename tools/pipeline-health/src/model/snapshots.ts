@@ -157,7 +157,7 @@ export async function readSnapshot<K extends keyof Snapshots>(
     store: Store,
     name: K,
 ): Promise<Snapshots[K] | undefined> {
-    const raw = await getCursor(store, name);
+    const raw = await getCursor(store, name, { eventual: true });
     if (raw === undefined) {
         return undefined;
     }

@@ -31,7 +31,7 @@
  * field is authoritative), random1k-trace50 (300 networkx values vs the f64 oracle) and karate-trace50 (the same on
  * karate, whose 50-iteration networkx divergence comes closest to the 5e-2 cap, so the recorded factor of
  * fa2-trace-parity.f64 is honest), fa2-speed-finalize / random1k-resync50 and karate-resync50 (PLAN DECISION 17: the PAPER-mode 50-iteration trajectory as RESYNC_FIELDS
- * values per iteration, compared with the f32 / f64 oracles RE-SYNCHRONISED to the adapter's own iteration-start
+ * values per iteration, compared with the f32 / f64 oracles RE-SYNCHRONIZED to the adapter's own iteration-start
  * state before every iteration through the "resync-trace" metric resyncValuesError; the oracle fixtures of such a
  * member are per adapter class, "oracle-f32/<class>" and "oracle-f64/<class>", because the oracle's values follow
  * that adapter's states; its cross-adapter and twin pairs are free-running paper-mode traces, chaotic beyond any

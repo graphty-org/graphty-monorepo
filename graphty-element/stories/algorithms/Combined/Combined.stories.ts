@@ -112,8 +112,8 @@ async function assertColourFollowsDegree(scene: Drawn): Promise<void> {
 
     await holds(
         mixed.length === 0 && hexes.size === colourOf.size,
-        `${scene.story}: the colour should follow degree, and ${String(colourOf.size)} degrees are drawn in ` +
-            `${String(hexes.size)} colours; degrees drawn in more than one: ${mixed.map(([d]) => d).join(", ")}`,
+        `${scene.story}: the color should follow degree, and ${String(colourOf.size)} degrees are drawn in ` +
+            `${String(hexes.size)} colors; degrees drawn in more than one: ${mixed.map(([d]) => d).join(", ")}`,
     );
 }
 

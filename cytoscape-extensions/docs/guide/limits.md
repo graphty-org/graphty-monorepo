@@ -25,7 +25,6 @@ try {
 
 - `graphty-planar` throws `G is not planar.` for K5, K3,3 and a connected graph with more than
   3n - 6 distinct edges. Other non-planar graphs are drawn with crossing edges.
-- `graphty-bfs` throws on a disconnected graph, because the walk from `root` misses some nodes.
 - `graphty-spring-electrical` runs only on the GPU. With no GPU, the layout emits `layouterror`
   and then `layoutstop`, and no node moves. [Layouts](./layouts#events) shows how to handle it.
 

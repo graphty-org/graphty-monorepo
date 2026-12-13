@@ -1272,7 +1272,7 @@ edge without any error.
   the ceiling at 200,000 nodes (7.18). The per-workflow sizes in that table are estimates, which
   weakens nothing in its conclusion (rule-made sets exceed 5,000 at 100,000 nodes too).
 - Section 1.12 of this note says there is no edge hover event; section 7.17 adds that there is
-  no hover COLOUR for nodes either: hover shows a tooltip only.
+  no hover COLOR for nodes either: hover shows a tooltip only.
 - Section 1 of this note, as first written against 2.0.0, gave the old render ceiling, four
   selector kinds, a refused `{ where }`, and an `EdgeId` "minted when the file has none". Those
   entries are corrected in place above.

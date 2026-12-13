@@ -182,6 +182,10 @@ describe("defaults in the version 2 schemas", () => {
                     "graphty-data/v2.json/properties/sources/items/else/properties/settings/properties/unmatched/default",
                     "add",
                 ],
+                [
+                    "graphty-data/v2.json/properties/sources/items/else/properties/settings/properties/existing/default",
+                    "keep",
+                ],
                 ["graphty-notes/v2.json/properties/notes/items/properties/mediaType/default", "text/plain"],
                 ["graphty-view/v1.json/properties/runs/items/properties/replayable/default", true],
             ]),
@@ -371,11 +375,6 @@ const MUTATIONS: Mutation[] = [
         name: "the four reader-edit sets",
         section: "data",
         change: (data) => Object.assign(sourceAt(data, 0), { copy: { edits: [], added: [], removed: [], merges: [] } }),
-    },
-    {
-        name: "issues.fixed",
-        section: "data",
-        change: (data) => Object.assign(data.issues as JsonObject, { fixed: [] }),
     },
     {
         name: "a join.link choice",
@@ -871,6 +870,7 @@ describe("the built-ins registry", () => {
         edgeSupportModels: channelValues("edge.supportModel"),
         edgeSupportScales: channelValues("edge.supportScale"),
         edgeRoutes: channelValues("edge.route"),
+        edgeFanFroms: channelValues("edge.fanFrom"),
         arrowSides: channelValues("edge.arrowHeadSide"),
         timeUnits: settingChoices("data.knownFields.nodeTimeUnit"),
         locationRoles: settingChoices("data.knownFields.nodeLocationRole"),
@@ -880,6 +880,7 @@ describe("the built-ins registry", () => {
         skyboxProjections: settingChoices("background"),
         timelineHiddenLooks: settingChoices("timelineHiddenLook"),
         runPlacements: settingChoices("runPlacement"),
+        overflowPolicies: settingChoices("data.algorithms"),
         framingExtents: settingChoices("framing"),
         formats: KNOWN_FORMAT_IDS.filter((id) => id !== "graphty"),
         dtypes: FILE_DTYPES,

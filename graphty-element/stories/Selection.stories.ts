@@ -54,7 +54,7 @@ const setUpSelectionDemo = (element: Graphty, viewMode: ViewMode): void => {
     setLayoutPreSteps(element, 2000);
 
     void element.session.styles.add({
-        name: "Selection demo - labelled nodes",
+        name: "Selection demo - labeled nodes",
         target: "node",
         selector: { match: "everything" },
         set: {

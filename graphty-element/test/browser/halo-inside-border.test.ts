@@ -25,8 +25,11 @@ const LOOK = {
     "node.haloScale": 1.45,
 };
 
-/** A solid and a flat shape: both grow their halo through the same path. */
-const SHAPES = ["cylinder", "rectangle"] as const;
+/**
+ * A solid, a flat shape and a concave flat one: all grow their halo through the same path. The vee's drawn-in fill has
+ * a box far inside its outline's, so a halo measured from the fill's box read short of it (issue #11076).
+ */
+const SHAPES = ["cylinder", "rectangle", "vee"] as const;
 
 describe("a halo round a node with an inside border", () => {
     let container: HTMLElement;
@@ -48,8 +51,7 @@ describe("a halo round a node with an inside border", () => {
                     z: 0,
                 })),
             ),
-            { id: "vee-plain", x: -3, y: 6, z: 0 },
-            { id: "vee-deep", x: 3, y: 6, z: 0 },
+            { id: "vee-deep", x: 0, y: 9, z: 0 },
         ]);
         await graph.setLayout("fixed");
         await operationQueueOf(graph).waitForCompletion();
@@ -159,6 +161,7 @@ describe("a halo round a node with an inside border", () => {
     for (const shape of SHAPES) {
         for (const position of ["inside", "center"]) {
             it(`on a ${shape} with its border ${position} reaches as far as with no border`, () => {
+                assert.isFalse(graph.is2D(), "measured in 3D, where the halo is the shape stretched per axis");
                 const plain = haloHalf(`${shape}-plain`);
                 const bordered = haloHalf(`${shape}-${position}`);
                 // the border is drawn within the outline (inside) or half past it (center): an inside border's halo

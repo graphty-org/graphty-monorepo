@@ -90,7 +90,7 @@ const document = {
 
 for (const [key, value] of Object.entries(document)) {
     if (Array.isArray(value) && value.length === 0) {
-        throw new Error(`The catalogue's "${key}" table is empty. Refusing to publish an empty catalogue.`);
+        throw new Error(`The catalog's "${key}" table is empty. Refusing to publish an empty catalog.`);
     }
 }
 

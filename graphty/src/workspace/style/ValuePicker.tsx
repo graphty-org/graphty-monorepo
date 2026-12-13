@@ -331,7 +331,9 @@ export function ValuePicker({
 }: Readonly<ValuePickerProps>): React.JSX.Element | null {
     const { session, element } = useWorkspace();
     useStyleVersion(session, element);
+    // on reload: fresh: pointer: the refused values opened for a look in a list to pick from
     const [unfolded, setUnfolded] = useState(false);
+    // on reload: fresh: pointer: the search box narrows a list to pick from; nothing is written until a pick
     const [query, setQuery] = useState("");
     if (session === null) {
         return null;

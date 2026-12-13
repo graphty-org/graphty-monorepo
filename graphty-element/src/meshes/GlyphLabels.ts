@@ -33,6 +33,7 @@ import {
     SDF_FONT_PX,
     SDF_RADIUS,
 } from "./GlyphAtlas";
+import type { LabelPlane } from "./LabelPlane";
 import { readColor } from "./readColor";
 
 /** The name of a scene's one glyph draw. */
@@ -54,7 +55,7 @@ interface Run {
 
 /** What a label hands the draw: its plane, and its glyph quads on it. */
 export interface GlyphLabelEntry {
-    readonly mesh: Mesh;
+    readonly mesh: LabelPlane;
     quads: Float32Array;
 }
 
@@ -396,7 +397,7 @@ export class GlyphLabels {
         this.upload();
     }
 
-    private shown(mesh: Mesh): boolean {
+    private shown(mesh: LabelPlane): boolean {
         return !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0;
     }
 

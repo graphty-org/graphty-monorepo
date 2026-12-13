@@ -305,7 +305,7 @@ does-not-fit list.
 
 `design/designloom/capabilities/view-bookmarks.yaml` asks a bookmark to store the camera, the
 active filters, the selection and the visual encodings, and to restore all of them. In this
-paradigm the encodings ARE the tree, and the tree is one: restoring "colour by community" from
+paradigm the encodings ARE the tree, and the tree is one: restoring "color by community" from
 a bookmark would mean toggling eyes and reordering rows behind the reader's back, which is
 exactly what the model forbids (nothing changes the tree silently). A View stores camera, mode
 and mask, which covers the "where I stood and what I was looking at" need; the selection is

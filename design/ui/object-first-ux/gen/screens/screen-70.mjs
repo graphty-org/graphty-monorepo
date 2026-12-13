@@ -54,7 +54,7 @@ export default {
           { type: "select", label: "Across (X)", value: "Influence" },
           { type: "select", label: "Up (Y)", value: "Bridges" },
           { type: "checkbox", items: [{ label: "Log X", checked: false }, { label: "Log Y", checked: true }], button: "Swap" },
-          { type: "select", label: "Colour", value: "Communities" },
+          { type: "select", label: "Color", value: "Communities" },
           { type: "scatter", points: POINTS, xLabel: "Influence (PageRank)", yLabel: "Bridges, log", xEnds: [xlo.toFixed(3), xhi.toFixed(3)], yEnds: ["0", Math.max(...Object.values(BETWEENNESS)).toFixed(2)], brush: { x0: -0.01, x1: X(0.06), y0: Y(0.05), y1: 1.02 }, w: 448, h: 220 },
           { type: "keyValue", pairs: [{ label: "Rank correlation", value: spearman.toFixed(2), info: true, wide: true }] },
           { type: "text", text: `${BRUSHED.length} nodes selected (nodes ${BRUSHED.join(", ")})` },
@@ -84,6 +84,6 @@ export default {
   status: { counts: { nodes: 34, edges: 78 }, layout: "Spread out: settled", selection: `${BRUSHED.length} selected`, zoom: "100%" },
   caption: {
     title: "Screen 70: two Measures plotted against each other.",
-    text: `Influence and Bridges selected together (Ctrl+click) in the tree. Look at: the several-objects inspector with "Plot against each other" as its primary button, Combine explained as not applying to Measures, Compare, Difference and "Combine into a score..."; the plot panel at the canvas's top left with its X and Y pickers, log switches, colour-by select, the rank correlation (${spearman.toFixed(2)}), and the brushed selection read back as "${BRUSHED.length} nodes selected" with Make a Set; the same ${BRUSHED.length} nodes haloed and labelled on the canvas and "${BRUSHED.length} selected" in the status bar. The dots are the real values; the dashed rectangle is the brush.`,
+    text: `Influence and Bridges selected together (Ctrl+click) in the tree. Look at: the several-objects inspector with "Plot against each other" as its primary button, Combine explained as not applying to Measures, Compare, Difference and "Combine into a score..."; the plot panel at the canvas's top left with its X and Y pickers, log switches, color-by select, the rank correlation (${spearman.toFixed(2)}), and the brushed selection read back as "${BRUSHED.length} nodes selected" with Make a Set; the same ${BRUSHED.length} nodes haloed and labeled on the canvas and "${BRUSHED.length} selected" in the status bar. The dots are the real values; the dashed rectangle is the brush.`,
   },
 };

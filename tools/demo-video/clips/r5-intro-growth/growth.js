@@ -1417,6 +1417,53 @@ export function edgeWatchProblems(r) {
 }
 
 /**
+ * Watch the given edges while a shot plays, in the page (pass it to onElement: it uses nothing
+ * outside itself), and remember the first frame each one stops being fully drawn: not drawn, its
+ * line less than fully visible, or its style's opacity under 1. `stop()` on
+ * `globalThis.__drawnWatch` ends it and returns { frames, edges, gone: [{ id, frame, was }] }.
+ * The flight keeps its route's line on screen with it until the close-up on its last airport is
+ * over (owner, 2026-11-29: "the edge in the path disappears before the last node is completely in
+ * focus").
+ * @param el - the graphty element
+ * @param ids - the edges to watch
+ */
+export function watchDrawn(el, ids) {
+    const want = new Set(ids);
+    const gone = new Map();
+    let frame = 0;
+    let stopped = false;
+    // what keeps an edge from being fully drawn, or nothing
+    const short = (e) => {
+        const line = e.drawnLine;
+        if (!e.isRenderVisible() || !line) return "not drawn";
+        if (line.visibility < 1) return `visibility ${line.visibility}`;
+        const opacity = el.session.styles.explain({ edge: e.id }).merged["edge.opacity"] ?? 1;
+        return opacity < 1 ? `opacity ${opacity}` : null;
+    };
+    const note = (id, was) => {
+        if (was && !gone.has(id)) gone.set(id, { id, frame, was });
+    };
+    const sweep = () => {
+        const here = new Map(el.getEdges().map((e) => [e.id, e]));
+        for (const id of want) note(id, here.has(id) ? short(here.get(id)) : "removed");
+    };
+    const tick = () => {
+        if (stopped) return;
+        sweep();
+        frame += 1;
+        globalThis.requestAnimationFrame(tick);
+    };
+    tick();
+    globalThis.__drawnWatch = {
+        stop() {
+            stopped = true;
+            sweep();
+            return { frames: frame, edges: want.size, gone: [...gone.values()] };
+        },
+    };
+}
+
+/**
  * The globe: the map layout on the airports' latitude and longitude, the whole world, drawn small
  * (radius 25 scene units) so the force drawing (about 50 across) lies around it and falls onto it,
  * never seen through it.

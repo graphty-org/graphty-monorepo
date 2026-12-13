@@ -239,6 +239,22 @@ describe("the legend card's words", () => {
         assert.deepEqual(keyBlocks([fixed("edge.arrowHead", "none"), capColor]), [capColor]);
     });
 
+    it("keys a layer that draws nothing on some elements but not all, as that is what sets them apart", () => {
+        const none = (scope?: LegendBlock["scope"]): LegendBlock =>
+            block({
+                layerId: "reversible",
+                channel: "edge.arrowHead",
+                kind: "literal",
+                swatches: [swatch({ value: "none", paints: "none" })],
+                ...(scope === undefined ? {} : { scope }),
+            });
+        const some = none({ count: 2, of: 10, visible: 10 });
+        assert.deepEqual(keyBlocks([some]), [some]);
+        assert.deepEqual(keyBlocks([none()]), [], "a default on every edge keys nothing");
+        // A condition that holds on every edge drawn is a default too, though a filter hides some.
+        assert.deepEqual(keyBlocks([none({ count: 6, of: 10, visible: 6 })]), []);
+    });
+
     it("keys no layer whose every element a filter step hides, and keeps one that still reaches some", () => {
         const hidden = block({ layerId: "hidden", kind: "literal", scope: { count: 0, of: 24 } });
         const some = block({ layerId: "some", kind: "literal", scope: { count: 4, of: 24 } });

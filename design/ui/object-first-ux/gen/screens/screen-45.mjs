@@ -36,7 +36,7 @@ export default {
     title: "Measure  Influence (PageRank)",
     rows: [
       { type: "text", text: "Paint refused: no values to spread", tone: "error" },
-      { type: "note", text: "The colour scale has no values to spread (E_SELECTOR_EMPTY). The values are kept; only the paint is off." },
+      { type: "note", text: "The color scale has no values to spread (E_SELECTOR_EMPTY). The values are kept; only the paint is off." },
       { type: "button", label: "Back to the suggested look", buttons: [{ label: "Reset style" }] },
     ],
   }],
@@ -45,7 +45,7 @@ export default {
     kind: "Measure", name: "Bridges (Betweenness)",
     chip: null,
     summary: { text: "Failed at 42%: GPU device lost", tone: "failed" },
-    reading: "Nothing was painted; the colours are still Conference's.",
+    reading: "Nothing was painted; the colors are still Conference's.",
     tabs: ["Values", "Define", "Style", "Record"], tab: "Define",
     framing: "100%",
     rows: [
@@ -63,6 +63,6 @@ export default {
   status: { counts: { nodes: 115, edges: 613 }, error: { text: "Bridges failed", links: ["Show"] }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 45: a failed run.",
-    text: "Screen 5 a moment later: the GPU was lost during sampling. Look at: the red dot on the Bridges row and no count; the summary row in red saying what failed and at what point; the reading row saying nothing was painted (the Conference colours stand); Retry, focused, and Retry on the CPU as a separate button carrying its cost, which is the visible form of the no-silent-fallback rule; the error code and Copy details; the Define settings still editable below, so a changed setting plus Retry is the other way out; the red \"Bridges failed [Show]\" replacing the computing chip that disappeared. The inset is the same state for a refused style, with Reset style. (Costs are the section 4 example's 50,000-node figures, as on screen 5.)",
+    text: "Screen 5 a moment later: the GPU was lost during sampling. Look at: the red dot on the Bridges row and no count; the summary row in red saying what failed and at what point; the reading row saying nothing was painted (the Conference colors stand); Retry, focused, and Retry on the CPU as a separate button carrying its cost, which is the visible form of the no-silent-fallback rule; the error code and Copy details; the Define settings still editable below, so a changed setting plus Retry is the other way out; the red \"Bridges failed [Show]\" replacing the computing chip that disappeared. The inset is the same state for a refused style, with Reset style. (Costs are the section 4 example's 50,000-node figures, as on screen 5.)",
   },
 };

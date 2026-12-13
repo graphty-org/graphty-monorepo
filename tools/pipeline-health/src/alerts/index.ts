@@ -889,7 +889,7 @@ async function post(ctx: Ctx, m: Message): Promise<boolean> {
             title: clip(m.title, 250),
             message: clip(m.message, 1024),
         });
-        const res = await ctx.fetch(PUSHOVER_URL, { method: "POST", body });
+        const res = await ctx.fetch(PUSHOVER_URL, { method: "POST", body, signal: AbortSignal.timeout(15_000) });
         if (!res.ok) {
             (ctx.log ?? console.warn)(`alerts: Pushover answered ${res.status} for "${m.title}"; retrying next run`);
         }

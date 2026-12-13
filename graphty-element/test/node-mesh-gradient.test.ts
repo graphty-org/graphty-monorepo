@@ -17,11 +17,11 @@ import { NodeMesh } from "../src/meshes/NodeMesh";
  *    which the enum omitted -- the omission was the whole reason the app substituted
  *    "torus-knot" for it.
  *
- * 2. GRADIENT COLOUR. `createMaterial` used to leave a StandardMaterial completely unstyled for a
+ * 2. GRADIENT COLOR. `createMaterial` used to leave a StandardMaterial completely unstyled for a
  *    gradient color, so a gradient node rendered flat white. These tests run in the default
  *    (Node.js) project where there is no 2D canvas, so `DynamicTexture` cannot be allocated --
  *    which is exactly the fallback path worth pinning here: a gradient must still produce a
- *    COLOUR, taken from its first stop. The texture-based tests, which need a real canvas, live in
+ *    COLOR, taken from its first stop. The texture-based tests, which need a real canvas, live in
  *    test/browser/node-mesh-gradient.test.ts.
  */
 describe("NodeMesh shape vocabulary", () => {

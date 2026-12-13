@@ -126,8 +126,8 @@ dialog.jw-modal {
     inset: 0;
 }
 
-/* The key's marks, large enough to tell apart: a node is a ring, an edge a line, drawn whole, dashed and
-   dotted as the preview draws each effect; what goes is struck through. */
+/* The key's marks, large enough to tell apart, as Card colors draws each effect: a merged node is a ring, a new
+   node filled, an edge a line, whole or dashed; what goes is faint and struck through. */
 .jw-key-mark {
     position: relative;
     display: inline-block;
@@ -137,8 +137,19 @@ dialog.jw-modal {
     border-radius: 50%;
 }
 
-.jw-key-mark[data-mark="new"],
-.jw-key-mark[data-mark="edges"] {
+/* A new node is filled at its own size, with no border. */
+.jw-key-mark[data-mark="new"] {
+    background: currentcolor;
+}
+
+/* A removed node is a new one's fill, faint; the strike over it stays whole. */
+.jw-key-mark[data-mark="nodes-removed"] {
+    background: color-mix(in srgb, currentcolor 40%, transparent);
+    border-color: transparent;
+}
+
+.jw-key-mark[data-mark="edges"],
+.jw-key-mark[data-mark="edges-removed"] {
     border-style: dashed;
 }
 

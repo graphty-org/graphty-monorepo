@@ -74,6 +74,6 @@ export default {
   status: { counts: { nodes: 1204, edges: 5830 }, layout: "Spread out: settled", selection: "2 selected", zoom: "100%" },
   caption: {
     title: "Screen 41: merge two nodes into one.",
-    text: `Email network; two nodes near the left edge are one person under two addresses (labelled Alice Smith and A. Smith, haloed). The reader selected both and chose Merge into one node... (the several-elements inspector). Look at: which id survives, as a two-way choice; each attribute that differs as a select of the two values, and the attributes that agree; what happens to the edges (${moved} re-attach, ${shared} duplicate an existing edge and follow the repeat rule); the switch that applies the same merge to every pair sharing the email attribute, with its dry-run count; what re-runs; Merge as the one filled button.`,
+    text: `Email network; two nodes near the left edge are one person under two addresses (labeled Alice Smith and A. Smith, haloed). The reader selected both and chose Merge into one node... (the several-elements inspector). Look at: which id survives, as a two-way choice; each attribute that differs as a select of the two values, and the attributes that agree; what happens to the edges (${moved} re-attach, ${shared} duplicate an existing edge and follow the repeat rule); the switch that applies the same merge to every pair sharing the email attribute, with its dry-run count; what re-runs; Merge as the one filled button.`,
   },
 };

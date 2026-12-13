@@ -43,3 +43,27 @@ export function noteLateRecords(reader: object, records: readonly AdHocData[]): 
 export function lateRecordsOf(reader: object): readonly AdHocData[] {
     return LATE.get(reader) ?? [];
 }
+
+/** Every node record a reader holds from its next chunk on, once it has read them all. */
+const AHEAD = new WeakMap<object, readonly AdHocData[]>();
+
+/**
+ * Say which node records a reader is about to yield, before its first chunk of them: a load can then
+ * count the graph it ends with before it stores any of them.
+ * @param reader - The reader.
+ * @param records - The node records of this chunk and every chunk after it.
+ */
+export function noteNodesAhead(reader: object, records: readonly AdHocData[]): void {
+    AHEAD.set(reader, records);
+}
+
+/**
+ * The node records {@link noteNodesAhead} kept for a reader, handed over once.
+ * @param reader - The reader.
+ * @returns The records, or undefined when none were noted since the last take.
+ */
+export function takeNodesAhead(reader: object): readonly AdHocData[] | undefined {
+    const records = AHEAD.get(reader);
+    AHEAD.delete(reader);
+    return records;
+}

@@ -692,7 +692,11 @@ describe("Node and Edge disposal", () => {
 
         assert.isTrue(node.isDisposed());
         assert.strictEqual(node.mesh, disposedMesh, "a disposed node must not be given a new mesh");
-        assert.isTrue(node.mesh.isDisposed(), "and the mesh it still points at must stay disposed");
+        // hidden at once and freed by the next frame (#2938)
+        assert.isFalse(node.mesh.isEnabled(), "the mesh it still points at is hidden");
+        // the start of the next frame (this harness has no camera to draw one)
+        node.mesh.getScene().onBeforeRenderObservable.notifyObservers(node.mesh.getScene());
+        assert.isTrue(node.mesh.isDisposed(), "and freed by the next frame");
     });
 
     it("disposes every node and edge when DataManager.clear runs", () => {

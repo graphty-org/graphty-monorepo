@@ -75,7 +75,7 @@ function withoutDecoders(): Plugin {
  * side effect, exactly as the root entry does.
  *
  * It is deliberately a second build rather than a second format on the first. The two differ in
- * what they externalise, and Vite's library mode applies one `external` list to every format it
+ * what they externalize, and Vite's library mode applies one `external` list to every format it
  * emits, so the same run cannot produce both.
  */
 export default defineConfig({
@@ -137,7 +137,7 @@ export default defineConfig({
                 "@graphty/webgpu-graph-algorithms/browser",
             ],
             output: {
-                // Vite 8 warns that this is deprecated in favour of `codeSplitting: false`,
+                // Vite 8 warns that this is deprecated in favor of `codeSplitting: false`,
                 // but that key is not in the Rollup types this workspace resolves, so using it
                 // fails `tsc`. Revisit when the types catch up.
                 inlineDynamicImports: true,

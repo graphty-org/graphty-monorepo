@@ -126,6 +126,7 @@ function SettingsPopout({
     notes: readonly string[];
 }>): React.JSX.Element | null {
     const { store } = useWorkspace();
+    // on reload: fresh: pointer: a settings pop-out opened for a change; each change is written at once
     const [open, setOpen] = useState(false);
     const { descriptor } = entry;
     if (descriptor === undefined || entry.use.off === true) {
@@ -211,6 +212,7 @@ function GroupByLine({
     entry,
     fail,
 }: Readonly<{ ctx: RowContext; entry: ShaderEntry; fail: Fail }>): React.JSX.Element {
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [open, setOpen] = useState(false);
     const { groupBy } = entry.use;
     const word = groupBy === undefined ? GROUP_BY_WORDS.none : (sourceName(ctx.session, { by: groupBy }) ?? groupBy);
@@ -272,6 +274,7 @@ function useRowDrag(
     index: number,
     onMove: (from: number, to: number) => void,
 ): { dragging: boolean; handlers: React.HTMLAttributes<HTMLElement> } {
+    // on reload: fresh: pointer: a drag under way, which a reload ends
     const [dragging, setDragging] = useState(false);
     const handlers: React.HTMLAttributes<HTMLElement> = {
         onPointerDown: (event) => {
@@ -473,6 +476,7 @@ function useNotDrawn(ctx: RowContext, entry: ShaderEntry): string | undefined {
     const { session } = ctx;
     const id = entry.use.shader;
     const known = entry.descriptor !== undefined && entry.use.off !== true;
+    // on reload: fresh: read: read again from graphty-element's shader status
     const [why, setWhy] = useState(() => notDrawnWords(session, id, known));
     useEffect(() => {
         const update = (): void => {

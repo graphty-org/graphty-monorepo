@@ -241,7 +241,7 @@ which had no visible home.
 | LOOK | Look [Default v] | Default, Presentation, Print, Color-blind safe, High contrast, Dark, then the reader's saved looks. A look writes only whole-graph layers, so it never overwrites an object's Style (round 2 decision Y6) |
 | | Background [swatch] | color, gradient, or Image... (the skybox) |
 | | Default node [chip], Default edge [chip] | each opens the default-look popover of screen 88 |
-| PAINT ORDER | one row per object that paints, top wins | kind icon, name, the channels it holds as small words ("Colour, Size"), with a channel it has lost to a higher row struck through; eye. The last row is "Dataset defaults" (locked) |
+| PAINT ORDER | one row per object that paints, top wins | kind icon, name, the channels it holds as small words ("Color, Size"), with a channel it has lost to a higher row struck through; eye. The last row is "Dataset defaults" (locked) |
 | | a click on a row | selects that object; the inspector opens its Style tab |
 | | drag a row | reorders. This is the tree's order, the same list viewed by paint, not a second order: moving a row here moves it in the tree |
 | LABELS | Labels [Top 6 by Connections v] [gear] | the label budget; the gear opens the label-style popover (screen 88) |
@@ -362,7 +362,7 @@ bar.
 | Removed from the toolbar | Its home now | Also reachable by |
 |---|---|---|
 | Hand (its own button) | the Select dropdown's third row | H; Space held; the wheel and right-drag still pan and zoom |
-| Neighbors (its own button) | the Filter dropdown, "Around a node" | E; right-click a node > "Select neighbours" (a selection, not a Set); double-click a node |
+| Neighbors (its own button) | the Filter dropdown, "Around a node" | E; right-click a node > "Select neighbors" (a selection, not a Set); double-click a node |
 | Note | right-click on a node, edge, empty canvas or tree row > "Note..."; the "+" of Notes on the Dataset's Overview and every Record tab | N still arms the note tool; Ctrl+K "Add a note" |
 | Ask | the AI rail item (2.7) | backtick; Ctrl+K's last row "Ask: <sentence>" |
 | The four-segment 2D / 3D / VR / AR switch | one button with a menu (3.4) | 5 |
@@ -549,7 +549,7 @@ one project is offered in the next. Storing it in the browser is a two-way door;
   project | This project and my library]. The look joins the Look select.
 - **Export a recipe** (screen 112): file menu > Export recipe... opens a dialog listing the
   steps in order, each with a checkbox (a load, "Add column 'domain' from a formula",
-  "Communities (Louvain), resolution 1.0", "Style: Communities colour"), with Include views
+  "Communities (Louvain), resolution 1.0", "Style: Communities color"), with Include views
   [switch], Include data edits [switch], and "Checks on new data: needs columns from, to,
   sent". [Export] downloads the file.
 - **Run a recipe**: unchanged (screen 20); its door is the file menu or a dropped file.

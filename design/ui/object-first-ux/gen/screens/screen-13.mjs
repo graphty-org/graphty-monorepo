@@ -28,7 +28,7 @@ export default {
           { type: "disclosure", title: "General", summary: "", open: true },
           { type: "select", label: "Theme", value: "Follow system" },
           { type: "switch", label: "Autosave", on: true, second: { label: "Keep closed", select: "7 days" } },
-          { type: "disclosure", title: "Canvas", summary: "halo, hover neighbours off, animate 500 ms" },
+          { type: "disclosure", title: "Canvas", summary: "halo, hover neighbors off, animate 500 ms" },
           { type: "disclosure", title: "Camera", summary: "start at Fit, wheel not inverted" },
           { type: "disclosure", title: "Analysis", summary: "nothing runs on load, ask above 30 s" },
           { type: "disclosure", title: "Performance", summary: "", open: true },

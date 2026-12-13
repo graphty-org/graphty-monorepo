@@ -27,6 +27,8 @@ import {
     pickableWays,
     pickFields,
     pickSources,
+    rowWith,
+    select,
     stageFile,
     waysToJoin,
 } from "./sourceSteps";
@@ -128,20 +130,6 @@ function places(session: GraphSession, ids: readonly string[]): readonly (readon
 function moved(was: ReturnType<typeof places>, now: ReturnType<typeof places>): number {
     const far = was.map((at, i) => Math.hypot(...at.map((v, axis) => v - now[i][axis]))).sort((a, b) => a - b);
     return far[Math.floor(far.length / 2)];
-}
-
-/**
- * Places with their middle at the origin and their spread taken out.
- * @param at - the places.
- * @returns them, relative to their middle, in units of their root-mean-square distance from it.
- */
-function scaled(at: ReturnType<typeof places>): ReturnType<typeof places> {
-    const middle = [0, 1, 2].map((axis) => at.reduce((sum, each) => sum + each[axis], 0) / at.length);
-    const spread = Math.sqrt(
-        at.reduce((sum, each) => sum + each.reduce((total, v, axis) => total + (v - middle[axis]) ** 2, 0), 0) /
-            at.length,
-    );
-    return at.map(([x, y, z]) => [(x - middle[0]) / spread, (y - middle[1]) / spread, (z - middle[2]) / spread]);
 }
 
 /**
@@ -309,7 +297,7 @@ describe("the join workspace's two tables (source-steps)", () => {
 });
 
 describe("the join workspace's preview (source-steps)", () => {
-    it("shows the reader's graph from the moment it opens, and keeps every node of it where it is through a join and B, then lays out on from there after Done", async () => {
+    it("shows the reader's graph from the moment it opens, and keeps every node of it where it is through a join and B, then lays the joined graph out again after Done", async () => {
         const { session, modal } = await opened();
         await atRest();
         const ids = session.data.nodes().map((node) => String(node.id));
@@ -341,15 +329,19 @@ describe("the join workspace's preview (source-steps)", () => {
         }
         assert.isBelow(moved(drawn, places(session, added)), size / 4, "a node the join adds keeps its place too");
         const at = places(session, ids);
+        const steps = session.history.steps.length;
         await done(modal);
-        // Let go, the layout goes on from the places the preview drew (issue #10215) until it rests. The
-        // nodes it adds spread the drawing out, so the reader's nodes are compared with the drawing's middle
-        // and size taken out: they keep their arrangement, where a new layout would scramble it.
+        // Done lays the joined graph out again from the start, as a load does (#11630): the app's layout is seeded,
+        // so the picture is the one a re-run of the layout over the joined graph draws, not the preview's carried on.
         await atRest();
-        const after = places(session, ids);
-        assert.isAbove(moved(at, after), 0, "Done lets the layout go on");
-        const [from, to] = [scaled(at), scaled(after)];
-        assert.isBelow(moved(from, to), moved(from, [...to].reverse()) / 2, "from where the preview drew it");
+        assert.strictEqual(session.history.steps.length, steps + 1, "the join and its layout are one undo step");
+        assert.isNumber(session.layout.options.seed, "the app seeds its layout");
+        const all = session.data.nodes().map((node) => String(node.id));
+        const after = places(session, all);
+        await session.layout.rerun();
+        await atRest();
+        assert.isBelow(moved(after, places(session, all)), 1e-6, "laid out afresh, not from the preview");
+        assert.isAbove(moved(at, places(session, ids)), 0, "and the reader's nodes move");
     });
 
     it("draws the reader's graph at full strength whichever card is selected, and marks only what a join changes", async () => {
@@ -365,27 +357,49 @@ describe("the join workspace's preview (source-steps)", () => {
         const look = session.styles.explain({ node: "B40" }).merged;
         assert.notStrictEqual(look["node.opacity"], 0.2);
         assert.notStrictEqual(look["node.borderStyle"], "dotted", "nor what no entry names");
-        assert.strictEqual(session.styles.explain({ node: "E0" }).merged["node.borderStyle"], "dashed", "a new node");
+        const fresh = session.styles.explain({ node: "E0" }).merged;
+        assert.isUndefined(fresh["node.borderStyle"], "a new node has no border");
+        assert.notStrictEqual(fresh["node.sizeSpace"], "screen", "and keeps its own size");
     });
 
-    it("marks what a join changes in Styled too: a new node's border and a new edge dashed over the reader's own look", async () => {
+    it("draws only the graph's own style in Styled: no change marks on a new node or edge, nor in the key (#11630)", async () => {
         const { session, modal } = await opened();
         await pickSources(modal, "people", "entries");
         await pickFields(modal, "badge", "badge");
         await joinAs(modal, "Node per entries row, linked to people");
         await newest(session, (step) => step.act !== null, "joined");
+        await waitFor(() => {
+            assert.isNotNull(session.styles.shownDraft, "Card colors marks the join");
+        });
+        // Card colors' key draws a new node as the canvas does: filled, not a hollow ring.
+        const newMark = modal.querySelector<HTMLElement>('.jw-key-mark[data-mark="new"]');
+        assert.isNotNull(newMark, "the key marks the new nodes");
+        if (newMark !== null) {
+            assert.notStrictEqual(getComputedStyle(newMark).backgroundColor, "rgba(0, 0, 0, 0)", "filled");
+        }
+        const own = (id: string): unknown => session.styles.explain({ node: id }).merged["node.color"];
         await userEvent.click(page.elementLocator(modal).getByText("Styled", { exact: true }));
         await waitFor(() => {
-            assert.isNotNull(session.styles.shownDraft, "the draft is still drawn with its marks");
+            assert.isNull(session.styles.shownDraft, "Styled draws no draft view");
         });
         await session.styles.settled();
-        assert.isUndefined(session.styles.shownDraft?.steps, "no card colors");
-        assert.strictEqual(session.styles.explain({ node: "E0" }).merged["node.borderStyle"], "dashed", "a new node");
+        assert.deepStrictEqual(own("E0"), own("B1"), "a new node is drawn as the graph's own style draws a node");
         const edge = session.data.edges().find((each) => String(each.source) === "E0" || String(each.target) === "E0");
         if (edge === undefined) {
             throw new Error("the join made no edge to E0");
         }
-        assert.strictEqual(session.styles.explain({ edge: edge.id }).merged["edge.style"], "dash", "a new edge");
+        assert.notStrictEqual(session.styles.explain({ edge: edge.id }).merged["edge.style"], "dash", "a new edge");
+        assert.include(modal.textContent ?? "", "new node", "the key still counts what the join adds");
+        assert.lengthOf(modal.querySelectorAll(".jw-key-mark"), 0, "with no mark the canvas does not draw");
+        // A row picked in Styled is drawn at full strength over the graph's own style, with still no change mark.
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /new edges$/ }));
+        await select(rowWith(await within(modal).findByRole("grid", { name: "Rows" }), "E0"));
+        await waitFor(() => {
+            assert.isDefined(session.styles.shownDraft?.mark, "the picked row is marked");
+        });
+        assert.isFalse(session.styles.shownDraft?.changes, "and nothing the join changes");
+        await session.styles.settled();
+        assert.deepStrictEqual(own("E0"), own("B1"), "a new node keeps the graph's own style");
     });
 
     it("keeps the reader's camera while a join is made, even one that adds nodes out of view", async () => {

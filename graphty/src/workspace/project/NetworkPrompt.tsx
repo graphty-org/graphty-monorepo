@@ -41,6 +41,7 @@ function fileOf(url: string): string {
  */
 export function NetworkPrompt(): React.JSX.Element | null {
     const { session } = useWorkspace();
+    // on reload: fresh: read: the web addresses waiting for an answer are read again from graphty-element's session.network, which asks again when the project reopens
     const [waiting, setWaiting] = useState<readonly NetworkRequest[]>([]);
 
     useEffect(() => {

@@ -93,9 +93,12 @@ const ELEMENT_DEFAULT_PARTS = 2;
  * By 2026-12-01 the real-element files measured 11,614 s together, so ten parts planned about 1,160 s each against
  * the 1,560 s deadline, and the runners themselves differ by up to 1.8 times (the same CPU-only lint-rule test took
  * 10 s on one graphty-10 runner and 19 s on another): a part on a slow runner ran 1,221 s of files and reached its
- * deadline (#10834). Twelve plan about 970 s, so a runner 1.6 times slower still finishes.
+ * deadline (#10834). Twelve plan about 970 s, so a runner 1.6 times slower still finishes. By 2026-12-02 they
+ * measured 13,114 s (full runs 46709739021 and 46876805121: FormDrafts.reload alone grew from 380 to 769 s), twelve
+ * parts planned about 1,095 s, and the part holding FormDrafts.reload reached its deadline (#11192). Fourteen plan
+ * about 940 s again.
  */
-export const GRAPHTY_PARTS = 12;
+export const GRAPHTY_PARTS = 14;
 const graphtyParts = Array.from({ length: GRAPHTY_PARTS }, (_, i) => i + 1);
 
 // The CLI reporters every graphty-element shard names (a --reporter on the command line replaces the config's).
@@ -103,7 +106,7 @@ const ELEMENT_REPORTERS =
     "--reporter=default ${CI:+--reporter=junit} ${VITEST_BUDGET_CHECK:+--reporter=../tools/vitest-time-budget.mjs} ${GRAPHTY_RESULTS_INVOCATION:+--reporter=../tools/results/reporter.mjs} ${GRAPHTY_RUNNING_TESTS:+--reporter=../tools/running-tests.mjs}";
 
 /** How many CI parts the `large-graph` project splits into: one per LargeGraph.*.real-element.test.tsx file. */
-export const LARGE_GRAPH_PARTS = 6;
+export const LARGE_GRAPH_PARTS = 7;
 
 // graphty's projects the graphty parts run: all but the stories and large-graph, which have shards of their own.
 const GRAPHTY_PROJECTS = "--project=browser --project=real-element --project=eslint-rules --project=node";
@@ -349,6 +352,18 @@ const OFF_SHARDS = [
         "needs-browser": true,
         local: "when-paths-change",
     })),
+    // The bad-input sweep in WebKit, Safari's engine (issue #11112: the owner's paste freeze was likely on an iPad),
+    // with the clipboard readable and with it refused (graphty/vitest.config.ts, badInputWebkitProject). No coverage:
+    // v8 coverage cannot instrument WebKit, and the graphty parts measure the same source in Chromium.
+    {
+        shard: "graphty-bad-input-webkit",
+        package: "graphty",
+        "test-command":
+            "cd graphty && pnpm exec vitest run --project=bad-input-webkit --project=bad-input-webkit-no-clipboard",
+        "needs-browser": true,
+        browsers: "chromium webkit",
+        local: "when-paths-change",
+    },
     // graphty's stories: every play function run as a test, as graphty-element's storybook shards
     // do. No coverage: the stories exercise the same source the graphty shard measures.
     {
@@ -470,6 +485,18 @@ const OFF_SHARDS = [
         // Minutes of browser per slice; npx vitest run --project=fidelity test/fidelity/oracle-report.test.ts by hand.
         local: "never",
     })),
+    // Every graph-io-fidelity sample drawn on "objects" and on "batched" and compared pixel by pixel
+    // (graphty-element/test/render-parity/graph-io-fidelity-paths.test.ts, issue #11071): a sample that differs and
+    // graph-io-fidelity-paths.json does not list fails. Full run only, in slices of every 4th sample
+    // (VITE_PARITY_FIDELITY_SLICE), as the fidelity gate above; the render-parity shards leave it out.
+    ...[1, 2, 3, 4].map((n) => ({
+        shard: `graphty-element-render-parity-fidelity-${n}`,
+        package: "graphty-element",
+        "test-command": `cd graphty-element && GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_FIDELITY=1 VITE_PARITY_FIDELITY_SLICE=${n}/4 pnpm exec vitest run --project=render-parity test/render-parity/graph-io-fidelity-paths.test.ts ${ELEMENT_REPORTERS}`,
+        "needs-browser": true,
+        "full-run-only": true,
+        local: "never",
+    })),
     // The whole forced-batched project: the browser and interaction suites again with "batched" as the default
     // render path (graphty-element/vitest.config.ts; test/forced-batched/skipped.json lists the files it leaves out).
     // The browser shards run them on the objects path only. With only its fidelity scorecard in the full run, a
@@ -535,8 +562,16 @@ const OFF_SHARDS = [
     // to draw, stopped in whichever story was running then (Sets FilterToASet, then SelectionHighlight Scale, 5 and
     // 3 s in; full run 46266064746, #10695), after node-batch.test.ts and more stories joined the project. Only the
     // first part draws a pull request's changed stories ("pull-request": "stories"): a named list is drawn whole.
+    // "render-parity-webgl" is split in two the same way: as one job it ran 24 of its 26 minutes (full run
+    // 46876805121, stories.test.ts 1,138 s), and on a runner a fifth slower it reached the deadline mid-story
+    // (NodeEffects Shockwave, full run 46709739021, #11192).
     ...[
-        { engine: "webgl", env: "GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_RENDERER=webgl", storyMs: 2_200 },
+        ...[1, 2].map((n) => ({
+            engine: `webgl-${n}`,
+            env: `GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_RENDERER=webgl VITE_PARITY_PART=${n}/2`,
+            spec: n === 1 ? "" : " test/render-parity/stories.test.ts",
+            storyMs: n === 1 ? 2_200 : undefined,
+        })),
         ...[1, 2, 3].map((n) => ({
             engine: `webgpu-${n}`,
             env: `GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_RENDERER=webgpu VITE_PARITY_PART=${n}/3`,
@@ -747,6 +782,7 @@ const NO_COVERAGE = new Set([
     "graphty-element-gpu-loss",
     "graphty-storybook",
     ...Array.from({ length: LARGE_GRAPH_PARTS }, (_, i) => `graphty-large-graph-${i + 1}`),
+    "graphty-bad-input-webkit",
     "algorithms-storybook",
     "graph-io-storybook-1",
     "graph-io-storybook-2",
@@ -755,6 +791,19 @@ const NO_COVERAGE = new Set([
     "graph-io-browser",
     ...FEATURES_ON_SHARDS.map((s) => s.shard),
 ]);
+/**
+ * Whether a shard writes an lcov report: its command runs coverage and NO_COVERAGE does not exclude it.
+ * @param shard a SHARDS entry
+ * @returns true when the shard's coverage is uploaded and merged
+ */
+const writesCoverage = (shard) =>
+    !NO_COVERAGE.has(shard.shard) && /(--coverage|:coverage)\b/.test(shard["test-command"]);
+
+// The shards a full run uploads coverage for, by name: tools/merge-coverage.sh --ci fails naming any whose
+// coverage-<shard> report is missing, so a shard cut before it wrote its report never lowers the merged total
+// silently (#11949).
+export const COVERAGE_SHARDS = SHARDS.filter((s) => writesCoverage(s)).map((s) => s.shard);
+
 // Packages whose coverage ci.yml uploads in steps of their own.
 const OWN_UPLOAD = new Set(["graphty-element", "webgpu-graph-algorithms"]);
 
@@ -790,7 +839,7 @@ export function groupEntry(name, members) {
             .filter(Boolean)
             .join(","),
         coverage: members
-            .filter((m) => !NO_COVERAGE.has(m.shard))
+            .filter((m) => writesCoverage(m))
             .map((m) => `${m.shard}=${coverageFile(m)}`)
             .join(" "),
     };
@@ -838,7 +887,7 @@ export function plan(affected, only, light, pullRequest = false, shards = SHARDS
         .filter((s) => !grouped.has(s.shard) && wanted(s))
         .map((s) => {
             const e = { ...s, "test-command": ciCommand(s) };
-            return OWN_UPLOAD.has(s.package) || NO_COVERAGE.has(s.shard)
+            return OWN_UPLOAD.has(s.package) || !writesCoverage(s)
                 ? e
                 : { ...e, coverage: `${s.shard}=${coverageFile(s)}` };
         });

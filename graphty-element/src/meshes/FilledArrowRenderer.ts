@@ -451,7 +451,7 @@ uniform float clipEndX;        // X-axis clipping: -1.0 = disabled, >= 0.0 = cli
 #endif
 uniform float opacity;
 #ifdef CAP_FILL
-// An open cap's inside (ArrowStyle.fillColor): the batch's one fill colour, at its slot's opacity.
+// An open cap's inside (ArrowStyle.fillColor): the batch's one fill color, at its slot's opacity.
 uniform vec3 fillColor;
 #endif
 

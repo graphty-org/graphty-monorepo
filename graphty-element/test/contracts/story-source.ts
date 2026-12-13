@@ -384,7 +384,7 @@ function readChannelMap(expr: ts.Expression, values: Map<string, ts.Expression>,
 
             out.labelFields.add(name);
 
-            // A LABEL FIELD SET TO A HEX COLOUR IS A COLOUR DEMONSTRATED, and reading it that way
+            // A LABEL FIELD SET TO A HEX COLOR IS A COLOR DEMONSTRATED, and reading it that way
             // is what lets a gate believe a story called BackgroundColor. The label vocabulary
             // names fields after what they paint rather than after what they hold -- `background`,
             // `outline`, `pointer` -- so the word "colour" appears in the story's name and in

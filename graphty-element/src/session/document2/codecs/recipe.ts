@@ -52,7 +52,7 @@ import {
     splitRunId,
     STYLE_PARTS,
 } from "./recipeCommands";
-import { markRecipeRun, restoredPositions } from "./results";
+import { markRecipeRun, putBack, restoredPositions } from "./results";
 import { fileIdsOf, fileSetId } from "./viewParts";
 
 /** The header members of an opened recipe that the session has no home for, kept for its re-save. */
@@ -820,7 +820,7 @@ class Replay {
             // 8.4): put back after the layout is chosen, as version 1 restores its arrangement.
             const placed = this.context.rerun ? undefined : restoredPositions(this.context.session);
             if (placed !== undefined) {
-                await tx.positions.set(placed);
+                await putBack(tx, placed);
             }
         } catch (error) {
             this.report("E_BAD_DOCUMENT", `${at}`, { reason: isGraphtyError(error) ? error.code : "E_INTERNAL" });

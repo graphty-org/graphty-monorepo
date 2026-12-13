@@ -1,7 +1,7 @@
 /**
- * @file A layout given a graph it cannot arrange (issue #2275), planar over K5 and bfs over a
- * disconnected graph: the refusal reaches the error event with its own code (`E_NOT_PLANAR`,
- * `E_NOT_CONNECTED`), not as an uncoded error or `E_INTERNAL`, and the refused layout places
+ * @file A layout given a graph it cannot arrange (issue #2275), planar over K5: the refusal reaches
+ * the error event with its own code (`E_NOT_PLANAR`), not as an uncoded error or `E_INTERNAL`, and
+ * bfs over a disconnected graph draws every node instead of refusing (#11482). The refused layout places
  * nothing -- every node stays where it was. Then every other refusal of a layout or of its options
  * (issue #2335): each arrives with the element's code for it and its params, not as `E_INTERNAL`,
  * and moves no node.
@@ -148,25 +148,23 @@ describe("planar layout refusing a graph", () => {
         await refuseRenumbered(true);
     });
 
-    it("reports a bfs layout over a disconnected graph as E_NOT_CONNECTED", async () => {
+    it("draws a bfs layout over a disconnected graph, every node placed and nothing reported (#11482)", async () => {
         const { element, errors } = mount();
         element.nodeData = [0, 1, 2, 3].map((id) => ({ id }));
         element.edgeData = [{ src: 0, dst: 1 }];
         element.layoutConfig = { start: 0 };
         element.layout = "bfs";
-
         await vi.waitFor(() => {
-            assert.isTrue(
-                errors.some(
-                    (error) =>
-                        isGraphtyError(error) &&
-                        error.code === "E_NOT_CONNECTED" &&
-                        error.details.nodeCount === 4 &&
-                        error.details.reached === 2,
-                ),
-                "the refusal was reported with its code",
-            );
+            assert.strictEqual(element.session.snapshot().edgeCount, 1);
         });
+        await element.waitForStableFrame();
+
+        assert.lengthOf(errors, 0, "nothing refused");
+        const at = placed(element);
+        const x = ["0", "1", "2", "3"].map((id) => Number(at[id].split(",")[0]));
+        assert.isBelow(x[0], x[1], "the start's neighbor is one layer on");
+        assert.isBelow(x[1], x[2], "the unreached nodes come after the last reached layer");
+        assert.approximately(x[2], x[3], 1e-6, "and share one layer");
     });
 });
 

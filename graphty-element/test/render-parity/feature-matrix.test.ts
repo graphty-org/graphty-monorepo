@@ -265,6 +265,11 @@ const LOOKS: Readonly<Record<string, Case>> = {
     "node.shape box": { node: { "node.shape": "box" } },
     "node.shape star": { node: { "node.shape": "star" } },
     "node.shape rectangle": { node: { "node.shape": "rectangle" } },
+    "node.width and node.height": { node: { "node.shape": "box", "node.width": 2, "node.height": 0.6 } },
+    "node.shapeRotation": {
+        node: { "node.shape": "rectangle", "node.width": 2, "node.height": 0.6, "node.shapeRotation": 30 },
+    },
+    "node.shapePoints": { node: { "node.shape": "polygon", "node.shapePoints": "0,1 1,-1 -1,-1" } },
     "node.opacity": { node: { "node.opacity": 0.5 } },
     "node.wireframe": { node: { "node.wireframe": true } },
     "node.flat": { node: { "node.flat": true } },

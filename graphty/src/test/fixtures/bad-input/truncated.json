@@ -1,0 +1,10 @@
+{
+    "nodes": [
+        { "id": "a", "group": 1, "label": "Node A" },
+        { "id": "b", "group": 1, "label": "Node B" },
+        { "id": "c", "group": 2, "label": "Node C" },
+        { "id": "d", "group": 2, "label": "Node D" },
+        { "id": "e", "group": 3, "label": "Node E" }
+    ],
+    "links": [
+        { "source": "a", "target": "b", "va

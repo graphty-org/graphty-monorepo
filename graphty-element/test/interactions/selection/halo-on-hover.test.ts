@@ -11,7 +11,7 @@
 
 import "../../../src/graphty-element";
 
-import type { AbstractMesh } from "@babylonjs/core";
+import { type AbstractMesh, type Mesh, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../../index.js";
@@ -131,11 +131,16 @@ function assertHaloAround(element: Graphty, id: string, scale: number): Abstract
     halo.computeWorldMatrix(true);
     node.mesh.computeWorldMatrix(true);
     const nodeBox = node.mesh.getBoundingInfo().boundingBox;
-    const haloBox = halo.getBoundingInfo().boundingBox;
-    assert.isBelow(haloBox.centerWorld.subtract(nodeBox.centerWorld).length(), 1e-4, `the halo is centred on ${id}`);
+    const { center, extent } = halo.hasThinInstances
+        ? batchedHalo(halo, nodeBox.centerWorld)
+        : {
+              center: halo.getBoundingInfo().boundingBox.centerWorld,
+              extent: halo.getBoundingInfo().boundingBox.extendSizeWorld,
+          };
+    assert.isBelow(center.subtract(nodeBox.centerWorld).length(), 1e-4, `the halo is centred on ${id}`);
     for (const axis of ["x", "y", "z"] as const) {
         assert.closeTo(
-            haloBox.extendSizeWorld[axis] / nodeBox.extendSizeWorld[axis],
+            extent[axis] / nodeBox.extendSizeWorld[axis],
             scale,
             1e-3,
             `the halo is ${id}'s own shape scaled ${String(scale)} times on ${axis}`,
@@ -143,6 +148,39 @@ function assertHaloAround(element: Graphty, id: string, scale: number): Abstract
     }
 
     return halo;
+}
+
+/**
+ * Where a halo batch draws its one halo: a row hovered with no `Node` has its halo drawn by a halo batch (issue
+ * #11213), each instance a matrix against its row's place, which the shader adds.
+ * @param halo - The halo batch.
+ * @param place - The row's place in the world.
+ * @returns The halo's center and half-extents in the world.
+ */
+function batchedHalo(halo: AbstractMesh, place: Vector3): { center: Vector3; extent: Vector3 } {
+    const batch = halo as Mesh;
+    assert.strictEqual(batch.thinInstanceCount, 1, "the batch draws one halo");
+    const [matrix] = batch.thinInstanceGetWorldMatrices();
+    const stretch = new Vector3();
+    const lift = new Vector3();
+    matrix.decompose(stretch, undefined, lift);
+    const positions = halo.getVerticesData("position") ?? [];
+    const extent = new Vector3();
+    for (const [axis, at] of [
+        ["x", 0],
+        ["y", 1],
+        ["z", 2],
+    ] as const) {
+        let low = Infinity;
+        let high = -Infinity;
+        for (let i = at; i < positions.length; i += 3) {
+            low = Math.min(low, positions[i]);
+            high = Math.max(high, positions[i]);
+        }
+        extent[axis] = ((high - low) / 2) * Math.abs(stretch[axis]);
+    }
+
+    return { center: place.add(lift), extent };
 }
 
 describe("a hover layer's halo in 3D", () => {

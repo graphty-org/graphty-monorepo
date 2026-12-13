@@ -533,7 +533,7 @@ export const MEMBER: Record<MemberId, MemberText> = {
     "master.green_time": {
         name: "Green time",
         short: "green time",
-        def: "Share of the last hour master's build was green, in %. A cancelled build counts as red unless a newer push or a person cancelled it.",
+        def: "Share of the last hour master's build was green, in %. A canceled build counts as red unless a newer push or a person canceled it.",
         red: "Master was red for more than a quarter of the last hour. See Red spans below.",
     },
     "master.same_check": {
@@ -1292,7 +1292,7 @@ const S: Record<string, (p: P) => string> = {
     "ep.stress_filing": (p) =>
         `The weekly stress run filed ${fmtN(num(p, "filed"))} issues: ${fmtN(num(p, "failures"))} failures, over its cap of ${fmtN(num(p, "cap"))}`,
     "ep.no_green": (p) =>
-        `No green master build for ${fmtN(num(p, "h"))} h: ${fmtN(num(p, "builds"))} builds cancelled when Build hung in ${str(p, "step")}`,
+        `No green master build for ${fmtN(num(p, "h"))} h: ${fmtN(num(p, "builds"))} builds canceled when Build hung in ${str(p, "step")}`,
     "ep.aggregator_alone": (p) =>
         `${str(p, "check")} crashed alone in ${plural(num(p, "prs"), "pull request")}: "${str(p, "signature")}"`,
 
@@ -1395,17 +1395,17 @@ const S: Record<string, (p: P) => string> = {
     "master.span.cleared": (p) =>
         `${fmtN(num(p, "h"))} h, cleared ${typeof p.cleared === "string" ? fmtAgo(p.cleared) : ""}`,
     "master.span.gray": () => "gray, not red",
-    "master.builds.cancelled": (p) => `${fmtN(num(p, "n"))} cancelled`,
+    "master.builds.cancelled": (p) => `${fmtN(num(p, "n"))} canceled`,
     "master.builds.passed": (p) => `${str(p, "sha")} passed ${at(p, "at")}`,
-    "master.builds.by_hand": (p) => `${fmtN(num(p, "n"))} cancelled by hand`,
+    "master.builds.by_hand": (p) => `${fmtN(num(p, "n"))} canceled by hand`,
     "cause.step_hang": (p) =>
-        `${str(p, "job")} hung in <i>${str(p, "step")}</i> in every build from ${at(p, "from")} to ${at(p, "to")}; ${fmtN(num(p, "timeouts"))} jobs ended at their ${fmtN(num(p, "timeout_min"))} min timeout (hangs). None was superseded or cancelled by hand, so all are red.${
+        `${str(p, "job")} hung in <i>${str(p, "step")}</i> in every build from ${at(p, "from")} to ${at(p, "to")}; ${fmtN(num(p, "timeouts"))} jobs ended at their ${fmtN(num(p, "timeout_min"))} min timeout (hangs). None was superseded or canceled by hand, so all are red.${
             p.guard_pr
                 ? ` master-guard raised no alarm until ${prLink(num(p, "guard_pr"))} (${at(p, "guard_at")}).`
                 : ""
         }`,
     "cause.cancelled_by_hand": (p) =>
-        `cancelled together at ${at(p, "at")} to free runners; the run's cancel actor is a person`,
+        `canceled together at ${at(p, "at")} to free runners; the run's cancel actor is a person`,
     "cause.signature": (p) => `"${str(p, "signature")}"`,
     "cause.unknown": () => "cause not recorded",
     "cause.workflow_error": (p) => `workflow error: ${str(p, "detail")}${workflowFix(p)}`,

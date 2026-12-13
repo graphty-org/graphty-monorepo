@@ -67,8 +67,10 @@ interface TalkProps {
 export function Talk({ provider, linked, onLine, onHeard }: Readonly<TalkProps>): React.JSX.Element | null {
     const { element, store } = useWorkspace();
     const asked = useWorkspaceState((state) => state.assistantTalkPress);
+    // on reload: fresh: read: read again from graphty-element
     const [support, setSupport] = useState<AiVoiceSupport | null>(null);
     /** The element's word on whether talk is on, read again after every press and voice event. */
+    // on reload: fresh: read: read again from graphty-element; a reload ends a press
     const [listening, setListening] = useState(false);
     /** The press heard something, so its end need not say it heard nothing. */
     const heardAny = useRef(false);

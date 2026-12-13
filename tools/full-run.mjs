@@ -382,6 +382,20 @@ export function t4Refusal(failedSteps) {
 }
 
 /**
+ * The T4 lane's owner item: this attempt's refusal when its steps were read, else the attempt before's (#12020). A
+ * re-run of an out-of-credit T4 job is refused again, so a jobs API failing (5xx) on this attempt keeps the refusal
+ * the attempt before recorded; with none recorded the lane stays red, as an unread failure always was.
+ * @param read t4Refusal of this attempt's failed steps, or null when they could not be read
+ * @param before the attempt before's verdict record, or null
+ * @returns the owner's item, or ""
+ */
+export const t4ItemOf = (read, before) =>
+    read ??
+    (before?.refused?.includes("t4")
+        ? "machine.dev refused the T4 job on the attempt before (this attempt's T4 steps could not be read)"
+        : "");
+
+/**
  * The held head's verdicts a newer green run replaces (#5052, #6604): every judged one but approved (its promotion is
  * due; the verdict also counts a green-images head whose approval is on master as approved, approvalMerged) and a
  * head no run judged yet (being tested). A green-images head awaiting the owner's review is replaced too
@@ -479,14 +493,14 @@ export function redIssue({ sha, red, lanes, run, bisect }) {
     const names = red.map((l) => LANES[l].name).join(", ");
     // the verdict and the early red jobs run only when nobody canceled the run (!cancelled()), so a lane GitHub
     // reports as canceled hit its job time limit (timeout-minutes): a real red, not a canceled run (#4556)
-    const said = (r) => (r === "cancelled" ? "timed out (cancelled)" : (r ?? "skipped"));
+    const said = (r) => (r === "cancelled" ? "timed out (canceled)" : (r ?? "skipped"));
     const results = Object.keys(LANES)
         .map((l) => `${LANES[l].name} ${said(lanes[l])}`)
         .join(", ");
     const timedOut = red.some((l) => lanes[l] === "cancelled")
         ? [
               "",
-              "The run itself was not cancelled (a cancelled run is judged by nobody): a lane GitHub reports as cancelled hit its job time limit, so its tests never finished. Find what made it slow in the job's log.",
+              "The run itself was not canceled (a canceled run is judged by nobody): a lane GitHub reports as canceled hit its job time limit, so its tests never finished. Find what made it slow in the job's log.",
           ]
         : [];
     const body = [
@@ -1276,7 +1290,7 @@ export const heldLine = (held) =>
         ? `${held} held with the projects that depend on it (a major or a first publish): add its release-approvals.json entry to release them`
         : "";
 
-// this attempt's T4 owner item; a job list that cannot be read leaves the lane red, as a failure always was
+// this attempt's T4 owner item, or null when the job list cannot be read (t4ItemOf decides then)
 function t4OwnerItem(env, result) {
     if (result !== "failure") return "";
     const jobs = `repos/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}/jobs`;
@@ -1284,7 +1298,7 @@ function t4OwnerItem(env, result) {
     return bestEffort(
         () => t4Refusal(retry(() => sh("gh", ["api", jobs, "--jq", steps, "--paginate"])).split("\n")),
         "reading the T4 job's steps",
-        () => "",
+        () => null,
     );
 }
 
@@ -1299,10 +1313,12 @@ async function verdictMain(env) {
     const projects = Object.keys(JSON.parse(readFileSync("visual-review.config.json", "utf8")).projects ?? {});
     const { changed, missing } = differingImages(env.CAPTURES, projects);
     lanes.captures = captureLane(missing);
-    const t4Item = t4OwnerItem(env, lanes.t4);
-    const { state, red } = verdictOf(lanes, changed.length, env.LLM_OWNER_ITEM, env.VERSION_HELD, t4Item);
     // unset (a run by hand): no attempt to wait for, so it decides at once
     const attempt = Number(env.RUN_ATTEMPT || 0);
+    // the attempt before's verdict: its refused lanes, and its red ones a pass now calls flaky
+    const before = attempt > 1 ? readJson(join(env.RECORDS ?? "", `verdict-${attempt - 1}.json`)) : null;
+    const t4Item = t4ItemOf(t4OwnerItem(env, lanes.t4), before);
+    const { state, red } = verdictOf(lanes, changed.length, env.LLM_OWNER_ITEM, env.VERSION_HELD, t4Item);
     const wait = deferred({ attempt, mode: env.MODE, state, red, lanes, actor: actorOf(env) });
     let issue = null;
     let bisect = "";
@@ -1334,7 +1350,6 @@ async function verdictMain(env) {
         );
     }
     // a lane red on the attempt before and green now, and a story the re-capture found flaky: filed, not blocking
-    const before = attempt > 1 ? readJson(join(env.RECORDS ?? "", `verdict-${attempt - 1}.json`)) : null;
     console.log("::endgroup::");
     console.log("::group::verdict: flaky lanes and stories");
     if (!wait) fileFlakies(env, flakyLanes(before?.red ?? [], red, before?.refused), flakyStories(env.CAPTURES));
@@ -1385,7 +1400,7 @@ async function fileDeferredMain(file, env) {
         () => null,
     );
     if (fixed) {
-        console.log(`::notice::#${fixed} was fixed by a merge that cancelled this run: filing nothing`);
+        console.log(`::notice::#${fixed} was fixed by a merge that canceled this run: filing nothing`);
         output({ issue: "", bisect: "", sha: facts.sha, fixed: String(fixed) });
         return;
     }
@@ -1423,8 +1438,12 @@ function laneRedMain(env) {
         console.log(`::notice::attempt 1: the verdict decides after the one same-commit re-run`);
         return;
     }
-    if (env.OWNER_ITEM || (env.LANE === "t4" && t4OwnerItem(env, env.RESULT))) {
-        console.log(`::notice::${LANES[env.LANE].name} is red with an owner item: the verdict decides it`);
+    // a T4 job list that cannot be read may hide a refusal the attempt before recorded, which only the verdict
+    // reads (#12020): it decides, and files the red itself when no refusal was recorded
+    if (env.OWNER_ITEM || (env.LANE === "t4" && t4OwnerItem(env, env.RESULT) !== "")) {
+        console.log(
+            `::notice::${LANES[env.LANE].name} is red with an owner item, or its steps unread: the verdict decides it`,
+        );
         return;
     }
     const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();

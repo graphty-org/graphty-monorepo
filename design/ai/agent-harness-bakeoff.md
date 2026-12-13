@@ -764,7 +764,7 @@ provider (WebLLM is requested in issue #2481).
   installs `@aws-sdk/client-bedrock-runtime`, a hard dependency.
 - **Stop does not reach the network** for Anthropic (`models/anthropic.js:158-160`), Google or
   AI SDK models; only the OpenAI and Bedrock models pass the signal.
-- **English strings in history** ("Cancelled by user", "Tool execution cancelled", `DENIED: ...`,
+- **English strings in history** ("Canceled by user", "Tool execution canceled", `DENIED: ...`,
   `Approve "tool"? Input: ...`; `interventions/registry.js:65-106`).
 - **The default agent prints every model output to `console.log`** (`agent/printer.js:6-13`);
   graphty must always pass `printer: false`.

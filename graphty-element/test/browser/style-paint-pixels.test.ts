@@ -59,7 +59,7 @@ const HEIGHT = 480;
 /**
  * How far apart two channel readings may be, once normalized, and still be the same color.
  *
- * NORMALISED, because a lit sphere is not painted its own color: diffuse shading scales all
+ * NORMALIZED, because a lit sphere is not painted its own color: diffuse shading scales all
  * three channels together by how far the surface has turned from the light, so the raw bytes on
  * screen are some fraction of the authored color and the fraction depends on where the node
  * happens to sit. Dividing through by the strongest channel takes that scaling out and leaves
@@ -125,7 +125,7 @@ describe("what the style system says, and what the canvas shows", () => {
     /**
      * The most colorful pixel within a few pixels of where one node is drawn.
      *
-     * MOST COLOURFUL RATHER THAN BRIGHTEST, and the difference is the whole measurement. The
+     * MOST COLORFUL RATHER THAN BRIGHTEST, and the difference is the whole measurement. The
      * element's default background is whitesmoke and a sphere carries a near-white specular
      * highlight, so "brightest" finds the background or the highlight on every node and reports
      * the same near-white for all of them -- a reading that agrees with nothing and would fail a

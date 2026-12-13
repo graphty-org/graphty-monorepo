@@ -79,10 +79,7 @@ const ACTIONS = {
             set: { "node.color": a % 2 === 0 ? "#ff9900" : "#0099ff" },
         }),
     styleRemove: async ({ session }: World, { a }: Step) => {
-        const layer = pick(
-            session.styles.list().filter((each) => !each.locked),
-            a,
-        );
+        const layer = pick(session.styles.list(), a);
         if (layer !== undefined) {
             await session.styles.remove(layer.id);
         }

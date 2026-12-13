@@ -8,14 +8,18 @@
 
 import type { RunId } from "../../catalog/types";
 import { GraphtyError } from "../../errors/GraphtyError";
+import { startingCamerasOf } from "../commands/view";
+import { dispatcherOf } from "../dispatchers";
 import type { TransactionOptions } from "../project/Dispatcher";
 import type { CannedOutcomes, ProjectSaveOptions } from "../projectFile";
 import { ELEMENT_VERSION } from "../runs";
+import { restoreDefaultLook } from "../styles/defaultLook";
 import type { GraphSession, ProjectSlice, TransactionScope } from "../types";
 import { newDocumentId } from "./basics";
 import { refetchOptionsOf } from "./codecs/dataFetch";
 import { dataBindingOf, elementRefsOf, rebasedRecord } from "./codecs/dataRefs";
 import type { ProjectFileHandle } from "./codecs/fileHandles";
+import { DATA_SETTINGS, DERIVED_COLUMNS, VERSION_1_SOURCES, WRITTEN_ONCE, writtenOnceOf } from "./codecs/settings";
 import {
     assembleSection,
     assembleWrapper,
@@ -185,7 +189,17 @@ function asWritten(section: ReadSection): SectionWrite {
         }
     }
 
-    return { header, body: section.body };
+    // What only an open reads (a migrated version 1 file's `writtenOnce`, `dataSettings`,
+    // `version1Sources` and `derivedColumns`) is
+    // never written back: the session's own state stands for it from then on.
+    const {
+        [WRITTEN_ONCE]: _once,
+        [DATA_SETTINGS]: _settings,
+        [VERSION_1_SOURCES]: _sources,
+        [DERIVED_COLUMNS]: _derived,
+        ...body
+    } = section.body;
+    return { header, body };
 }
 
 /**
@@ -619,6 +633,32 @@ function bindChosen(
 }
 
 /**
+ * After an open's sections are in: a style tree that never had the Timeline Hidden row keeps its
+ * record false, as its migrated version 1 file said, and a project whose starting cameras are not
+ * written yet gets them after its own views, as a new project does.
+ * @param session - The session.
+ * @param tx - The open's transaction.
+ * @param once - The settings section's `writtenOnce` flags.
+ * @param heldBack - Whether the open wrote the Timeline Hidden record true only to hold the row back.
+ */
+async function writeOnceRows(
+    session: GraphSession,
+    tx: TransactionScope,
+    once: ReturnType<typeof writtenOnceOf>,
+    heldBack: boolean,
+): Promise<void> {
+    if (once.timelineHiddenAdded === false) {
+        // Unset when the open wrote it true only to hold the row back: it reads false.
+        await tx.config.set({ timelineHiddenAdded: heldBack ? undefined : false });
+    }
+
+    const starting = startingCamerasOf(dispatcherOf(session));
+    if (starting !== null && !tx.config.startingCamerasWritten) {
+        await tx.execute({ op: "view.starting", views: starting });
+    }
+}
+
+/**
  * Apply a parsed version 2 document to the session: every chosen section through its codec, in
  * apply order, as one transaction. A data section in replace mode, loaded or held, opens a project
  * and starts the history; a held one clears the old data and holds the sections bound to it.
@@ -681,6 +721,8 @@ async function applyDocument(
         // The file's commands, not the reader's, as a version 1 open's are.
         trigger: "project",
     };
+    const once = writtenOnceOf(chosen.get("settings")?.body);
+    let carriesStyle = false;
     await session.transaction(
         replaced ? "Open project" : "Open document",
         async (tx) => {
@@ -693,16 +735,20 @@ async function applyDocument(
                 // the data brings a time field, so the Timeline Hidden row is written at most once.
                 const carries = (name: DocumentSection): boolean =>
                     chosen.has(name) || parsed.held.has(name) || heldBound.has(name);
+                carriesStyle = carries("style");
+                // A migrated version 1 file says what its own file said (settings `writtenOnce`).
                 await tx.config.set({
                     name: hooks.name,
-                    timelineHiddenAdded: carries("style"),
-                    startingCamerasWritten: carries("view"),
+                    // A migrated file's false waits for its sections (writeOnceRows): written now,
+                    // the time field of the project it replaces would bring the row.
+                    timelineHiddenAdded: carries("style") || once.timelineHiddenAdded !== undefined,
+                    startingCamerasWritten: once.startingCamerasWritten ?? carries("view"),
                 });
             }
 
-            if (!replaced && choices.styleMode === "replace" && chosen.has("style")) {
-                // The style section takes the place of every row of the open project's style tree;
-                // the element's own layers stay, as a project open leaves them.
+            const styleReplaced = !replaced && choices.styleMode === "replace" && chosen.has("style");
+            if (styleReplaced) {
+                // The style section takes the place of every row of the open project's style tree.
                 for (const row of tx.styles.tree()) {
                     await tx.styles.deleteRow(row.id);
                 }
@@ -736,6 +782,16 @@ async function applyDocument(
                 };
                 await codec.read(section, context);
                 rememberUnknownMembers(state, name, section, codec);
+            }
+
+            if (replaced) {
+                await writeOnceRows(session, tx, once, !carriesStyle || once.noStyle === true);
+            }
+
+            if (replaced || styleReplaced) {
+                // The look was replaced: a file with no style section, or one written before the
+                // default look was a saved row, is drawn from the default look it was drawn with.
+                await restoreDefaultLook(tx, chosen.get("style")?.body.defaultLookInLayers === true);
             }
         },
         options,

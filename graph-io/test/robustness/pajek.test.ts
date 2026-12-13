@@ -45,7 +45,7 @@ describe("Pajek robustness: truncation", () => {
         const err = await rejects(pajek("*Vert"));
         expect(fatalCode(err)).toBe("E_PAJEK_NO_VERTICES");
         expect(err.message).toBe(
-            "the input could not be read as pajek: not a Pajek network: no *Vertices section found (the file has the unrecognised section *Vert)",
+            "the input could not be read as pajek: not a Pajek network: no *Vertices section found (the file has the unrecognized section *Vert)",
         );
         expect(codes(err.report)).toEqual(["W_PAJEK_UNSUPPORTED_SECTION", "E_PAJEK_NO_VERTICES"]);
     });

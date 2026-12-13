@@ -508,12 +508,12 @@ mcp__nanobanana-mcp__gemini_chat
     Answer each numbered question with exactly YES or NO and nothing else. Do not
     explain. Do not be agreeable; if a question's premise is false, answer NO.
 
-    1. Is the large centred card's interior fill the SAME colour as the area
+    1. Is the large centered card's interior fill the SAME color as the area
        immediately outside its left and right edges?
     2. Is any one of the card's four edges missing its outline, so that the card's
        boundary is interrupted?
     3. Do the card's left and right edges reach the left and right edges of the image?
-    4. Is the whole image uniformly dimmed or greyed, as if behind a translucent
+    4. Is the whole image uniformly dimmed or grayed, as if behind a translucent
        overlay?
     5. Is the vertical strip of icon buttons at the extreme left edge of the image
        covered, in whole or in part, by the card?
@@ -970,11 +970,11 @@ mcp__nanobanana-mcp__gemini_chat
     Answer each numbered question with exactly YES or NO and nothing else. Do not
     explain. Do not be agreeable; if a question's premise is false, answer NO.
 
-    1. Are all of the spheres in the central area drawn in one single colour?
+    1. Are all of the spheres in the central area drawn in one single color?
     2. Is the central area completely empty of spheres and of connecting lines?
-    3. Does the panel in the bottom-right corner show FEWER than six colour swatches?
-    4. Is there a colour swatch in the bottom-right panel with no text label beside it?
-    5. Is the area across the top centre of the image free of any card-shaped
+    3. Does the panel in the bottom-right corner show FEWER than six color swatches?
+    4. Is there a color swatch in the bottom-right panel with no text label beside it?
+    5. Is the area across the top center of the image free of any card-shaped
        rectangle?
     6. Are the spheres in the central area drawn in more than two distinct hues?
     7. Do the rows in the rightmost column have right-hand values that end in the word

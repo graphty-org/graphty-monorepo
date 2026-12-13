@@ -16,7 +16,7 @@
  *
  * The harness is the one `test/node-shape-edge-reattach.test.ts` already uses in this same
  * `default` project: a real `NullEngine` scene and the managers `Node` and `Edge` call into, so
- * the FIELD INITIALISERS actually run. A bare `Object.create(Node.prototype)` would prove only
+ * the FIELD INITIALIZERS actually run. A bare `Object.create(Node.prototype)` would prove only
  * that `isPinned()` reads a property, and would pass against an implementation that never
  * declared `index` at all.
  */

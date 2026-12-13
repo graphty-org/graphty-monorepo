@@ -85,7 +85,8 @@ export interface RampSpec extends Omit<ScaleContext, "palette" | "range"> {
     /**
      * What to do with more groups than the palette has colors. Set, a palette the element picks
      * is the preferred categorical one rather than a bigger one, and a named palette is not
-     * refused: "shape" wraps its colors and "extend" continues past them. "other" expects the
+     * refused: "shape" wraps its colors, "wrap" keys them on each group's own number and "extend"
+     * continues past them. "other" expects the
      * caller to have folded the column down to {@link overflowCapacity} groups already, because
      * which groups fold is decided by their sizes and a ramp never sees a size.
      */
@@ -104,6 +105,22 @@ export interface RampSpec extends Omit<ScaleContext, "palette" | "range"> {
  */
 export function overflowCapacity(named: PaletteId | undefined, registry: ScaleRegistry): number | null {
     return resolvePalette(registry.carried, named ?? DEFAULT_CATEGORICAL_PALETTE)?.capacity ?? null;
+}
+
+/** A group value written as a whole number, which `overflow: "wrap"` keys its color on. */
+const WHOLE = /^\d+$/;
+
+/**
+ * The number `overflow: "wrap"` keys a group's color on: the group's own value when that is a
+ * whole number, so a group's color does not move with its size, else its place in size order.
+ * @param value - The group's value.
+ * @param index - Its place, largest group first.
+ * @returns The key.
+ */
+function wrapKey(value: unknown, index: number): number {
+    const own = typeof value === "string" && WHOLE.test(value) ? Number(value) : value;
+
+    return typeof own === "number" && Number.isInteger(own) && own >= 0 ? own : index;
 }
 
 /** The id a binding's own stops are reported under, in a legend and a prepared binding. */
@@ -148,7 +165,7 @@ export function colorsProblem(stops: unknown): string | null {
 
     return bad === undefined
         ? null
-        : `"${typeof bad === "string" ? bad : JSON.stringify(bad)}" is not a colour, so it cannot be one of a binding's own colors.`;
+        : `"${typeof bad === "string" ? bad : JSON.stringify(bad)}" is not a color, so it cannot be one of a binding's own colors.`;
 }
 
 /** The most colors a gradient shaped by moved stops is sampled into. */
@@ -266,7 +283,7 @@ function requirePalette(id: PaletteId, registry: ScaleRegistry): PaletteDescript
     if (found.colors.length === 0) {
         throw new GraphtyError({
             code: "E_BAD_LAYER",
-            message: `The palette "${id}" has no colours in it.`,
+            message: `The palette "${id}" has no colors in it.`,
             source: "style",
             details: { palette: id },
         });
@@ -286,7 +303,7 @@ const OFFERED_NOT_CHOSEN: ReadonlySet<PaletteId> = new Set<PaletteId>(["kelly"])
 /**
  * The palette a binding that names none is painted through.
  *
- * DERIVED FROM THE CATALOGUE'S DECLARED CAPACITIES, not from a list of names written here. A
+ * DERIVED FROM THE CATALOG'S DECLARED CAPACITIES, not from a list of names written here. A
  * palette added to the catalog with room for twelve groups becomes the answer for twelve groups
  * with nothing edited in this file, and a rule spelled "okabe-ito, then tol-muted, then ylorbr"
  * would have been wrong the day that happened while still looking right.
@@ -379,7 +396,7 @@ function missingColor(missing: RampSpec["missing"]): ColorValue | undefined {
     if (parsed === null) {
         throw new GraphtyError({
             code: "E_BAD_LAYER",
-            message: `"${missing.value}" is not a colour, so it cannot be what a missing value is painted.`,
+            message: `"${missing.value}" is not a color, so it cannot be what a missing value is painted.`,
             source: "style",
             details: { missing: missing.value },
         });
@@ -453,7 +470,7 @@ export function prepareRamp(spec: RampSpec, registry: ScaleRegistry): PreparedRa
     const declared = groupCount(scale, counting);
     // A binding that says what to do with too many groups is painted through the preferred palette
     // and handles the rest itself -- except "extend", whose whole point is the larger palette.
-    const folds = overflow === "other" || overflow === "shape" || overflow === "pattern";
+    const folds = overflow === "other" || overflow === "shape" || overflow === "pattern" || overflow === "wrap";
     const wanted = folds ? 0 : declared;
     const palette =
         stops === undefined
@@ -474,7 +491,7 @@ export function prepareRamp(spec: RampSpec, registry: ScaleRegistry): PreparedRa
         if (!fit.fits) {
             throw new GraphtyError({
                 code: "E_CAP_EXCEEDED",
-                message: `The palette "${palette.id}" has ${String(fit.capacity)} colours and this encoding has ${String(declared)} groups.`,
+                message: `The palette "${palette.id}" has ${String(fit.capacity)} colors and this encoding has ${String(declared)} groups.`,
                 source: "style",
                 details: { palette: palette.id, capacity: fit.capacity, groups: declared, scale },
             });
@@ -517,6 +534,10 @@ export function prepareRamp(spec: RampSpec, registry: ScaleRegistry): PreparedRa
 
             if (categorical) {
                 const index = Math.max(0, slots > 1 ? Math.round(placed * (slots - 1)) : 0);
+
+                if (overflow === "wrap") {
+                    return swatches[wrapKey(value, index) % swatches.length];
+                }
 
                 if (index > last && (overflow === "shape" || overflow === "pattern")) {
                     return swatches[index % swatches.length];

@@ -114,8 +114,6 @@ interface CommandServices {
     config?: () => ProjectConfig;
     /** Whether the rows are drawn on the `"batched"` render path; absent reads `false`. */
     batched?: () => boolean;
-    /** Whether the file styles experiment is on; absent reads on, as a store with no session has no switch. */
-    fileStyles?: () => boolean;
     /** Whether the source-steps experiment is on; absent reads on, as a store with no session has no switch. */
     sourceSteps?: () => boolean;
     /**
@@ -2926,8 +2924,34 @@ export class Dispatcher {
     /**
      * Set by the renderer's `graph` hook when a pass left its whole-graph repaint to a later one
      * because a graph write was waiting (`graphWritesWaiting`); cleared once one is scheduled.
+     *
+     * The hook decides "a write is waiting" when its pass starts and owes the repaint only after
+     * painting the rows the pass added. A write that ended in between (an import's last chunk)
+     * found nothing owed in `graphWriteEnded` and scheduled nothing, so the repaint stayed owed for
+     * good and `caughtUp` never fired after the import (issue #11498). Owed with no graph write
+     * left to end, the pass that pays it is scheduled at once instead.
+     * @returns Whether a repaint is owed to a graph write still running.
      */
-    paintOwed = false;
+    get paintOwed(): boolean {
+        return this.owedPaint;
+    }
+
+    /**
+     * Owe the whole-graph repaint to the graph write still running, or clear it.
+     * @param owed - Whether it is owed.
+     */
+    set paintOwed(owed: boolean) {
+        if (owed && !this.graphWritesWaiting) {
+            this.owedPaint = false;
+            this.graph.touch("paint");
+            return;
+        }
+
+        this.owedPaint = owed;
+    }
+
+    /** See {@link Dispatcher.paintOwed}. */
+    private owedPaint = false;
 
     /**
      * Whether a command that writes the graph is dispatched and not finished. The pass deriving a

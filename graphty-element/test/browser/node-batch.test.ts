@@ -1656,6 +1656,24 @@ describe.each(RENDERERS)("node batches on %s", (renderer) => {
         assert.equal(dataManagerInternals.nodesBuilt(manager), 0, "the hover built no Node (issue #11213)");
     });
 
+    // Framing needs each row's position and size, which the rows hold: framing ids built a Node for each (#11222).
+    it("frame ids on rows with no Node building no Node", async () => {
+        const element = await mounted(renderer);
+        const { graph } = element;
+        graph.setRenderPath("batched");
+        await loaded(element, "3d");
+        const manager = graph.getDataManager();
+        assert.equal(dataManagerInternals.nodesBuilt(manager), 0, "no row has a Node");
+        const before = graph.getCameraState();
+
+        // Either spelling of an integer id frames its row, and an id the graph does not hold is skipped.
+        await graph.zoomToNodes(["0", 1, 2, "missing"], { extent: "drawn" });
+        await graph.zoomToNodes(3, { extent: "centers" });
+
+        assert.equal(dataManagerInternals.nodesBuilt(manager), 0, "framing built no Node");
+        assert.notDeepEqual(graph.getCameraState(), before, "the camera moved to frame them");
+    });
+
     it("keep a filtered row hidden when its Node is built later", async () => {
         const element = await mounted(renderer);
         const { graph } = element;

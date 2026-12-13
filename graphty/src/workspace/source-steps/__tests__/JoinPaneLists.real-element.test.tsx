@@ -13,8 +13,8 @@ import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
-import { screen, waitFor, within } from "../../../test/test-utils";
-import { choose, emptyProject, joinAs, joinsOf, openJoins, pickFields, pickSources, stageFile } from "./sourceSteps";
+import { waitFor, within } from "../../../test/test-utils";
+import { choose, joinAs, joinsOf, peopleAnd, pickFields, pickSources, pressHeader as press } from "./sourceSteps";
 
 withFeatures(["source-steps"]);
 
@@ -29,21 +29,10 @@ const DOORS = "door,title\nD1,North\nD2,South";
  * @param files - the other files' names and contents.
  * @returns the session and the workspace.
  */
-async function opened(
+function opened(
     ...files: readonly (readonly [name: string, text: string])[]
 ): Promise<{ session: GraphSession; modal: HTMLElement }> {
-    await page.viewport(1280, 1000);
-    const { store, session } = await emptyProject();
-    await session.data.import(
-        { type: "csv", config: { data: PEOPLE }, name: "people.csv" },
-        { key: "badge", type: "person" },
-    );
-    store.set({ dockOpen: false, dockMaximized: false });
-    for (const [name, text] of files) {
-        await stageFile(name, text);
-        await screen.findByRole("listitem", { name });
-    }
-    return { session, modal: await openJoins() };
+    return peopleAnd(PEOPLE, ...files);
 }
 
 /**
@@ -70,23 +59,6 @@ async function listOf(modal: HTMLElement, count: string): Promise<{ heads: strin
         assert.isNotEmpty(rows);
         return { heads, rows };
     });
-}
-
-/**
- * Presses the header of a field in a source's table, as a reader picks a field there.
- * @param modal - the workspace.
- * @param name - the table.
- * @param field - the field.
- */
-async function press(modal: HTMLElement, name: string, field: string): Promise<void> {
-    const grid = within(modal).getByRole("grid", { name });
-    const header = within(grid)
-        .getAllByRole("columnheader")
-        .find((each) => new RegExp(`(^|Matched|suggested)${field}( |$)`).test(each.textContent ?? ""));
-    if (header === undefined) {
-        throw new Error(`no header for ${field}`);
-    }
-    await userEvent.click(page.elementLocator(header).getByRole("button"));
 }
 
 /**

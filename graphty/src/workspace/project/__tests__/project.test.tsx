@@ -89,6 +89,18 @@ describe("the Project package", () => {
         assert.isNotNull(within(save).getByText("The graph is still loading"));
     });
 
+    it("opens nothing on the start screen for Save's and Save as's keys, with no project open", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await screen.findByRole("heading", { level: 1, name: /^Analyze any network\./ });
+
+        await userEvent.keyboard("{Control>}s{/Control}");
+        await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
+        assert.isNull(store.get().dialog);
+        assert.isNull(screen.queryByRole("dialog"));
+        assert.isNotNull(screen.getByRole("heading", { level: 1, name: /^Analyze any network\./ }));
+    });
+
     it("closes a project with nothing unsaved straight to the start screen", async () => {
         const store = createWorkspaceStore(OPEN);
         render(<Workspace store={store} />);

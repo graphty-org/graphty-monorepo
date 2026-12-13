@@ -894,6 +894,28 @@ function span(e: BuiltEdge, a: EdgeArgs, timeCol: string | null): void {
 }
 
 // One run of the build: the working graph and its counts, written by the step folds.
+/** The steps builds ran and the elements they copied, for tests counting the work a task does. */
+export const buildCounters = { steps: 0, copied: 0 };
+
+/** The elements or entries a copy made while the page is idle copies in one task: tens of milliseconds. */
+const COPY_SLICE = 10_000;
+
+/**
+ * A count of the work a copy did since its last slice.
+ * @returns Note `n` more done: true when a slice is full, and a new one starts.
+ */
+function slicer(): (n?: number) => boolean {
+    let done = 0;
+    return (n = 1) => {
+        done += n;
+        if (done < COPY_SLICE) {
+            return false;
+        }
+        done = 0;
+        return true;
+    };
+}
+
 class Builder {
     readonly nodes = new Map<string, BuiltNode>();
     readonly edges = new Map<string, BuiltEdge>();
@@ -1406,6 +1428,11 @@ class Builder {
         return this;
     }
 
+    // How many steps the build folds.
+    get stepCount(): number {
+        return this.input.steps.length;
+    }
+
     // Fold the steps from a place on, up to another, over the graph the steps before it built.
     runSteps(from: number, to = this.input.steps.length): this {
         for (let si = from; si < to; si++) {
@@ -1419,6 +1446,7 @@ class Builder {
             }
             const st = newStats(s, si);
             this.stats.push(st);
+            buildCounters.steps++;
             this.runStep(s, si, st);
         }
         return this;
@@ -1427,18 +1455,42 @@ class Builder {
     // What the steps built so far, copied into a fresh builder, so the copy can go on with other steps and
     // this one stays as it is. A step's own lookups (`columnEnds`) are read only while it runs: not copied.
     copyInto(to: Builder): Builder {
+        const copying = this.copying(to);
+        while (copying.next().done !== true) {
+            // All of it, in this task.
+        }
+        return to;
+    }
+
+    // The same, a slice of about COPY_SLICE elements or entries at a time: it yields between slices, so a copy
+    // made while the page is idle is many short tasks. This builder must not change until it is done.
+    *copying(to: Builder): Generator<void, void> {
         // The graph's elements are copied; one it no longer holds is never changed again, so it is shared.
         const els = new Map<BuiltElement, BuiltElement>();
-        for (const e of [...this.nodes.values(), ...this.edges.values()]) {
-            els.set(e, copyElement(e));
+        const sliced = slicer();
+        for (const all of [this.nodes, this.edges] as const) {
+            for (const e of all.values()) {
+                els.set(e, copyElement(e));
+                buildCounters.copied++;
+                if (sliced()) {
+                    yield;
+                }
+            }
         }
         const el = <T extends BuiltElement>(e: T): T => (els.get(e) ?? e) as T;
+        yield* this.graphCopied(to, el);
+        yield* this.countsCopied(to, el);
+    }
+
+    // The graph's maps and indexes, into a copy whose elements `el` names (see copying).
+    private *graphCopied(to: Builder, el: <T extends BuiltElement>(e: T) => T): Generator<void, void> {
         for (const [k, n] of this.nodes) {
             to.nodes.set(k, el(n));
         }
         for (const [k, e] of this.edges) {
             to.edges.set(k, el(e));
         }
+        yield;
         for (const [from, into] of [
             [this.aliases, to.aliases],
             [this.edgeAliases, to.edgeAliases],
@@ -1448,18 +1500,21 @@ class Builder {
                 into.set(k, v);
             }
         }
+        const sliced = slicer();
         for (const [k, at] of this.edgesAt) {
             to.edgesAt.set(k, new Set([...at].map((e) => el(e))));
+            if (sliced(at.size)) {
+                yield;
+            }
         }
         for (const [k, of] of this.aliasesOf) {
             to.aliasesOf.set(k, new Set(of));
         }
-        this.copyCounts(to, el);
-        return to;
+        yield;
     }
 
-    // The counts, fates and the rest of a copy (see copyInto), its elements as `el` names their copies.
-    private copyCounts(to: Builder, el: <T extends BuiltElement>(e: T) => T): void {
+    // The counts, fates and the rest of a copy (see copying), its elements as `el` names their copies.
+    private *countsCopied(to: Builder, el: <T extends BuiltElement>(e: T) => T): Generator<void, void> {
         const stats = new Map<StepStats, StepStats>();
         for (const st of this.stats) {
             const c = copyStats(st);
@@ -1470,8 +1525,12 @@ class Builder {
         to.issues.push(...this.issues);
         // Into a build holding the steps before these (a tail, see graft), the first repeat stays the first.
         to.duplicate ??= this.duplicate;
+        const sliced = slicer();
         for (const [src, m] of this.fates) {
             to.fates.set(src, new Map(m));
+            if (sliced(m.size)) {
+                yield;
+            }
         }
         for (const [step, byCount] of this.drill) {
             to.drill.set(step, new Map([...byCount].map(([k, units]) => [k, [...units]])));
@@ -1482,17 +1541,37 @@ class Builder {
         for (const [k, r] of this.reads) {
             to.reads.set(k, { ...r, read: new Set(r.read) });
         }
+        yield;
+        yield* this.elementCountsCopied(to, el, stat);
+    }
+
+    // What the counts note by element, into a copy whose elements `el` names and counts `stat` (see copying).
+    private *elementCountsCopied(
+        to: Builder,
+        el: <T extends BuiltElement>(e: T) => T,
+        stat: (st: StepStats) => StepStats,
+    ): Generator<void, void> {
+        const sliced = slicer();
         for (const [e, byKey] of this.gathered) {
             to.gathered.set(el(e), new Map([...byKey].map(([k, all]) => [k, new Map(all)])));
+            if (sliced()) {
+                yield;
+            }
         }
         for (const [e, st] of this.madeBy) {
             to.madeBy.set(el(e), stat(st));
+            if (sliced()) {
+                yield;
+            }
         }
         for (const [e, st] of this.endFoldedBy) {
             to.endFoldedBy.set(el(e), stat(st));
         }
         for (const [src, m] of this.placed) {
             to.placed.set(src, new Map([...m].map(([i, n]) => [i, el(n)])));
+            if (sliced(m.size)) {
+                yield;
+            }
         }
         for (const n of this.keptRows) {
             to.keptRows.add(el(n));
@@ -3540,11 +3619,9 @@ export function build(input: BuildInput, copies: ReadonlyMap<string, CopyTables>
         // It ran more than the one step a change at the end makes, or went on in place from what the steps
         // before it built: what its steps built is kept, before its last step and after it, made again once
         // this task is done, so the next change at the end, or of the last step, goes on from one of them.
-        later.push(() => {
-            const cut = { ...input, steps: input.steps.slice(0, -1) };
-            remember({ input: cut, copies, state: steppedOn(cut, copies), spares: [] });
-            remember({ input, copies, state: steppedOn(input, copies), spares: [] });
-        });
+        const now = frozen(input);
+        const rows = new Map(copies);
+        later.push(checkpointMade({ ...now, steps: now.steps.slice(0, -1) }, rows), checkpointMade(now, rows));
     }
     builtNow(input, copies);
     idleLater();
@@ -3611,7 +3688,8 @@ function goOn(
     const [was] = held.splice(at, 1);
     const from = was.input.steps.length;
     const spare = was.spares.pop();
-    const taken = spare === undefined && was.loose === true;
+    // A loose one being copied while the page is idle is copied now too: the copy reads it until it is done.
+    const taken = spare === undefined && was.loose === true && !copiedFrom.has(was.state);
     if (!taken) {
         held.unshift(was);
     }
@@ -3622,17 +3700,55 @@ function goOn(
 }
 
 /**
- * What the steps build, gone on from a copy of the furthest checkpoint, else from nothing.
+ * Keep what the steps build, gone on from a copy of the furthest checkpoint, else from nothing: the copy and
+ * each step a piece of its own, made while the page is idle (see idleLater).
+ * @param input - The steps, as they are now.
+ * @param copies - Their rows.
+ * @yields Between pieces.
+ */
+function* checkpointMade(input: BuildInput, copies: ReadonlyMap<string, CopyTables>): Generator<void, void> {
+    const at = resumeAt(input, copies);
+    const state = new Builder(input, copies);
+    let from = 0;
+    if (at >= 0) {
+        from = held[at].input.steps.length;
+        yield* copiedSlices(held[at].state, state);
+    }
+    const t = tailAfter(from, input, copies);
+    yield* stepByStep(state, from, t?.at);
+    if (t !== undefined) {
+        // A tail's build is never changed: copied in a slice at a time.
+        yield* fits(state, t) ? t.state.copying(state) : stepByStep(state, t.at);
+    }
+    remember({ input, copies, state, spares: [] });
+}
+
+/**
+ * Fold the steps from a place on, up to another, one a piece.
+ * @param state - What the steps before the place built, changed in place.
+ * @param from - The place.
+ * @param to - The place to stop at, else the end.
+ * @returns Nothing: it yields after each step.
+ */
+function* stepByStep(state: Builder, from: number, to?: number): Generator<void, void> {
+    for (let si = from; si < (to ?? state.stepCount); si++) {
+        state.runSteps(si, si + 1);
+        yield;
+    }
+}
+
+/**
+ * The first kept tail of these steps at or after a place.
+ * @param from - The place.
  * @param input - The steps.
  * @param copies - Their rows.
- * @returns What they built, unsettled.
+ * @returns The tail, if one is kept.
  */
-function steppedOn(input: BuildInput, copies: ReadonlyMap<string, CopyTables>): Builder {
-    const at = resumeAt(input, copies);
-    const to = new Builder(input, copies);
-    return at < 0
-        ? stepOn(to, 0, input, copies).state
-        : stepOn(held[at].state.copyInto(to), held[at].input.steps.length, input, copies).state;
+function tailAfter(from: number, input: BuildInput, copies: ReadonlyMap<string, CopyTables>): Tail | undefined {
+    return tails
+        .filter((each) => each.at >= from && sameTail(each, input, copies))
+        .sort((a, b) => a.at - b.at)
+        .at(0);
 }
 
 /**
@@ -3649,10 +3765,7 @@ function stepOn(
     input: BuildInput,
     copies: ReadonlyMap<string, CopyTables>,
 ): { state: Builder; tail?: number } {
-    const t = tails
-        .filter((each) => each.at >= from && sameTail(each, input, copies))
-        .sort((a, b) => a.at - b.at)
-        .at(0);
+    const t = tailAfter(from, input, copies);
     state.runSteps(from, t?.at);
     if (t === undefined) {
         return { state };
@@ -3693,13 +3806,14 @@ function builtNow(input: BuildInput, copies: ReadonlyMap<string, CopyTables>): v
 /** The value whose tails are made while the page is idle. */
 let lastBuilt: { readonly input: BuildInput; readonly copies: ReadonlyMap<string, CopyTables> } | undefined;
 
-/** Make the tails of the value built last that are not kept yet, longest first. */
-function makeTails(): void {
-    if (lastBuilt === undefined) {
-        return;
-    }
-    const { input, copies } = lastBuilt;
-    lastBuilt = undefined;
+/**
+ * Make the tails of a value that are not kept yet, longest first, each step a piece of its own made while the
+ * page is idle (see idleLater); each is kept once made, and once all are, only that value's.
+ * @param input - The value's steps, as they were built.
+ * @param copies - Their rows.
+ * @yields Between pieces.
+ */
+function* tailsMade(input: BuildInput, copies: ReadonlyMap<string, CopyTables>): Generator<void, void> {
     const { steps } = input;
     const made: Tail[] = [];
     for (let at = 1; at < steps.length && made.length < TAILS; at++) {
@@ -3718,11 +3832,16 @@ function makeTails(): void {
             made.push(kept);
             continue;
         }
-        const state = new Builder(input, copies).runSteps(at);
+        const state = new Builder(input, copies);
+        yield* stepByStep(state, at);
         for (const id of [...state.nodes.keys(), ...state.aliases.keys()]) {
             named.add(spaceOf(id));
         }
-        made.push({ at, input, copies, state, spaces: named });
+        const t = { at, input, copies, state, spaces: named };
+        made.push(t);
+        // ponytail: kept at once, for a build before the rest are made; the oldest dropped past twice TAILS.
+        tails.unshift(t);
+        tails.splice(TAILS * 2);
     }
     if (made.length > 0) {
         tails.splice(0, tails.length, ...made);
@@ -3761,6 +3880,21 @@ function sameTail(t: Tail, input: BuildInput, copies: ReadonlyMap<string, CopyTa
  * @returns True when it was copied in.
  */
 function graft(state: Builder, t: Tail): boolean {
+    if (!fits(state, t)) {
+        return false;
+    }
+    t.state.copyInto(state);
+    return true;
+}
+
+/**
+ * Whether a tail's build can be copied in after what the steps before it built: they built nothing in a space
+ * it reads or builds, nor an edge it built.
+ * @param state - What the steps before it built.
+ * @param t - The tail.
+ * @returns True when it can.
+ */
+function fits(state: Builder, t: Tail): boolean {
     for (const id of [...state.nodes.keys(), ...state.aliases.keys()]) {
         if (t.spaces.has(spaceOf(id))) {
             return false;
@@ -3776,7 +3910,6 @@ function graft(state: Builder, t: Tail): boolean {
             }
         }
     }
-    t.state.copyInto(state);
     return true;
 }
 
@@ -3840,8 +3973,8 @@ interface Checkpoint {
 const held: Checkpoint[] = [];
 const HELD = 5;
 const SPARES = [3, 1];
-/** Checkpoints to make while the page is idle. */
-const later: (() => void)[] = [];
+/** Checkpoints to make while the page is idle, a piece at a time. */
+const later: Iterator<void, void>[] = [];
 
 /**
  * Keep what a build's steps built.
@@ -3863,21 +3996,90 @@ function frozen(input: BuildInput): BuildInput {
     return { ...input, sources: { ...input.sources }, steps: [...input.steps], types: [...(input.types ?? [])] };
 }
 
-/** Once the current task is done and no pass waits on a turn it gave the host, make the checkpoints waiting, then the first checkpoints' spare copies. */
+/**
+ * Once the current task is done and no pass waits on a turn it gave the host, make what is kept ahead: the
+ * checkpoints waiting, the tails, then the first checkpoints' spare copies. Each copy, and each step a build
+ * runs, is a task of its own, so a reader's input waits on one of them at most, where it waited on all of them,
+ * seconds at six 20,000-row sources (issue #10205).
+ */
 function idleLater(): void {
     whenIdle(() => {
-        for (const make of later.splice(0)) {
-            make();
+        if (madeAhead()) {
+            idleLater();
         }
-        makeTails();
-        held.forEach((each, at) => {
-            const want = SPARES.at(at) ?? 0;
-            each.spares.splice(want);
-            while (each.spares.length < want) {
-                each.spares.push(each.state.copyInto(new Builder(each.input, each.copies)));
-            }
-        });
     });
+}
+
+/** What is being made ahead now, a piece at a time. */
+let making: Iterator<void, void> | undefined;
+
+/**
+ * Make one piece of what is kept ahead: a slice of a copy, or a step of a build.
+ * @returns True when it made one, so more may be left.
+ */
+function madeAhead(): boolean {
+    making ??= nextMaking();
+    if (making === undefined) {
+        return false;
+    }
+    if (making.next().done === true) {
+        making = undefined;
+    }
+    return true;
+}
+
+/**
+ * What to make ahead next: a checkpoint waiting, else the tails of the value built last, else a spare copy
+ * the first checkpoints want.
+ * @returns It, or nothing when all is made.
+ */
+function nextMaking(): Iterator<void, void> | undefined {
+    const checkpoint = later.shift();
+    if (checkpoint !== undefined) {
+        return checkpoint;
+    }
+    if (lastBuilt !== undefined) {
+        const { input, copies } = lastBuilt;
+        lastBuilt = undefined;
+        return tailsMade(input, copies);
+    }
+    for (const [at, each] of held.entries()) {
+        const want = SPARES.at(at) ?? 0;
+        each.spares.splice(want);
+        if (each.spares.length < want) {
+            return spareMade(each);
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Make a spare copy of a checkpoint, a slice at a time, and keep it once it is whole.
+ * @param of - The checkpoint.
+ * @yields Between slices.
+ */
+function* spareMade(of: Checkpoint): Generator<void, void> {
+    const spare = new Builder(of.input, of.copies);
+    yield* copiedSlices(of.state, spare);
+    of.spares.push(spare);
+}
+
+/** The checkpoints' builds a copy is reading, a slice at a time: none is gone on from in place until it is done. */
+const copiedFrom = new Set<Builder>();
+
+/**
+ * Copy what a checkpoint's steps built, a slice at a time.
+ * @param from - What they built.
+ * @param to - The copy.
+ * @yields Between slices.
+ */
+function* copiedSlices(from: Builder, to: Builder): Generator<void, void> {
+    copiedFrom.add(from);
+    try {
+        yield* from.copying(to);
+    } finally {
+        copiedFrom.delete(from);
+    }
 }
 
 /**

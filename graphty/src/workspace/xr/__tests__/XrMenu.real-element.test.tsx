@@ -1,7 +1,8 @@
 /**
  * The app's XR layer on the real element in an emulated Quest 3 (IWER): inside VR the reader points
  * the right controller at Analyze's "Rank nodes and edges" card and pulls the trigger, then at
- * Degree, and the element runs Degree and adds its layer, as Analyze's Run does on the desktop.
+ * Degree, and the element runs Degree and adds its layer, as Analyze's Run does on the desktop. More
+ * pages a long heading and Back returns to the headings.
  */
 
 import "@graphty/graphty-element";
@@ -75,7 +76,11 @@ async function press(element: NonNullable<ReturnType<typeof hosted>>, id: string
     await frames(3);
 }
 
-test("in VR, Analyze's menu runs Degree and adds its layer", async () => {
+/**
+ * Open the workspace on a three-node graph and enter VR with both controllers tracked.
+ * @returns the element.
+ */
+async function enterVr(): Promise<NonNullable<ReturnType<typeof hosted>>> {
     await page.viewport(1200, 800);
     render(<Workspace store={createWorkspaceStore({ project: { name: "Untitled", id: 1 } })} />);
     const element = await waitFor(() => {
@@ -97,6 +102,12 @@ test("in VR, Analyze's menu runs Degree and adds its layer", async () => {
         assert.lengthOf(controllers, 2, "the emulated controllers are not tracked");
     });
     await frames();
+    return element;
+}
+
+test("in VR, Analyze's menu runs Degree and adds its layer", async () => {
+    const element = await enterVr();
+    const { session } = element;
 
     // The app gave the element its menu: Analyze's headings.
     assert.isTrue(
@@ -117,4 +128,30 @@ test("in VR, Analyze's menu runs Degree and adds its layer", async () => {
     });
     // Back at the headings.
     assert.isTrue(element.xr?.menu?.some((item) => item.id === "heading:rank"));
+});
+
+test("in VR, More pages a long heading and Back returns to the headings", async () => {
+    const element = await enterVr();
+    const ids = (): string[] => (element.xr?.menu ?? []).map((item) => item.id);
+
+    await press(element, "heading:rank");
+    // Six methods, then More and Back.
+    const first = ids().filter((id) => id.startsWith("run:"));
+    assert.lengthOf(first, 6);
+    assert.includeMembers(ids(), ["more:rank:6", "back"]);
+
+    await press(element, "more:rank:6");
+    await waitFor(() => {
+        assert.notInclude(ids(), "more:rank:6", "More did not page the heading");
+    });
+    const second = ids().filter((id) => id.startsWith("run:"));
+    assert.isAbove(second.length, 0);
+    assert.notIncludeMembers(second, first, "the second page repeats the first");
+    assert.include(ids(), "back");
+
+    await press(element, "back");
+    await waitFor(() => {
+        assert.include(ids(), "heading:rank", "Back did not return to the headings");
+    });
+    assert.notInclude(ids(), "back");
 });

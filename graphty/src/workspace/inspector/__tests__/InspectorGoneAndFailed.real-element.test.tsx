@@ -1,7 +1,7 @@
 /**
- * The inspector on the REAL graphty-element when what it is open on leaves the graph: a
- * neighborhood whose center node is removed keeps its header, with no color swatch for a node the
- * element no longer draws.
+ * The inspector on the REAL graphty-element past the plain cases: a neighborhood whose center node
+ * is removed keeps its header, with no color swatch for a node the element no longer draws; and a
+ * node's Results list only the runs that finished, never one that failed.
  */
 
 // Registers the real <graphty-element>, as main.tsx does.
@@ -59,5 +59,26 @@ describe("the inspector when its node leaves the graph", () => {
         assert.isNotNull(header);
         assert.isNull(header.querySelector(".mantine-ColorSwatch-root"));
         assert.isNotNull(inspector().getByText("Neighborhood", { exact: true }));
+    });
+
+    it("lists a node's results from the runs that finished, leaving out one that failed", async () => {
+        const session = await openRing();
+        // Katz with an attenuation too large for the graph never settles.
+        const failed = session.runs.start("katz", { alpha: 0.5 });
+        const degree = session.runs.start("degree");
+        await act(async () => {
+            await Promise.resolve(failed).catch(() => undefined);
+            await degree;
+            await session.styles.settled();
+        });
+        assert.equal(session.runs.get(failed.id)?.status, "failed");
+        await act(async () => {
+            await session.selection.apply({ nodes: ["b"] });
+        });
+        const results = await inspector().findByText("Results");
+        const section = results.closest<HTMLElement>("[role=group]");
+        assert.isNotNull(section);
+        assert.include(section.textContent, "Degree2, #1 of 4");
+        assert.notInclude(section.textContent, "Katz");
     });
 });

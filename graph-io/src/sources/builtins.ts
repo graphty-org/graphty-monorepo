@@ -4,8 +4,10 @@
  */
 
 import { CYPHER_DESCRIPTOR, NEO4J_DESCRIPTOR, NEPTUNE_DESCRIPTOR } from "./cypher/descriptor.js";
+import { GREMLIN_DESCRIPTOR } from "./gremlin/descriptor.js";
 import {
     CYPHER_SOURCE_ID,
+    GREMLIN_SOURCE_ID,
     NDEX_SOURCE_ID,
     NEO4J_SOURCE_ID,
     NEPTUNE_SOURCE_ID,
@@ -21,7 +23,7 @@ import { type LazySource } from "./types.js";
 import { URL_DESCRIPTOR } from "./url/descriptor.js";
 
 /**
- * The eight built-in sources, each loading its subpath on first use.
+ * The nine built-in sources, each loading its subpath on first use.
  * @returns the lazy sources, in catalog order
  */
 export function builtinSources(): readonly LazySource[] {
@@ -60,6 +62,11 @@ export function builtinSources(): readonly LazySource[] {
             id: SPARQL_SOURCE_ID,
             descriptor: SPARQL_DESCRIPTOR,
             load: async () => (await import("./sparql/index.js")).sparqlSource,
+        },
+        {
+            id: GREMLIN_SOURCE_ID,
+            descriptor: GREMLIN_DESCRIPTOR,
+            load: async () => (await import("./gremlin/index.js")).gremlinSource,
         },
         {
             id: URL_SOURCE_ID,

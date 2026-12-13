@@ -17,14 +17,24 @@ test("Playwright's browser log is on even when Playwright loaded before the firs
 
 /**
  * A provider shaped like vitest's PlaywrightBrowserProvider, over event emitters for its browser, context and pages.
+ * @param engine - the browser type's name
  * @returns the provider as `playwright()` returns it, and its browser
  */
-function fakeProvider() {
-    const browser = Object.assign(new EventEmitter(), { close: async () => {} });
+function fakeProvider(engine = "chromium") {
+    const browser = Object.assign(new EventEmitter(), {
+        close: async () => {},
+        browserType: () => ({ name: () => engine }),
+    });
     const built = {
         openBrowser: async () => browser,
         openBrowserPage: async (sessionId) => {
-            const context = { close: async () => {}, browser: () => browser };
+            const context = {
+                closed: 0,
+                close: async () => {
+                    context.closed += 1;
+                },
+                browser: () => browser,
+            };
             return Object.assign(new EventEmitter(), {
                 url: () => `http://x/${sessionId}`,
                 context: () => context,
@@ -104,6 +114,62 @@ test("a page, context or browser closed by a close() call is not reported", asyn
         printed(() => browser.emit("disconnected")),
         "",
     );
+});
+
+test("in WebKit, closing a page whose renderer crashed closes its context, which settles (#12026)", async () => {
+    for (const [engine, closesContext] of [
+        ["webkit", 1],
+        ["chromium", 0],
+    ]) {
+        const { provider } = fakeProvider(engine);
+        logBrowserCrashes(provider);
+        const page = await provider.providerFactory().openBrowserPage("s1");
+        // WPE's page.close() never settles once the web process is gone.
+        page.close = () => new Promise(() => {});
+        printed(() => page.emit("crash"));
+        if (closesContext) {
+            await page.close();
+            assert.equal(
+                printed(() => page.emit("close")),
+                "",
+            );
+        }
+        assert.equal(page.context().closed, closesContext, engine);
+    }
+});
+
+test("the report names the tests running when the page went away (#12026)", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const record = `${mkdtempSync(`${tmpdir()}/crash-log-`)}/running`;
+    const at = Date.now();
+    writeFileSync(
+        record,
+        [
+            `+ a.test.ts\t${at}`,
+            `+ a.test.ts > one\t${at}`,
+            `- a.test.ts > one\t${at}`,
+            `+ a.test.ts > two\t${at}`,
+            "",
+        ].join("\n"),
+    );
+    const before = process.env.GRAPHTY_RUNNING_TESTS;
+    process.env.GRAPHTY_RUNNING_TESTS = record;
+    try {
+        const { provider } = fakeProvider();
+        logBrowserCrashes(provider);
+        const page = await provider.providerFactory().openBrowserPage("s1");
+        const report = printed(() => page.emit("crash"));
+        assert.match(report, /running: a\.test\.ts > two \(started \d+ s ago\)/);
+        assert.doesNotMatch(report, /running: a\.test\.ts > one/);
+        assert.doesNotMatch(report, /running: a\.test\.ts \(/);
+    } finally {
+        if (before === undefined) {
+            delete process.env.GRAPHTY_RUNNING_TESTS;
+        } else {
+            process.env.GRAPHTY_RUNNING_TESTS = before;
+        }
+    }
 });
 
 test("Chromium's stderr lines are kept off the screen and quoted by the report", async () => {

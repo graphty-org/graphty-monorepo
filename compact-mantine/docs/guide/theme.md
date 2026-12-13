@@ -128,12 +128,13 @@ and you get larger sizes back.
 | Feedback   | Loader, Progress, RingProgress, Notification, Alert                                                                                                                       |
 | Overlays   | Menu, Tooltip, Tooltip.Group, Popover, HoverCard, Modal, Drawer, ScrollArea                                                                                               |
 
-Most of these have a Storybook page under
-[Themed Mantine](https://graphty.app/storybook/compact-mantine/?path=/docs/themed-mantine-actions-button--docs),
-and `Select`, `NativeSelect`, `Menu`, `Tooltip` and `Modal` have theirs under Components.
+Most of these have a Storybook page under Components, in the group for their job (for example
+[Button](https://graphty.app/storybook/compact-mantine/?path=/docs/themed-mantine-actions-button--docs));
+`NativeSelect` is shown on the `Select` page.
 `ColorSwatch`, `HueSlider` and `AlphaSlider` are shown on the
 [ColorPickerPanel](https://graphty.app/storybook/compact-mantine/?path=/docs/components-color-colorpickerpanel--docs)
-page, and `InputClearButton` and `Combobox` on the `Select`, `MultiSelect` and `FileInput` pages.
+page, and `InputClearButton` and `Combobox` on the `Select` and `MultiSelect` pages. `FileInput` is styled but has no page: pick a file
+with `FileSource`.
 `Tooltip.Group`, `Popover`, `HoverCard`, `Drawer`, `Notification` and `Alert` have no page.
 
 A few defaults are worth knowing: `Badge` defaults to the outlined look

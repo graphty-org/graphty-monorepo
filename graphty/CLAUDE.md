@@ -19,12 +19,12 @@ graphty is a React application that wraps `<graphty-element>` with a full-featur
 ```
 graphty/
 ├── src/
-│   ├── App.tsx               # Main application component (?demo gallery, else the workspace)
+│   ├── App.tsx               # Main application component (the workspace)
 │   ├── main.tsx              # Entry point: loads graphty-element (loadGraphtyElement)
 │   ├── elementLoader.ts      # Defines <graphty-element> and switches on its WebGPU peer
 │   ├── theme.ts              # Mantine theme configuration
 │   ├── workspace/            # The app: Workspace.tsx, frame/, state/, commands/, keys/, settings/, ...
-│   ├── components/           # Error boundary, feedback modal, brand logo, demo/ (?demo gallery)
+│   ├── components/           # Error boundary, feedback modal, brand logo
 │   ├── lib/                  # Sentry and eruda integration
 │   ├── types/                # TypeScript type definitions
 │   ├── constants/            # Shared constants

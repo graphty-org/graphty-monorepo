@@ -26,17 +26,16 @@ import {
     done,
     draftOf,
     drop,
-    emptyProject,
     joinAs,
     joinLines,
     joinsOf,
     newest,
     openJoins,
+    peopleAnd,
     pickField,
     pickFields,
     pickSources,
     selectJoin,
-    stageFile,
     waysToJoin,
 } from "./sourceSteps";
 
@@ -62,21 +61,10 @@ const DEVICES = "badge,device\nB1,v1\nB1,v2\nB2,v1\nB3,v3";
  * @param files - the other files' names and contents.
  * @returns the session, and the workspace.
  */
-async function opened(
+function opened(
     ...files: readonly (readonly [name: string, text: string])[]
 ): Promise<{ session: GraphSession; modal: HTMLElement }> {
-    await page.viewport(1280, 1000);
-    const { store, session } = await emptyProject();
-    await session.data.import(
-        { type: "csv", config: { data: PEOPLE }, name: "people.csv" },
-        { key: "badge", type: "person" },
-    );
-    store.set({ dockOpen: false, dockMaximized: false });
-    for (const [name, text] of files) {
-        await stageFile(name, text);
-        await screen.findByRole("listitem", { name });
-    }
-    return { session, modal: await openJoins() };
+    return peopleAnd(PEOPLE, ...files);
 }
 
 /**

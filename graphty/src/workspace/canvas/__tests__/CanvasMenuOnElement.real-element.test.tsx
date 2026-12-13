@@ -11,57 +11,17 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor } from "../../../test/test-utils";
-import { createWorkspaceStore } from "../../state/store";
-import { Workspace } from "../../Workspace";
-
-/** Three people on a line, joined a-b and b-c, spread out so each node and edge is easy to click. */
-const NODES = ["a", "b", "c"].map((id, i) => ({
-    id,
-    name: id.toUpperCase(),
-    position: { x: (i - 1) * 8, y: 0, z: 0 },
-}));
-const EDGES = [
-    { source: "a", target: "b" },
-    { source: "b", target: "c" },
-];
-
-type Element = HTMLElementTagNameMap["graphty-element"];
+import { type Element, nodeAt as at, openLineGraph } from "../../../test/line-graph";
+import { screen, waitFor } from "../../../test/test-utils";
 
 /**
- * Renders the workspace with a project open and loads the graph where the data puts it.
+ * Renders the workspace with the a-b-c line open, once its frame has settled.
  * @returns the session and the element.
  */
 async function openWithGraph(): Promise<{ session: GraphSession; element: Element }> {
-    render(<Workspace store={createWorkspaceStore({ project: { name: "People", id: 1 } })} />);
-    let element: Element | null = null;
-    await waitFor(() => {
-        element = document.querySelector("graphty-element");
-        assert.isDefined(element?.session);
-    });
-    if (element === null) {
-        throw new Error("the element never came up");
-    }
-    const { session } = element as Element;
-    await session.layout.set("fixed");
-    await session.data.addNodes(NODES);
-    await session.data.addEdges(EDGES);
-    await (element as Element).waitForStableFrame();
-    return { session, element };
-}
-
-/**
- * Where a node is on screen.
- * @param element - the element.
- * @param id - the node.
- * @returns its position on the canvas.
- */
-function at(element: Element, id: string): { x: number; y: number } {
-    const p = element.nodeScreenPosition(id);
-    if (p?.visible !== true) {
-        throw new Error(`node ${id} is not on screen`);
-    }
-    return { x: p.x, y: p.y };
+    const opened = await openLineGraph();
+    await opened.element.waitForStableFrame();
+    return opened;
 }
 
 /**

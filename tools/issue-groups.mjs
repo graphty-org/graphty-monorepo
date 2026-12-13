@@ -845,10 +845,18 @@ export function addWait(ledger, spec) {
         return `#${n} waits on ${on} until ${due}`;
     }
     if (live) return `#${n} already waits on ${on}`;
-    ledger.waits.push({ issue: n, on, test, since: at, why, ...(due ? { due } : {}), ended: null, expired: null });
+    const wait = { issue: n, on, test, since: at, why, ...(due ? { due } : {}), ended: null, expired: null };
+    ledger.waits.push(wait);
     const until = due ? ` until ${due}` : "";
-    return `#${n} waits on ${on} (${test})${until}`;
+    return `#${n} waits on ${on} (${test})${until}${labelNote(ledger, wait)}`;
 }
+
+// A target that is no #<n>, branch or group is a plain label that nothing follows: say what ends it (#12041).
+const labelNote = (ledger, w) => {
+    if (isX9(w) || resolveTarget(ledger, w.on) || waitPrRef(ledger, w)) return "";
+    const ends = w.due ? "only its due time or wait --end ends it" : "only wait --end ends it (give --due)";
+    return `: ${w.on} is no #<n>, branch or group, so ${ends}`;
+};
 
 /**
  * Moves groups closed or dissolved more than 7 days ago out of the ledger.
@@ -1619,6 +1627,9 @@ const foldsOnlyDrift = (ledger, facts) =>
 // "the next NeonLine failure, which now names the pixel (#9759)" ended when #9759 merged, and jobs offered #9739).
 const PR_TARGET = /^(?:#|pr[:\s]\s*#?|pull request\s+#?)(\d+)\b/i;
 const BRANCH_TARGET = /^(?:branch[:\s]\s*)?([\w.-]+\/[\w./-]+)(?:\s|$)/i;
+// A name holding a date is a label, never a branch (#12041: "fullrun/2026-12-13T12" was followed as a branch, and its
+// "2026-" read as the branch's issue failed every check's GraphQL query on issue 2026).
+const DATED = /\d{4}-\d{2}-\d{2}/;
 
 /**
  * The pull request a wait names outside a frozen group (a frozen group's merge or close settles its own waits):
@@ -1634,7 +1645,7 @@ export function waitPrRef(ledger, w) {
     const pr = PR_TARGET.exec(text);
     if (pr) return { pr: Number(pr[1]) };
     const branch = BRANCH_TARGET.exec(text);
-    return branch ? { branch: branch[1] } : null;
+    return branch && !DATED.test(branch[1]) ? { branch: branch[1] } : null;
 }
 
 // A READY group whose branch reached master another way (combined into a branch that merged): its ready commit is on
@@ -1648,8 +1659,9 @@ const readyLanded = (g, facts) => {
     return { group: g.id, kind: "branch-merged", detail, fix: { op: "close", merged: true } };
 };
 
-// The issue a branch belongs to, from its name (`fix/11211-hover-after-zoom` -> 11211), or null.
-const branchIssue = (branch) => Number(/^[\w.-]+\/(\d+)-/.exec(branch ?? "")?.[1]) || null;
+// The issue a branch belongs to, from its name (`fix/11211-hover-after-zoom` -> 11211), or null. The number must be
+// followed by a topic, so the year of a date (`x/2026-12-13`) is never read as an issue (#12041).
+const branchIssue = (branch) => Number(/^[\w.-]+\/(\d+)-(?!\d)/.exec(branch ?? "")?.[1]) || null;
 
 // Whether the branch's job was released after `since`: the newest marker on its issue is a `released` written then.
 const branchReleased = (facts, branch, since) => {
@@ -2325,9 +2337,11 @@ const storeFact = (out, key, v, branchList) => {
  * @param run `(query) => data`
  * @param comments whether to read each issue's last 30 comments (for markers)
  * @param branches branch names whose newest pull request (any state) to read
+ * @param unread when given, a query GitHub answered in part keeps what it read and pushes each error's message here
+ *   instead of failing (check: one bad wait target must not stop the round, #12041)
  * @returns `{ issues: Map, prs: Map, branchPrs: Map branch -> { number, state, closedAt } }`
  */
-export function fetchFacts(numbers, prNumbers, run = graphql, comments = false, branches = []) {
+export function fetchFacts(numbers, prNumbers, run = graphql, comments = false, branches = [], unread = null) {
     const out = { issues: new Map(), prs: new Map(), branchPrs: new Map() };
     const branchList = [...new Set(branches)].filter((b) => /^[\w./-]+$/.test(b));
     const commentPart = comments
@@ -2347,9 +2361,15 @@ export function fetchFacts(numbers, prNumbers, run = graphql, comments = false, 
         ),
     ];
     for (let k = 0; k < items.length; k += 40) {
-        const data = run(
-            `query { repository(owner: "${OWNER}", name: "${NAME}") { ${items.slice(k, k + 40).join("\n")} } }`,
-        );
+        const query = `query { repository(owner: "${OWNER}", name: "${NAME}") { ${items.slice(k, k + 40).join("\n")} } }`;
+        let data;
+        try {
+            data = run(query);
+        } catch (error) {
+            if (!unread || !error.data?.repository || !error.errors?.length) throw error;
+            data = error.data;
+            unread.push(...error.errors.map((e) => e.message));
+        }
         for (const [key, v] of Object.entries(data?.repository ?? {})) if (v) storeFact(out, key, v, branchList);
     }
     return out;
@@ -3569,7 +3589,9 @@ function check(ledgerPath, o, ctx, now, isAncestor) {
     const branches = refs.filter((r) => r?.branch).map((r) => r.branch);
     // each waited branch's issue, whose markers say whether its job was released
     numbers.push(...branches.map((b) => branchIssue(b)).filter(Boolean));
-    const facts = fetchFacts(numbers, prs, ctx.run, true, branches);
+    const unread = [];
+    const facts = fetchFacts(numbers, prs, ctx.run, true, branches, unread);
+    const unreadLines = unread.map((m) => `skipped an unreadable target: ${m}`);
     const readyBranches = live.filter((g) => g.state === "ready" && g.branch).map((g) => g.branch);
     facts.diffs = new Map(readyBranches.map((b) => [b, ctx.git.diff(b)]));
     if (ctx.git.landed) facts.landed = (sha) => ctx.git.landed(sha);
@@ -3579,6 +3601,7 @@ function check(ledgerPath, o, ctx, now, isAncestor) {
         if (o.json) return { code: found.length ? 1 : 0, out: JSON.stringify(found, null, 2) };
         const lines = found.map((d) => findingLine(d));
         lines.push(
+            ...unreadLines,
             ...unparsedWaitLines(ledger),
             `${found.length} differences, ${found.filter((d) => d.fix).length} fixable with --fix`,
         );
@@ -3589,7 +3612,7 @@ function check(ledgerPath, o, ctx, now, isAncestor) {
     const masterBuild = readMasterBuild(ctx);
     let landedAny = false;
     const result = mutate(ledgerPath, (current) => {
-        const lines = synced?.line ? [synced.line] : [];
+        const lines = synced?.line ? [synced.line, ...unreadLines] : [...unreadLines];
         if (openPrs) current.openPrs = { at: new Date(now).toISOString(), prs: openPrs };
         if (redLane) current.redLane = { at: new Date(now).toISOString(), ...redLane };
         if (masterBuild) current.masterBuild = { at: new Date(now).toISOString(), ...masterBuild };

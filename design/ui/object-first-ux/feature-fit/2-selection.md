@@ -108,7 +108,7 @@ One row per capability. The columns:
 
 | Capability | Home | Fit | Element API | Precedence / state / tree |
 |---|---|---|---|---|
-| Select the neighbors of the selection at depth 1 to 3, in / out / all (element shipped; app: menu row inert, Shift+E unbound) | the node inspector's Neighbors header action "Select"; right-click "Select neighbours"; Shift+E on the canvas. A transient selection, no object | natural | `apply({neighborsOf: seeds, depth, direction}, "replace")` | none; Ctrl+G promotes it |
+| Select the neighbors of the selection at depth 1 to 3, in / out / all (element shipped; app: menu row inert, Shift+E unbound) | the node inspector's Neighbors header action "Select"; right-click "Select neighbors"; Shift+E on the canvas. A transient selection, no object | natural | `apply({neighborsOf: seeds, depth, direction}, "replace")` | none; Ctrl+G promotes it |
 | Make a neighborhood object (ego network) at N steps, with alter-alter edges (designloom ego-network; element filter `{kind: "neighborhood"}` shipped; app: "Ego network" action inert, #314) | the Neighbors tool (E): one click on a node or the current selection as seeds; secondary bar "Within [1 v] steps, [All directions v]"; Enter creates a Set "Around node 1" | natural | `session.scope.save(name, {neighborhood spec})` once the set vocabulary is unified (gap: medium, model section 11); the induced edges are `{edgesBetween: true}` on the resolved nodes | a new Set at the top of the current scope; its Fill is a highlight layer above the Dataset's defaults |
 | Expand or contract the ego depth by one; a depth indicator (designloom) | the Set's Definition: Within [2 v] steps; editing re-runs (cheap, so live) | natural | the same neighborhood spec with a new depth | the Set's members change; anything nested under it turns stale; precedence unchanged |
 | Ego network density and Burt's constraint; "N nodes excluding ego" (designloom) | the Set's Findings section (density from `selection.statistics` over the set; constraint is a new fact) | natural | `session.selection.statistics()` over the set's ids gives inside and cut edges and density; gap: small, a constraint fact, or leave it out (no persona asked for it by name) | none |
@@ -175,8 +175,8 @@ single change of expectation in the area and section 3.1 explains it.
 | Compare two selections, A against B; pin a statistics snapshot to compare against later selections (designloom; app: "Pin as A" sets a value nothing draws) | promote both to Sets (Ctrl+G twice), select both rows: a Compare section on the two-row inspector with the same statistics side by side | awkward (section 3.3) | `selection.statistics` over each set's ids; gap: small, `statistics(scope)` | two fixed Sets in the tree |
 | "Selection empty" and "too small for statistics" messages (designloom) | the inspector: with nothing selected it shows the Dataset; a selection under 3 nodes shows counts and no statistics rows, and no sentence | natural | none | none |
 | Export selection statistics as CSV (designloom) | the Set's Export section: Statistics [CSV v] [Export] | natural | gap: small, a CSV exporter for statistics (result and data exporters, inventory section 1) | none |
-| Multi-selection inspector actions: Filter to selection, Save as subgraph, Style selection, Select endpoints, Delete edge (app: unreachable, all Coming) | Filter to selection = Ctrl+G then Focus (a second row "Focus on these" does both); Save as subgraph = Ctrl+G; Style selection = "Colour these..." (a fixed Set with one paint row); Select endpoints = the edge inspector; Delete edge is a data edit (section 4.2) | natural except Delete | as above | Ctrl+G adds a Set |
-| "Colour this node..." and "Colour these..." (model 4.8, 4.9; the comparison's three-click color change) | the node inspector's Look section, the multi-selection inspector's Look section, right-click | natural | a fixed Set (`selection.promote`) plus `session.styles.add` with a `{match: "scope", scope}` selector (gap: small, layer selector by scope) | a one-node Set at the top of the scope: it wins the color channel on that node over everything below |
+| Multi-selection inspector actions: Filter to selection, Save as subgraph, Style selection, Select endpoints, Delete edge (app: unreachable, all Coming) | Filter to selection = Ctrl+G then Focus (a second row "Focus on these" does both); Save as subgraph = Ctrl+G; Style selection = "Color these..." (a fixed Set with one paint row); Select endpoints = the edge inspector; Delete edge is a data edit (section 4.2) | natural except Delete | as above | Ctrl+G adds a Set |
+| "Color this node..." and "Color these..." (model 4.8, 4.9; the comparison's three-click color change) | the node inspector's Look section, the multi-selection inspector's Look section, right-click | natural | a fixed Set (`selection.promote`) plus `session.styles.add` with a `{match: "scope", scope}` selector (gap: small, layer selector by scope) | a one-node Set at the top of the scope: it wins the color channel on that node over everything below |
 | Selected nodes shown with a distinct border (designloom) | the halo (2.1) | natural | `el.selectionStyle` | none |
 
 ### 2.5 Text search
@@ -238,7 +238,7 @@ single change of expectation in the area and section 3.1 explains it.
 | Capability | Home | Fit | Element API | Precedence / state / tree |
 |---|---|---|---|---|
 | Hover a tree row: its members outline on the canvas; hover a node: the rows of the objects it belongs to take the hover fill (the model's two-way hover link) | everywhere, always on | natural | gap: medium, an element-owned hover layer (`LayerSource.reason` "hover") that takes a scope; membership lookup from the objects API | none; the hover layer is transient and never in the tree |
-| Hover a node: highlight it, its edges and its neighbors; dim everything else to 30 percent; a "N neighbours" badge; 1 or 2 hops; suppress while panning; a setting to disable (designloom hover-highlight; element: a `node-hover` event only) | the canvas, always on; Settings > Appearance: Hover highlight [Off \| Neighbors \| 2 steps]. Dimming the rest is allowed here because it is transient and reader-owned, not an algorithm's suggested style | natural | gap: medium, the same hover layer, fed by `{neighborsOf, depth}` inside the element, with the dim as part of the layer; the app must not compute neighbors | none |
+| Hover a node: highlight it, its edges and its neighbors; dim everything else to 30 percent; a "N neighbors" badge; 1 or 2 hops; suppress while panning; a setting to disable (designloom hover-highlight; element: a `node-hover` event only) | the canvas, always on; Settings > Appearance: Hover highlight [Off \| Neighbors \| 2 steps]. Dimming the rest is allowed here because it is transient and reader-owned, not an algorithm's suggested style | natural | gap: medium, the same hover layer, fed by `{neighborsOf, depth}` inside the element, with the dim as part of the layer; the app must not compute neighbors | none |
 | Show a node's label on hover even when labels are budgeted; an edge label on edge hover (designloom) | part of the hover layer | natural | the hover layer writes `node.label` for the hovered node; edge hover waits on #319 | none |
 | A tooltip after 300 ms with the label, the type, up to 5 attributes, "Connections: N", "Community: N"; which attributes appear; disable (designloom; element: `node.tooltip` channel shipped) | Dataset > Canvas: Tooltip [Label + 3 attributes v] with a gear that picks the attributes; the Measures and Groupings shown are those in the tree | natural | the `node.tooltip` and `node.tooltipStyle` channels on the Dataset's locked base layer; the values come from the tree's objects | none; it is a Dataset property, not an object |
 | Touch-and-hold as hover (designloom) | element behavior | natural, off-screen | gap: small, if the element's pointer handling lacks it | none |
@@ -284,7 +284,7 @@ copies of the rule.
 The `saved-filters` requirement wants a list sorted by most recently used, with export and
 import as JSON. In the model a saved filter is a Set in the tree, and the tree's order is
 the paint order. A reader who saves ten hunting filters gets ten rows whose position means
-"which colour wins", which is not what they were thinking about when they saved them.
+"which color wins", which is not what they were thinking about when they saved them.
 
 Two things keep this livable. Rows the reader is not using can be hidden (eye off), which
 dims them and stops their paint, and Ctrl+F filters the tree by name. Export and import of a
@@ -391,7 +391,7 @@ filters wanted across datasets (3.2).
 
 ### 4.4 Views that store encodings
 
-`view-bookmarks` wants a bookmark to restore "colour by, size by". In the model the encoding
+`view-bookmarks` wants a bookmark to restore "color by, size by". In the model the encoding
 IS the tree: a Measure with a Fill. A view that restored an encoding would either duplicate
 the object or silently toggle eyes in the tree when applied, both of which break "the tree
 is the one place appearance lives". Instead: leave the objects in the tree and hide the

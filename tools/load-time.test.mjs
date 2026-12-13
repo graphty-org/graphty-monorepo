@@ -11,11 +11,13 @@ import {
     judge,
     OWNER_LOGIN,
     pinned,
+    planRound,
     pool,
     roundOrder,
     rowStatus,
     summarize,
     THRESHOLD,
+    VERDICT_MS,
 } from "./load-time.mjs";
 
 const row = (medianMs, minMs) => ({ group: "app", name: "graph settled", medianMs, minMs });
@@ -136,5 +138,25 @@ describe("load-time", () => {
             throw new Error("GitHub API: 500");
         };
         await assert.rejects(approvedEntries([entry], apiDown), /500/, "an API error fails, never accepts");
+    });
+
+    it("runs the whole ABBA pairs that fit before the job's deadline (issue #11247)", () => {
+        const round = 375_000;
+        // no deadline: every round asked for
+        assert.equal(planRound(2, 4, [round, round], Infinity), "run");
+        // the first round always runs: nothing measured yet
+        assert.equal(planRound(0, 4, [], 1000), "run");
+        // run 46935326521: 1089 s at the start, about 375 s a round; after one pair 336 s left, too little for another
+        assert.equal(planRound(1, 4, [round], 1089_000 - round), "run");
+        assert.equal(planRound(2, 4, [round, 378_000], 336_000), "stop");
+        // a new pair needs both its rounds and the verdict's time
+        assert.equal(planRound(2, 4, [round, round], 2 * round + VERDICT_MS), "run");
+        assert.equal(planRound(2, 4, [round, round], 2 * round + VERDICT_MS - 1), "stop");
+        // the slowest round so far is the estimate
+        assert.equal(planRound(2, 4, [300_000, 400_000], 2 * 350_000 + VERDICT_MS), "stop");
+        // a pair under way that cannot end in time fails at once rather than be killed with no verdict
+        assert.equal(planRound(1, 4, [round], round + VERDICT_MS - 1), "late");
+        // an odd round count's last round is alone
+        assert.equal(planRound(2, 3, [round, round], round + VERDICT_MS), "run");
     });
 });

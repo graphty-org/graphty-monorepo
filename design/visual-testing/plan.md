@@ -80,7 +80,7 @@ visual-review/                       @graphty/visual-review, private, plain .mjs
   trusted/lib/compare.mjs            hash, pixel comparison, classification (phase 2)
   trusted/lib/github.mjs             gh calls: pull requests, CI runs, artifacts (phase 4)
   trusted/lib/accept.mjs             writes baselines and the record, commits, pushes (phase 4)
-  trusted/vendor/pixelmatch.mjs      pixelmatch source, ISC licence header kept
+  trusted/vendor/pixelmatch.mjs      pixelmatch source, ISC license header kept
   trusted/page/index.html, review.js, review.css
   test/*.test.mjs
   test/fixtures/results/             a small results.json with changed, new, removed and unstable

@@ -5,7 +5,8 @@
  * into `Node`s, and showing it again then repainted 10,000 objects (issue #10639).
  *
  * Counted, never timed: the `Node`s alive after the hide and a fit, and after showing the rows again.
- * A fit made before the frame that paints rows shown again, or new rows at hidden rows' numbers, still frames them.
+ * A fit made before the frame that paints rows shown again, or new rows at hidden rows' numbers, still frames them,
+ * and rows shown again are drawn by the batches for it rather than measured by a `Node` each.
  */
 import "../../src/graphty-element";
 
@@ -127,7 +128,7 @@ describe("a fit while a style hides the batched rows", () => {
         assert.strictEqual(dataManagerInternals.nodesLive(manager), 0, "shown again, every row is a batch's");
     });
 
-    it("frames rows shown again when it fits before the frame that paints them", async () => {
+    it("frames rows shown again when it fits before the frame that paints them, building no Node", async () => {
         const element = await batchedElement();
         await element.session.data.addNodes(grid(0));
         await settle(element);
@@ -136,6 +137,8 @@ describe("a fit while a style hides the batched rows", () => {
         await element.session.styles.remove(hide);
         await element.session.styles.settled();
         await fitBeforeFrameMatchesSettled(element);
+        // drawn by the batches for the fit, as their frame draws them, not measured by a `Node` each
+        assert.strictEqual(dataManagerInternals.nodesLive(element.graph.getDataManager()), 0, "every row is a batch's");
     });
 
     it("frames new rows at hidden rows' numbers when it fits before the frame that paints them", async () => {

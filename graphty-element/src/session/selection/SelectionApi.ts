@@ -36,6 +36,7 @@ import { type GraphSnapshot, INVALID_INDEX, maskTest, type U8, type U32 } from "
 
 import type { EdgeId, NodeId, Path, Query, ScopeId, ScopeInput, Selector } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
+import { edgeAttributeOf } from "../edgeAttribute";
 import { deepFreeze } from "../project/draft";
 import { arrayColumn, computeColumnStatistics } from "../results/statistics";
 import type { ResultsApi } from "../results/types";
@@ -510,10 +511,11 @@ export interface SelectionApi {
         readonly edges: number;
     } | null;
     /**
-     * Point at some elements for a moment: a neutral halo on them, drawn by a style layer the element
-     * holds above every other, while the rest of the picture stays as it is. It adds no undo step,
-     * changes neither the selection nor the camera, and is never saved. `null` clears it; so does a
-     * change to the graph, and the session's end.
+     * Point at some elements for a moment: they are in the state `"peeked"` until it clears, and an
+     * ordinary layer selecting `{ match: "state", state: "peeked" }` draws them (the default rows'
+     * Peeked row, a slate halo and band, with the `startingRows` setting on). It adds no undo
+     * step, changes neither the selection nor the camera, and is never saved. `null` clears it; so
+     * does a change to the graph, and the session's end.
      *
      * ```ts
      * await session.selection.peek({ where: "data.group == `3`" });
@@ -1621,9 +1623,11 @@ class Selection implements SelectionOwner {
                 ? {}
                 : {
                       edgeValue: (edge: number, path: Path): unknown =>
-                          records.edgeAttributes(edge)?.[
-                              path.startsWith(ATTRIBUTE_PREFIX) ? path.slice(ATTRIBUTE_PREFIX.length) : path
-                          ],
+                          edgeAttributeOf(
+                              records,
+                              edge,
+                              path.startsWith(ATTRIBUTE_PREFIX) ? path.slice(ATTRIBUTE_PREFIX.length) : path,
+                          ),
                   }),
         };
     }

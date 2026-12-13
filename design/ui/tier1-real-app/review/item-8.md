@@ -147,7 +147,7 @@ export interface RunPainting {
     /**
      * "decided": the suggestions below are the decision ([] means the run had nothing to draw).
      * "pending": not finished, or a batch member before its batch is released.
-     * "opted-out": started with `style: false`. "not-succeeded": failed or cancelled.
+     * "opted-out": started with `style: false`. "not-succeeded": failed or canceled.
      * "no-styles": a session with no style stack. "restored": reopened from a file. More may be added.
      */
     readonly state: "decided" | "pending" | "opted-out" | "not-succeeded" | "no-styles" | "restored";

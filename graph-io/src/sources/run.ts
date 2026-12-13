@@ -31,6 +31,12 @@ import {
 /** The cursor key graph-io adds, holding the source's descriptor version. */
 const CURSOR_VERSION_KEY = "~v";
 
+/**
+ * The cursor key graph-io adds when a cap stopped a load inside a page: how many of that page's
+ * records (nodes, then edges) were read, so the next load reads the page again and skips them.
+ */
+const CURSOR_RECORDS_KEY = "~r";
+
 /** The options that belong to the source functions, never to an importer. */
 const SOURCE_OPTION_KEYS: ReadonlySet<string> = new Set([
     "endpoint",
@@ -63,6 +69,8 @@ interface Prepared {
     readonly counts: { nodes: Set<number>; edgesAtStart: number; sink: GraphSink | null };
     /** The query parameter the call's credential is sent in, which a cursor never keeps; null for none. */
     readonly secretQuery: string | null;
+    /** The records of the first page a capped load already read, which this load skips. */
+    readonly skip: number;
 }
 
 /**
@@ -118,7 +126,7 @@ function prepare(
             reason: "credential-unbound",
         });
     }
-    const cursor = resumeCursor(options.cursor, version, report);
+    const { cursor, skip } = splitRecords(resumeCursor(options.cursor, version, report));
 
     const counts: Prepared["counts"] = { nodes: new Set<number>(), edgesAtStart: 0, sink: null };
     const created = createSourceContext({
@@ -135,7 +143,7 @@ function prepare(
         }),
     });
     const secretQuery = options.credential === undefined ? null : credentialQuery(options.credential);
-    return { report, created, params, counts, secretQuery };
+    return { report, created, params, counts, secretQuery, skip };
 }
 
 /**
@@ -215,6 +223,21 @@ function resumeCursor(
         });
     }
     return Object.freeze(rest);
+}
+
+/**
+ * Take graph-io's record count off a resumed cursor; the source never sees it.
+ * @param resumed - the source's cursor with the count, if any
+ * @returns the source's own cursor (null when a load was cut inside its first page, which had no
+ * cursor of its own) and the records to skip
+ */
+function splitRecords(resumed: SourceCursor | null): { cursor: SourceCursor | null; skip: number } {
+    if (resumed === null || !(CURSOR_RECORDS_KEY in resumed)) {
+        return { cursor: resumed, skip: 0 };
+    }
+    const { [CURSOR_RECORDS_KEY]: skipped, ...own } = resumed;
+    const skip = typeof skipped === "number" && Number.isSafeInteger(skipped) && skipped > 0 ? skipped : 0;
+    return { cursor: Object.keys(own).length === 0 ? null : Object.freeze(own), skip };
 }
 
 /**
@@ -314,12 +337,15 @@ function writeMeta(sink: GraphSink, meta: Readonly<Record<string, unknown>>): vo
 }
 
 /**
- * Write one page of records into the sink.
+ * Write one page of records into the sink, stopping before a record that would pass maxNodes or
+ * maxEdges.
  * @param batch - the page
  * @param sink - the wrapped sink
  * @param source - the source (for its record keys)
  * @param prepared - the call
  * @param first - whether this is the first page
+ * @returns how many of the page's records (nodes, then edges) were read when a cap stopped it,
+ * or null when the whole page was written
  */
 function writeBatch(
     batch: RecordBatch,
@@ -327,7 +353,7 @@ function writeBatch(
     source: GraphSource<never>,
     prepared: Prepared,
     first: boolean,
-): void {
+): number | null {
     const idKey = source.idKey ?? "id";
     const sourceKey = source.sourceKey ?? "source";
     const targetKey = source.targetKey ?? "target";
@@ -336,31 +362,77 @@ function writeBatch(
         sink.setDirected(meta.directed);
     }
     writeMeta(sink, meta);
-    const n = writeNodes(batch, sink, idKey, prepared);
-    writeEdges(batch, sink, sourceKey, targetKey, prepared, n);
+    const skip = first ? prepared.skip : 0;
+    const nodes = batch.nodes ?? [];
+    const stop = writeNodes(nodes, sink, idKey, prepared, skip);
+    return stop ?? writeEdges(batch.edges ?? [], sink, sourceKey, targetKey, prepared, nodes.length, skip);
+}
+
+/**
+ * Whether a record that adds this many nodes and edges would pass a cap; warns W_SOURCE_LIMIT
+ * (or throws E_SOURCE_LIMIT) when it would. The first record of a load always fits, so a load
+ * resumed inside a page moves on.
+ * @param prepared - the call
+ * @param newNodes - the nodes the record adds
+ * @param newEdges - the edges the record adds
+ * @returns true when the load stops before the record
+ */
+function overCap(prepared: Prepared, newNodes: number, newEdges: number): boolean {
+    const { maxNodes, maxEdges } = prepared.created.ctx.limits;
+    const nodes = prepared.counts.nodes.size;
+    const edges = prepared.counts.sink === null ? 0 : prepared.counts.sink.edgeCount - prepared.counts.edgesAtStart;
+    if (nodes === 0 && edges === 0) {
+        return false;
+    }
+    if (maxNodes !== undefined && nodes + newNodes > maxNodes) {
+        return prepared.created.stopFor("maxNodes", nodes);
+    }
+    if (maxEdges !== undefined && edges + newEdges > maxEdges) {
+        return prepared.created.stopFor("maxEdges", edges);
+    }
+    return false;
+}
+
+/**
+ * The nodes writing these ids would add.
+ * @param sink - the wrapped sink
+ * @param ids - the ids
+ * @returns how many are not in the sink yet
+ */
+function newNodes(sink: GraphSink, ...ids: NodeId[]): number {
+    return new Set(ids.filter((id) => sink.indexOf(id) === INVALID_INDEX)).size;
 }
 
 /**
  * Write a page's node records.
- * @param batch - the page
+ * @param records - the page's node records
  * @param sink - the wrapped sink
  * @param idKey - the record key holding the id
  * @param prepared - the call
- * @returns how many records were visited, for the abort check's cadence
+ * @param skip - the records a previous load already read
+ * @returns the record index a cap stopped at, or null
  */
-function writeNodes(batch: RecordBatch, sink: GraphSink, idKey: string, prepared: Prepared): number {
+function writeNodes(
+    records: NonNullable<RecordBatch["nodes"]>,
+    sink: GraphSink,
+    idKey: string,
+    prepared: Prepared,
+    skip: number,
+): number | null {
     const { report } = prepared;
     const { signal } = prepared.created.ctx;
-    let n = 0;
-    for (const record of batch.nodes ?? []) {
-        if (n++ % 64 === 0) {
+    for (let n = skip; n < records.length; n++) {
+        if (n % 64 === 0) {
             throwIfAborted(signal);
         }
-        const { [idKey]: id, ...attrs } = record;
+        const { [idKey]: id, ...attrs } = records[n];
         if (typeof id !== "string" && typeof id !== "number") {
             report.error("missing-value", MISSING_ID_CODE, `a node record has no ${idKey}`);
             report.counts.skippedNodes++;
             continue;
+        }
+        if (overCap(prepared, newNodes(sink, id), 0)) {
+            return n;
         }
         try {
             sink.addNodeRecord(id, attrs);
@@ -370,34 +442,37 @@ function writeNodes(batch: RecordBatch, sink: GraphSink, idKey: string, prepared
             report.counts.skippedNodes++;
         }
     }
-    return n;
+    return null;
 }
 
 /**
  * Write a page's edge records.
- * @param batch - the page
+ * @param records - the page's edge records
  * @param sink - the wrapped sink
  * @param sourceKey - the record key holding the source id
  * @param targetKey - the record key holding the target id
  * @param prepared - the call
- * @param start - records visited so far, for the abort check's cadence
+ * @param start - the page's node records, which come first in its record index
+ * @param skip - the records a previous load already read
+ * @returns the record index a cap stopped at, or null
  */
 function writeEdges(
-    batch: RecordBatch,
+    records: NonNullable<RecordBatch["edges"]>,
     sink: GraphSink,
     sourceKey: string,
     targetKey: string,
     prepared: Prepared,
     start: number,
-): void {
+    skip: number,
+): number | null {
     const { report } = prepared;
     const { signal } = prepared.created.ctx;
-    let n = start;
     let edgeIds: ReturnType<GraphSink["declareEdgeColumn"]> | null = null;
-    for (const record of batch.edges ?? []) {
-        if (n++ % 64 === 0) {
+    for (let i = Math.max(0, skip - start); i < records.length; i++) {
+        if ((start + i) % 64 === 0) {
             throwIfAborted(signal);
         }
+        const record = records[i];
         const s = record[sourceKey];
         const t = record[targetKey];
         const edgeId = record.id;
@@ -408,6 +483,9 @@ function writeEdges(
             report.error("missing-value", MISSING_ID_CODE, `an edge record has no ${sourceKey} or ${targetKey}`);
             report.counts.skippedEdges++;
             continue;
+        }
+        if (overCap(prepared, newNodes(sink, s, t), 1)) {
+            return start + i;
         }
         try {
             const e = sink.addEdgeRecord(s, t, fields);
@@ -421,6 +499,7 @@ function writeEdges(
             report.counts.skippedEdges++;
         }
     }
+    return null;
 }
 
 /**
@@ -509,11 +588,16 @@ async function runRecords(
             if (step.done === true) {
                 return page === 0 ? null : next;
             }
-            writeBatch(step.value, sink, source, prepared, page === 0);
+            const cut = writeBatch(step.value, sink, source, prepared, page === 0);
             page++;
             const readWith = next;
+            if (cut !== null) {
+                // a cap stopped the load inside this page: the next load reads it again from here
+                stopped = true;
+                return { ...readWith, [CURSOR_RECORDS_KEY]: cut };
+            }
             next = step.value.next ?? null;
-            if (next !== null && readWith !== null && sameCursor(next, readWith)) {
+            if (repeatsCursor(next, readWith)) {
                 // a server repeating its cursor would be read forever, a duplicate page each time
                 stopped = true;
                 failOn(prepared.report, "E_SOURCE_RESPONSE", "the source returned the cursor it was read with", {
@@ -533,6 +617,16 @@ async function runRecords(
             await iterator.return?.().catch(() => undefined);
         }
     }
+}
+
+/**
+ * Whether a page's cursor is the one it was read with.
+ * @param next - the page's cursor
+ * @param readWith - the cursor it was read with
+ * @returns true when both are set and hold the same values
+ */
+function repeatsCursor(next: SourceCursor | null, readWith: SourceCursor | null): boolean {
+    return next !== null && readWith !== null && sameCursor(next, readWith);
 }
 
 /**

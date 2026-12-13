@@ -1,7 +1,8 @@
-# Everything, Filtered Out, Selected and Hovered
+# Everything, Filtered Out, Selected, Hovered and Peeked
 
-A layers panel usually starts with four rows: one at the bottom for the whole graph, and three at
-the top for what the filters leave out, what the reader has selected and what the pointer is over. Turn on the project setting
+A layers panel usually starts with five rows: one at the bottom for the whole graph, and four at
+the top for what the filters leave out, what the reader has selected, what the pointer is over and
+what `session.selection.peek` shows. Turn on the project setting
 `startingRows` and the element writes them once, in that step, as ordinary rows you can edit,
 hide, delete or rename like any other.
 
@@ -13,7 +14,7 @@ await session.data.addNodes([{ id: "a" }, { id: "b" }]);
 
 await session.config.set({ startingRows: true });
 for (const row of session.styles.tree()) console.log(row.name, row.pin);
-// Everything bottom, Filtered Out top, Selected top, Hovered top
+// Everything bottom, Filtered Out top, Selected top, Hovered top, Peeked top
 
 // Hovered is an ordinary row: give it a glow, and it follows the pointer.
 const hovered = session.styles.tree().find((row) => row.name === "Hovered")!;
@@ -23,7 +24,7 @@ session.selection.hover("a");
 console.log(session.styles.counts(hovered.id).matched); // 1
 ```
 
-## The four rows
+## The five rows
 
 | Row          | Paints                       | Pinned | Starts out writing                          |
 | ------------ | ---------------------------- | ------ | ------------------------------------------- |
@@ -31,6 +32,7 @@ console.log(session.styles.counts(hovered.id).matched); // 1
 | Filtered Out | what the filters leave out   | top    | `visible: false` on nodes and edges (below) |
 | Selected     | the selected nodes and edges | top    | a ring on nodes and a band on edges (below) |
 | Hovered      | the node under the pointer   | top    | nothing                                     |
+| Peeked       | what `selection.peek` shows  | top    | a slate halo on nodes and band on edges     |
 
 The Selected ring is a solid halo and the band a solid band, both in the `selectionStyle` colors
 and sizes (by default a dark gold ring, `#A67C00`, and a blue band, `#0077BB`). Both stand at least 3:1 off the light default
@@ -115,23 +117,19 @@ await session.positions.pin(["a"]); // "a" now draws the gray ring
 
 Any layer of your own can select pinned nodes with `{ match: "state", state: "pinned" }`.
 
-## Keeping the base look in Everything
+## Hiding what no row paints
 
-By default the element draws its base look (the node color, size and shape, the edge color and
-width, and the rest) from two layers of its own that sit below every row and cannot be edited.
-Turn on `editableBase` with `startingRows` and the Everything row holds that look instead, as
-ordinary values you can change or remove like any other row's:
+By default an element that no shown row paints is still drawn, in the element's own defaults.
+Turn on `hideUnpainted` and it is not drawn instead. Hiding Everything then hides the whole graph,
+except the elements another shown row paints, which stay drawn in that row's look:
 
 ```ts
-await session.config.set({ startingRows: true, editableBase: true });
+await session.config.set({ startingRows: true, hideUnpainted: true });
 const everything = session.styles.tree().find((row) => row.name === "Everything")!;
-await session.styles.writeRow(everything.id, { set: { "node.color": "#2266cc" } });
+await session.styles.hideRow(everything.id, true);
 ```
 
-With it on, an element that no shown row paints is not drawn. Hiding Everything then hides the
-whole graph, except the elements another shown row paints, which stay drawn in that row's look.
-Set it with `startingRows`, as above: turning it on after the rows were written leaves Everything
-as it is, so write the values with `styles.writeRow` instead.
+`editableBase` is the old name of this setting and still works; use `hideUnpainted`.
 
 ## Where a run's layer lands
 

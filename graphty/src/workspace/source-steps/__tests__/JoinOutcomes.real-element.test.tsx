@@ -635,19 +635,18 @@ describe("a join card's ways to join (source-steps)", () => {
         });
         assert.deepStrictEqual(joinLines(modal), ["accounts + identifiers + watch"], "one card");
         const ring = (id: string): number => session.styles.explain({ node: id }).merged["node.haloScale"] ?? 0;
-        for (const look of ["Card colors", "Styled"]) {
-            await userEvent.click(page.elementLocator(modal).getByText(look, { exact: true }));
-            await waitFor(() => {
-                assert.strictEqual(keyCount(modal, ["merged node", "merged nodes"]), 3, look);
-                const wider = ["A1", "A2", "A3"].filter((id) => ring(id) > ring("A2"));
-                assert.deepStrictEqual(wider, ["A1"], `A1 alone rings wider (${look})`);
-                assert.strictEqual(
-                    keyCount(modal, ["node every step merges", "nodes every step merges"]),
-                    wider.length,
-                    `its key row (${look})`,
-                );
-            });
-        }
+        // Styled draws the graph's own style only, with no rings to key (#11630).
+        await userEvent.click(page.elementLocator(modal).getByText("Card colors", { exact: true }));
+        await waitFor(() => {
+            assert.strictEqual(keyCount(modal, ["merged node", "merged nodes"]), 3);
+            const wider = ["A1", "A2", "A3"].filter((id) => ring(id) > ring("A2"));
+            assert.deepStrictEqual(wider, ["A1"], "A1 alone rings wider");
+            assert.strictEqual(
+                keyCount(modal, ["node every step merges", "nodes every step merges"]),
+                wider.length,
+                "its key row",
+            );
+        });
     });
 
     it("a match of no row offers nothing new, while a written card always shows its own way", async () => {

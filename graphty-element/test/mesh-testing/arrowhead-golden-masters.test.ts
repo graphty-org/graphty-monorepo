@@ -396,7 +396,8 @@ describe("Arrowhead Golden Masters", () => {
                 // sized by the shader's per-instance `arrowSize` and their geometry is identical
                 // at every size.
                 const cap = arrow("sphere-dot", { size });
-                const expected = EDGE_CONSTANTS.DEFAULT_ARROW_LENGTH * size * 0.25;
+                const expected =
+                    EDGE_CONSTANTS.DEFAULT_ARROW_LENGTH * size * EDGE_CONSTANTS.ARROW_SPHERE_DOT_DIAMETER_RATIO;
 
                 // The sphere is a unit mesh shared by every cap of its color, scaled per slot,
                 // so its drawn diameter IS the slot's scale and its span is that diameter across
@@ -462,11 +463,11 @@ describe("Arrowhead Golden Masters", () => {
             }
         });
 
-        test("sphere-dot is a quarter-size centre-positioned cap", () => {
+        test("sphere-dot is a dot-sized centre-positioned cap", () => {
             const geometry = EdgeMesh.getArrowGeometry("sphere-dot");
 
             assert.equal(geometry.positioningMode, "center");
-            assert.equal(geometry.scaleFactor, EDGE_CONSTANTS.ARROW_SPHERE_DOT_DIAMETER_RATIO);
+            assert.equal(geometry.scaleFactor ?? 1, EDGE_CONSTANTS.ARROW_SPHERE_DOT_DIAMETER_RATIO);
         });
 
         test("the billboard caps are positioned by their tip with no offset", () => {
@@ -536,7 +537,7 @@ describe("Arrowhead Golden Masters", () => {
             );
 
             assert.closeTo(normalEnd.x, 9.5, 1e-9);
-            assert.closeTo(sphereEnd.x, 10 - 0.5 * 0.25, 1e-9);
+            assert.closeTo(sphereEnd.x, 10 - 0.5 * EDGE_CONSTANTS.ARROW_SPHERE_DOT_DIAMETER_RATIO, 1e-9);
         });
 
         test("an unknown cap falls back to a rotated tip-positioned geometry", () => {

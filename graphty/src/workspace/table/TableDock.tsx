@@ -19,7 +19,6 @@ import { formatCount, useNumberFormats } from "../settings/numberFormat";
 import type { WorkspaceStore } from "../state/store";
 import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
-import { panelsInView } from "../time/timeActions";
 import { useBoxSize } from "../useBoxSize";
 import {
     columnChoices,
@@ -514,11 +513,7 @@ function MaximizeButton({
                 aria-pressed={maximized}
                 onClick={() => {
                     // Maximized, the configuration (Sources, Fields, Filters) is the Data place's.
-                    store.set(
-                        maximized
-                            ? { dockMaximized: false }
-                            : { dockMaximized: true, place: "data", ...panelsInView() },
-                    );
+                    store.set(maximized ? { dockMaximized: false } : { dockMaximized: true, place: "data" });
                 }}
             >
                 {maximized ? <GLYPHS.minimize size={16} aria-hidden /> : <GLYPHS.maximize size={16} aria-hidden />}

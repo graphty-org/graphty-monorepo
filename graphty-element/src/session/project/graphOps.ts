@@ -135,7 +135,7 @@ export const ROWS_MOVED = "rows:moved";
  * @returns True for every op but a record or a value write.
  */
 function movesRows(op: GraphOp): boolean {
-    return op.kind !== "record" && op.kind !== "value";
+    return op.kind !== "record" && op.kind !== "value" && op.kind !== "identity";
 }
 
 /**
@@ -213,6 +213,13 @@ type GraphOp =
     | NodeRange
     | EdgeRange
     | { readonly kind: "weight"; readonly edgeId: number; readonly prior: number; readonly next: number }
+    | {
+          /** A held edge re-keyed by a changed `edgeIdPath`: its identity cells before and after. */
+          readonly kind: "identity";
+          readonly edgeId: number;
+          readonly prior: EdgeIdentityCells;
+          readonly next: EdgeIdentityCells;
+      }
     | {
           readonly kind: "record";
           readonly target: RecordTarget;
@@ -487,6 +494,17 @@ export interface GraphWriter {
      * @param record - Its new record, or null to keep the one it has.
      */
     mergeEdge(edgeIndex: number, weight: number, record: GraphRecord | null): void;
+    /**
+     * Give a held edge the stable identity a file id names: what it takes when the id path changes.
+     * @param edgeIndex - The edge's row.
+     * @param fileId - Its file id at the configured path, or undefined for none.
+     */
+    rekeyEdge(edgeIndex: number, fileId?: string | number): void;
+    /**
+     * Every edge the graph holds, with its record, as this command's writes have left them.
+     * @returns The element-assigned id and record of each.
+     */
+    heldEdges(): Iterable<readonly [EdgeId, GraphRecord]>;
     /**
      * Patch one record: the named keys take the new values, the rest are kept.
      * @param target - Node or edge.
@@ -1121,6 +1139,7 @@ function diffOp(op: GraphOp, mark: Mark, fields: Record<RecordTarget, Set<string
             diffEdges(op, mark);
             break;
         case "weight":
+        case "identity":
             mark("edge", edgeIdOf(op.edgeId), true, true);
             break;
         case "record":
@@ -1197,6 +1216,7 @@ function touchOp(op: GraphOp, into: TouchedIds): boolean {
 
             break;
         case "weight":
+        case "identity":
             into.edge(edgeIdOf(op.edgeId));
             break;
         case "record":
@@ -1468,6 +1488,9 @@ class GraphEntry implements OpLogEntry {
                 break;
             }
 
+            case "identity":
+                this.restoreIdentity(op.edgeId, op.prior);
+                break;
             case "record":
                 restore(
                     op.target === "node" ? maps.nodes : maps.edges,
@@ -1603,6 +1626,20 @@ class GraphEntry implements OpLogEntry {
     }
 
     /**
+     * Put an edge's identity cells back as a re-key left or found them.
+     * @param edgeId - The edge's counter.
+     * @param cells - The cells.
+     */
+    private restoreIdentity(edgeId: number, cells: EdgeIdentityCells): void {
+        const row = this.store.edgeIndexOf(edgeId);
+        if (row !== INVALID_INDEX) {
+            this.store.restoreEdgeIdentity(row, cells);
+        }
+
+        this.graph.touch(edgeKey(edgeIdOf(edgeId)));
+    }
+
+    /**
      * Undo rows removed: their records, then their rows.
      * @param op - The op.
      * @param maps - The slice's maps.
@@ -1666,6 +1703,9 @@ class GraphEntry implements OpLogEntry {
                     break;
                 }
 
+                case "identity":
+                    this.restoreIdentity(op.edgeId, op.next);
+                    break;
                 case "record":
                     this.redoRecord(op, nodes, edges, seen);
                     break;
@@ -2079,6 +2119,20 @@ class Writer implements GraphWriter {
             bumpFields(this.store, "edge", priorRecord, record, this.bumped);
             this.record({ kind: "record", target: "edge", id, prior: priorRecord, next: record }, edgeKey(id), null);
         }
+    }
+
+    rekeyEdge(edgeIndex: number, fileId?: string | number): void {
+        this.begin();
+        const edgeId = this.store.edgeIdAt(edgeIndex);
+        const cells = this.store.rekeyEdge(edgeId, fileId);
+        if (cells !== undefined) {
+            this.graph.noteRewrite();
+            this.record({ kind: "identity", edgeId, ...cells }, edgeKey(edgeIdOf(edgeId)), null);
+        }
+    }
+
+    heldEdges(): Iterable<readonly [EdgeId, GraphRecord]> {
+        return this.graph.slice.edges.entries();
     }
 
     nodeRecord(id: NodeId): GraphRecord | undefined {

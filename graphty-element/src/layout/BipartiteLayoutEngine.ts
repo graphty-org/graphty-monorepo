@@ -4,10 +4,10 @@ import { z } from "zod";
 
 import { defineOptions, type OptionsSchema } from "../config";
 import { GraphtyError } from "../errors";
-import { columnLayoutConfigShape, columnLayoutOptions } from "./columnOptions";
+import { columnLayoutConfigShape, columnLayoutOptions, drawLayers } from "./columnOptions";
 import { groupRows } from "./groupBy";
 import { SimpleLayoutConfig } from "./LayoutEngine";
-import { sceneUnits, SnapshotLayoutEngine, type SnapshotLayoutInput } from "./SnapshotLayoutEngine";
+import { SnapshotLayoutEngine, type SnapshotLayoutInput } from "./SnapshotLayoutEngine";
 
 /**
  * Zod-based options schema for Bipartite Layout
@@ -28,7 +28,10 @@ const bipartiteLayoutOptionsSchema = defineOptions({
             advanced: true,
         },
     },
-    ...columnLayoutOptions("Direction of bipartite partitions", "Width to height ratio"),
+    ...columnLayoutOptions(
+        "vertical: the two sets are columns, the first on the left; horizontal: rows, the first on top",
+        "Width to height ratio",
+    ),
 });
 
 const BipartiteLayoutConfig = z.strictObject({
@@ -116,15 +119,8 @@ export class BipartiteLayout extends SnapshotLayoutEngine {
             }
         }
 
-        return sceneUnits(
-            bipartite(input.graph, {
-                top,
-                align: this.config.align,
-                scale: this.config.scale,
-                center: this.config.center ?? undefined,
-                aspectRatio: this.config.aspectRatio,
-            }),
-            this.config.scalingFactor,
+        return drawLayers(this.config, (common) =>
+            bipartite(input.graph, { top, ...common, aspectRatio: this.config.aspectRatio }),
         );
     }
 }

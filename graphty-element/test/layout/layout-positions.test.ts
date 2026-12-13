@@ -58,8 +58,8 @@ function node(id: string, index: number): Node {
  * @returns the stand-in
  */
 function edge(src: Node, dst: Node): Edge {
-    // both ends drawn by their Nodes, as every end is on "objects" (`Edge.columnEnd`)
-    return fakeEdge(src, dst, { columnEnd: () => undefined });
+    // both ends drawn by their Nodes, as every end is on "objects" (`Edge.rowEnd`)
+    return fakeEdge(src, dst, { rowEnd: () => undefined });
 }
 
 /** A layout whose answer is written by the test, including coordinates that cannot be stored. */

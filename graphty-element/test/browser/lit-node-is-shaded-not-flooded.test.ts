@@ -1,7 +1,7 @@
 /**
  * @file A lit node has to be SHADED in its own color, not flooded with it.
  *
- * WHAT A NODE'S COLOUR IS MADE OF. A 3D node is drawn from a shared `StandardMaterial` whose
+ * WHAT A NODE'S COLOR IS MADE OF. A 3D node is drawn from a shared `StandardMaterial` whose
  * diffuse color is neutral white and whose emissive color is a flat fifth of white -- the
  * "minimum brightness floor" that keeps a shadowed surface from going black -- and the node's real
  * color arrives per instance, in a vertex color buffer. Babylon's default fragment shader spends

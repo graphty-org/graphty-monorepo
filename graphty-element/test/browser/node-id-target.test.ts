@@ -347,6 +347,49 @@ describe("the node ID target", () => {
         assert.isAtMost(target.counts.draws - draws, ids.length, "at most one drawing a move");
     });
 
+    it("draws the target once on the first hover after a load, as on a later one (#11925)", async () => {
+        // The target joins the scene's render targets at its first read, and Babylon draws a render-once target in
+        // the first frame after it joins. The read had drawn it already, so the first hover's frame drew it a second
+        // time: on a 100,000-node page, about 90 ms of label placement no later hover paid.
+        const element = await batchedGraph("3d", "sphere");
+        const { graph } = element;
+        const target = graph.getNodeIdTarget();
+        if (target === null) {
+            assert.fail("the batched path keeps a target");
+        }
+
+        const scaling = graph.scene.getEngine().getHardwareScalingLevel();
+        const at = (id: string): { x: number; y: number } => {
+            const screen = graph.worldToScreen(graph.getNode(id)?.drawnWorldPosition ?? Vector3.Zero());
+            return { x: screen.x * scaling, y: screen.y * scaling };
+        };
+        const engine = graph.scene.getEngine() as unknown as { _compiledEffects: Record<string, unknown> };
+        const compiled = (): number => Object.keys(engine._compiledEffects).length;
+        const off = { x: 2 * scaling, y: 2 * scaling };
+        // The pointer comes in over nothing, as it does on a page: that first read starts the target's compiles.
+        await hover(element, off);
+        while (target.read(off.x, off.y) === null) {
+            await nextFrame();
+        }
+
+        await element.waitForStableFrame();
+        const hoverOnce = async (id: string): Promise<{ draws: number; shaders: number }> => {
+            const { draws } = target.counts;
+            const shaders = compiled();
+            await hover(element, at(id));
+            assert.strictEqual(element.session.selection.hovered, id, "pointing at a node hovers it");
+            await element.waitForStableFrame();
+            const counted = { draws: target.counts.draws - draws, shaders: compiled() - shaders };
+            await hover(element, off);
+            await element.waitForStableFrame();
+            return counted;
+        };
+
+        const first = await hoverOnce("n0");
+        const later = await hoverOnce("n1");
+        assert.deepEqual(first, later, "the first hover drew and compiled what a later one does");
+    });
+
     it("names a row smaller than a pixel wherever the scan does", async () => {
         const element = await batchedGraph("2d", "box");
         const target = await readyTarget(element);
@@ -451,6 +494,47 @@ describe("the node ID target", () => {
         assert.strictEqual(target.counts.draws - draws, 1, "the stale target was drawn once");
         assert.strictEqual(target.read(point.x, point.y), node?.index, "a second read reads the same drawing");
         assert.strictEqual(target.counts.draws - draws, 1, "and draws nothing");
+    });
+
+    it("names no row in a batched row's halo band, which no click selects (#11214)", async () => {
+        const element = document.createElement("graphty-element");
+        element.style.display = "block";
+        element.style.width = `${String(WIDTH)}px`;
+        element.style.height = `${String(HEIGHT)}px`;
+        document.body.appendChild(element);
+        cleanups.push(() => {
+            element.remove();
+        });
+        await element.updateComplete;
+        await element.setViewMode("2d");
+        await operationQueueOf(element.graph).waitForCompletion();
+        element.graph.setRenderPath("batched");
+        await element.session.styles.add({
+            name: "ring",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.shape": "box", "node.haloColor": "#FFBE00", "node.haloOpacity": 1, "node.haloScale": 1.8 },
+        });
+        await element.session.data.addNodes([{ id: "a", position: { x: 0, y: 0, z: 0 } }]);
+        await element.graph.setLayout("fixed");
+        await operationQueueOf(element.graph).waitForCompletion();
+        await element.waitForStableFrame();
+        const { graph } = element;
+        assert.strictEqual(graph.rowCounts.batchedNodes, 1, "the row is batched");
+        assert.isTrue(graph.drawnHalos().has("a"), "a halo batch draws its halo");
+        const target = await readyTarget(element);
+        const node = graph.getNode("a");
+        assert.isDefined(node);
+        const scaling = graph.scene.getEngine().getHardwareScalingLevel();
+        // Points on the x axis at a fraction of the box's half width: 0.5 is inside the body,
+        // 1.2 outside it and inside the halo.
+        const at = async (fraction: number): Promise<number | null> => {
+            const local = new Vector3(0.5 * fraction, 0, 0);
+            const screen = graph.worldToScreen(Vector3.TransformCoordinates(local, node.drawnWorldMatrix(true)));
+            return await target.read((Math.floor(screen.x) + 0.5) * scaling, (Math.floor(screen.y) + 0.5) * scaling);
+        };
+        assert.isAtLeast((await at(0.5)) ?? ID_NONE, 0, "the body names its row");
+        assert.strictEqual(await at(1.2), ID_NONE, "the halo band names no row");
     });
 
     it("does not draw hundreds of labels into the target on each pointer move (#9466)", async () => {

@@ -1,7 +1,7 @@
 /**
  * @file What stopping pulled lines at translucent outlines costs a frame (issue #8281): 50,000 nodes and
  * 500,000 plain edges on the `"batched"` path, every line pulled from the row table, drawn opaque (each line's
- * shader reads one `rowExtent` texel per end and stops at the centre) and translucent (it reads the end's shape
+ * shader reads one `rowExtent` texel per end and stops at the center) and translucent (it reads the end's shape
  * and stops at its outline), as spheres and as triangles (whose outline is read from `rowOutline`).
  *
  * A frame is `scene.render` and a one-pixel read, so the GPU's work is in it. Numbers go to the console as
@@ -82,7 +82,7 @@ describe.skipIf(!GPU)("pulled lines stopped at translucent outlines, 50,000 node
             await created.session.data.addEdges(
                 Array.from({ length: EDGES }, (_, i) => {
                     const src = i % NODES;
-                    // a near neighbour, so most lines are short and both ends matter
+                    // a near neighbor, so most lines are short and both ends matter
                     const dst = (src + 1 + Math.floor(rand() * SIDE * 2)) % NODES;
                     return { src, dst };
                 }),

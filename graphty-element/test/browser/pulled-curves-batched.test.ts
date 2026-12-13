@@ -13,6 +13,14 @@
  * to a node it could not place) is pulled too, and follows the layout as it changes. A curve through a support point
  * (`line.supportModel`) is pulled too, and follows the point as it settles and as its model changes.
  * Stage 21 of design/rendering/row-renderer.md; the bar is its section 7.
+ *
+ * Every frame is drawn with `antialias: "shader"`. The two paths place a line's points by different float32
+ * arithmetic (doubles on the CPU, then rounded, against float32 in the shader, fused differently by each driver),
+ * about 2e-5 px apart. Under 4x multisampling a sample that close to a line's edge lands on different sides, and its
+ * pixel moves a quarter of the line's contrast (19 levels): on the NVIDIA card one such pixel failed a drag (#10196).
+ * The shader's antialiasing is continuous in where the edge is, so that gap moves a pixel far under the bar's one
+ * level, while a real shift of a hundredth of a pixel still crosses it. It also shows a difference in draw order
+ * where two lines cross, which multisampling hides (#10593).
  */
 
 import "../../src/graphty-element";
@@ -23,7 +31,6 @@ import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import type { RenderPath } from "../../src/meshes/NodeBatch";
 import { curveWork } from "../../src/meshes/pulledCurve";
-import type { Antialias } from "../../src/meshes/PulledLineBatch";
 import { drag } from "../helpers/real-input";
 import { edgeBetween } from "../helpers/testSetup";
 import { type CanvasFrame as Frame, pixelsOverBar as overBar, readCanvas } from "../helpers/whole-canvas";
@@ -66,12 +73,11 @@ function edgeId(element: Graphty, source: number, target: number): unknown {
  * Mount an element on a render path with the graph loaded.
  * @param renderer - The renderer.
  * @param path - The render path.
- * @param antialias - How the canvas antialiases.
  * @returns The element.
  */
-async function loaded(renderer: "webgl" | "webgpu", path: RenderPath, antialias: Antialias = true): Promise<Graphty> {
+async function loaded(renderer: "webgl" | "webgpu", path: RenderPath): Promise<Graphty> {
     const element = document.createElement("graphty-element");
-    element.antialias = antialias;
+    element.antialias = "shader";
     element.renderer = renderer;
     element.renderPath = path;
     element.style.display = "block";
@@ -715,17 +721,11 @@ describe.each(RENDERERS)("pulled curves on the batched path on %s", (renderer) =
             return { plain, barnesHut, dragged, forceAtlas2: await readCanvas(element.graph) };
         }
 
-        // The two paths place a curve's points by different float32 arithmetic (doubles on the CPU, then rounded,
-        // against float32 in the shader, fused differently by each driver), about 2e-5 px apart. Under 4x multisampling
-        // a sample that close to a line's edge lands on different sides, and its pixel moves a quarter of the line's
-        // contrast (19 levels): on the NVIDIA card one such pixel failed the drag, and a drag 1 px longer failed two
-        // others and a WebGPU frame (#10196). The shader's antialiasing is continuous in where the edge is, so that gap
-        // moves a pixel far under the bar's one level, while a real shift of a hundredth of a pixel still crosses it.
-        const objects = await loaded(renderer, "objects", "shader");
+        const objects = await loaded(renderer, "objects");
         const before = await supported(objects);
         objects.remove();
 
-        const batched = await loaded(renderer, "batched", "shader");
+        const batched = await loaded(renderer, "batched");
         const after = await supported(batched);
         assert.deepInclude(batched.graph.rowCounts, { pulledEdges: EDGES.length, objectEdges: 0 });
         assert.isAbove(overBar(before.plain, before.barnesHut), 0, "the support points bow the curves");

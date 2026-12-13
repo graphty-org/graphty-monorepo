@@ -210,6 +210,7 @@ export function Composer({ choice, view, model }: Readonly<ComposerProps>): Reac
     const draft = useWorkspaceState((state) => state.assistantDraft);
     const composerCalls = useWorkspaceState((state) => state.composerCalls);
     const spoken = useWorkspaceState((state) => state.assistantSpoken);
+    // on reload: fresh: notice: a line about the last Talk press
     const [voiceLine, setVoiceLine] = useState<string | null>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     const scope = useScope();

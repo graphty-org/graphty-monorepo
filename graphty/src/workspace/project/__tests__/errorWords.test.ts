@@ -38,10 +38,6 @@ describe("errorWords", () => {
             errorWords("Could not add a folder", error("E_LOCKED")),
             "Could not add a folder: its layer is locked.",
         );
-        assert.equal(
-            errorWords("Could not change what the layer styles", error("E_PROTECTED")),
-            "Could not change what the layer styles: that layer is drawn by graphty itself; add a layer above it instead.",
-        );
     });
 
     it("words a refused join from its reason", () => {

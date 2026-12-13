@@ -649,7 +649,7 @@ class PajekParser {
             const seen =
                 this.firstUnsupported === null
                     ? ""
-                    : ` (the file has the unrecognised section *${this.firstUnsupported})`;
+                    : ` (the file has the unrecognized section *${this.firstUnsupported})`;
             this.report.fail(PAJEK_ISSUE.NO_VERTICES, `not a Pajek network: no *Vertices section found${seen}`);
         }
         this.endSection();

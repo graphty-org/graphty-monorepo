@@ -14,7 +14,6 @@ import type { LayerSpec, Path } from "../../../src/catalog/types";
 import {
     type CompiledLayer,
     createStylesApi,
-    type ElementLayerSpec,
     type SessionStylesApi,
     type StyleChange,
 } from "../../../src/session/styles/index";
@@ -33,6 +32,7 @@ import {
     type RepaintSources,
     type ResolvedStyle,
 } from "../../../src/session/styles/repaint";
+import type { RowSpec } from "../../../src/session/styles/rows";
 import { quietContext } from "../helpers";
 
 /** One element's columns, keyed by the path a selector or a binding names. */
@@ -58,9 +58,9 @@ const MEASURED: Readonly<Record<Path, readonly number[]>> = {
 };
 
 /** The element's own layer, seeded at the bottom of every stack below. */
-const ELEMENT_BASE: ElementLayerSpec = {
+const ELEMENT_BASE: RowSpec = {
     name: "Default",
-    source: { by: "element", reason: "default" },
+    target: "node",
     selector: { match: "everything" },
     set: { "node.color": "#333333" },
 };
@@ -111,7 +111,7 @@ function makeHarness(rows: readonly Row[] = NODES, extra: Partial<RepaintSources
 
     const styles = createStylesApi({
         elements,
-        base: [ELEMENT_BASE],
+        base: ELEMENT_BASE,
         repaint: engine.repaint,
         // The real wiring: the stack reads what the pass prepared, so `legend()` and `explain()`
         // are exercised here through the same seam a session uses rather than through a stub.

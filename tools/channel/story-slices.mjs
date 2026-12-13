@@ -169,7 +169,7 @@ export function captureRows(project, results, files) {
     return { captures, units };
 }
 
-// The full-run slots (tools/release-scheduler), in UTC hours, and when the owner is told about a waiting queue before
+// The full-run slots (the release scheduler, tools/pipeline-health/infra/health-stack.ts RELEASE_SLOTS), in UTC hours, and when the owner is told about a waiting queue before
 // one: once, between SLOT_EARLY and SLOT_LATE before it.
 const SLOT_HOURS = [0, 6, 12, 18];
 const SLOT_EARLY = 90 * 60_000;

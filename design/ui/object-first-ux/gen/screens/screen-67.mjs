@@ -61,7 +61,7 @@ const spec = {
   inspector: {
     kind: "Node", sub: `id ${FROM}`, name: "Navy",
     actions: [{ icon: "locate", title: "Locate" }, { icon: "pin", on: false, title: "Pin" }, { icon: "more" }],
-    summary: `${DEGREE[FROM]} neighbours`,
+    summary: `${DEGREE[FROM]} neighbors`,
     reading: null,
     tabs: ["About", "Attributes", "Links"], tab: "About",
     framing: "100%",
@@ -79,7 +79,7 @@ const spec = {
   status: { counts: { nodes: 115, edges: 613 }, layout: "Spread out: settled", tool: "Path: All routes", selection: "1 selected", zoom: "100%" },
   caption: {
     title: "Screen 67: All routes, the start taken from the selection and the end typed by name.",
-    text: `Look at: Path armed on All routes; the bar reads "All routes from [Navy x] to [Mi|]": the selected node pre-filled From as a removable chip, and the To field takes typing as well as a canvas click, with a dashed line from Navy to the pointer; the step and route caps are in the sentence ("within 6 steps, at most 20 routes"), so the cost is bounded before anything runs; the match list above the field with each team's link count, the first row highlighted for Enter; the canvas outlining and labelling the ${hits.length} matches and haloing Navy. The inset is the moment after Enter: the tool snaps back and one Set "Routes: Navy -> Michigan" appears, whose Members tab lists the routes found (screen 63's Tab stepping) and "14 found, 20 allowed".`,
+    text: `Look at: Path armed on All routes; the bar reads "All routes from [Navy x] to [Mi|]": the selected node pre-filled From as a removable chip, and the To field takes typing as well as a canvas click, with a dashed line from Navy to the pointer; the step and route caps are in the sentence ("within 6 steps, at most 20 routes"), so the cost is bounded before anything runs; the match list above the field with each team's link count, the first row highlighted for Enter; the canvas outlining and labeling the ${hits.length} matches and haloing Navy. The inset is the moment after Enter: the tool snaps back and one Set "Routes: Navy -> Michigan" appears, whose Members tab lists the routes found (screen 63's Tab stepping) and "14 found, 20 allowed".`,
   },
 };
 

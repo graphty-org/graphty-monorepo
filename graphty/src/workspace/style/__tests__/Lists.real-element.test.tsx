@@ -147,7 +147,7 @@ describe("the app's lists", () => {
 
     it("Add a condition: prefix first, the same icons and Node id, and an edge value pointed to the Edge tab", async () => {
         const session = await open({}, volunteers);
-        await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+        await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
         await session.styles.add({
             name: "Mine",
             target: "node",

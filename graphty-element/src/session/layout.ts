@@ -9,7 +9,7 @@
  * be holding a copy of both, and the copy would fall out of step the first time the element gained
  * or lost an engine.
  *
- * THE RULE READS THE CATALOGUE. Every arrangement a rule names is looked up in
+ * THE RULE READS THE CATALOG. Every arrangement a rule names is looked up in
  * `LAYOUT_DESCRIPTORS` before it is recommended, and one that is missing, that needs an input the
  * caller has not supplied, or that the catalog rates below this graph's size is skipped for the
  * next rule. So a catalog edit changes what is recommended instead of producing a recommendation

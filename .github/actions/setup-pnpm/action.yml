@@ -1,0 +1,17 @@
+name: Set up pnpm, surviving a registry timeout
+description: >
+    Runs pnpm/action-setup. When it fails, tools/setup-pnpm-retry.sh installs the root package.json's pnpm
+    version from the npm registry itself, trying again only on a network error (EIDLETIMEOUT, ETIMEDOUT,
+    ECONNRESET, EAI_AGAIN), so a registry timeout no longer turns the job red (#11219). Three tries at most
+    in all; any other error fails the step. Only pnpm's own setup is retried, never a test.
+runs:
+    using: composite
+    steps:
+        - id: setup
+          uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+          continue-on-error: true
+
+        - name: Set up pnpm (retry on a network error)
+          if: steps.setup.outcome == 'failure'
+          shell: bash
+          run: bash tools/setup-pnpm-retry.sh

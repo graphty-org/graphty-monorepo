@@ -6,6 +6,7 @@
  */
 
 import type { EdgeId, NodeId, RunId } from "../../catalog/types";
+import type { GraphtyErrorCode } from "../../errors/codes";
 import type { CannedOutcomes, ProjectSaveOptions } from "../projectFile";
 import type { CodedFact } from "../shared";
 import type { GraphSession, ProjectSlice, TransactionScope } from "../types";
@@ -127,7 +128,22 @@ export type DocumentCode =
  * or another object goes in a param as its canonical JSON text, since a param holds plain values.
  */
 export type DocumentProblem = CodedFact<
-    DocumentCode | "E_BAD_DOCUMENT" | "E_FEATURE_OFF" | "E_UNKNOWN_OPTION" | "W_UNKNOWN_KIND" | "W_UNKNOWN_MEMBER"
+    | DocumentCode
+    | "E_BAD_DOCUMENT"
+    | "E_FEATURE_OFF"
+    | "E_UNKNOWN_OPTION"
+    | "W_UNKNOWN_KIND"
+    | "W_UNKNOWN_MEMBER"
+    // What a version 1 file's filter conditions report when its migration reads them.
+    | "W_FILTER_CONDITION_SKIPPED"
+    | "W_FILTER_CONDITIONS_UNREADABLE"
+    | "W_FILTER_STEPS_DIFFER"
+    // A migrated version 1 file's sources and steps whose build is not the graph it embeds.
+    | "W_SOURCE_STEPS_IGNORED"
+    // What a version 1 open reports (a session's refusal among it), which its migration and the
+    // restores it carries report as that open did.
+    | GraphtyErrorCode
+    | "shader.unknown"
 >;
 
 /** `generator`: the software that wrote a section or a file (spec 3.1). */

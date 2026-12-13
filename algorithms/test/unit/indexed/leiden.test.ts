@@ -117,6 +117,63 @@ describe("indexed.leiden", () => {
         s.validate({ checksum: true });
     });
 
+    it("draws four groups sized 7/5/4/4 on the cat network, and no single node move raises modularity", () => {
+        // The 1.x picture drew ten groups (3/3/3/3/2/2/1/1/1/1). That was not a finished Leiden run:
+        // Leiden's node optimality (Traag et al. 2019) says no node can raise modularity by moving
+        // alone, yet each of its four one-node groups gains 0.0094 to 0.0269 by joining a neighbor.
+        const b = new GraphBuilder({ directed: false });
+        for (const [src, dst, w] of CAT_EDGES) {
+            b.addEdge(src, dst, w);
+        }
+        const s = b.freeze({ checksum: true });
+        const ix = (id: string): number => s.ids.indexOf(id);
+        const gainsByMovingOne = (labels: Uint32Array<ArrayBuffer>): number => {
+            const base = modularity(s, labels);
+            let best = 0;
+            for (let u = 0; u < s.nodeCount; u++) {
+                const [start, end] = s.outArcs(u);
+                for (let a = start; a < end; a++) {
+                    const v = s.colIdx[a];
+                    const moved = Uint32Array.from(labels);
+                    moved[u] = labels[v];
+                    best = Math.max(best, modularity(s, moved) - base);
+                }
+            }
+            return best;
+        };
+        const oldGroups = [
+            ["Bella_Ballerina", "Princess_Fluffington", "Professor_Pawsington"],
+            ["Butterscotch", "Chonky_Boy", "Mrs_Henderson"],
+            ["Garbage_Bandit", "Ghost_Cat", "Shadow_Ninja"],
+            ["Mittens_The_Destroyer", "Mr_Whiskers", "Neighbor_Dog_Rex"],
+            ["The_Vet", "Therapy_Cat_Whisper"],
+            ["Tiny_Terror", "Zoom_Zoom"],
+            ["Midnight_Howler"],
+            ["Old_Tom"],
+            ["Sir_Naps_A_Lot"],
+            ["Window_Watcher_Wendy"],
+        ];
+        const old = new Uint32Array(s.nodeCount);
+        oldGroups.forEach((g, c) => {
+            for (const id of g) {
+                old[ix(id)] = c;
+            }
+        });
+        expect(modularity(s, old)).toBeCloseTo(0.4035, 4);
+        expect(gainsByMovingOne(old)).toBeGreaterThan(0.02);
+        for (const seed of SEEDS) {
+            const r = leiden(s, { seed });
+            const sizes = r
+                .groups()
+                .map((g) => g.length)
+                .sort((x, y) => y - x);
+            expect(sizes, `seed ${seed}`).toEqual([7, 5, 4, 4]);
+            expect(r.modularity).toBeCloseTo(0.5602, 4);
+            expect(gainsByMovingOne(r.labels)).toBeLessThanOrEqual(1e-12);
+        }
+        s.validate({ checksum: true });
+    });
+
     it("is deterministic per seed", () => {
         const s = checksummedSnapshot(gnm(300, 1200, false, 31337));
         const a = leiden(s, { randomSeed: 5 });

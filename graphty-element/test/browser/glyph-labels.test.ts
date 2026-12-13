@@ -75,8 +75,14 @@ describe("glyph labels", () => {
         return g;
     }
 
-    function labelTextures(g: Graph): number {
-        return g.scene.textures.filter((t) => t.name.startsWith("richTextTexture_")).length;
+    /**
+     * The labels drawn on a canvas of their own: by the label atlas, which keeps no texture of theirs once it holds
+     * their drawing (issue #11648), or by their own plane.
+     * @param g - The graph.
+     * @returns How many.
+     */
+    function labelsOnCanvas(g: Graph): number {
+        return [...g.getDataManager().nodes.values()].filter((node) => node.label?.drawnBy === "canvas").length;
     }
 
     function glyphDraws(g: Graph): number {
@@ -86,14 +92,14 @@ describe("glyph labels", () => {
     it("off, the default, draws every label on its own canvas and makes no glyph draw", async () => {
         const g = await draw();
 
-        assert.strictEqual(labelTextures(g), COUNT);
+        assert.strictEqual(labelsOnCanvas(g), COUNT);
         assert.strictEqual(glyphDraws(g), 0);
     });
 
     it("on, draws every plain label in one draw, one quad per glyph, with no label texture", async () => {
         const g = await draw("glyphs");
 
-        assert.strictEqual(labelTextures(g), 0);
+        assert.strictEqual(labelsOnCanvas(g), 0);
         assert.strictEqual(glyphDraws(g), 1);
         const mesh = g.scene.getMeshByName(GLYPH_DRAW_NAME) as Mesh | null;
         assert.strictEqual(mesh?.thinInstanceCount, COUNT * WORDS.length);
@@ -103,7 +109,7 @@ describe("glyph labels", () => {
     it("on, a label the atlas cannot draw falls back to its own canvas, alone", async () => {
         const g = await draw("glyphs", "مرحبا");
 
-        assert.strictEqual(labelTextures(g), 1);
+        assert.strictEqual(labelsOnCanvas(g), 1);
         assert.strictEqual(g.getNode("n0_0")?.label?.drawnBy, "canvas");
         const mesh = g.scene.getMeshByName(GLYPH_DRAW_NAME) as Mesh | null;
         assert.strictEqual(mesh?.thinInstanceCount, (COUNT - 1) * WORDS.length);

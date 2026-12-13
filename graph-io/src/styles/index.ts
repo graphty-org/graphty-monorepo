@@ -21,6 +21,7 @@ export {
     type ShapeAnnotation,
     type TextAnnotation,
 } from "./annotations.js";
+export { routeMiddle } from "./canon/bends.js";
 export { STYLE_ISSUE, type StyleIssueCode } from "./codes.js";
 export {
     CYTOSCAPE_IMPORT_KEY,

@@ -85,6 +85,13 @@ describe("a group's over-represented values", () => {
         const members = await inspector.findByRole("group", { name: "Members" });
         const [first] = within(members).getAllByRole("button");
         const name = first.textContent ?? "";
+        // Any change the element reports reads the members again; the rows stay put meanwhile, so
+        // the row found is still the one clicked (#11279: it was unmounted and the click threw).
+        await act(async () => {
+            live.notes.add({ targets: [{ graph: true }], text: "a change the element reports" });
+            await Promise.resolve();
+        });
+        assert.isTrue(first.isConnected, "the member row stays while the members are read again");
         await userEvent.click(first);
         await waitFor(() => {
             assert.strictEqual(live.selection.nodes.length, 1);

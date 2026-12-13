@@ -18,6 +18,51 @@ index c384faae2499f278b229844eeac5d29097813f90..7815e135e76a073d78319812d1a9bc86
    }, []);
    const focusSearchInput = React.useCallback(() => {
      focusSearchTimeout.current = window.setTimeout(() => searchRef.current?.focus(), 0);
+diff --git a/cjs/components/Menu/MenuTarget/MenuTarget.cjs b/cjs/components/Menu/MenuTarget/MenuTarget.cjs
+index d524255c9b4b6f975c828c52d376eee28713f62a..3e3b904ba50b473ad3700d6af2363ee8dc8c773d 100644
+--- a/cjs/components/Menu/MenuTarget/MenuTarget.cjs
++++ b/cjs/components/Menu/MenuTarget/MenuTarget.cjs
+@@ -20,6 +20,7 @@ var Popover = require('../../Popover/Popover.cjs');
+ require('../../Popover/PopoverDropdown/PopoverDropdown.cjs');
+ require('../../Popover/PopoverTarget/PopoverTarget.cjs');
+ var Menu_context = require('../Menu.context.cjs');
++var Popover_context = require('../../Popover/Popover.context.cjs');
+ 
+ const defaultProps = {
+   refProp: "ref"
+@@ -33,6 +34,7 @@ const MenuTarget = React.forwardRef((props, ref) => {
+     );
+   }
+   const ctx = Menu_context.useMenuContext();
++  const popover = Popover_context.usePopoverContext();
+   const _childProps = child.props;
+   const onClick = createEventHandler.createEventHandler(_childProps.onClick, () => {
+     if (ctx.trigger === "click") {
+@@ -44,6 +46,24 @@ const MenuTarget = React.forwardRef((props, ref) => {
+       }
+     }
+   });
++  // Escape on the button of an open menu closes it. The dropdown hears Escape only once focus is in
++  // it, and its focus trap moves focus there on a timer that WebKit can run hundreds of ms after the
++  // menu shows, so an early Escape was lost and the late trap then took focus (graphty #11678). The
++  // key is heard on the document, by the button's id, because a Tooltip between Menu.Target and the
++  // button hands the button only the props it knows.
++  React.useEffect(() => {
++    if (!ctx.opened || !popover.closeOnEscape) {
++      return void 0;
++    }
++    const targetId = popover.getTargetId();
++    const onKeyDown = (event) => {
++      if (event.key === "Escape" && event.target?.id === targetId) {
++        ctx.closeDropdownImmediately();
++      }
++    };
++    document.addEventListener("keydown", onKeyDown);
++    return () => document.removeEventListener("keydown", onKeyDown);
++  }, [ctx.opened, popover.closeOnEscape]);
+   const onMouseEnter = createEventHandler.createEventHandler(
+     _childProps.onMouseEnter,
+     () => (ctx.trigger === "hover" || ctx.trigger === "click-hover") && ctx.openDropdown()
 diff --git a/esm/components/Combobox/use-combobox/use-combobox.mjs b/esm/components/Combobox/use-combobox/use-combobox.mjs
 index ef1e4221258c2b3bef3887796b3489b56f5c954d..15fa754ba4bd855a056ee7cf654ab96fcaf32a69 100644
 --- a/esm/components/Combobox/use-combobox/use-combobox.mjs
@@ -45,3 +90,56 @@ index ef1e4221258c2b3bef3887796b3489b56f5c954d..15fa754ba4bd855a056ee7cf654ab96f
    }, []);
    const focusSearchInput = useCallback(() => {
      focusSearchTimeout.current = window.setTimeout(() => searchRef.current?.focus(), 0);
+diff --git a/esm/components/Menu/MenuTarget/MenuTarget.mjs b/esm/components/Menu/MenuTarget/MenuTarget.mjs
+index 7ee3fd189dd3931c590aba65d1295810272dfba3..bef2de1e2b9e77be3efbe7a5fc9ef8eb15e753f0 100644
+--- a/esm/components/Menu/MenuTarget/MenuTarget.mjs
++++ b/esm/components/Menu/MenuTarget/MenuTarget.mjs
+@@ -1,6 +1,6 @@
+ 'use client';
+ import { jsx } from 'react/jsx-runtime';
+-import { forwardRef, cloneElement } from 'react';
++import { forwardRef, cloneElement, useEffect } from 'react';
+ import '../../../core/utils/units-converters/rem.mjs';
+ import { createEventHandler } from '../../../core/utils/create-event-handler/create-event-handler.mjs';
+ import '@mantine/hooks';
+@@ -18,6 +18,7 @@ import { Popover } from '../../Popover/Popover.mjs';
+ import '../../Popover/PopoverDropdown/PopoverDropdown.mjs';
+ import '../../Popover/PopoverTarget/PopoverTarget.mjs';
+ import { useMenuContext } from '../Menu.context.mjs';
++import { usePopoverContext } from '../../Popover/Popover.context.mjs';
+ 
+ const defaultProps = {
+   refProp: "ref"
+@@ -31,6 +32,7 @@ const MenuTarget = forwardRef((props, ref) => {
+     );
+   }
+   const ctx = useMenuContext();
++  const popover = usePopoverContext();
+   const _childProps = child.props;
+   const onClick = createEventHandler(_childProps.onClick, () => {
+     if (ctx.trigger === "click") {
+@@ -42,6 +44,24 @@ const MenuTarget = forwardRef((props, ref) => {
+       }
+     }
+   });
++  // Escape on the button of an open menu closes it. The dropdown hears Escape only once focus is in
++  // it, and its focus trap moves focus there on a timer that WebKit can run hundreds of ms after the
++  // menu shows, so an early Escape was lost and the late trap then took focus (graphty #11678). The
++  // key is heard on the document, by the button's id, because a Tooltip between Menu.Target and the
++  // button hands the button only the props it knows.
++  useEffect(() => {
++    if (!ctx.opened || !popover.closeOnEscape) {
++      return void 0;
++    }
++    const targetId = popover.getTargetId();
++    const onKeyDown = (event) => {
++      if (event.key === "Escape" && event.target?.id === targetId) {
++        ctx.closeDropdownImmediately();
++      }
++    };
++    document.addEventListener("keydown", onKeyDown);
++    return () => document.removeEventListener("keydown", onKeyDown);
++  }, [ctx.opened, popover.closeOnEscape]);
+   const onMouseEnter = createEventHandler(
+     _childProps.onMouseEnter,
+     () => (ctx.trigger === "hover" || ctx.trigger === "click-hover") && ctx.openDropdown()

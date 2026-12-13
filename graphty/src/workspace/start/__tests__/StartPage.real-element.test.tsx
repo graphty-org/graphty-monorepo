@@ -12,18 +12,15 @@ import type { GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
+import { START_SAMPLES } from "../../../data/sampleManifest";
 import { openBy } from "../../../test/open";
+import { wheelOver } from "../../../test/real-pointer";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { assumeUsageDeclinedForTests, forgetUsageAnswer } from "../../privacy/usageData";
 import { clearRecent, rememberRecent } from "../../project/recent";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { HeroTurns } from "../heroTurns";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 declare module "vitest/browser" {
     interface BrowserCommands {
@@ -418,6 +415,148 @@ describe("the start page's graph", () => {
         });
         const style = session.styles.explain({ node: "Brujon" }).merged["node.labelStyle"];
         assert.isTrue(style?.onTop, "the name is drawn on top");
+    });
+
+    it("shows a card without a community while Communities is off, and keeps it open on a key other than Escape", async () => {
+        assumeUsageDeclinedForTests();
+        const { element, session } = await startPage();
+        await userEvent.click(page.getByRole("button", { name: "Communities", exact: true }));
+        await waitFor(() => {
+            assert.isUndefined(session.runs.get("louvain"));
+        });
+        await session.styles.settled();
+        await element.waitForStableFrame();
+
+        // Napoleon's one neighbor is Myriel.
+        await userEvent.click(element, { position: pointOn(element, "Napoleon") });
+        const card = await screen.findByRole("dialog", { name: "Node details" });
+        assert.match(card.textContent ?? "", /1 connection(?!s)/);
+        assert.notMatch(card.textContent ?? "", /Community/);
+        assert.match(card.textContent ?? "", /Linked to Myriel$/);
+
+        await userEvent.keyboard("{Shift}");
+        assert.isNotNull(screen.queryByRole("dialog", { name: "Node details" }));
+        await userEvent.click(page.elementLocator(card).getByRole("button", { name: "Close", exact: true }));
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Node details" }));
+        });
+        assert.equal(session.selection.size, 0);
+    });
+
+    it("says the graph went flat in 2D and back to 3D", async () => {
+        const { session } = await startPage();
+        await userEvent.click(page.getByRole("button", { name: "2D", exact: true }));
+        await waitFor(() => {
+            assert.equal(session.layout.dimension, "2d");
+            assert.isNotNull(screen.queryByText("Flat in 2D. The same graph, the same analyses."));
+        });
+        await userEvent.click(page.getByRole("button", { name: "2D", exact: true }));
+        await waitFor(() => {
+            assert.equal(session.layout.dimension, "3d");
+            assert.isNotNull(screen.queryByText("Back in 3D. Drag to turn it."));
+        });
+        assert.isNull(screen.queryByText("Flat in 2D. The same graph, the same analyses."));
+    });
+
+    it("repaints the neutral gray and Key players' name in the other color scheme", async () => {
+        const { session } = await startPage();
+        const colorOf = (node: string) => session.styles.explain({ node }).merged["node.color"]?.hex?.toLowerCase();
+        const labelOf = (node: string) => JSON.stringify(session.styles.explain({ node }).merged["node.labelStyle"]);
+        await userEvent.click(page.getByRole("button", { name: "Communities", exact: true }));
+        await waitFor(() => {
+            assert.isUndefined(session.runs.get("louvain"));
+        });
+        await userEvent.click(page.getByRole("button", { name: "Key players", exact: true }));
+        await waitFor(() => {
+            assert.isTrue(named(session, "Valjean"));
+        });
+        await session.styles.settled();
+        const gray = colorOf("Valjean");
+        const label = labelOf("Valjean");
+        assert.include(["#6b7286", "#9aa3b8"], gray);
+
+        const toggle = page.getByRole("button", { name: /^Switch to (light|dark) mode$/ });
+        await userEvent.click(toggle);
+        try {
+            await waitFor(() => {
+                assert.include(["#6b7286", "#9aa3b8"], colorOf("Valjean"));
+                assert.notEqual(colorOf("Valjean"), gray, "the other scheme's gray");
+                assert.notEqual(labelOf("Valjean"), label, "the name in the other scheme's look");
+            });
+            assert.isTrue(named(session, "Valjean"));
+        } finally {
+            // The scheme is kept for the next page: put it back.
+            await userEvent.click(toggle);
+            await waitFor(() => {
+                assert.equal(colorOf("Valjean"), gray);
+            });
+        }
+    });
+    it("puts a clicked node's card to its left when the right has no room", async () => {
+        assumeUsageDeclinedForTests();
+        const { element } = await startPage();
+        // The rightmost node a pointer can reach: its card does not fit to its right.
+        const ids = [...element.session.data.nodes()].map((node) => String(node.id));
+        const reachable = ids
+            .map((id) => ({ id, at: element.nodeScreenPosition(id) }))
+            .filter(({ at }) => at?.visible === true)
+            .sort((a, b) => (b.at?.x ?? 0) - (a.at?.x ?? 0));
+        let clicked: string | undefined;
+        for (const { id } of reachable) {
+            try {
+                await userEvent.click(element, { position: pointOn(element, id) });
+                clicked = id;
+                break;
+            } catch {
+                // Covered by a neighbor: the next one along.
+            }
+        }
+        assert.isDefined(clicked);
+        const card = await screen.findByRole("dialog", { name: "Node details" });
+        const at = element.nodeScreenPosition(clicked ?? "");
+        const left = element.getBoundingClientRect().left + (at?.x ?? 0);
+        assert.isAtMost(card.getBoundingClientRect().right, left, "the card sits left of its node");
+
+        // Zoomed in on the middle, the node leaves the view and its card hides with it.
+        for (let turn = 0; turn < 40 && card.style.visibility !== "hidden"; turn++) {
+            await wheelOver(element, -400);
+            await element.waitForStableFrame();
+        }
+        assert.isFalse(element.nodeScreenPosition(clicked ?? "")?.visible, "the node left the view");
+        await waitFor(() => {
+            assert.equal(card.style.visibility, "hidden");
+        });
+    });
+});
+
+describe("the start page's graph when its data cannot load", () => {
+    it("offers Retry, and draws the graph once the data comes", async () => {
+        const sample = START_SAMPLES.find((each) => each.id === "les-miserables");
+        const path = new URL(sample?.url ?? "", location.href).pathname;
+        const real = globalThis.fetch;
+        let down = true;
+        vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (down && new URL(url, location.href).pathname === path) {
+                return Promise.resolve(new Response("not here", { status: 404 }));
+            }
+            return real(input, init);
+        });
+        const store = createWorkspaceStore();
+        render(
+            <HeroTurns.Provider value={false}>
+                <Workspace store={store} />
+            </HeroTurns.Provider>,
+        );
+        await screen.findByText("The graph could not load.");
+
+        down = false;
+        await userEvent.click(page.getByRole("button", { name: "Retry", exact: true }));
+        await waitFor(() => {
+            const element = document.querySelector<Element>("graphty-element[data-start-page]");
+            assert.equal(element?.session.data.statistics().nodeCount, 77);
+        });
+        assert.isNull(screen.queryByText("The graph could not load."));
     });
 });
 

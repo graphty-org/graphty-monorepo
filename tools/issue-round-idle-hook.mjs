@@ -5,8 +5,8 @@
 //
 // It blocks, at most once per 10 minutes per session and never on a stop that is already a Stop hook's continuation:
 //   - any session whose /loop record (tmp/issue-round/loop-created or tmp/pipeline-round/loop-created, written by
-//     tools/loop-record-hook.mjs) names it and is 6 days old or more: a loop expires at 7 days with no warning, so the
-//     reason gives the exact CronCreate to run and the CronDelete after it. A new CronCreate clears it.
+//     tools/loop-record-hook.mjs) names it and is within a day of its maxAgeMs (7 days when absent): a loop expires
+//     then with no warning, so the reason gives the exact CronCreate to run and the CronDelete after it. A new CronCreate clears it.
 //   - the issue-round session (tmp/issue-round/last-round, under 75 minutes old) when its own verdict
 //     (tmp/issue-round/idle.json, written by `node tools/issue-groups.mjs idle`) is under 10 minutes old and says idle:
 //     jobs are startable, or the round is starved by a sink it can clear (issue-round SKILL.md, "Starved").
@@ -24,7 +24,7 @@ const FRESH_MS = 75 * 60 * 1000;
 const VERDICT_MS = 10 * 60 * 1000;
 const NO_VERDICT_MS = 35 * 60 * 1000;
 const QUIET_MS = 10 * 60 * 1000;
-const RENEW_MS = 6 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const ROUNDS = ["issue-round", "pipeline-round"];
 
 const readJson = (path) => {
@@ -48,9 +48,11 @@ export function loopReason(root, session, now) {
         const rec = readJson(join(root, "tmp", round, "loop-created"));
         if (!rec || rec.session_id !== session || rec.deleted) continue;
         const age = now - Date.parse(rec.createdAt);
-        if (Number.isNaN(age) || age < RENEW_MS) continue;
+        const maxAge = Number.isFinite(rec.maxAgeMs) ? rec.maxAgeMs : 7 * DAY_MS;
+        if (Number.isNaN(age) || age < maxAge - DAY_MS) continue;
+        const expires = new Date(Date.parse(rec.createdAt) + maxAge).toISOString();
         return (
-            `the ${round} /loop job ${rec.id} was created ${rec.createdAt} and expires 7 days after that with no ` +
+            `the ${round} /loop job ${rec.id} was created ${rec.createdAt} and expires at ${expires} with no ` +
             `warning. Renew it now: CronCreate with cron ${JSON.stringify(rec.cron)} and prompt ` +
             `${JSON.stringify(rec.prompt)}, then CronDelete ${rec.id}.`
         );

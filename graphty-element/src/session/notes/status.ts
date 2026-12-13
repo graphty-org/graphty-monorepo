@@ -12,7 +12,7 @@
 import { type GraphSnapshot, INVALID_INDEX } from "@graphty/graph-format";
 
 import type { EdgeMember, NodeId, ResultId, SetId } from "../../catalog/types";
-import { pairsOrdered } from "../../data/edgeIdentity";
+import { identityColumnsOf, pairsOrdered } from "../../data/edgeIdentity";
 import { rowOfEitherSpelling } from "../../data/nodeIdSpelling";
 import type { NoteEntry } from "../project/state";
 import { bindEdgeMembers } from "../sets/resolve";
@@ -46,8 +46,44 @@ export function nodeRowOf(snapshot: GraphSnapshot, id: NodeId): number {
 }
 
 /**
+ * The key of the endpoint pair of two node rows; both orientations of an unordered pair give one.
+ * @param ordered - Whether pairs are ordered.
+ * @param s - The source row.
+ * @param t - The target row.
+ * @returns The key.
+ */
+function pairKey(ordered: boolean, s: number, t: number): string {
+    return ordered || s <= t ? `${String(s)},${String(t)}` : `${String(t)},${String(s)}`;
+}
+
+/**
+ * The edge rows of each wanted endpoint pair, in row order, in one pass over the edges.
+ * @param snapshot - The snapshot.
+ * @param keys - The pairs, by {@link pairKey}.
+ * @returns Pair key to its rows.
+ */
+function rowsByPair(snapshot: GraphSnapshot, keys: Iterable<string>): Map<string, number[]> {
+    const ordered = pairsOrdered(snapshot);
+    const peers = new Map<string, number[]>();
+    for (const key of keys) {
+        peers.set(key, []);
+    }
+
+    if (peers.size > 0) {
+        for (let row = 0; row < snapshot.edgeCount; row++) {
+            peers.get(pairKey(ordered, snapshot.edgeSource(row), snapshot.edgeTarget(row)))?.push(row);
+        }
+    }
+
+    return peers;
+}
+
+/**
  * The rows a list of edges binds in a snapshot: their ends matched as node targets are, then
- * bound by stable identity.
+ * bound by stable identity. An edge named by its place among its pair (`ordinal` and `among`)
+ * whose pair holds no edge of a load -- a graph opened from a project file, whose edges are added
+ * one by one -- binds the edge at that place in row order when the pair still holds `among`
+ * edges, which is how {@link savedForms} counted it.
  * @param snapshot - The snapshot.
  * @param members - The edges.
  * @returns One entry per edge: its row, or a negative number when it binds no single edge.
@@ -58,7 +94,31 @@ export function edgeRowsOf(snapshot: GraphSnapshot, members: readonly EdgeMember
         return row < 0 ? id : snapshot.ids.idOf(row);
     };
     const bound = members.map((member) => ({ ...member, source: end(member.source), target: end(member.target) }));
-    return bindEdgeMembers({}, bound, { snapshot });
+    const rows = bindEdgeMembers({}, bound, { snapshot });
+    const ordered = pairsOrdered(snapshot);
+    const byPlace = new Map<number, string>();
+    members.forEach((member, k) => {
+        const s = nodeRowOf(snapshot, member.source);
+        const t = nodeRowOf(snapshot, member.target);
+        if (rows[k] < 0 && member.ordinal !== undefined && s >= 0 && t >= 0) {
+            byPlace.set(k, pairKey(ordered, s, t));
+        }
+    });
+    if (byPlace.size === 0) {
+        return rows;
+    }
+
+    const peers = rowsByPair(snapshot, byPlace.values());
+    const { edgeOrdinal } = identityColumnsOf(snapshot);
+    for (const [k, key] of byPlace) {
+        const pair = peers.get(key) ?? [];
+        const { ordinal, among } = members[k];
+        if (pair.length === among && pair.every((row) => edgeOrdinal[row] < 0) && ordinal !== undefined) {
+            rows[k] = pair[ordinal] ?? rows[k];
+        }
+    }
+
+    return rows;
 }
 
 /**
@@ -96,23 +156,13 @@ export function savedForms(notes: readonly Note[], snapshot: GraphSnapshot): Not
         minted.map((entry) => entry.edge),
     );
     const ordered = pairsOrdered(snapshot);
-    const pairOf = (row: number): string => {
-        const s = snapshot.edgeSource(row);
-        const t = snapshot.edgeTarget(row);
-        return ordered || s <= t ? `${String(s)},${String(t)}` : `${String(t)},${String(s)}`;
-    };
+    const pairOf = (row: number): string => pairKey(ordered, snapshot.edgeSource(row), snapshot.edgeTarget(row));
     // One pass over the edges for every pair a saved note names; rows ascend, so each list is in
     // row order.
-    const peers = new Map<string, number[]>();
-    for (const row of rows) {
-        if (row >= 0) {
-            peers.set(pairOf(row), []);
-        }
-    }
-
-    for (let row = 0; row < snapshot.edgeCount; row++) {
-        peers.get(pairOf(row))?.push(row);
-    }
+    const peers = rowsByPair(
+        snapshot,
+        Array.from(rows).flatMap((row) => (row >= 0 ? [pairOf(row)] : [])),
+    );
 
     const out = [...notes];
     const targets = new Map<number, NoteTarget[]>();

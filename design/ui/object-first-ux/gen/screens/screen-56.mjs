@@ -75,15 +75,15 @@ export default {
       { type: "section", title: "Values" },
       { type: "keyValue", pairs: [{ label: "Conference", value: same({ s: BY, t: WY }), note: "between groups", chevron: true }] },
       { type: "chips", title: "Member of", chips: [] },
-      { type: "disclosure", title: "Look", summary: "Colour, Width" },
+      { type: "disclosure", title: "Look", summary: "Color, Width" },
       { type: "emptyPlus", title: "Notes" },
       { type: "section", title: "Endpoints tab" },
-      { type: "note", text: `Two node rows (${L[BY]}: ${DEGREE[BY]} neighbours, Conference ${CONF_OF[BY]}; ${L[WY]}: ${DEGREE[WY]} neighbours, Conference ${CONF_OF[WY]}), [Select both], "Other edges between them: 0". Click a row to open that node.` },
+      { type: "note", text: `Two node rows (${L[BY]}: ${DEGREE[BY]} neighbors, Conference ${CONF_OF[BY]}; ${L[WY]}: ${DEGREE[WY]} neighbors, Conference ${CONF_OF[WY]}), [Select both], "Other edges between them: 0". Click a row to open that node.` },
     ],
   },
   status: { counts: { nodes: 115, edges: 613 }, layout: "Spread out: settled", selection: "1 edge selected", zoom: "100%" },
   caption: {
     title: "Screen 56: the Edges tab of the table and the edge inspector.",
-    text: "Look at: the dock on Edges 613 with source and target as links (a click opens that node), id, the object columns, one row selected; on the canvas that edge drawn thick in the selection gold and its two ends outlined and labelled; the Edge inspector with About (from, to, weight, Values, Member of, Look, Notes) and the Attributes and Endpoints tabs. Until the element can pick edges on the canvas (#319), this table and a node's Links tab are the ways to reach one.",
+    text: "Look at: the dock on Edges 613 with source and target as links (a click opens that node), id, the object columns, one row selected; on the canvas that edge drawn thick in the selection gold and its two ends outlined and labeled; the Edge inspector with About (from, to, weight, Values, Member of, Look, Notes) and the Attributes and Endpoints tabs. Until the element can pick edges on the canvas (#319), this table and a node's Links tab are the ways to reach one.",
   },
 };

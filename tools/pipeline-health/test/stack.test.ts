@@ -47,6 +47,13 @@ describe("health stack", () => {
         ]);
     });
 
+    it("never retries a scheduled collector cycle that failed or timed out", () => {
+        t.hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+            FunctionName: Match.objectLike({ Ref: Match.stringLikeRegexp("^Collector") }),
+            MaximumRetryAttempts: 0,
+        });
+    });
+
     it("keeps logs 14 days", () => {
         const groups = Object.values(t.findResources("AWS::Logs::LogGroup"));
         expect(groups.map((g) => g.Properties.RetentionInDays)).toEqual([14, 14, 14, 14, 14, 14]);
@@ -110,15 +117,46 @@ describe("health stack", () => {
         t.hasResourceProperties("AWS::Scheduler::Schedule", { ScheduleExpression: "rate(5 minutes)" });
     });
 
-    it("fires the release scheduler at the Worker's four UTC slots, in dry run, with the slot time (#3608)", () => {
+    it("fires the release scheduler live at the four UTC slots, with the slot time (#3608)", () => {
         t.hasResourceProperties("AWS::Scheduler::Schedule", {
             ScheduleExpression: "cron(0 0,6,12,18 * * ? *)",
             Target: Match.objectLike({ Input: JSON.stringify({ slot: "<aws.scheduler.scheduled-time>" }) }),
         });
         t.hasResourceProperties("AWS::Lambda::Function", {
             Timeout: 30,
-            Environment: { Variables: Match.objectLike({ RELEASE_DISPATCH: "dry-run" }) },
+            Environment: { Variables: Match.objectLike({ RELEASE_DISPATCH: "live" }) },
         });
+    });
+
+    it("runs the daily deploy key check at 03:17 UTC through the release scheduler (#3608)", () => {
+        t.hasResourceProperties("AWS::Scheduler::Schedule", {
+            ScheduleExpression: "cron(17 3 * * ? *)",
+            Target: Match.objectLike({
+                Arn: Match.objectLike({ "Fn::GetAtt": [Match.stringLikeRegexp("^ReleaseScheduler"), "Arn"] }),
+                Input: JSON.stringify({ check: "deploy-keys" }),
+                RetryPolicy: Match.objectLike({ MaximumRetryAttempts: 0 }),
+            }),
+        });
+    });
+
+    it("alarms when the release scheduler logged no slot for two 6-hour periods (#3608)", () => {
+        t.hasResourceProperties("AWS::Logs::MetricFilter", {
+            FilterPattern: '{ $.releaseScheduler = "*" }',
+            LogGroupName: Match.objectLike({ Ref: Match.stringLikeRegexp("^ReleaseSchedulerLogs") }),
+            MetricTransformations: [Match.objectLike({ MetricName: "ReleaseSlots", MetricValue: "1" })],
+        });
+        const found = t.findResources("AWS::CloudWatch::Alarm", {
+            Properties: { AlarmName: "graphty-health-release-slot-missed" },
+        });
+        const alarm = Object.values(found)[0].Properties;
+        expect(alarm.MetricName).toBe("ReleaseSlots");
+        expect(alarm.Period).toBe(21600);
+        expect(alarm.EvaluationPeriods).toBe(2);
+        expect(alarm.DatapointsToAlarm).toBe(2);
+        expect(alarm.TreatMissingData).toBe("breaching");
+        expect(alarm.ComparisonOperator).toBe("LessThanThreshold");
+        expect(alarm.AlarmActions).toHaveLength(1);
+        expect(alarm.OKActions).toHaveLength(1);
     });
 
     it("alarms when no collector run succeeded in 20 minutes, on ALARM and OK", () => {

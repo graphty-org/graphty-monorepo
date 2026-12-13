@@ -502,7 +502,7 @@ describe("Edge Integration", () => {
 
             const lineEndpoint = EdgeMesh.calculateLineEndpoint(surfacePoint, direction, arrowLength, geometry);
 
-            // sphere-dot has scaleFactor 0.25, so gap = arrowLength * 0.25
+            // the gap is the cap's drawn size, arrowLength * scaleFactor
             const actualSize = arrowLength * (geometry.scaleFactor ?? 1.0);
             const expectedX = surfacePoint.x - actualSize;
             assert.closeTo(lineEndpoint.x, expectedX, 0.001);

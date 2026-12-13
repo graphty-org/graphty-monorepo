@@ -237,7 +237,7 @@ describe("a layer row's Values tab on the real element", () => {
 
     it("Selected lists the node a real click on the canvas selected", async () => {
         const { session, element, store } = await open();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await session.styles.settled();
         await element.waitForStableFrame();
         const id = session.data.nodes()[11]?.id;
@@ -397,7 +397,7 @@ describe("a layer row's Values tab on the real element", () => {
 
     it("Selected and Hovered say when nothing is selected or hovered", async () => {
         const { session, store } = await open();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await session.styles.settled();
         const state = (which: "selected" | "hovered"): Layer | undefined =>
             session.styles
@@ -478,7 +478,7 @@ describe("a layer row's Values tab on the real element", () => {
 
     it("Selected's Now lists the selected nodes, and a row narrows the selection to its node", async () => {
         const { session, store } = await open();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await session.styles.settled();
         const [first, second] = session.data.nodes().map((node) => node.id);
         await session.selection.apply({ nodes: [first, second] });
@@ -532,34 +532,25 @@ describe("a layer row's Values tab on the real element", () => {
         assert.deepEqual(values, [findName(session, layer.row ?? layer.id)]);
     });
 
-    it("Everything's Values tab reads the element's defaults, then the tree's row that paints every node", async () => {
+    it("Everything's Values tab reads the default look, the tree's row that paints every node", async () => {
         const { session, store } = await open();
-        const values = async (): Promise<HTMLElement> => {
-            store.set({ inspected: { kind: "everything-row" } });
-            const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-            await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
-            return inspector;
-        };
-        const matched = async (inspector: HTMLElement): Promise<(string | null)[]> => {
-            const covers = await within(inspector).findByRole("group", { name: "Covers" });
-            return [...covers.querySelectorAll("[data-testid=data-row-value]")].map((v) => v.textContent);
-        };
         const all = String(session.data.nodes().length);
 
-        // No row of the tree paints every node: the element's own defaults do.
-        assert.isTrue(session.styles.list().some((layer) => layer.selector.match === "everything"));
-        assert.include(await matched(await values()), all, "the defaults match every node");
-
-        // A row of the tree that paints every node: its own counts, and where its color shows.
-        const whole = await session.styles.add({
-            name: "Whole graph",
-            target: "node",
-            selector: { match: "everything" },
-            set: { "node.color": "#0072B2" },
-        });
-        await session.styles.settled();
-        const inspector = await values();
-        assert.include(await matched(inspector), all);
+        // A new project's default look is an ordinary row of the tree that paints every node: its
+        // own counts, and where its look shows.
+        const whole = session.styles
+            .list()
+            .find((layer) => layer.selector.match === "everything" && layer.target === "node");
+        assert.isDefined(whole, "the default look paints every node");
+        store.set({ inspected: { kind: "everything-row" } });
+        const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
+        const covers = await within(inspector).findByRole("group", { name: "Covers" });
+        assert.include(
+            [...covers.querySelectorAll("[data-testid=data-row-value]")].map((v) => v.textContent),
+            all,
+            "the default look matches every node",
+        );
         await waitFor(() => {
             assertPainted(session, inspector, whole);
         });
@@ -697,7 +688,7 @@ describe("a layer row's Values tab on the real element", () => {
 
     it("Selected's Now counts selected edges with no node list", async () => {
         const { session, store } = await open();
-        await session.config.set({ startingRows: true, editableBase: true });
+        await session.config.set({ startingRows: true, hideUnpainted: true });
         await session.styles.settled();
         const [a, b] = session.data.edges().map((edge) => edge.id);
         await session.selection.apply({ edges: [a, b] });
@@ -709,6 +700,225 @@ describe("a layer row's Values tab on the real element", () => {
         const now = await within(inspector).findByRole("group", { name: "Now" });
         assert.equal(statValue(now, "Edges"), "2");
         assert.isNull(within(now).queryByText(/^\d+ nodes?$/));
+    });
+
+    it("Top N by a removed run's value lists no ranking, as no run answers it any more", async () => {
+        const { session, store } = await open();
+        const { runId } = await runLayer(session, "degree");
+        const field = session.runs.get(runId)?.fields.find((f) => f.type === "number" || f.type === "integer")?.name;
+        const top = await session.styles.add({
+            name: "Busiest",
+            target: "node",
+            selector: { match: "top", path: session.results.path(runId, field ?? ""), n: 3 },
+            set: { "node.color": "#ff0000" },
+        });
+        await session.styles.settled();
+        const inspector = await openValues(store, top.row ?? top.id);
+        await within(inspector).findByRole("group", { name: /^Top 3 by / });
+        session.runs.remove(runId);
+        await session.styles.settled();
+        await waitFor(() => {
+            assert.isNull(within(inspector).queryByRole("group", { name: /^Top 3 by / }));
+        });
+        assert.isNotNull(within(inspector).getByRole("group", { name: "Covers" }));
+    });
+
+    it("a switched-off layer's groups list without color chits, as it paints none", async () => {
+        const { session, store } = await open();
+        const edges = session.data.edges();
+        await session.data.updateEdges(
+            edges.map((edge, i) => ({ id: edge.id, values: { kind: i < 10 ? "rare" : "common" } })),
+        );
+        const layer = await session.styles.add({
+            name: "By kind",
+            target: "edge",
+            selector: { match: "everything" },
+            encode: { "edge.color": { by: "data.kind", scale: "ordinal", palette: "okabe-ito" } },
+        });
+        await session.styles.update(layer.id, { enabled: false });
+        await session.styles.settled();
+        const inspector = await openValues(store, layer.row ?? layer.id);
+        const header = await within(inspector).findByText("Groups, largest first");
+        const groups = header.closest<HTMLElement>("[role=group]");
+        if (groups === null) {
+            throw new Error("the groups have no section");
+        }
+        assert.lengthOf(groups.querySelectorAll("[data-testid=data-row-button]"), 2);
+        assert.isNull(groups.querySelector(".mantine-ColorSwatch-root"));
+    });
+
+    it("a value from a run that failed reads Failed", async () => {
+        const { session, store } = await open();
+        // Katz with an attenuation too large for the graph never settles.
+        const run = session.runs.start("katz", { alpha: 0.5 });
+        await Promise.resolve(run).catch(() => undefined);
+        assert.equal(session.runs.get(run.id)?.status, "failed");
+        const field = run.fields.find((f) => f.type === "number" || f.type === "integer")?.name ?? "";
+        const layer = await session.styles.add({
+            name: "By Katz",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.size": { by: session.results.path(run.id, field), scale: "linear", range: [0.5, 2] } },
+        });
+        await session.styles.settled();
+        const inspector = await openValues(store, layer.row ?? layer.id);
+        const reads = await within(inspector).findByRole("group", { name: "Values read" });
+        const name = reads.querySelector(".cm-data-row-name")?.textContent ?? "";
+        assert.equal(statValue(reads, name), "Failed");
+    });
+
+    it("a look covered by five layers names the top three, then the two more", async () => {
+        const { session, store } = await open();
+        const base = await session.styles.add({
+            name: "Base",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.color": "#ff0000" },
+        });
+        const ids = session.data.nodes().map((node) => node.id);
+        for (const [i, name] of ["One", "Two", "Three", "Four", "Five"].entries()) {
+            await session.styles.add({
+                name,
+                target: "node",
+                selector: { match: "ids", nodes: ids.slice(i * 2, i * 2 + 2) },
+                set: { "node.color": "#0000ff" },
+            });
+        }
+        await session.styles.settled();
+        assert.equal(session.styles.counts(base.id).covers["node.color"]?.more, 2);
+        const inspector = await openValues(store, base.row ?? base.id);
+        const shows = await within(inspector).findByRole("group", { name: "Where its look shows" });
+        assert.isNotNull(within(shows).getByText("2 more layers"));
+    });
+
+    it("a layer following the condition being edited reads its state for this view only, with no Now list", async () => {
+        const { session, store } = await open();
+        const ghosted = await session.styles.add({
+            name: "Held out",
+            target: "node",
+            selector: { match: "state", state: "ghosted" },
+            set: { "node.opacity": 0.2 },
+        });
+        await session.styles.settled();
+        const inspector = await openValues(store, ghosted.row ?? ghosted.id);
+        await within(inspector).findByRole("group", { name: "Values read" });
+        assert.equal(statValue(inspector, "Is held out by the condition being edited"), "This view only");
+        assert.isNull(within(inspector).queryByRole("group", { name: "Now" }));
+    });
+
+    it("a layer drawing color by one column and size by another shows each column's own section", async () => {
+        const { session, store } = await open();
+        const nodes = session.data.nodes();
+        await session.data.updateNodes(
+            nodes.map((node, i) => ({ id: node.id, values: { side: i % 2 === 0 ? "even" : "odd", weight: i } })),
+        );
+        const layer = await session.styles.add({
+            name: "Two columns",
+            target: "node",
+            selector: { match: "everything" },
+            encode: {
+                "node.color": { by: "data.side", scale: "ordinal", palette: "okabe-ito" },
+                "node.size": { by: "data.weight", scale: "linear", range: [0.5, 2] },
+            },
+        });
+        await session.styles.settled();
+        const inspector = await openValues(store, layer.row ?? layer.id);
+        const header = await within(inspector).findByText("Groups, largest first");
+        const groups = header.closest<HTMLElement>("[role=group]");
+        if (groups === null) {
+            throw new Error("the groups have no section");
+        }
+        const names = [...groups.querySelectorAll("[data-testid=data-row-button] .cm-data-row-name")].map(
+            (name) => name.textContent,
+        );
+        assert.sameMembers(names, ["even", "odd"]);
+        const spread = await within(inspector).findByTestId("values-spread");
+        assert.equal(statValue(spread, "Lowest"), formatNumber(0));
+        assert.equal(statValue(spread, "Highest"), formatNumber(nodes.length - 1));
+    });
+
+    it("groups drawn by shape list without a color chit", async () => {
+        const { session, store } = await open();
+        const nodes = session.data.nodes();
+        await session.data.updateNodes(
+            nodes.map((node, i) => ({ id: node.id, values: { side: i % 2 === 0 ? "even" : "odd" } })),
+        );
+        const layer = await session.styles.add({
+            name: "By shape",
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.shape": { by: "data.side", scale: "ordinal" } },
+        });
+        await session.styles.settled();
+        const inspector = await openValues(store, layer.row ?? layer.id);
+        const header = await within(inspector).findByText("Groups, largest first");
+        const groups = header.closest<HTMLElement>("[role=group]");
+        if (groups === null) {
+            throw new Error("the groups have no section");
+        }
+        assert.lengthOf(groups.querySelectorAll("[data-testid=data-row-button]"), 2);
+        assert.isNull(groups.querySelector(".mantine-ColorSwatch-root"));
+    });
+
+    it("a rerun that loses a group this layer set a color for says that color was dropped", async () => {
+        const { session, store } = await open();
+        const { runId, layer } = await runLayer(session, "louvain");
+        const run = session.runs.get(runId);
+        const field = run?.fields.find((f) => f.measurement === "categorical")?.name ?? "";
+        const smallest = run?.result?.groups()?.at(-1)?.group;
+        assert.isDefined(smallest, "louvain finds groups");
+        const binding = layer.encode?.["node.color"];
+        if (binding === undefined || !("by" in binding)) {
+            throw new Error("louvain's layer binds its color");
+        }
+        await session.styles.update(layer.id, {
+            encode: { ...layer.encode, "node.color": { ...binding, map: { [String(smallest)]: "#000000" } } },
+        });
+        const leaving = (run?.result?.ranking(field) ?? [])
+            .filter((entry) => entry.value === smallest)
+            .map((entry) => entry.id);
+        await session.data.removeNodes(leaving);
+        await session.runs.start("louvain", {}, { as: runId });
+        await session.styles.settled();
+        const inspector = await openValues(store, layer.row ?? layer.id);
+        await within(inspector).findByText(/ is gone since the last run: what this layer set for it was dropped$/);
+    });
+
+    it("a folder names a value once for two rows of the same name that read it", async () => {
+        const { session, store } = await open();
+        const { runId, layer } = await runLayer(session, "degree");
+        const run = session.runs.get(runId);
+        const field = run?.fields.find((f) => f.type === "number" || f.type === "integer")?.name ?? "";
+        const rowName = findName(session, layer.row ?? layer.id);
+        const twin = await session.styles.add({
+            name: rowName,
+            target: "node",
+            selector: { match: "everything" },
+            encode: { "node.size": { by: session.results.path(runId, field), scale: "linear", range: [0.5, 2] } },
+        });
+        const folder = await session.styles.addFolder("Twins");
+        await session.styles.moveRow(layer.row ?? layer.id, { parent: folder.id });
+        await session.styles.moveRow(twin.row ?? twin.id, { parent: folder.id });
+        await session.styles.settled();
+        store.set({ inspected: { kind: "folder-row", id: folder.id } });
+        const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
+        const reads = await within(inspector).findByRole("group", { name: "Values read" });
+        const values = [...reads.querySelectorAll("[data-testid=data-row-value]")].map((v) => v.textContent);
+        assert.deepEqual(values, [rowName]);
+    });
+
+    it("Everything's Values tab says the row is gone once no layer paints every element", async () => {
+        const { session, store } = await open();
+        const ids = session.data.nodes().map((node) => node.id);
+        for (const layer of session.styles.list().filter((l) => l.selector.match === "everything")) {
+            await session.styles.update(layer.id, { selector: { match: "ids", nodes: ids } });
+        }
+        await session.styles.settled();
+        store.set({ inspected: { kind: "everything-row" } });
+        const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+        await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Values", exact: true }));
+        await within(inspector).findByText("This row is gone");
     });
 });
 

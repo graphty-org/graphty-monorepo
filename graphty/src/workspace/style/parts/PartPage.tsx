@@ -1,5 +1,5 @@
 /**
- * A part's settings page (the file-styles experiment): the sliders button on a part's header, or
+ * A part's settings page: the sliders button on a part's header, or
  * on a list item's heading, opens every setting of the part or item, set or not. A set one is its
  * ordinary line with its minus; an unset one is its name and a "+" that adds its line, waiting for
  * a value. A text item's label settings sit on named pages (Type, Box, Place, Wrap, View). Find a
@@ -13,6 +13,7 @@ import React, { useState } from "react";
 
 import { GLYPHS } from "../../glyphs";
 import { SettingsPopout } from "../../options/SettingsPopout";
+import { useKeptEntry } from "../../state/useKeptEntry";
 import { useWorkspace } from "../../state/WorkspaceContext";
 import { ControlLabel } from "../ControlLabel";
 import { shownChannel } from "../offered";
@@ -40,6 +41,7 @@ export function ChannelLine({
     word = partWord(channel),
 }: Readonly<{ ctx: RowContext; channel: Channel; word?: string }>): React.JSX.Element | null {
     const { store } = useWorkspace();
+    // on reload: fresh: pointer: a line added by "+" waiting for a value; nothing is written until a pick
     const [waiting, setWaiting] = useState(false);
     const held = lineIn(ctx, channel) !== undefined || partlySet(ctx, channel) !== undefined;
     const descriptor = shownChannel(ctx.session, ctx.side, channel, held);
@@ -104,15 +106,22 @@ export function ChannelLine({
  * @param props.ctx - the row
  * @param props.item - the item
  * @param props.named - whether to head it with its name (a page of several items)
+ * @param props.keptAs - where its settings page keeps what it holds
  * @returns The settings
  */
 function ItemSettings({
     ctx,
     item,
     named,
-}: Readonly<{ ctx: RowContext; item: PartItem; named: boolean }>): React.JSX.Element {
+    keptAs,
+}: Readonly<{ ctx: RowContext; item: PartItem; named: boolean; keptAs: string }>): React.JSX.Element {
     const pages = Object.keys(item.pages ?? {});
-    const [page, setPage] = useState(pages[0] ?? "");
+    // The page picked, kept in the workspace store so a reload opens the same one.
+    const [kept, keep] = useKeptEntry("textDrafts", `${keptAs}:shown:${item.id}`);
+    const page = kept?.typing !== undefined && pages.includes(kept.typing) ? kept.typing : (pages[0] ?? "");
+    const setPage = (next: string): void => {
+        keep(next === pages[0] ? undefined : { typing: next });
+    };
     const own = [...(item.main ?? []), ...(item.tail ?? [])];
     return (
         <div data-item-settings={item.id}>
@@ -159,10 +168,21 @@ export function PartPage({
     const kind = ctx.side === "node" ? "Node" : "Edge";
     const title = `${kind} ${(item?.name ?? part.title).toLowerCase()}`;
     const items = item === undefined ? part.items : [item];
+    // Open, kept in the workspace store by side, layer rows, part and item, so a reload reopens it.
+    const keptAs = [ctx.side, ctx.row.join(","), "page", part.id, ...(item === undefined ? [] : [item.id])].join(":");
+    const [kept, keep] = useKeptEntry("textDrafts", keptAs);
     return (
-        <SettingsPopout label={`${title} settings`} title={title} icon={<GLYPHS.sliders size={14} aria-hidden />}>
+        <SettingsPopout
+            label={`${title} settings`}
+            title={title}
+            icon={<GLYPHS.sliders size={14} aria-hidden />}
+            opened={kept?.settings === true}
+            onOpenChange={(open) => {
+                keep(open ? { settings: true } : undefined);
+            }}
+        >
             {items.map((each) => (
-                <ItemSettings key={each.id} ctx={ctx} item={each} named={items.length > 1} />
+                <ItemSettings key={each.id} ctx={ctx} item={each} named={items.length > 1} keptAs={keptAs} />
             ))}
         </SettingsPopout>
     );

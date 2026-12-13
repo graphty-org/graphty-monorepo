@@ -54,7 +54,7 @@ asking the in-app AI assistant), `element-only` (in graphty-element, no way to r
   edges batched first frame ~9.3 s, still frame ~86 ms, heap ~679 MB; 100k + 1M batched ~3.6 s; the
   objects path refuses 1M nodes. Patterned (dashed/dotted) and animated lines are not batched and
   run out of heap earlier (limits.ts:84-87).
-- Tests: graphty/src/workspace/**tests**/CosmographFlag.real-element.test.tsx (render path switches,
+- Tests: graphty/src/workspace/**tests**/BatchedDrawing.real-element.test.tsx (render path switches,
   Blending row); graphty/src/workspace/frame/**tests**/CanaryDrawing.real-element.test.tsx.
 
 ### SP-03 long-edge-fade-and-blending
@@ -67,7 +67,7 @@ asking the in-app AI assistant), `element-only` (in graphty-element, no way to r
 - Code: graphty/src/workspace/style/words.ts:235-267, :322, :682-685;
   graphty/src/workspace/style/parts/parts.ts:425-428; graphty/src/workspace/style/coverage.ts:300-303.
 - Limits/options: rows absent with the flag off.
-- Tests: graphty/src/workspace/**tests**/CosmographFlag.real-element.test.tsx;
+- Tests: graphty/src/workspace/**tests**/BatchedDrawing.real-element.test.tsx;
   graphty/src/workspace/style/**tests**/parts.test.ts.
 
 ### SP-04 automatic-node-level-of-detail

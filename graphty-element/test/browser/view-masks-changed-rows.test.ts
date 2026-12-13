@@ -4,10 +4,10 @@
  * writes and places those rows and walks nothing. What would walk every edge (a support point
  * involved, a `showContext` switch, a filter evaluated again) still does.
  *
- * Writes are counted on the real `Node` and `Edge`. test/browser/time-changed-rows.test.ts draws a
- * time window's steps, which hide by style rather than by these masks. The renderer's branch for a
- * slide's rows (its cap, several slides a frame) is reached by no element: issue #10578. Turning
- * on ranged uploads with a window in force is in test/browser/batch-partial-upload.test.ts.
+ * Writes are counted on the real `Node` and `Edge`. A time window's step moves none of these masks
+ * (the last case): what lies outside the window is hidden or ghosted by style, and
+ * test/browser/time-changed-rows.test.ts draws those steps by their rows. Turning on ranged uploads
+ * with a window in force is in test/browser/batch-partial-upload.test.ts.
  */
 import "../../src/graphty-element";
 
@@ -337,5 +337,22 @@ describe("changed rows of the drawn masks reach the renderer", () => {
             const want = element.session.visibility.isVisible(node.id) ? "visible" : "context";
             assert.strictEqual(node.getRenderState(), want, `node ${String(node.id)}`);
         }
+    });
+
+    it("shows and hides nothing by mask for a time window's steps, which hide by style", async () => {
+        const element = await loaded();
+        const { time } = element.session;
+        await time.setField({ edges: { start: "t" } });
+        await time.window({ from: 0, to: 2_000, step: 100 });
+        await time.seek(10, { commit: false });
+        await drawn(element);
+
+        const work = counting();
+        const step = await time.seek(300, { commit: false });
+        await drawn(element);
+
+        assert.isAbove(step.entered.edges + step.left.edges, 0, "the step moved edges in and out");
+        assert.strictEqual(work.nodeWrites.mock.calls.length, 0, "no node shown or hidden by a mask");
+        assert.strictEqual(work.edgeWrites.mock.calls.length, 0, "no edge shown or hidden by a mask");
     });
 });

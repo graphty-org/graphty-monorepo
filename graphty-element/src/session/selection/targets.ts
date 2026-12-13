@@ -501,20 +501,27 @@ function narrowToScope(
 }
 
 /**
- * The nodes a scope holds, as a mask over the context's graph.
+ * The nodes and edges a scope holds, as masks over the context's graph.
  * @param context - What the resolution reads.
  * @param scope - The scope, or undefined for the whole graph.
- * @returns The mask, or null for the whole graph.
+ * @returns The masks, or null for the whole graph.
  */
-function scopeMask(context: TargetContext, scope: ScopeInput | undefined): ElementMask<NodeId> | null {
+function scopeMasks(context: TargetContext, scope: ScopeInput | undefined): ScopeMasks | null {
     if (scope === undefined) {
         return null;
     }
 
     const { nodes, edges } = emptyMasks(context);
     nodes.fill();
+    edges.fill();
     narrowToScope(context, scope, nodes, edges);
-    return nodes;
+    return { nodes, edges };
+}
+
+/** The nodes and edges a scope holds. */
+interface ScopeMasks {
+    nodes: ElementMask<NodeId>;
+    edges: ElementMask<EdgeId>;
 }
 
 /**
@@ -678,7 +685,8 @@ function neighborDepth(depth: number | undefined): number {
  * @param depth - How many steps to take.
  * @param direction - Which way to follow an edge.
  * @param follows - Whether an edge, by row, may be followed.
- * @param allowed - The nodes the walk may reach (what is shown), or null for every node.
+ * @param allowed - The nodes the walk may reach and the edges it may cross (what is shown), or null
+ *   for the whole graph.
  */
 function walkNeighborhood(
     nodes: ElementMask<NodeId>,
@@ -687,7 +695,7 @@ function walkNeighborhood(
     depth: number,
     direction: SelectionDirection,
     follows: (edge: number) => boolean,
-    allowed: ElementMask<NodeId> | null,
+    allowed: ScopeMasks | null,
 ): void {
     let frontier = seeds;
 
@@ -696,7 +704,11 @@ function walkNeighborhood(
 
         for (const node of frontier) {
             eachAdjacentArc(graph, node, direction, (other, edge) => {
-                if (follows(edge) && (allowed === null || allowed.has(other)) && nodes.add(other)) {
+                if (
+                    follows(edge) &&
+                    (allowed === null || (allowed.nodes.has(other) && allowed.edges.has(edge))) &&
+                    nodes.add(other)
+                ) {
                     next.push(other);
                 }
             });
@@ -769,10 +781,10 @@ function resolveNeighborhood(target: NeighborhoodTarget, context: TargetContext)
     const follows = edgeFilter(target.window, context);
     const seeds: number[] = [];
     // The walk stays inside what the default scope shows (the working graph), so it neither
-    // reaches a hidden neighbor nor passes through one.
-    const allowed = scopeMask(context, context.defaultScope?.());
+    // reaches a hidden neighbor, passes through one, nor crosses an edge a filter hides.
+    const allowed = scopeMasks(context, context.defaultScope?.());
     const seed = (index: number): void => {
-        if ((allowed === null || allowed.has(index)) && nodes.add(index)) {
+        if ((allowed === null || allowed.nodes.has(index)) && nodes.add(index)) {
             seeds.push(index);
         }
     };

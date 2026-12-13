@@ -415,7 +415,7 @@ describe("an arrow cap part-way along a line", () => {
 
     it("cuts a path back for an end cap along a chord of its own length", () => {
         // a path round three sides of a 10 square, ending at (10, 0): a cap of 4 is cut on its last side
-        const path = [at(0, 0), at(0, 10), at(10, 10), at(10, 0)];
+        const path = [0, 0, 0, 0, 10, 0, 10, 10, 0, 10, 0, 0];
         const cut = cutFromEnd(path, 4);
         assert.isNotNull(cut);
         assert.strictEqual(cut?.keep, 2);
@@ -426,7 +426,7 @@ describe("an arrow cap part-way along a line", () => {
         assert.strictEqual(long?.keep, 1);
         assert.closeTo(Math.hypot((long?.at.x ?? 0) - 10, long?.at.y ?? 0), 12, 1e-5);
         // a path wholly nearer its end than the cap
-        assert.isNull(cutFromEnd([at(0, 0), at(1, 0)], 4));
+        assert.isNull(cutFromEnd([0, 0, 0, 1, 0, 0], 4));
     });
 });
 

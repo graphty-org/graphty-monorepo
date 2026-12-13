@@ -2,7 +2,7 @@
     "src/__tests__/siteConfig.real-element.test.tsx": 10,
     "src/components/__tests__/import-styles.real-element.test.tsx": 41,
     "src/workspace/__tests__/AccessibleNames.real-element.test.tsx": 52,
-    "src/workspace/__tests__/CosmographFlag.real-element.test.tsx": 28,
+    "src/workspace/__tests__/BatchedDrawing.real-element.test.tsx": 28,
     "src/workspace/__tests__/FocusAfterAction.real-element.test.tsx": 40,
     "src/workspace/__tests__/FocusRings.real-element.test.tsx": 10,
     "src/workspace/__tests__/InputRules.analyze-layout-timeline.real-element.test.tsx": 24,

@@ -65,7 +65,7 @@ export default {
           { type: "select", label: "Text from", value: "label" },
           { type: "section", title: "Text" },
           { type: "field", label: "Size", value: "11", suffix: "px" },
-          { type: "swatchHex", label: "Colour", color: "ink", value: "Theme ink" },
+          { type: "swatchHex", label: "Color", color: "ink", value: "Theme ink" },
           { type: "swatchHex", label: "Backing", color: "#ffffff", value: "4 px, 80%" },
           { type: "select", label: "Place", value: "Right of node" },
           { type: "number", fields: [{ caption: "Wrap at (characters)", value: "20" }, { caption: "Lines", value: "2" }] },
@@ -80,6 +80,6 @@ export default {
   status: { counts: { nodes: 115, edges: 613 }, layout: "Spread out: settled", zoom: "Fit" },
   caption: {
     title: "Screen 88: label choices and the Labels popover.",
-    text: "The Canvas tab's Labels row reads \"Top 6 by Bridges\"; its gear opens this popover. Look at: Show (None, All, Selected only, Top N by a value, Members of a Set), By [Bridges] with the count, Text from [label] (any column, or the id); then the text's size, colour and backing, Place (right, below, centre), Wrap at 20 characters on 2 lines (longer names are cut with an ellipsis), Face the camera (for 3D), Fade with distance, and Avoid overlaps, whose caption says what yields. The six labels on the canvas are the six top teams by betweenness. Edge labels is the next row: None, or a column of the edges. A Set's Style tab can add its own Label row, which wins on its members.",
+    text: "The Canvas tab's Labels row reads \"Top 6 by Bridges\"; its gear opens this popover. Look at: Show (None, All, Selected only, Top N by a value, Members of a Set), By [Bridges] with the count, Text from [label] (any column, or the id); then the text's size, color and backing, Place (right, below, center), Wrap at 20 characters on 2 lines (longer names are cut with an ellipsis), Face the camera (for 3D), Fade with distance, and Avoid overlaps, whose caption says what yields. The six labels on the canvas are the six top teams by betweenness. Edge labels is the next row: None, or a column of the edges. A Set's Style tab can add its own Label row, which wins on its members.",
   },
 };

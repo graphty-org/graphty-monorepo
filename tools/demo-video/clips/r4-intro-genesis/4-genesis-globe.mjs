@@ -41,6 +41,7 @@ function over(p, height, look, turn) {
 
 export default {
     id: "genesis-globe",
+    undercrank: K,
     ...CINE_CLIP,
     caption: "",
     dataset: FLIGHTS,

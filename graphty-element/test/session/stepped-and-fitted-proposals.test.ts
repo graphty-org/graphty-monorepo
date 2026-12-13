@@ -122,3 +122,51 @@ describe("a number on a channel whose bounds exclude the unit interval", () => {
         session.dispose();
     });
 });
+
+describe("a time column", () => {
+    /** One edge per film, released in order; the fourth names its month instead of its number. */
+    const RELEASED = ["2008-04-30", "2010-05-07", "2012-05-04", "Apr 25, 2014"];
+
+    /**
+     * A session over a chain whose edges carry release dates as text.
+     * @returns The session.
+     */
+    async function films(): Promise<GraphSession> {
+        const session = createGraphSession();
+        await session.data.addNodes(NODES.slice(0, 5).map((id) => ({ id })));
+        await session.data.addEdges(
+            RELEASED.map((released, at) => ({ source: NODES[at], target: NODES[at + 1], released })),
+        );
+        return session;
+    }
+
+    it("gets a sequential ramp from the earliest time to the latest on a color", async () => {
+        const session = await films();
+        const column = { kind: "edge", name: "released" } as const;
+        const proposal = session.styles.proposeEncoding({ column, channel: "edge.color" });
+        assert.isTrue(proposal.ok, JSON.stringify(proposal));
+        assert.deepInclude(proposal.ok ? proposal.binding : {}, { scale: "linear" });
+
+        await session.styles.encode({ column, channel: "edge.color" });
+        await session.styles.settled();
+        const element = session as ElementSession;
+        const drawn = RELEASED.map((_, index) => element.paint.styleOf("edge", index)["edge.color"]);
+        assert.strictEqual(
+            new Set(drawn).size,
+            RELEASED.length,
+            `every date paints its own color: ${JSON.stringify(drawn)}`,
+        );
+        assert.notInclude(drawn, undefined);
+        session.dispose();
+    });
+
+    it("gets a size range and steps, as an amount does", async () => {
+        const session = await films();
+        const column = { kind: "edge", name: "released" } as const;
+        const width = session.styles.proposeEncoding({ column, channel: "edge.width" });
+        assert.deepInclude(width.ok ? width.binding : {}, { scale: "linear" });
+        const style = session.styles.proposeEncoding({ column, channel: "edge.style" });
+        assert.deepInclude(style.ok ? style.binding : {}, { scale: "quantile" });
+        session.dispose();
+    });
+});

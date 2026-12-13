@@ -43,7 +43,7 @@ recollection.
   one where both match. All appearance in graphty must go through layers.
 - **Run.** One execution of an algorithm inside graphty-element's session, with an id, its
   parameters, and the per-node values it produced. Runs are what the app calls "results".
-- **Encoding.** A mapping from data to appearance: "colour by community", "size by degree".
+- **Encoding.** A mapping from data to appearance: "color by community", "size by degree".
   graphty-element derives one automatically when a run completes, as a style layer whose
   source is that run.
 - **Reading.** The app's word for a one- or two-sentence plain-language summary of a result

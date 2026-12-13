@@ -5185,7 +5185,7 @@ line, because nothing aligns meaningfully to a 14px control. That is the
 250px info bubble (6.7) and every menu under 280.
 
 ```html
-<!-- 250px info bubble under a 14px info circle: 8px caret centred on the circle -->
+<!-- 250px info bubble under a 14px info circle: 8px caret centered on the circle -->
 <div style="position: absolute; left: 7px; top: -8px; width: 16px; height: 8px; overflow: hidden;">
     <div
         style="position: absolute; left: 3px; top: 3px; width: 10px; height: 10px; transform: rotate(45deg); background: #1f2428; border-left: 1px solid #48525c; border-top: 1px solid #48525c; box-sizing: border-box;"

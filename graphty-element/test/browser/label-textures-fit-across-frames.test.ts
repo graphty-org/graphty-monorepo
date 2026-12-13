@@ -12,6 +12,7 @@ import { Matrix, type StandardMaterial, Vector3 } from "@babylonjs/core";
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { labelAtlasEnabled } from "../../src/meshes/LabelAtlas";
 import { TEXTURE_FIT_CHECKS_PER_FRAME } from "../../src/meshes/labelTextureFit";
 
 /** Enough labels for three walks of one frame each. */
@@ -22,6 +23,9 @@ describe("label textures fitted over several frames", () => {
     let graph: Graph;
 
     beforeEach(async () => {
+        // Each label draws its own plane, whose material holds the texture read here: one the label atlas draws lets
+        // its texture go (a center label is drawn from the atlas since issue #11795).
+        labelAtlasEnabled.value = false;
         container = document.createElement("div");
         container.style.width = "640px";
         container.style.height = "480px";
@@ -41,6 +45,7 @@ describe("label textures fitted over several frames", () => {
     afterEach(() => {
         graph.dispose();
         container.remove();
+        labelAtlasEnabled.value = true;
     });
 
     it("reaches the final picture, every label uploaded at about the pixels it covers", async () => {

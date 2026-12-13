@@ -44,7 +44,13 @@ describe("the server form's request", () => {
         assert.isString(input.config.query);
         assert.equal(input.name, "Neo4j demo.neo4jlabs.com:7473");
         assert.deepEqual(options.limits, { maxNodes: 100, onLimit: "stop" });
-        assert.deepEqual(options.expand, { trigger: "double-click", depth: 1, direction: "both", limit: 50 });
+        assert.deepEqual(options.expand, {
+            trigger: "double-click",
+            depth: 1,
+            direction: "both",
+            limit: 50,
+            layout: "continue",
+        });
     });
 
     it("splits seeds and edge types, and leaves out blanks, the cap and the expand when unset", () => {

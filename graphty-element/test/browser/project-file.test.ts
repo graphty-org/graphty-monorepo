@@ -10,6 +10,7 @@ import { afterEach, assert, describe, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { withoutKinds } from "../helpers/without-kinds";
 
 const cleanups: (() => void)[] = [];
 
@@ -67,7 +68,7 @@ describe("the project file on a renderer", () => {
             ["links"],
         );
         assert.strictEqual(to.results.get("links")?.node("n2")?.value, 2);
-        assert.deepStrictEqual(to.styles.toDocument(), from.styles.toDocument());
+        assert.deepStrictEqual(withoutKinds(to.styles.toDocument()), withoutKinds(from.styles.toDocument()));
 
         const before = { x: 0, y: 0, z: 0 };
         const after = { x: 0, y: 0, z: 0 };

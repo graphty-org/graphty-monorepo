@@ -470,7 +470,7 @@ const config = defineConfig({
             {
                 // Timing benchmarks of the built app (bench/load-time.bench.test.ts, issue #8018), in Node driving
                 // Chromium through Playwright. A measurement, so a "bench" project: no coverage, no time guard,
-                // never in the test shards. CI runs it in ci.yml's Performance Benchmarks job; by hand,
+                // never in the test shards. CI runs it in ci.yml's Load Time Benchmarks job; by hand,
                 // npx vitest run --project=bench after the app's build.
                 extends: true,
                 test: {

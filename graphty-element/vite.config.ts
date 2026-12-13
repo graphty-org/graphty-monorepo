@@ -61,7 +61,7 @@ const entries = {
  * through `@jsonhero/schema-infer` (issue #3278).
  *
  * Because they are copied in, all three are devDependencies: a consumer never resolves them. This
- * set stays so that declaring one as a dependency again cannot quietly externalise it.
+ * set stays so that declaring one as a dependency again cannot quietly externalize it.
  */
 const bundledDependencies = new Set(["lodash", "@graphty/remote-logger", "@jsonhero/json-infer-types"]);
 
@@ -74,7 +74,7 @@ const bundledDependencies = new Set(["lodash", "@graphty/remote-logger", "@jsonh
  * to each other, and two copies of a registry are two registries.
  *
  * Reading the list from the manifest rather than typing it here means a dependency added later
- * is externalised without anyone remembering to come back to this file.
+ * is externalized without anyone remembering to come back to this file.
  * @returns One regular expression per package, matching the package and any subpath of it.
  */
 function externalDependencies(): RegExp[] {
@@ -226,10 +226,10 @@ export function thirdPartyLicenses(): Plugin {
 }
 
 /**
- * Write the file URLs in the plain form a consumer's bundler recognises.
+ * Write the file URLs in the plain form a consumer's bundler recognizes.
  *
  * Vite writes a reference to a built file as a `new URL` nested in a `new URL`, which no other
- * bundler recognises, and it drops the query. Rewritten to `new URL("<file>", import.meta.url)`:
+ * bundler recognizes, and it drops the query. Rewritten to `new URL("<file>", import.meta.url)`:
  *
  * - the consumer's Vite, webpack or Parcel bundles the Graphviz Worker
  *   (`src/layout/graphviz/worker.ts`) again and resolves the optional package, which Vite left as

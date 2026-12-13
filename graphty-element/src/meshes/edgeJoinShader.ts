@@ -74,7 +74,7 @@ import {
     ROW_EXTENT_SEEN_THROUGH,
     rowTexelGlsl,
 } from "./edgeTrim";
-import { CURVE_STRIDE, curvePointGlsl, PULLED_CURVE_GLSL } from "./pulledCurve";
+import { CURVE_RUN_COPIES, CURVE_STRIDE, curvePointGlsl, PULLED_CURVE_GLSL } from "./pulledCurve";
 
 /** The longest miter drawn, as a multiple of half the line's width (SVG's and Canvas's limit). */
 export const EDGE_MITER_LIMIT = 4;
@@ -111,12 +111,14 @@ export const CURVE_RUN_SLOT_NAMES = ["slotPrev", "slotA", "slotB", "slotNext", "
 
 /**
  * A CURVE RUN (`EDGE_CURVE_RUN`, issue #10046): a curve drawn from ONE slot of a plain line batch, not a slot per
- * piece. The batch's template is then `MAX_PIECES` (64) copies of the join template, each vertex carrying its copy's
- * number (`curvePiece`), and the vertex shader draws piece `curvePiece` of the slot's curve: its six points are points
+ * piece. The batch's template is then `CURVE_RUN_COPIES` (8) copies of the join template, each vertex carrying its
+ * copy's number (`curvePiece`); a curve takes a slot for each 8 of its pieces, the part number at float 15
+ * (`slotPrev2.y`), and the vertex shader draws piece part * 8 + `curvePiece` of the slot's curve (#10423): its six
+ * points are points
  * of the curve's cut path, from the slot's two centers and its span, by the very `pulledCurvePoint` a pulled curve
  * batch runs (`meshes/pulledCurve.ts`), so both render paths draw the same float32 points. A curve slot is marked by
  * a run spacing of -1 (a solid line's is 0): (source center, target center, (samples, first, pieces), (startAt,
- * endAt, shape 0), (shape 1, -1), (shape 2, 0, 0)), `curveShape`'s numbers. A straight slot draws as it always did
+ * endAt, shape 0), (shape 1, -1), (shape 2, part, 0)), `curveShape`'s numbers. A straight slot draws as it always did
  * from copy 0, and its other copies draw nothing; a batch with no curve keeps the one-piece template.
  */
 const CURVE_RUN_GLSL = `
@@ -145,6 +147,8 @@ bool readSlot() {
         run = slotRun;
         return j == 0;
     }
+    // the slot draws its curve's part slotPrev2.y: CURVE_RUN_COPIES pieces from part * CURVE_RUN_COPIES (#10423)
+    j += int(slotPrev2.y + 0.5) * ${String(CURVE_RUN_COPIES)};
     vec4 counts = vec4(slotB, slotPrev2.x);
     vec4 cut = vec4(slotNext, slotRun.x);
     int pieces = int(counts.z + 0.5);
@@ -282,7 +286,10 @@ const LEAN_CORNERS = LEAN_TEMPLATE_INDICES.map((i) => LEAN_TEMPLATE_OF[i] ?? 0);
  * With `EDGE_LINE_AA` (antialias "shader", on a canvas with no multisampling) the lean rectangle is
  * half a pixel wider at each side, and the fragment stage multiplies the alpha by the share of the
  * pixel the line covers, a smoothstep of its distance from the center line: the smooth edge with no
- * multisampling and no discard. Its ends stay square at the node centers, under the nodes.
+ * multisampling and no discard. Its ends stay square at the node centers, under the nodes. The join
+ * template smooths a piece the same way under `EDGE_LINE_AA` when it stands alone, joined to no
+ * neighbor (a straight line in a curve batch or the object path's batch), so a straight line is
+ * drawn the same whichever batch draws it; a corner's pieces stay hard (#10593).
  *
  * A CURVE's entry (`EDGE_PULLED_CURVE`) takes four texels: the second's alpha is its part of its edge's run of
  * entries, and the third and fourth hold the edge's span (`meshes/pulledCurve.ts`). Each draw slot names an entry
@@ -333,7 +340,7 @@ float pulledOutlineReach(float code, vec2 u) {
     return far;
 }
 
-// How far from a row's center a line leaving it along dir starts: Edge.reachOf for a seen-through row, else 0.
+// How far from a row's center a line leaving it along dir starts: outlineReach (edgeTrim.ts) for a seen-through row, else 0.
 float pulledReach(int row, float w, vec3 dir) {
     vec4 a = pulledExtent(row * 3);
     int flags = int(a.w + 0.5);
@@ -953,8 +960,11 @@ void main() {
     bool joined = atB ? joinedB : joinedA;
 
 #ifdef EDGE_LINE_AA
-    // Half a pixel more on each side: the smoothed edge falls off from hw - 0.5 to hw + 0.5.
-    float across = side * (hw + 0.5);
+    // Half a pixel more on each side: the smoothed edge falls off from hw - 0.5 to hw + 0.5. Only a
+    // piece that stands alone, joined to no neighbor (a straight line, whichever batch draws it), is
+    // smoothed: a corner's pieces keep their hard, shared edges (#10593).
+    bool smoothed = !joinedA && !joinedB;
+    float across = side * (smoothed ? hw + 0.5 : hw);
     vec2 off = n * across;
 #else
     vec2 off = side * n * hw;
@@ -1037,7 +1047,8 @@ void main() {
     vec2 here = sP + off;
     vScreen = vec4(here * cP.w, cP.w, hw);
 #ifdef EDGE_LINE_AA
-    vAcross = vec3(lenOwn > EPS ? across * cP.w : 0.0, hw * cP.w, cP.w);
+    // a negative half width marks a piece drawn unsmoothed
+    vAcross = vec3(lenOwn > EPS ? across * cP.w : 0.0, smoothed ? hw * cP.w : -1.0, cP.w);
 #endif
 
     float worldOwn = length(pB - pA);
@@ -1271,7 +1282,10 @@ void main() {
     // both its corners (a U whose middle is short, say).
     bool clearPrev2 = cornerA > 1.5;
     bool clearNext2 = cornerB > 1.5;
-    for (int attempt = 0; attempt < 2; attempt++) {
+    // A piece that meets no neighbor (both lengths 0, exactly, in every vertex and so every fragment) is in no join and
+    // no other piece: every test below is false, nothing is discarded, and the coverage is the rasterizer's, as the
+    // lean program draws it. Skipped then, so 9,228 straight edges do not run it in every fragment (issue #10725).
+    for (int attempt = 0; attempt < ((vNbA.z > 0.0 || vNbB.z > 0.0) ? 2 : 0); attempt++) {
         float mm = attempt == 0 ? m : 0.0;
         bool joinPrev = inJoin(u2, -back2, -vNbA.xy, vPrev2.w, vNbA.z, vEndB.z, mm);
         bool joinA = inJoin(uA, -vNbA.xy, vOwn.zw, vNbA.z, lenOwn, vWidth.x, mm);
@@ -1362,25 +1376,27 @@ void main() {
 #else
 #ifdef EDGE_PULLED
     gl_FragColor = vec4(vLook.rgb, vLook.a * vWidth.z);
+#else
+    gl_FragColor = vec4(color, opacity * vWidth.z);
+#endif
+#endif
 #ifdef EDGE_LINE_AA
     // The share of the pixel the line covers, from its distance to the center line: a smoothstep
     // across one pixel at each side (antialias "shader", no multisampling). A line under a pixel
     // wide is drawn a pixel wide and fainter (vWidth.z), so its whole profile still sums to its width.
-    float hwAA = vAcross.y / vAcross.z;
-    float acrossAA = abs(vAcross.x / vAcross.z);
-    gl_FragColor.a *= 1.0 - smoothstep(hwAA - 0.5, hwAA + 0.5, acrossAA);
+    if (vAcross.y >= 0.0) {
+        float hwAA = vAcross.y / vAcross.z;
+        float acrossAA = abs(vAcross.x / vAcross.z);
+        gl_FragColor.a *= 1.0 - smoothstep(hwAA - 0.5, hwAA + 0.5, acrossAA);
 #ifdef EDGE_LINE_AA_CUT
-    // In 3D a fragment writes depth however faint it is, and a farther line drawn after it fails
-    // the depth test there: drop the outer half of the fringe (coverage under about 0.16) and any
-    // fragment fainter than four levels in 255, so a faint or thin line cuts no hole in a farther one.
-    if (acrossAA > hwAA + 0.25 || gl_FragColor.a < 4.0 / 255.0) {
-        discard;
+        // In 3D a fragment writes depth however faint it is, and a farther line drawn after it fails
+        // the depth test there: drop the outer half of the fringe (coverage under about 0.16) and any
+        // fragment fainter than four levels in 255, so a faint or thin line cuts no hole in a farther one.
+        if (acrossAA > hwAA + 0.25 || gl_FragColor.a < 4.0 / 255.0) {
+            discard;
+        }
+#endif
     }
-#endif
-#endif
-#else
-    gl_FragColor = vec4(color, opacity * vWidth.z);
-#endif
 #endif
 #ifdef EDGE_OPAQUE
     gl_FragColor.a = 1.0;

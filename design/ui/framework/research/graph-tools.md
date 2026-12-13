@@ -741,7 +741,7 @@ Cytoscape.js    | edge         | compound node (parent)   | coll          | coll
 Gephi           | edge         | removed in 0.9           | highlight     | query tree: filter or select;| col + report       | 1-shot: unique,       | last applied    | intervals or       | - (Preview only)
                 |              |                          |               | export to workspace          |                    | partition, ranking    |                 | timestamps; timeline|
 Gephi Lite      | edge         | -                        | -             | filter chain                 | col                | live rules, captions  | rule per channel| -                  | -
-Neo4j Bloom     | relationship | visual group             | added to scene| grey; dismiss; slicer        | temp scene prop or | live rules: single,   | FIRST wins      | temporal props,    | - (scene sharing)
+Neo4j Bloom     | relationship | visual group             | added to scene| gray; dismiss; slicer        | temp scene prop or | live rules: single,   | FIRST wins      | temporal props,    | - (scene sharing)
                 |              |                          |               |                              | DB prop            | range, unique         | per channel     | slicer playback    |
 yEd             | edge         | group node open/closed,  | sel           | sel                          | sel / groups       | 1-shot mapper         | last applied    | -                  | diagram labels
                 |              | nested, auto-grouping    |               |                              |                    | (undoable)            |                 |                    |
@@ -752,7 +752,7 @@ Tulip           | edge         | meta-node = subgraph     | sel           | subg
                 |              |                          |               |                              | inherited)         | (1-shot)              |                 |                    |
 NodeXL          | edge         | Groups sheet             | -             | dynamic filters              | col + Overall      | autofill columns      | column value    | -                  | -
                 |              |                          |               |                              | Metrics sheet      | (1-shot)              |                 |                    |
-Linkurious      | edge         | grouping rule by prop,   | added to viz  | hide or grey                 | (queries, alerts)  | category default +    | per category    | timeline           | comments; annotations
+Linkurious      | edge         | grouping rule by prop,   | added to viz  | hide or gray                 | (queries, alerts)  | category default +    | per category    | timeline           | comments; annotations
                 |              | edge grouping + aggreg.  |               |                              |                    | by property           |                 |                    | at export only
 Ogma            | edge         | transformation, virtual  | coll          | NodeList / EdgeList          | data               | live rules + classes  | last wins; then | -                  | -
                 |              | nodes                    |               |                              |                    |                       | classes, state  |                    |

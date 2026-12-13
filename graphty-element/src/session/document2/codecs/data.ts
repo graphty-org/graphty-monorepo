@@ -50,16 +50,20 @@ import type { DuplicatePolicy } from "@graphty/graph-format";
 
 import type { EdgeId, NodeId } from "../../../catalog/types";
 import { EDGE_ID_CEILING, edgeCounterOf } from "../../../data/edgeIdentity";
-import { GraphtyError } from "../../../errors/GraphtyError";
+import { GraphtyError, isGraphtyError } from "../../../errors/GraphtyError";
+import { drawnAnnotationsOf } from "../../annotations";
 import type { ColumnSettings } from "../../commands/data";
 import type { SessionData } from "../../data";
+import type { IssueState } from "../../issues";
 import type { TransactionOptions } from "../../project/Dispatcher";
 import { SOURCE_ATTR } from "../../sources/ids";
 import { recordOfLedger } from "../../sources/member";
 import { causeParams, type ReadCause } from "../../sources/references";
 import { keylessEdgeKeys, keylessNodeKeys } from "../../sources/rowKeys";
+import { EMPTY_STEPS } from "../../sources/steps/project";
+import { readStepsMember } from "../../sources/steps/saved";
 import type { SourceLoadRecord, SourceRefreshReport } from "../../sources/types";
-import type { GraphSession, LoadedSource, TransactionScope } from "../../types";
+import type { GraphSession, LoadedSource, ProjectSlice, TransactionScope } from "../../types";
 import { ignorableOf, isExtensions, token } from "../framing";
 import type {
     DocumentProblem,
@@ -99,6 +103,7 @@ import {
 import { flushHandles } from "./fileHandles";
 import { configOf, readsOption } from "./parseOptions";
 import { knownOf, rolesAsRead, type TableRoles } from "./roles";
+import { DATA_SETTINGS, VERSION_1, VERSION_1_SOURCES } from "./settings";
 import { mintUlid } from "./viewParts";
 
 // ---------------------------------------------------------------------------------------------
@@ -238,7 +243,7 @@ const EDGE_MAPPING = new Set([
     "timeParseZone",
     "renamed",
 ]);
-const SETTINGS = new Set(["duplicateIds", "unmatched"]);
+const SETTINGS = new Set(["duplicateIds", "unmatched", "existing"]);
 const TYPE_MEMBERS = new Set(["name", "kind", "plainName", "rules", "schema"]);
 const RULE_MEMBERS = new Set(["source", "part", "end", "column", "values"]);
 const READER_MEMBERS = new Set(["id", "label", "kind", "origin", "copy", "loaded"]);
@@ -1183,11 +1188,12 @@ function checkRegistry(body: Readonly<JsonObject>, extras: Extras): void {
     ((body.conversions ?? []) as unknown[]).forEach((conversion, at) => {
         closed(conversion, new Set(["kind", "name", "type"]), `/conversions/${String(at)}`);
     });
-    closed(body.issues ?? {}, new Set(["ignored", "kept"]), "/issues");
+    closed(body.issues ?? {}, new Set(["ignored", "kept", "fixed"]), "/issues");
     const issues = (body.issues ?? {}) as JsonObject;
     for (const [list, members] of [
         ["ignored", ["code", "kind", "name"]],
         ["kept", ["from", "to"]],
+        ["fixed", ["id", "code", "column", "source", "count", "params", "fixedBy"]],
     ] as const) {
         need(Array.isArray(issues[list] ?? []), `/issues/${list}`);
         ((issues[list] ?? []) as unknown[]).forEach((entry, at) => {
@@ -1372,6 +1378,35 @@ interface Built {
     readonly extras: readonly (readonly [string, SourceExtras])[];
     /** What the reader source and its `add`s carry besides their members (`readerAddKey`). */
     readonly readerAdds: ReadonlyMap<string, JsonObject>;
+    /** A migrated version 1 file's: what its open restores beside the loads, and of each load (spec 4.1.12). */
+    readonly version1?: Version1Restores;
+}
+
+/** What a migrated version 1 file's open restores (spec 4.1.12). */
+interface Version1Restores {
+    /** The section's `version1Sources`. */
+    readonly sources: Readonly<JsonObject>;
+    /** Each source's `metadata["version-1"]`, by source id, in source order. */
+    readonly loads: ReadonlyMap<string, Readonly<JsonObject>>;
+}
+
+/**
+ * What a migrated version 1 file's open restores, when the section is one.
+ * @param body - The section's body.
+ * @param sources - Its sources as read.
+ * @returns What it restores, or undefined for a section no migration wrote.
+ */
+function version1Of(body: Readonly<JsonObject>, sources: Iterable<ReadSource>): Version1Restores | undefined {
+    const own = body[VERSION_1_SOURCES];
+    if (!isPlainObject(own)) {
+        return undefined;
+    }
+
+    const loads = [...sources].flatMap(({ id, record }) => {
+        const restores = isPlainObject(record.metadata) ? record.metadata[VERSION_1] : undefined;
+        return isPlainObject(restores) && typeof restores.key === "string" ? [[id, restores] as const] : [];
+    });
+    return { sources: own, loads: new Map(loads) };
 }
 
 /** Saved edge ids, by load and then key. */
@@ -2178,7 +2213,8 @@ function loadOf(record: JsonObject, key: string, added: { nodes: number; edges: 
         tables: [label],
         added,
         counts: added,
-        choices: settings,
+        // A file that names no unmatched choice was read with the default.
+        choices: { ...settings, unmatched: settings.unmatched === "leave-out" ? "leave-out" : "add" },
     };
 }
 
@@ -2422,13 +2458,19 @@ function build(body: Readonly<JsonObject>, problems: DocumentProblem[]): Built {
     };
 
     const { loads, unavailable, copies, referenced, changed, edgeIdColumn } = buildJoins(section, into);
+    const version1 = version1Of(body, section.sources.values());
     const edgeIds = savedEdgeIds(body.edgeIds, problems);
     settleEnds(into);
     const repeatedEdges = (body.repeatedEdges ?? "keep") as DuplicatePolicy;
     const { roles, sourceRoles } = rolesRead(section, problems);
     reduceRepeats(into, section, { policy: repeatedEdges, directed: body.directed === true });
     creditNamed(into);
-    convert(into, section.conversions);
+    // A migrated version 1 file's rows hold the values as its version 1 open reads them, converted
+    // when the session converted them.
+    if (version1 === undefined) {
+        convert(into, section.conversions);
+    }
+
     const shared = sharedNodes(into.nodes.values());
     if (section.reader !== undefined) {
         applyOperations(section.reader.operations, into);
@@ -2470,6 +2512,7 @@ function build(body: Readonly<JsonObject>, problems: DocumentProblem[]): Built {
         shared,
         extras: [...section.sources.values()].map(({ id, extras }) => [id, extras] as const),
         readerAdds: section.readerAdds,
+        ...(version1 === undefined ? {} : { version1 }),
         ...joinsKept(section),
         refused: problems
             .slice(before)
@@ -2512,8 +2555,15 @@ function assignIds(nodes: readonly BuiltNode[]): void {
  * settings, once the nodes have their session ids.
  * @param built - The build.
  * @param tx - The open's transaction.
+ * @param problems - Collects what the session refuses.
+ * @param restored - Collects `attributes` once a migrated version 1 file's column settings are back.
  */
-async function restoreSettings(built: Built, tx: TransactionScope): Promise<void> {
+async function restoreSettings(
+    built: Built,
+    tx: TransactionScope,
+    problems: DocumentProblem[],
+    restored: Set<ProjectSlice>,
+): Promise<void> {
     const byRef = new Map(built.nodes.map((node) => [recordKey(node.ref.space, node.ref.key), node.id]));
     const idOf = (ref: unknown): NodeId | undefined => {
         const checked = nodeRefOf(ref);
@@ -2534,11 +2584,41 @@ async function restoreSettings(built: Built, tx: TransactionScope): Promise<void
 
         return [JSON.stringify(ends)];
     });
-    if (ignored.length + kept.length > 0) {
-        await tx.execute({ op: "data.issues", state: { facts: {}, ignored, kept } });
+    // The fixes are a record of what was done (the graph already shows them), carried as written,
+    // a migrated load named by its version 1 key.
+    const keyOf = version1KeyOf(built);
+    const fixed = ((built.issues.fixed ?? []) as JsonObject[]).map((fix) =>
+        typeof fix.source === "string" ? { ...fix, source: keyOf(fix.source) } : fix,
+    ) as unknown as NonNullable<IssueState["fixed"]>;
+    // What each migrated load saw, by its version 1 key, for the issues it gives.
+    const facts = Object.fromEntries(
+        [...(built.version1?.loads.values() ?? [])].flatMap((load) =>
+            load.issueFacts === undefined ? [] : [[String(load.key), load.issueFacts]],
+        ),
+    ) as IssueState["facts"];
+    if (ignored.length + kept.length + fixed.length + Object.keys(facts).length > 0) {
+        await tx.execute({
+            op: "data.issues",
+            state: { facts, ignored, kept, ...(fixed.length === 0 ? {} : { fixed }) },
+        });
     }
 
-    if (built.conversions.length > 0) {
+    const v1Columns = built.version1?.sources.columns;
+    if (isPlainObject(v1Columns)) {
+        // A migrated version 1 file's column settings, as its version 1 open restores them: ones the
+        // session refuses are reported, and the open goes on.
+        try {
+            await tx.execute({ op: "data.columns", settings: v1Columns as unknown as ColumnSettings });
+            restored.add("attributes");
+        } catch (error) {
+            if (!isGraphtyError(error)) {
+                throw error;
+            }
+
+            // Reported as a version 1 open reports it.
+            problems.push({ code: error.code, params: { slice: "attributes" } });
+        }
+    } else if (built.conversions.length > 0) {
         const types = Object.fromEntries(
             built.conversions.map((conversion) => [
                 `${String(conversion.kind)}:${String(conversion.name)}`,
@@ -2550,6 +2630,216 @@ async function restoreSettings(built: Built, tx: TransactionScope): Promise<void
             settings: { hidden: [], types, renamed: {} } as unknown as ColumnSettings,
         });
     }
+}
+
+/**
+ * Declare the columns a migrated version 1 file declared, as its version 1 open declares them; a
+ * declaration the session refuses is reported and the open goes on.
+ * @param built - The build.
+ * @param context - The open's context.
+ */
+async function declareVersion1(
+    built: Built,
+    context: Pick<ReadContext, "tx" | "problems" | "restored">,
+): Promise<void> {
+    const declarations = built.version1?.sources.declarations;
+    for (const column of Array.isArray(declarations) ? declarations : []) {
+        const { kind, name, ...declaration } = isPlainObject(column) ? column : {};
+        try {
+            await context.tx.data.declare({ kind, name } as never, declaration as never);
+            context.restored.add("attributes");
+        } catch (error) {
+            if (!isGraphtyError(error)) {
+                throw error;
+            }
+
+            // Reported as a version 1 open reports it.
+            context.problems.push({
+                code: error.code,
+                params: { slice: "attributes", id: `${String(kind)}:${String(name)}` },
+            });
+        }
+    }
+}
+
+/**
+ * Put a migrated version 1 file's rows in its version 1 order, which the section's node-link graph
+ * keeps (the migration writes it in that order): rows the reader added before a load stay first.
+ * @param built - The build, its rows reordered in place.
+ * @param graph - The section's `graph`.
+ */
+function inVersion1Order(built: Built, graph: unknown): void {
+    if (built.version1 === undefined || !isPlainObject(graph)) {
+        return;
+    }
+
+    const reorder = <T>(
+        list: T[],
+        rows: unknown,
+        keyOf: (row: JsonObject) => unknown,
+        own: (item: T) => string,
+    ): void => {
+        const place = new Map(
+            (Array.isArray(rows) ? rows : []).flatMap((row: unknown, at) =>
+                isPlainObject(row) ? [[String(keyOf(row)), at] as const] : [],
+            ),
+        );
+        const last = Number.MAX_SAFE_INTEGER;
+        list.sort((a, b) => (place.get(own(a)) ?? last) - (place.get(own(b)) ?? last));
+    };
+    reorder(
+        built.nodes,
+        graph.nodes,
+        (row) => recordKey(String(row["graphty.space"]), String(row["graphty.key"])),
+        (node) => recordKey(node.ref.space, node.ref.key),
+    );
+    reorder(
+        built.edges,
+        graph.links,
+        (row) => edgeKey({ load: String(row["graphty.load"]), key: String(row["graphty.key"]) }),
+        (edge) => edgeKey(edge.ref),
+    );
+}
+
+/**
+ * Draw the annotations a migrated version 1 file kept, as its version 1 open draws them; ones the
+ * session refuses are reported and the open goes on.
+ * @param built - The build.
+ * @param context - The open's context.
+ */
+async function drawVersion1Annotations(built: Built, context: Pick<ReadContext, "tx" | "problems">): Promise<void> {
+    const drawn = drawnAnnotationsOf(built.version1?.sources.annotations);
+    if (drawn === null || drawn.annotations.length === 0) {
+        return;
+    }
+
+    try {
+        await context.tx.execute({ op: "annotations.set", annotations: drawn.annotations, scale: drawn.scale });
+    } catch (error) {
+        if (!isGraphtyError(error)) {
+            throw error;
+        }
+
+        // Reported as a version 1 open reports it.
+        context.problems.push({ code: error.code, params: { slice: "graph" } });
+    }
+}
+
+/**
+ * The graph as a reader reads it, to compare: each node and edge record, without `_source.loads`,
+ * its keys sorted.
+ * @param tx - The transaction.
+ * @returns The text.
+ */
+function graphText(tx: TransactionScope): string {
+    const sorted = (record: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+        Object.fromEntries(
+            Object.entries(record)
+                .filter(([key]) => key !== SOURCE_ATTR.loads)
+                .sort(([a], [b]) => a.localeCompare(b)),
+        );
+    return JSON.stringify([
+        tx.data.nodes({ scope: "graph" }).map((node) => sorted(node)),
+        tx.data.edges({ scope: "graph" }).map((edge) => sorted(edge)),
+    ]);
+}
+
+/**
+ * Put back the sources and steps a migrated version 1 file's sources member saved (the
+ * `source-steps` experiment) over the graph it embeds, as its version 1 open puts them back: when
+ * their build is not the graph as embedded (a release without the experiment edited the graph and
+ * wrote the member back as read), the steps are left out, the embedded graph applies, and that is
+ * reported.
+ * @param built - The build, the embedded graph already in.
+ * @param context - The open's context.
+ * @param importAgain - Puts the embedded graph in again.
+ */
+async function restoreVersion1Steps(
+    built: Built,
+    context: Pick<ReadContext, "tx" | "problems">,
+    importAgain: () => Promise<void>,
+): Promise<void> {
+    const saved = built.version1?.sources.steps;
+    const steps = isPlainObject(saved) ? readStepsMember(saved) : null;
+    if (steps === null || !("value" in steps)) {
+        return;
+    }
+
+    const { tx } = context;
+    const embedded = graphText(tx);
+    await tx.execute({ op: "data.steps-set", edit: { kind: "restore", value: steps.value }, copies: steps.copies });
+    if (graphText(tx) === embedded) {
+        return;
+    }
+
+    await tx.execute({ op: "data.steps-set", edit: { kind: "set", value: EMPTY_STEPS } });
+    context.problems.push({
+        code: "W_SOURCE_STEPS_IGNORED",
+        params: { kind: "graphty-sources", pointer: "/members", graph: null },
+    });
+    await importAgain();
+}
+
+/**
+ * The load key of each source: a migrated load's version 1 key, else its id.
+ * @param built - The build.
+ * @returns The key of a source id.
+ */
+function version1KeyOf(built: Built): (id: string) => string {
+    return (id) => {
+        const key = built.version1?.loads.get(id)?.key;
+        return typeof key === "string" ? key : id;
+    };
+}
+
+/**
+ * Set the graph's source, its listed loads and what each supplied as a migrated version 1 file's
+ * open sets them (spec 4.1.12): only when the file names its source, its loads only when it listed
+ * every one, what they supplied only then, each edge named by the id this open gave it.
+ * @param built - The build.
+ * @param tx - The open's transaction.
+ * @param edgeIdOf - The id this open gave the edge a reference names.
+ */
+async function setVersion1Source(
+    built: Built,
+    tx: TransactionScope,
+    edgeIdOf: (ref: unknown) => EdgeId | undefined,
+): Promise<void> {
+    const v1 = built.version1 as Version1Restores;
+    const { source } = v1.sources;
+    if (!isPlainObject(source)) {
+        return;
+    }
+
+    const loads = [...v1.loads.values()];
+    const provenance = Object.fromEntries(
+        loads.flatMap((load) => {
+            const supplied = load.provenance;
+            if (!isPlainObject(supplied)) {
+                return [];
+            }
+
+            const edges = (Array.isArray(supplied.edges) ? supplied.edges : []).flatMap((ref) => edgeIdOf(ref) ?? []);
+            return [
+                [
+                    String(load.key),
+                    {
+                        nodes: Array.isArray(supplied.nodes) ? supplied.nodes : [],
+                        edges,
+                        ...(Array.isArray(supplied.held) ? { held: supplied.held } : {}),
+                    },
+                ],
+            ];
+        }),
+    );
+    // The file's own records, as the version 1 open hands them over unchecked.
+    const listed = loads.flatMap((load) => (isPlainObject(load.load) ? [load.load as unknown as LoadedSource] : []));
+    await tx.execute({
+        op: "data.setSource",
+        source: source as unknown as LoadedSource,
+        ...(v1.sources.loads === true ? { sources: listed } : {}),
+        ...(v1.sources.provenance === true ? { provenance: provenance } : {}),
+    });
 }
 
 /**
@@ -2603,28 +2893,68 @@ function keepSourceChoices(session: GraphSession, built: Built, ledgers: Readonl
 }
 
 /**
+ * Set the graph-wide data settings an open gives: the view of the sources' roles (spec 4.1.3 rule
+ * 7), set before the rows go in so they read as a load with those roles reads them (the x, y and z
+ * roles place the nodes), with a migrated version 1 file's own data settings over it.
+ * @param built - The build.
+ * @param context - The open's context.
+ * @param dataSettings - The section's `dataSettings`, if any.
+ */
+async function setDataSettings(
+    built: Built,
+    context: Pick<ReadContext, "tx" | "problems">,
+    dataSettings: unknown,
+): Promise<void> {
+    const { tx } = context;
+    // A role no source names leaves a setting that holds nothing unset, rather than writing null
+    // into it, as a version 1 open leaves the settings its file did not name.
+    const now = (tx.config.data?.knownFields ?? {}) as Readonly<Record<string, unknown>>;
+    const roles = Object.fromEntries(
+        Object.entries(built.roles.patch).filter(([field, value]) => value !== null || (now[field] ?? null) !== null),
+    );
+    const view = {
+        ...roles,
+        // Always: a file with none builds as keep, whatever the session held before.
+        repeatedEdges: built.repeatedEdges,
+    };
+    // A migrated version 1 file's own data settings (`dataSettings`, spec 4.1.11) win over the
+    // roles' view, as its version 1 open set them; settings the session refuses are reported.
+    if (!isPlainObject(dataSettings)) {
+        await tx.config.set({ data: { knownFields: view } });
+        return;
+    }
+
+    const own = dataSettings;
+    const ownFields = isPlainObject(own.knownFields) ? own.knownFields : {};
+    try {
+        await tx.config.set({ data: { ...own, knownFields: { ...view, ...ownFields } } });
+    } catch (error) {
+        if (!isGraphtyError(error)) {
+            throw error;
+        }
+
+        context.problems.push({ code: "W_UNKNOWN_MEMBER", params: { section: "data", pointer: `/${DATA_SETTINGS}` } });
+        await tx.config.set({ data: { knownFields: view } });
+    }
+}
+
+/**
  * Put a build into the session through the open's transaction, replacing the open data.
  * @param built - The build.
  * @param context - The open's context.
+ * @param dataSettings - The section's `dataSettings`, if any.
  */
 async function apply(
     built: Built,
     context: Pick<ReadContext, "session" | "tx" | "problems" | "restored">,
+    dataSettings?: unknown,
 ): Promise<void> {
     const { tx } = context;
     await tx.data.clear();
     // The role settings are the view of the sources' roles (spec 4.1.3 rule 7), set before the
     // rows go in so they read as a load with those roles reads them (the x, y and z roles place
     // the nodes).
-    await tx.config.set({
-        data: {
-            knownFields: {
-                ...built.roles.patch,
-                // Always: a file with none builds as keep, whatever the session held before.
-                repeatedEdges: built.repeatedEdges,
-            },
-        },
-    });
+    await setDataSettings(built, context, dataSettings);
     assignIds(built.nodes);
     // A network source's nodes name its load, as a load the session made does, so `data.refresh`
     // replays the request history its record keeps (spec 4.1.2 rule 7).
@@ -2638,21 +2968,22 @@ async function apply(
         });
         return keys.length === 0 ? {} : { [SOURCE_ATTR.loads]: keys };
     };
-    await tx.execute({
+    const addNodes = {
         op: "data.apply",
         mutation: {
             kind: "add-nodes",
             records: built.nodes.map((node) => ({ ...node.columns, ...named(node), id: node.id })),
             idPath: "id",
         },
-    });
+    } as const;
+    await tx.execute(addNodes);
     const edgesBefore = tx.data.edges({ scope: "graph" }).length;
     // Each edge takes the id it was saved with; a file saved before ids were kept names none.
     const wanted = built.edges.map((edge) => built.edgeIds.get(edge.ref.load)?.get(edge.ref.key));
     // No edge given a fresh id may take one the file names for a later edge, a group's edge or a
     // source that could not be fetched (whose ids the next save keeps).
     const reserve = [...built.edgeIds.values()].flatMap((ids) => [...ids.values()]);
-    await tx.execute({
+    const addEdges = {
         op: "data.apply",
         mutation: {
             kind: "add-edges",
@@ -2664,13 +2995,15 @@ async function apply(
             })),
             source: "source",
             target: "target",
-            directed: built.directed,
+            // A migrated version 1 file that named no direction leaves it to the session, as its open did.
+            ...(built.version1?.sources.directed === null ? {} : { directed: built.directed }),
             // The build reduced repeats by the file's own repeatedEdges; the session's never applies.
             repeated: "keep",
             ...(wanted.some((id) => id !== undefined) ? { ids: wanted } : {}),
             ...(reserve.length === 0 ? {} : { reserve }),
         },
-    });
+    } as const;
+    await tx.execute(addEdges);
     const edgeIds = tx.data
         .edges({ scope: "graph" })
         .slice(edgesBefore)
@@ -2753,7 +3086,20 @@ async function apply(
     });
 
     const last = built.loads.at(-1);
-    if (last !== undefined) {
+    if (built.version1 !== undefined) {
+        const byRef = new Map(built.edges.map((edge, at) => [edgeKey(edge.ref), edgeIds[at]]));
+        const setSource = (): Promise<void> =>
+            setVersion1Source(built, tx, (ref) => {
+                const checked = edgeRefOf(ref);
+                return checked === undefined ? undefined : byRef.get(edgeKey(checked));
+            });
+        await setSource();
+        await restoreVersion1Steps(built, context, async () => {
+            await tx.execute(addNodes);
+            await tx.execute(addEdges);
+            await setSource();
+        });
+    } else if (last !== undefined) {
         await tx.execute({
             op: "data.setSource",
             source: {
@@ -2766,7 +3112,9 @@ async function apply(
         });
     }
 
-    await restoreSettings(built, tx);
+    await drawVersion1Annotations(built, context);
+    await declareVersion1(built, context);
+    await restoreSettings(built, tx, context.problems, context.restored);
     keepSourceChoices(context.session, built, ledgers);
     rememberRead(context.session, {
         build: built.build,
@@ -2801,6 +3149,8 @@ async function apply(
             return own === undefined ? [] : [[node.id, { baseline: { ...own.baseline, id: node.id }, rows: own.rows }]];
         }),
         ...(built.edgeIdColumn === undefined ? {} : { edgeIdColumn: built.edgeIdColumn }),
+        // A migrated load keeps its version 1 key, and a save its source id.
+        sourceIds: [...(built.version1?.loads ?? [])].map(([id, load]) => [String(load.key), id] as const),
     });
     context.restored.add("graph");
 }
@@ -2849,6 +3199,8 @@ export const dataCodec: SectionCodec = {
         "joins",
         "edgeIds",
         "graph",
+        DATA_SETTINGS,
+        VERSION_1_SOURCES,
     ],
     async write(context: WriteContext) {
         const { body } = dataBodyOf(context.session, saveChoicesOf(context), context.problems);
@@ -2908,7 +3260,8 @@ export const dataCodec: SectionCodec = {
             CHANGED.add(section.body);
         }
 
-        await apply(built, context);
+        inVersion1Order(built, section.body.graph);
+        await apply(built, context, section.body[DATA_SETTINGS]);
     },
     standsAsRead(section: ReadSection) {
         return !CHANGED.has(section.body);

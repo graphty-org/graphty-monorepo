@@ -607,6 +607,7 @@ export function GroupValues({ run, group, version }: GroupProps): React.JSX.Elem
     const members = useAsyncValue(
         () => (scope === null ? null : (session?.scope.resolve(scope) ?? null)),
         `${String(version)}:${groupKey(run.id, group)}`,
+        groupKey(run.id, group),
     );
     if (session === null || scope === null) {
         return null;
@@ -666,6 +667,7 @@ export function OverRepresented({ run, group, version }: GroupProps): React.JSX.
                 ? null
                 : Promise.resolve(session.data.overRepresented(session.results.path(run.id, field))),
         `${String(version)}:${run.id}:${String(field)}`,
+        `${run.id}:${String(field)}`,
     );
     const over = (profile?.groups.find((g) => g.group === group)?.values ?? [])
         .filter((row) => row.adjustedP < SIGNIFICANT)

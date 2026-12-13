@@ -267,6 +267,24 @@ describe("the schedule", () => {
         assert.include(partsOf(store.log.at(-1) ?? [], saver.status.entry), "run:links");
     });
 
+    it("builds a finished run's write after the frame, not in the task that published the run", async () => {
+        // Issue #11593: built in the run's own task, the write (about 30 ms over 100,000 nodes)
+        // held the frame that draws the result off the screen.
+        const { session, store, saver } = await written();
+        const before = store.commitCalls;
+        let inRunTask: number | undefined;
+        const off = session.on("project:changed", ({ slices }) => {
+            if (slices.includes("runs")) {
+                inRunTask ??= store.commitCalls;
+            }
+        });
+        await session.runs.start("degree", undefined, { as: "links", style: false });
+        off();
+        assert.strictEqual(inRunTask, before, "the run's task wrote nothing");
+        await saver.settled();
+        assert.strictEqual(store.commitCalls, before + 1, "written once the frame was drawn");
+    });
+
     it("writes at layout rest and drag end, which change positions without a command", async () => {
         const { session, store, clock, saver } = await written();
         const before = store.commitCalls;

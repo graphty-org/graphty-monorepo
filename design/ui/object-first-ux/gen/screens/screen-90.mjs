@@ -36,7 +36,7 @@ const tree = [{ ...root, children: [
 
 export default {
   id: 90,
-  title: "A diverging palette centred on a midpoint",
+  title: "A diverging palette centered on a midpoint",
   theme: "light",
   file: "Karate Club",
   left: { views: KARATE.left.views, objects: { rows: tree } },
@@ -60,7 +60,7 @@ export default {
           { type: "link", text: "Add palette..." },
         ],
       },
-      legend: { blocks: [{ title: "Bridges per link", note: `grey: no value (${missing})`, ramp: { colors: RED_BLUE, from: f(lo), to: f(hi), mid: "0" } }] },
+      legend: { blocks: [{ title: "Bridges per link", note: `gray: no value (${missing})`, ramp: { colors: RED_BLUE, from: f(lo), to: f(hi), mid: "0" } }] },
       dock: { open: false },
     },
   },
@@ -72,7 +72,7 @@ export default {
     tabs: ["Values", "Define", "Style", "Record"], tab: "Style",
     rows: [
       { type: "section", title: "Nodes", plus: true },
-      { type: "block", label: "Colour", chip, open: true },
+      { type: "block", label: "Color", chip, open: true },
       { type: "select", label: "Scale", value: "Even steps" },
       { type: "select", label: "Palette", value: "Red-blue", ramp: RED_BLUE },
       { type: "number", label: "Midpoint", fields: [{ value: "0" }] },
@@ -86,7 +86,7 @@ export default {
   },
   status: { counts: { nodes: 34, edges: 78 }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
-    title: "Screen 90: a signed value on a diverging palette centred on a midpoint.",
-    text: `A formula Measure, the log2 of each node's share of betweenness over its share of connections: ${f(lo)} to ${f(hi)}. Look at: the palette picker open beside the Palette row, grouped by kind with Diverging first because the values cross zero (Sequential, Categorical and Highlight folded; categorical is not offered for numbers); choosing Red-blue added the Midpoint row [0] and Symmetric (off here: each side stretches to its own end, so ${f(lo)} is full blue and ${f(hi)} full red; on, one scale serves both sides and ${f(hi)} would be a pale red); the ${missing} nodes with no betweenness grey as Missing; the legend's ramp with a mark and \"0\" where the midpoint sits, kept on screen while the picker is open because the picker is anchored to the panel. Node 1 is the deepest red: it bridges most for its links.`,
+    title: "Screen 90: a signed value on a diverging palette centered on a midpoint.",
+    text: `A formula Measure, the log2 of each node's share of betweenness over its share of connections: ${f(lo)} to ${f(hi)}. Look at: the palette picker open beside the Palette row, grouped by kind with Diverging first because the values cross zero (Sequential, Categorical and Highlight folded; categorical is not offered for numbers); choosing Red-blue added the Midpoint row [0] and Symmetric (off here: each side stretches to its own end, so ${f(lo)} is full blue and ${f(hi)} full red; on, one scale serves both sides and ${f(hi)} would be a pale red); the ${missing} nodes with no betweenness gray as Missing; the legend's ramp with a mark and "0" where the midpoint sits, kept on screen while the picker is open because the picker is anchored to the panel. Node 1 is the deepest red: it bridges most for its links.`,
   },
 };

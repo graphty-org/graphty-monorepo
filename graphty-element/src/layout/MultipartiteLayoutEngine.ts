@@ -3,10 +3,10 @@ import { multipartite } from "@graphty/layout";
 import { z } from "zod";
 
 import { defineOptions, type OptionsSchema } from "../config";
-import { columnLayoutConfigShape, columnLayoutOptions } from "./columnOptions";
+import { columnLayoutConfigShape, columnLayoutOptions, drawLayers } from "./columnOptions";
 import { groupRows } from "./groupBy";
 import { SimpleLayoutConfig } from "./LayoutEngine";
-import { sceneUnits, SnapshotLayoutEngine, type SnapshotLayoutInput } from "./SnapshotLayoutEngine";
+import { SnapshotLayoutEngine, type SnapshotLayoutInput } from "./SnapshotLayoutEngine";
 
 /**
  * Zod-based options schema for Multipartite Layout
@@ -27,7 +27,10 @@ const multipartiteLayoutOptionsSchema = defineOptions({
             advanced: true,
         },
     },
-    ...columnLayoutOptions("Direction of multipartite partitions", "Width to height ratio the columns are spread to"),
+    ...columnLayoutOptions(
+        "vertical: each group is a column, the first on the left; horizontal: a row, the first on top",
+        "Width to height ratio the columns are spread to",
+    ),
 });
 
 const MultipartiteLayoutConfig = z.strictObject({
@@ -101,15 +104,8 @@ export class MultipartiteLayout extends SnapshotLayoutEngine {
             );
         }
 
-        return sceneUnits(
-            multipartite(input.graph, {
-                subsets,
-                align: this.config.align,
-                scale: this.config.scale,
-                center: this.config.center ?? undefined,
-                aspectRatio: this.config.aspectRatio,
-            }),
-            this.config.scalingFactor,
+        return drawLayers(this.config, (common) =>
+            multipartite(input.graph, { subsets, ...common, aspectRatio: this.config.aspectRatio }),
         );
     }
 }

@@ -6,11 +6,12 @@
 
 import type { CardListItem, CardListProps } from "@graphty/compact-mantine";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import React, { type RefObject, useEffect, useRef, useState } from "react";
+import React, { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { orRefusal } from "../graph-place/actions";
 import type { SelectionMenuItem } from "../selection/SelectionMenu";
 import type { WorkspaceStore } from "../state/store";
+import { useKeptEntry } from "../state/useKeptEntry";
 
 /** The CardList props a named list sets. */
 type ListProps = Required<
@@ -40,16 +41,27 @@ export interface NamedList {
 /**
  * The state and actions of a list of named cameras or tours.
  * @param list - `session.views` or `session.tours`.
+ * @param keptAs - the key its unfolded card is kept under in `textDrafts` (its name as `typing`),
+ *     so a reload unfolds the same card: `views:cameras:open` or `views:tours:open`.
  * @param store - the workspace store, for refusals.
  * @param onRenamed - called after the element renamed an item, with its old and new name.
  * @returns the list.
  */
 export function useNamedList(
     list: GraphSession["views"] | GraphSession["tours"],
+    keptAs: string,
     store: WorkspaceStore,
     onRenamed?: (from: string, to: string) => void,
 ): NamedList {
-    const [open, setOpen] = useState<string | null>(null);
+    const [kept, keep] = useKeptEntry("textDrafts", keptAs);
+    const open = kept?.typing ?? null;
+    const setOpen = useCallback(
+        (name: string | null) => {
+            keep(name === null ? undefined : { typing: name });
+        },
+        [keep],
+    );
+    // on reload: fresh: in flight: a title being renamed in place; the card keeps its saved name
     const [renaming, setRenaming] = useState<string | null>(null);
     const names = [...list.keys()];
     const wrapper = useRef<HTMLDivElement>(null);
@@ -80,7 +92,12 @@ export function useNamedList(
                 icon: "delete",
                 group: "remove",
                 onRun: () => {
-                    void orRefusal(store, `delete ${name}`, list.remove([name]));
+                    void orRefusal(store, `delete ${name}`, list.remove([name])).then(() => {
+                        // Its name kept as unfolded would unfold a later item given the same name.
+                        if (!list.has(name)) {
+                            keep((was) => (was?.typing === name ? undefined : was));
+                        }
+                    });
                 },
             },
         ],
@@ -151,6 +168,7 @@ export function useDragOrder(
     ids: readonly string[],
     commit: (id: string, to: number, byKey: boolean) => Promise<unknown>,
 ): DragOrder {
+    // on reload: fresh: pointer: the order shown while a grip is dragged; nothing is written until the drop
     const [preview, setPreview] = useState<string[] | null>(null);
     const dragging = useRef(false);
     const moved = (id: string, to: number): string[] => {

@@ -2918,21 +2918,22 @@ function boundOf(box: DateBox, span: { start: number; end: number }): { key: "mi
 
 /**
  * A date box's text as the card holds it.
+ * @param session - the element's session, whose calendar writes the date in the field's zone.
  * @param box - the box.
  * @param card - the card.
  * @returns the text, empty while the box's bound is unset.
  */
-function boxText(box: DateBox, card: Extract<Card, { type: "date" }>): string {
+function boxText(session: GraphSession, box: DateBox, card: Extract<Card, { type: "date" }>): string {
     if (box === "before" || box === "to") {
         if (card.max === undefined) {
             return "";
         }
-        return box === "before" ? startWords(card.max + 1) : endWords(card.max + 1);
+        return box === "before" ? startWords(session, card.max + 1) : endWords(session, card.max + 1);
     }
     if (card.min === undefined) {
         return "";
     }
-    return box === "after" ? endWords(card.min) : startWords(card.min);
+    return box === "after" ? endWords(session, card.min) : startWords(session, card.min);
 }
 
 /** The boxes each date mode draws. */
@@ -2971,7 +2972,7 @@ function dateModeOf(
         const sources = to.length === 1 ? [SAME_DATE[box], ...from] : [SAME_DATE[box]];
         const text = sources
             .filter((each) => from.includes(each))
-            .map((each) => boxText(each, card))
+            .map((each) => boxText(session, each, card))
             .find((each) => each !== "");
         const span = text === undefined ? null : spanOf(session, text);
         if (span !== null) {
@@ -3027,7 +3028,7 @@ function DateCard({
             .map((each) => session.time.parse(String(each.value)))
             .filter((at): at is number => at !== null)
             .sort((a, b) => a - b);
-        return [...new Set(days.map(dayWords))];
+        return [...new Set(days.map((at) => dayWords(session, at)))];
     }, [session, counts]);
     const edit = (box: DateBox, text: string): void => {
         setDrafts({ ...drafts, [box]: text });
@@ -3071,7 +3072,7 @@ function DateCard({
                     aria-invalid={refused === key || undefined}
                     aria-describedby={refused === key ? messageId : undefined}
                     error={refused === key}
-                    value={drafts[key] ?? boxText(key, card)}
+                    value={drafts[key] ?? boxText(session, key, card)}
                     data={listed}
                     filter={({ options }) => options}
                     // Listed only while the reader types in the box: focus alone, or a committed date,

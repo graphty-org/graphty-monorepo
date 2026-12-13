@@ -91,6 +91,7 @@ export async function installationToken(cfg: AppConfig, f: Fetch, nowMs: number)
     const res = await f(`${API}/app/installations/${cfg.installationId}/access_tokens`, {
         method: "POST",
         headers: { ...HEADERS, authorization: `Bearer ${appJwt(cfg.appId, cfg.privateKey, nowMs)}` },
+        signal: AbortSignal.timeout(RETRY.timeoutMs),
     });
     if (!res.ok) {
         throw new Error(`installation token: HTTP ${res.status}`);
@@ -141,6 +142,17 @@ function retryWait(res: Response, delay: number): number | undefined {
 
 const sleep = (ms: number): Promise<unknown> => new Promise((r) => setTimeout(r, ms));
 
+/** A request not started because the run's time for GitHub was spent (GitHub.deadline, #11335). */
+export class BudgetSpent extends Error {
+    /**
+     * An error naming the request that was not started.
+     * @param path - the request path, without its query
+     */
+    constructor(path: string) {
+        super(`GitHub ${path}: not started, the run's time for GitHub is spent`);
+    }
+}
+
 /** A GitHub REST and GraphQL client that retries, counts calls and keeps the rate limit. */
 export class GitHub {
     /** Requests left in the App's hour, from the newest response. */
@@ -148,6 +160,11 @@ export class GitHub {
     calls = 0;
     /** Requests that still failed after their retries; past 3, later requests are not retried (an outage). */
     failures = 0;
+    /**
+     * Epoch ms (Date.now) after which no request or retry starts: each throws BudgetSpent, and a request in flight is
+     * cut off at it. The scheduled collector sets it so the views are still written before the Lambda ends (#11335).
+     */
+    deadline = Infinity;
 
     private readonly token: () => Promise<string>;
     private readonly f: Fetch;
@@ -171,6 +188,7 @@ export class GitHub {
     private async send(url: string, init: RequestInit): Promise<Response> {
         const delays = this.failures < 3 ? RETRY.delaysMs : [];
         for (let attempt = 0; ; attempt++) {
+            this.withinBudget(url);
             const delay = delays[attempt];
             let res: Response;
             try {
@@ -180,7 +198,7 @@ export class GitHub {
                     this.failures++;
                     throw e;
                 }
-                await sleep(delay);
+                await sleep(Math.min(delay, this.deadline - Date.now()));
                 continue;
             }
             const wait = res.ok || delay === undefined ? undefined : retryWait(res, delay);
@@ -190,14 +208,24 @@ export class GitHub {
                 }
                 return res;
             }
-            await sleep(wait);
+            await sleep(Math.min(wait, this.deadline - Date.now()));
+        }
+    }
+
+    /**
+     * Throws BudgetSpent once the deadline has passed.
+     * @param url - the request about to start
+     */
+    private withinBudget(url: string): void {
+        if (Date.now() >= this.deadline) {
+            throw new BudgetSpent(new URL(url).pathname);
         }
     }
 
     private async once(url: string, init: RequestInit): Promise<Response> {
         this.calls++;
         const res = await this.f(url, {
-            signal: AbortSignal.timeout(RETRY.timeoutMs),
+            signal: AbortSignal.timeout(Math.max(1, Math.min(RETRY.timeoutMs, this.deadline - Date.now()))),
             ...init,
             headers: {
                 ...HEADERS,

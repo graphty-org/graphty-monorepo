@@ -22,6 +22,8 @@
 import { type GraphSnapshot } from "@graphty/graph-format";
 
 import {
+    FR_REHEAT_FRACTION,
+    SE_COOLING_FLOOR,
     SE_DEFAULTS,
     SE_SCALE_REFERENCE_NODES,
     SETTLE_FLOOR_FRACTION,
@@ -103,6 +105,7 @@ const DEFAULT_RESOLVED: ResolvedSpringElectricalOptions = Object.freeze<Resolved
     maxIter: null,
     gravity: null,
     springCoefficient: null,
+    coolingIterations: null,
     center: [0, 0, 0],
     seed: null,
 });
@@ -148,7 +151,7 @@ function pickNullable(
 
 /**
  * Applies SE_DEFAULTS to the option record; validates ranges (ngraph's constraints): `springLength` > 0,
- * `maxIter` an integer >= 1 as FA2's (null or absent: no cap), `springCoefficient` > 0, `dragCoefficient` >= 0, `timeStep` > 0, `gravity` any finite number (negative repels; ngraph's
+ * `maxIter` an integer >= 1 as FA2's (null or absent: no cap), `springCoefficient` > 0, `dragCoefficient` >= 0, `timeStep` > 0, `coolingIterations` an integer >= 1 or null (no cooling), `gravity` any finite number (negative repels; ngraph's
  * comment: "if you make it positive nodes start attract each other"). `gravity` and `springCoefficient` left out (or
  * null) resolve to null: ngraph's constant times springSizeFactor(n), applied in paramsFor once n is known. With `previous` the record is a PATCH over it and
  * `maxInFlight` may not change (the uniform ring is sized by it at construction).
@@ -176,6 +179,13 @@ export function resolveSpringElectricalOptions(
         gravity: pickNullable("gravity", o.gravity, base.gravity, () => true, "a finite number (negative repels)"),
         dragCoefficient: pickNumber("dragCoefficient", o.dragCoefficient, base.dragCoefficient, (v) => v >= 0, ">= 0"),
         timeStep: pickNumber("timeStep", o.timeStep, base.timeStep, (v) => v > 0, "> 0"),
+        coolingIterations: pickNullable(
+            "coolingIterations",
+            o.coolingIterations,
+            base.coolingIterations,
+            isPositiveInteger,
+            "an integer >= 1",
+        ),
         ...pickSharedForceOptions(o, base),
     };
     return Object.freeze(resolved);
@@ -208,6 +218,10 @@ export class SpringElectricalModel
 
     /** The option record the model holds: the constructor's record, replaced by onSetParams() ONLY (the query hooks never assign it). */
     private current: ResolvedSpringElectricalOptions;
+    /** The global iteration index at which the cooling index is 0. */
+    private coolOrigin = 0;
+    /** Armed by onLoad() / onReheat(); consumed by the next paramsFor(), which re-anchors coolOrigin. */
+    private pendingCool: "load" | "reheat" | null = null;
 
     /**
      * Creates the model for one simulation. The velocity buffer takes the `oldForce` slot of K3, G7 and K5.
@@ -331,8 +345,31 @@ export class SpringElectricalModel
             springCoefficient: resolved.springCoefficient ?? SE_DEFAULTS.springCoefficient * springSizeFactor(n),
             coulomb: resolved.gravity ?? SE_DEFAULTS.gravity * springSizeFactor(n),
             dragCoefficient: resolved.dragCoefficient,
-            timeStep: resolved.timeStep,
+            timeStep: resolved.timeStep * this.coolingAt(iteration, resolved),
         };
+    }
+
+    /**
+     * The cooling factor of a global iteration under `coolingIterations` N: cosmos.gl's alpha, falling exponentially
+     * from 1 to SE_COOLING_FLOOR over N iterations and staying there; 1 with no cooling. A pending load re-anchors the
+     * index at 0, a pending reheat at floor(FR_REHEAT_FRACTION x N), as Fruchterman-Reingold's temperature does.
+     * @param global - the global iteration index
+     * @param resolved - the current record
+     * @returns the factor in [SE_COOLING_FLOOR, 1]
+     */
+    private coolingAt(global: number, resolved: ResolvedSpringElectricalOptions): number {
+        const total = resolved.coolingIterations;
+        if (this.pendingCool !== null) {
+            this.coolOrigin =
+                this.pendingCool === "load" || total === null
+                    ? global
+                    : global - Math.floor(FR_REHEAT_FRACTION * total);
+            this.pendingCool = null;
+        }
+        if (total === null) {
+            return 1;
+        }
+        return SE_COOLING_FLOOR ** (Math.min(global - this.coolOrigin, total) / total);
     }
 
     /**
@@ -341,6 +378,7 @@ export class SpringElectricalModel
      * @param state - the state writer of the simulation
      */
     onLoad(state: StateWriter): void {
+        this.pendingCool = "load";
         state.set("kineticEnergy", 0);
         state.set("temperature", 0);
         if (this.nextGrid !== null) {
@@ -349,12 +387,12 @@ export class SpringElectricalModel
     }
 
     /**
-     * Nothing: the velocities carry on (ngraph has no reheat; a drag lands in the next batch through the override
-     * list).
+     * The velocities carry on (ngraph has no reheat; a drag lands in the next batch through the override list); under
+     * `coolingIterations` the cooling resumes 70% of the way through, armed here and placed by the next paramsFor.
      * @param _state - the state writer of the simulation (unused)
      */
     onReheat(_state: StateWriter): void {
-        // intentionally empty
+        this.pendingCool = "reheat";
     }
 
     /**

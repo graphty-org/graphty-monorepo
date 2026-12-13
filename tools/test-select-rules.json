@@ -67,13 +67,7 @@
     },
     "standaloneTools": {
         "$comment": "Tools that are projects of their own, outside the pnpm workspace and nx: their own sources, fixtures and tests, run by their own workflow (pipeline-health.yml, results-service.yml), never by a test shard. A change to one of their files runs only the package tests that import it or name its path or a folder above it (never one that names only its file name: text.ts in pipeline-health is not graph-io's text.ts), and otherwise no shard, instead of every shard as an unknown root file (issue #4506).",
-        "patterns": [
-            "^benchmarks/",
-            "^tools/pipeline-health/",
-            "^tools/results-service/",
-            "^tools/release-scheduler/",
-            "^tools/nx-cache-worker/"
-        ]
+        "patterns": ["^benchmarks/", "^tools/pipeline-health/", "^tools/results-service/", "^tools/nx-cache-worker/"]
     },
     "wholePackage": {
         "$comment": "A change matching one of these, inside a package, runs every shard of that package: data and recordings read at run time, and the files that decide how its tests run. A code file under the package's src/ is never matched (src/data/ holds data-source code): the import graph judges it. public/ is Vite's publicDir, served by URL (graphty's samples), which no import shows.",
@@ -109,13 +103,13 @@
         "packages": ["compact-mantine", "graphty", "graphty-element", "graph-io", "algorithms"]
     },
     "canary": {
-        "$comment": "The configuration canary ships (graphty/sites/canary.json turns on cosmograph; graphty's ElementHost.tsx then draws batched with COSMOGRAPH_LIMITS) and the tests that check what it draws. A change to a build file matching a pattern adds, per shard family, the tracked test files matching that family's patterns to its selection, so they run on every such pull request whatever the import graphs say (#9234). A family that runs whole runs them anyway; a features-on family (pull-request: selected, which a pull request never runs whole) gets them as a bin of their own. A file not yet in the checkout is skipped and joins once it lands. The features-on frame tests draw the app's workspace with every experiment on, cosmograph included: the batched path with COSMOGRAPH_LIMITS, and startingRows where a test turns it on.",
+        "$comment": "The configuration canary ships (graphty/sites/canary.json; graphty's ElementHost.tsx draws batched with APP_LIMITS) and the tests that check what it draws. A change to a build file matching a pattern adds, per shard family, the tracked test files matching that family's patterns to its selection, so they run on every such pull request whatever the import graphs say (#9234). A family that runs whole runs them anyway; a features-on family (pull-request: selected, which a pull request never runs whole) gets them as a bin of their own. A file not yet in the checkout is skipped and joins once it lands. The features-on frame tests draw the app's workspace with every experiment on: the batched path with APP_LIMITS, and startingRows where a test turns it on.",
         "patterns": ["^graphty-element/src/", "^graphty/src/workspace/frame/"],
         "files": {
             "graphty-element-browser": ["^graphty-element/test/browser/drawn-invariants\\.test\\.ts$"],
             "graphty": [
                 "^graphty/src/workspace/frame/__tests__/CanaryDrawing\\.real-element\\.test\\.tsx$",
-                "^graphty/src/workspace/__tests__/CosmographFlag\\.real-element\\.test\\.tsx$"
+                "^graphty/src/workspace/__tests__/BatchedDrawing\\.real-element\\.test\\.tsx$"
             ],
             "graphty-features-on": ["^graphty/src/workspace/frame/__tests__/[^/]+\\.real-element\\.test\\.tsx$"]
         }
@@ -148,7 +142,7 @@
         ],
         "storyless": [
             "^\\.github/(?!workflows/ci\\.yml$|actions/)",
-            "^tools/(?!(ai-framework-packages|browser-crash-log|build-bundle|features-on|storybook-brand-theme|test-slots|test-wait-guard|wait-log|ci-test-matrix|ci-reuse-plan|test-select|vite-raw-model-workers)\\.mjs$|results/)",
+            "^tools/(?!(ai-framework-packages|browser-crash-log|build-bundle|coverage-thresholds|features-on|storybook-brand-theme|test-slots|test-wait-guard|wait-log|ci-test-matrix|ci-reuse-plan|test-select|vite-raw-model-workers)\\.mjs$|results/)",
             "^design/",
             "^docs/",
             "^(?!.*/(\\.storybook|stories)/).*\\.md$"

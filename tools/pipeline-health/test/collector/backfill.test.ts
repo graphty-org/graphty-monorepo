@@ -452,7 +452,12 @@ describe("the all-issues load", () => {
     /** Two pages of issues by update time, the second last updated in March, as ISSUE_QUERY answers them. */
     const pages = [
         [
-            { number: 5000, updatedAt: "2026-10-25T10:00:00Z", createdAt: "2026-10-20T10:00:00Z", closedAt: null },
+            {
+                number: 5000,
+                updatedAt: "2026-10-25T10:00:00Z",
+                createdAt: "2026-10-20T10:00:00Z",
+                closedAt: "2026-10-25T10:00:00Z",
+            },
             { number: 40, updatedAt: "2026-05-01T10:00:00Z", createdAt: "2026-04-01T10:00:00Z", closedAt: null },
         ],
         [

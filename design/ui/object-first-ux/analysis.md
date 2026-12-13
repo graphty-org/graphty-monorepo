@@ -139,7 +139,7 @@ they were computed on (density, diameter, a link-prediction pair list with "Open
 - **Tables** of results (pair lists, series, sweeps): a Findings row with "Open in table".
 - **Layouts.** One arrangement is in force for the dataset; two cannot both be true. It is the
   Arrangement section of the Dataset.
-- **Attribute columns.** Material until used: "Colour by", "Size by", "Group by" or "Filter by"
+- **Attribute columns.** Material until used: "Color by", "Size by", "Group by" or "Filter by"
   on a column makes the object, so a wide table does not put a thousand rows in the tree.
 - **The selection.** Transient; Ctrl+G promotes it to a Set.
 - **The legend.** A picture of the visible Fills.
@@ -230,7 +230,7 @@ Attributes, Findings, Made by, Export, Notes. A node's inspector (screen 4) is a
 doors: its Attributes, its Values from every Measure and Grouping that covers it, the Sets it
 is a Member of (chips), its Neighbors, and Look (which object won each channel: "Color from
 Conference", "Size 2.3 from Bridges", each clickable to the object), then one action row,
-"Colour this node...", which creates a one-node Set and opens the picker. That is the
+"Color this node...", which creates a one-node Set and opens the picker. That is the
 three-click color change, and the color is still a style layer on an object.
 
 ### 2.4 Selection
@@ -442,7 +442,7 @@ partial sample; and a reader who pressed G and got a hollow circle may not know 
 is needed.
 
 **Recommendation.** Queue position in the row ("queued, 3rd") and a status-bar chip "Computing
-1 of 6 [Cancel all]"; a cancelled sampling run keeps what it has as a caveat ("canceled at 60
+1 of 6 [Cancel all]"; a canceled sampling run keeps what it has as a caveat ("canceled at 60
 percent of the sample") rather than a seventh state; a frame-blocking run is never started
 unasked, shows a static working glyph and "the page will pause for about 8 s"; and the waiting
 row's count text is the verb itself, "Run (about 4 min)", so the second click lands where the
@@ -454,7 +454,7 @@ first did. On a big graph the flyout face says the cost before the click.
 block (screen 6), and a Group's "Inherited from Communities" line with an override. The
 uniformity argument the comparison document made for Figma strains on the Measure. Also: a
 Measure row click halos nothing while a Set row click halos members; the Fill "+" on a Grouping
-means "add a second channel" while on a Group it means "override the colour"; and every Measure
+means "add a second channel" while on a Group it means "override the color"; and every Measure
 paints by default, so an analyst comparing five rankings gets Color, Size, Outline and then
 "no fill" chips, one eye click per row to quiet (Gephi's statistics add a column and paint
 nothing).
@@ -466,7 +466,7 @@ Measure's encoding into one paint row whose chit is the ramp, with the controls 
 **Recommendation.** B, since the owner's own split is sets and measures and "Encoding" is the
 element's own word. Give a Measure row click a transient highlight of its top ten (not a
 selection). Never create an object with no picture: batch members past the free channels get
-their Encoding with the eye off. Add a "Colour and size" preset to the "+" list so the
+their Encoding with the eye off. Add a "Color and size" preset to the "+" list so the
 two-channel state of screen 6 is one click. Put Values before Definition on a Measure, since
 the analyst scrolls past six parameter rows to reach the top ten every time.
 
@@ -486,7 +486,7 @@ one of three Sets by accident. (C) An automatic "Overrides" Set: rejected, the a
 deciding structure. (D) "Add to [set v]" on the single-node inspector so the second recolor
 joins the first's Set.
 
-**Recommendation.** A and D, plus a second door beside "Fill...": "Colour its group..." when
+**Recommendation.** A and D, plus a second door beside "Fill...": "Color its group..." when
 the node belongs to exactly one Group, since that is what a novice wants nine times in ten.
 Keep the Delete rule (it acts on what the inspector shows) with the confirm on the data edit,
 and add a "Remove from data..." row to the node's overflow so key and menu say the same words.
@@ -612,7 +612,7 @@ a Measure exists, so picking node 1 and node 34 for a path is guesswork; the row
 named "Communities (Louvain)" after clicking "Find groups".
 
 **Recommendation.** Let the toolbar speak: a text label under each tool icon, or no tooltip
-delay on the toolbar only (Figma's icons are thirty years old; "Neighbours" and "Rank" have no
+delay on the toolbar only (Figma's icons are thirty years old; "Neighbors" and "Rank" have no
 icon). Put the reading on the surface as one secondary line under the object's header. A hover
 label on any node. The legend switches itself on with the first Grouping or Measure. Name the
 row by the verb clicked with the method in secondary text, and auto-suffix a non-default

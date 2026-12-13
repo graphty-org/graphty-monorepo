@@ -93,7 +93,7 @@ node tool/real.mjs --step <repro> --click "role=menuitem:Join" --read   # 05.png
 node tool/real.mjs --step <repro> --click "role=button:Join"      # 06.png: joined, 12 / 14
 node tool/real.mjs --step <repro> --click "1 issue in flows.csv"  # 07.png
 node tool/real.mjs --step <repro> --click "Leave out" --read      # 08.png: "Resolved 1"
-node tool/real.mjs --step <repro> --click "Close panel" --read    # 09.png: the grey "1" on the row
+node tool/real.mjs --step <repro> --click "Close panel" --read    # 09.png: the gray "1" on the row
 node tool/real.mjs --end <repro>
 ```
 

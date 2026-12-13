@@ -210,8 +210,8 @@ function AllStatistics({ statistics }: Readonly<{ statistics: GraphStatistics }>
 /**
  * The graph's Values tab, the Overview (tier1-design.md section 2.7, task T6): every count the
  * element publishes about the graph's shape, each that can be selected a link that selects it.
- * While a filter step is on, the Overview holds only the element's visible counts, and the rest go
- * in a section of their own, "Full graph" (the key's word for the same scope), so a reader does
+ * While a filter step is on, the Overview holds the element's measures of what is showing (counts,
+ * density, components), and the whole graph's go in a section of their own, "Full graph" (the key's word for the same scope), so a reader does
  * not take them for what is showing.
  * @returns The Overview
  */
@@ -316,12 +316,16 @@ export function Overview(): React.JSX.Element | null {
             </>
         );
     }
+    const shown = session.data.statistics({ scope: "visible" });
     return (
         <>
             <ControlSection label="Overview" collapsible={false} headingLevel={3}>
                 {timeFound}
                 <DataRow stat name="Nodes showing" value={ofWords(showing.visibleNodes, showing.totalNodes)} />
                 <DataRow stat name="Edges showing" value={ofWords(showing.visibleEdges, showing.totalEdges)} />
+                {/* The element measures what is showing, so a reader compares it with the Full graph's. */}
+                <DataRow stat name="Density" value={formatNumber(shown.density)} />
+                <DataRow stat name="Components" value={shown.components.count} />
             </ControlSection>
             <ControlSection label="Full graph" collapsible={false} headingLevel={3}>
                 {whole}

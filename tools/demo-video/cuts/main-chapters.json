@@ -12,7 +12,7 @@
             "name": {
                 "number": 1,
                 "title": "The basics",
-                "subtitle": "Open a network, explore it, save it"
+                "subtitle": "Open a network, see how it fits together"
             },
             "items": [
                 {
@@ -303,7 +303,7 @@
             "name": {
                 "number": 8,
                 "title": "Data management",
-                "subtitle": "Table, inspector, clean-up and export"
+                "subtitle": "See every value, fix it, take it with you"
             },
             "items": [
                 {
@@ -363,7 +363,7 @@
             "name": {
                 "number": 10,
                 "title": "Keyboard and camera",
-                "subtitle": "Move faster with keys and saved views"
+                "subtitle": "Fly in close, then back to any saved view"
             },
             "items": [
                 {
@@ -487,7 +487,7 @@
                     "clip": "flat-map",
                     "at": ["flat", -1],
                     "seconds": 2.6,
-                    "caption": "One key flattens the globe"
+                    "caption": "Flatten the globe to see every route"
                 },
                 {
                     "clip": "map-styles",

@@ -10,7 +10,7 @@
 
 import type { GraphSnapshot } from "@graphty/graph-format";
 
-import { type BendPoint, flattenCubic } from "../../styles/canon/bends.js";
+import { type BendPoint, bendsToPoints, flattenCubic, routeMiddle } from "../../styles/canon/bends.js";
 import { num6 } from "../../styles/canon/number.js";
 import type { StyleValue } from "../../styles/types.js";
 import { fontWidths, textWidth } from "./record.js";
@@ -71,6 +71,7 @@ export interface LabelPlaceContext {
  * @param get - the edge's attributes
  * @param put - receives the values
  * @param directed - whether the edge is directed, so its default arrow is at its head
+ * @param bends - the `bends` value written for the edge, or null when it is drawn straight
  */
 export function readLabelPlaces(
     snapshot: GraphSnapshot,
@@ -79,6 +80,7 @@ export function readLabelPlaces(
     get: Attr,
     put: Put,
     directed = false,
+    bends: string | null = null,
 ): void {
     const s = snapshot.edgeSource(e);
     const t = snapshot.edgeTarget(e);
@@ -98,7 +100,9 @@ export function readLabelPlaces(
         return;
     }
     if (lp !== null && get("label") !== null) {
-        const mid = routeMiddle(route.points);
+        // measured on the route graphty-element draws: the centers and the very bends written for the edge
+        const drawn = bends === null ? null : bendsToPoints(source, target, bends, false);
+        const mid = routeMiddle([...source, ...(drawn ?? []).flat(), ...target]);
         put("labelOffsetX", num6(lp[0] - mid[0]));
         put("labelOffsetY", num6(mid[1] - lp[1]));
     }
@@ -283,28 +287,6 @@ function edgeRoute(source: BendPoint, target: BendPoint, pos: string | null): Ed
         start: marked("s") ?? flat[0],
         end: marked("e") ?? flat.at(-1) ?? null,
     };
-}
-
-/**
- * The point halfway along a route.
- * @param points - the route
- * @returns the point
- */
-function routeMiddle(points: readonly BendPoint[]): BendPoint {
-    // ponytail: halfway by length; graphty puts a bent edge's label at its middle segment, close to it
-    const lengths = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
-    let left = lengths.reduce((a, b) => a + b, 0) / 2;
-    for (let i = 0; i < lengths.length; i++) {
-        if (left <= lengths[i] && lengths[i] > 0) {
-            const f = left / lengths[i];
-            return [
-                points[i][0] + f * (points[i + 1][0] - points[i][0]),
-                points[i][1] + f * (points[i + 1][1] - points[i][1]),
-            ];
-        }
-        left -= lengths[i];
-    }
-    return points[0];
 }
 
 /**

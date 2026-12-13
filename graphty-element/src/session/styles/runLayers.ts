@@ -10,7 +10,7 @@ import { isHighlightShape, resultPath, resultShapeContract, type RunRef } from "
 import { isChannel } from "./channels";
 import type { EncodingRun, EncodingSource } from "./EncodingSpec";
 import type { Layer } from "./Layer";
-import type { SelectorTarget } from "./predicate";
+import { quotePath, type SelectorTarget } from "./predicate";
 import { badCommand } from "./styleErrors";
 import type { HighlightSpec } from "./StylesApi";
 
@@ -86,11 +86,14 @@ export function requireRun(ref: RunRef, source: EncodingSource): EncodingRun {
     });
 }
 
+/** The sources that are somebody's decision rather than a derivation, so never taken over. */
+const DECIDED: ReadonlySet<string> = new Set(["user", "template", "plugin"]);
+
 /**
  * Whether a layer is the one an encoding of this run and this channel would take over.
  *
- * The test is what the layer PAINTS, not what it is called or who filed it: an encoding layer
- * whose rule for this channel reads a column under this run's results is the layer a second
+ * The test is what the layer PAINTS, not what it is called or its kind: a layer this run or the
+ * element made whose rule for this channel reads a column under this run's results is the layer a second
  * `encode()` of the same pair is a second version of. A layer somebody wrote by hand is a
  * decision rather than a derivation, so it is left where it is and painted over.
  * @param layer - The layer to test.
@@ -99,7 +102,9 @@ export function requireRun(ref: RunRef, source: EncodingSource): EncodingRun {
  * @returns True when the layer is this run's derived layer for that channel.
  */
 export function isDerivedFor(layer: Layer, runId: RunId, channel: Channel): boolean {
-    if (layer.kind !== "encoding") {
+    const { source } = layer;
+
+    if (source.by === "run" ? source.runId !== runId : DECIDED.has(source.by)) {
         return false;
     }
 
@@ -231,13 +236,29 @@ export function runPainting(
  */
 export function replacedBy(exclusive: boolean, runId: RunId, where: string): (layer: Layer) => boolean {
     if (exclusive) {
-        return (layer) => layer.kind === "highlight";
+        return (layer) => layer.source.by === "run" && layer.source.exclusive === true;
     }
 
     return (layer) =>
-        layer.kind !== "highlight" &&
         layer.source.by === "run" &&
+        layer.source.exclusive !== true &&
         layer.source.runId === runId &&
         layer.selector.match === "expression" &&
         layer.selector.where === where;
+}
+
+/**
+ * Whether a layer paints the elements a run chose: its source is a run and its selector is that
+ * run's membership test (`<result path> == true`), as `highlight()` and `mark()` write it.
+ * @param layer - The layer.
+ * @returns True for such a layer.
+ */
+export function paintsRunChoice(layer: Layer): boolean {
+    if (layer.source.by !== "run" || layer.selector.match !== "expression") {
+        return false;
+    }
+
+    const { where } = layer.selector;
+
+    return where.startsWith(`${quotePath(resultPath(layer.source.runId))}.`) && where.endsWith(" == `true`");
 }

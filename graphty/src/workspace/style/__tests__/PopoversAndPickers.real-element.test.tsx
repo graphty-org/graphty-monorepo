@@ -14,15 +14,10 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { openSampleFromStart } from "../../../test/open";
 import { findValuePicker, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { type WorkspaceStore } from "../../state/store";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Opens a layer's Style tab and its color binding popover by clicking the color's value pill.
@@ -135,6 +130,7 @@ describe("the binding popover's rows and readings", () => {
 
         // Recolor the first row through its chip.
         const [first] = dataRows();
+        const firstLabel = first.getAttribute("aria-label");
         await userEvent.click(page.elementLocator(first).getByTestId("compact-color-input-chip"));
         const hex = page.getByTestId("color-picker-value");
         await userEvent.tripleClick(hex);
@@ -144,6 +140,9 @@ describe("the binding popover's rows and readings", () => {
                 session.styles.categories(layer.id, "node.color").find((c) => c.entry !== undefined),
                 "the row wrote its own color",
             );
+            // The row's name reads the new color before a locator is built from it: a locator taken from
+            // the old name never matches again (it hung under load when the repaint came a frame later).
+            assert.notEqual(dataRows()[0].getAttribute("aria-label"), firstLabel, "the row reads its new color");
         });
         // Enter keeps the picker open (Figma); Escape closes it.
         await userEvent.keyboard("{Escape}");

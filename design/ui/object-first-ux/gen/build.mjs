@@ -30,7 +30,7 @@ const GROUPS = [
   ["Editing and joining data", "The import report, load rules, column operations, joins, formulas, editing a value, removing, merging, adding.", [33, 34, 35, 36, 37, 38, 39, 40, 41, 42]],
   ["Undo, history, errors and recovery", "The History dock, the object menu, rename and reorder, failed runs, stale objects, a lost view, empty results.", [43, 44, 102, 45, 46, 47, 48]],
   ["Navigating, finding and selecting", "Right-click menus, Find, 3D and framing, the minimap, saved views, follow, box selection, edges, Focus, the keyboard.", [49, 50, 51, 52, 53, 54, 55, 56, 57, 58]],
-  ["Filters, sets and paths", "Filter by values, range and rule, edge filters, patterns, neighbours, combining, members, all routes, editing a Set.", [59, 60, 61, 62, 63, 64, 65, 66, 67, 68]],
+  ["Filters, sets and paths", "Filter by values, range and rule, edge filters, patterns, neighbors, combining, members, all routes, editing a Set.", [59, 60, 61, 62, 63, 64, 65, 66, 67, 68]],
   ["Analysis results", "Values, plots, groups, summary graphs, the record, batches, scope, findings, what breaks, compare, time, notes, the assistant.", [69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82]],
   ["Layout, look, export, present and VR", "Layouts, pinning, the canvas look, labels, hover, palettes, channels, saved styles, export, Present mode and VR.", [83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100]],
 ];

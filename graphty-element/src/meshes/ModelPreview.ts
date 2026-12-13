@@ -132,6 +132,36 @@ export class PreviewEngines {
     readonly #idle: Drawing[] = [];
     /** Set when the graph goes: an engine given back after that is freed, not kept. */
     #closed = false;
+    /** Whether the reader's last input anywhere on the page was a pointer press, not a key. */
+    #lastInputPointer = false;
+    /** Removes the page listeners that track {@link PreviewEngines.#lastInputPointer}; set on the first `take`. */
+    #unwatchInputKind: (() => void) | null = null;
+
+    /**
+     * Track the reader's last input on the whole page, as the graph's canvas does
+     * (`Graphty.#watchInputKind`): a menu or dialog opened from a preview takes focus and hands it
+     * back from script when it closes, and the ring on that return follows the input before it
+     * (#10998). Once per graph, not per canvas.
+     */
+    #watchInputKind(): void {
+        // After `dispose` too: a preview opened as the graph goes would leave them on the page.
+        if (this.#unwatchInputKind !== null || this.#closed) {
+            return;
+        }
+        const view = document.defaultView ?? globalThis;
+        const pointer = (): void => {
+            this.#lastInputPointer = true;
+        };
+        const key = (): void => {
+            this.#lastInputPointer = false;
+        };
+        view.addEventListener("pointerdown", pointer, { capture: true });
+        view.addEventListener("keydown", key, { capture: true });
+        this.#unwatchInputKind = () => {
+            view.removeEventListener("pointerdown", pointer, { capture: true });
+            view.removeEventListener("keydown", key, { capture: true });
+        };
+    }
 
     /**
      * An engine and canvas for a new preview: a kept one, or a new one.
@@ -144,22 +174,27 @@ export class PreviewEngines {
                 return kept;
             }
         }
+        this.#watchInputKind();
         const canvas = document.createElement("canvas");
         // No focus ring for a pointer, as on the graph's canvas (RenderManager.focusOnPointer):
         // Babylon's camera input focuses the canvas by script on a press, and a browser drew its
         // keyboard ring for that after a drag (a frame in Chromium, two blue slivers in WebKit).
         // Focused here first, without scrolling, so Babylon's own focus call finds it focused.
-        // Tab or a key in the canvas brings the browser's ring back.
+        // Focus from anywhere shows the ring only when the page's last input was a key (Tab, or a
+        // menu closed from the keyboard); a key in the canvas brings it back.
         const fromPointer = (): void => {
             canvas.style.outline = "none";
             canvas.focus({ preventScroll: true });
+        };
+        const focused = (): void => {
+            canvas.style.outline = this.#lastInputPointer ? "none" : "";
         };
         const ring = (): void => {
             canvas.style.outline = "";
         };
         canvas.addEventListener("pointerdown", fromPointer);
         canvas.addEventListener("pointerup", fromPointer);
-        canvas.addEventListener("blur", ring);
+        canvas.addEventListener("focus", focused);
         canvas.addEventListener("keydown", ring);
         try {
             // The last frame is kept, so the page can read the picture (a screenshot, a test).
@@ -200,6 +235,8 @@ export class PreviewEngines {
     /** Free every kept engine (the graph is going). */
     dispose(): void {
         this.#closed = true;
+        this.#unwatchInputKind?.();
+        this.#unwatchInputKind = null;
         for (const drawing of this.#idle.splice(0)) {
             free(drawing);
         }

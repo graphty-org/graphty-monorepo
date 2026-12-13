@@ -144,6 +144,67 @@ export interface NodePointerRoster {
     stillId: NodeIdType | null | undefined;
     /** The move whose pick is still being read back from the node ID target (WebGPU), or 0 for none. */
     reading: number;
+    /** The rows a batch draws with no `Node`, while the graph draws on the `"batched"` path; see {@link RowHover}. */
+    rows?: RowHover;
+    /** The row the pointer is over that is hovered with no `Node`, until the pointer leaves it. */
+    rowHoveredId?: NodeIdType;
+}
+
+/**
+ * Hover on a row a batch draws with no `Node` (issue #11213). The batched path draws and picks such a row without
+ * one, so its hover is told to the selection and the `node-hover` event from the row's own data, building none. A
+ * row whose hover draws something only a `Node` can draw (its tooltip) gets that `Node` built.
+ */
+export interface RowHover {
+    /**
+     * The `Node` a row's hover draws with, built now when its hover needs one.
+     * @param id - The row's node.
+     * @returns The `Node`, or undefined when the row's hover needs none.
+     */
+    nodeFor(id: NodeIdType): GraphNode | undefined;
+    /**
+     * The pointer arrived on the row.
+     * @param id - The row's node.
+     * @param drawn - Where the pick found it drawn, when the pick says.
+     */
+    enter(id: NodeIdType, drawn: HoverDrawn | undefined): void;
+    /**
+     * The pointer left the row.
+     * @param id - The row's node.
+     */
+    leave(id: NodeIdType): void;
+}
+
+/**
+ * Hover a row with no `Node` that a move arrived on ({@link RowHover}).
+ * @param roster - The scene's nodes.
+ * @param pick - The node under the pointer, if any, and where the pick found it drawn.
+ * @returns The row now hovered with no `Node`, or undefined for none.
+ */
+function enterRow(roster: NodePointerRoster, pick: HoverPick): NodeIdType | undefined {
+    const { rows } = roster;
+    const { id, drawn } = pick;
+    if (rows === undefined || id === undefined || roster.byId.has(id) || rows.nodeFor(id) !== undefined) {
+        return undefined;
+    }
+
+    if (roster.rowHoveredId !== id) {
+        rows.enter(id, drawn);
+    }
+
+    return id;
+}
+
+/**
+ * Leave the row hovered with no `Node`, if any: the pointer left the canvas, or the graph left the batched path.
+ * @param roster - The scene's nodes.
+ */
+export function leaveRow(roster: NodePointerRoster): void {
+    const left = roster.rowHoveredId;
+    roster.rowHoveredId = undefined;
+    if (left !== undefined) {
+        roster.rows?.leave(left);
+    }
 }
 
 /**
@@ -343,8 +404,8 @@ export const stillHoverWork = { checks: 0 };
  *
  * NOR DOES A MOVE'S PICK STILL BEING READ. On WebGPU the node ID target answers a move a frame or two later, and a
  * check in between counted as a newer move, so the move's own answer was dropped. Where two nodes overlap at the
- * same depth the target names the one drawn on top and the row scan the lower row, so the hover went to the node
- * drawn underneath (issue #10810). The check waits for the move's answer, and its next check answers as usual.
+ * same depth the target named the one drawn on top and the row scan then the lower row, so the hover went to the node
+ * drawn underneath (issue #10810; the scan now names the one on top too, #11209). The check waits for the move's answer, and its next check answers as usual.
  * @param scene - The scene.
  * @param last - The nodes have stopped moving: check now, not on the frame count.
  * @returns Whether the hover was delivered again.
@@ -388,7 +449,15 @@ function hearHover(roster: NodePointerRoster, move: number, pick: HoverPick): vo
     // drag holds the hover: dropped, as above.
     if (move > roster.heard && roster.engaged.size === 0 && !roster.dragHoldsHover) {
         roster.heard = move;
+        // The row arrived on is hovered before the one left is left, so a move from one to the other reports one
+        // hover change, as a move between two `Node`s does (issue #11210).
+        const left = roster.rowHoveredId;
+        roster.rowHoveredId = enterRow(roster, pick);
         deliverHover(roster, pick);
+        // A row still under the pointer stays hovered, by the `Node` a press built for it if not as a row.
+        if (left !== undefined && left !== pick.id) {
+            roster.rows?.leave(left);
+        }
     }
 }
 
@@ -400,13 +469,17 @@ function hearHover(roster: NodePointerRoster, move: number, pick: HoverPick): vo
 function deliverHover(roster: NodePointerRoster, pick: HoverPick): void {
     const { id: pickedId, drawn } = pick;
     roster.overId = pickedId;
-    for (const handler of roster.hovered) {
-        handler.onHover(pickedId, drawn);
-    }
-
+    // The node arrived on hears first, so a move from one node straight onto another reports one hover change,
+    // a to b: the node left then finds the hover already moved on and leaves it be. Heard the other way round,
+    // the move reported a hover of nothing in between (issue #11210).
     const target = pickedId === undefined ? undefined : roster.byId.get(pickedId)?.dragHandler;
+    const before = [...roster.hovered];
     if (target && !roster.hovered.has(target)) {
         target.onHover(pickedId, drawn);
+    }
+
+    for (const handler of before) {
+        handler.onHover(pickedId, drawn);
     }
 }
 
@@ -458,12 +531,15 @@ export function nodePointerRosterOf(scene: Scene): NodePointerRoster {
         listenForDoubleClicks(scene, created);
         listenForLeaving(scene, created);
         // And says it can be clicked, as Babylon says over a mesh with actions. Babylon has just
-        // put back its default cursor on this move.
+        // put back its default cursor on this move. Any hovered node, not only a batched row: a node
+        // drawn smaller than a pixel is hovered within its pick disc, where Babylon's exact pick of
+        // its mesh misses, and the cursor said nothing there on the objects path (issue #11271).
         scene.onPointerObservable.add((pointerInfo) => {
             const canvas = scene.getEngine().getInputElement();
             const { buttons } = pointerInfo.event as { buttons?: number };
             const node = created.overId === undefined ? undefined : created.byId.get(created.overId);
-            if (canvas && !scene.doNotHandleCursors && (buttons ?? 0) === 0 && node && drawnByBatch(node)) {
+            const overRow = created.overId !== undefined && created.overId === created.rowHoveredId;
+            if (canvas && !scene.doNotHandleCursors && (buttons ?? 0) === 0 && (overRow || node)) {
                 canvas.style.cursor = scene.hoverCursor;
             }
         }, PointerEventTypes.POINTERMOVE);
@@ -502,6 +578,11 @@ function skipMovePicksInCameraDrags(scene: Scene, roster: NodePointerRoster): vo
 
 /**
  * Note when the pointer leaves the canvas, so a still-pointer check ({@link hoverUnderStillPointer}) stops there.
+ *
+ * The pointer is then over no node. The node it left over was kept as the one under it, and on WebGPU, where a move's
+ * pick answers a frame later, the first move back took the pointer as still over that node: the hover cursor and no
+ * edge hover, wherever it came back (issue #11293). A pick still being read for a move before the leave is dropped,
+ * as a later move's would be, so it hovers no node the pointer has left.
  * @param scene - The scene.
  * @param roster - The scene's nodes.
  */
@@ -513,6 +594,9 @@ function listenForLeaving(scene: Scene, roster: NodePointerRoster): void {
 
     const onLeave = (): void => {
         roster.pointerIn = false;
+        roster.overId = undefined;
+        roster.heard = roster.moves;
+        leaveRow(roster);
     };
     canvas.addEventListener("pointerleave", onLeave);
     scene.onDisposeObservable.addOnce(() => {
@@ -544,8 +628,12 @@ function listenForDoubleClicks(scene: Scene, roster: NodePointerRoster): void {
             return;
         }
 
+        // The node the second press picked, the one its click selected: the pointer may have drifted
+        // onto a touching neighbor by the time the browser reports the double-click (issue #11354).
         const box = canvas.getBoundingClientRect();
-        const id = pickNodeId(scene, event.clientX - box.left, event.clientY - box.top);
+        const id = roster.pressed
+            ? roster.pressed.id
+            : pickNodeId(scene, event.clientX - box.left, event.clientY - box.top);
         const node = id === undefined ? undefined : roster.byId.get(id);
         if (node !== undefined && !node.isDisposed()) {
             expandNode(node);
@@ -612,10 +700,31 @@ export function nodeActionManagerOf(scene: Scene): ActionManager {
 }
 
 /**
- * A single click on a node: expand it from its source when no fetchers are set.
- * @param node - The node.
+ * A tap on a node in XR: expand it from its source when no fetchers are set.
+ *
+ * OUTSIDE XR THE DRAG HANDLER'S CLICK DECIDES, NOT BABYLON'S TAP (see {@link expandOnClick}). The tap
+ * picks again where the button came up, so a click that drifted onto a neighbor selected one node and
+ * expanded the other (issue #11292), and a release that drifted off every node selected the node and
+ * expanded nothing (issue #11354). In XR, or with no press heard, the tapped node stands.
+ * @param tapped - The node Babylon's tap found.
  */
-function clickNode(node: GraphNode): void {
+function clickNode(tapped: GraphNode): void {
+    const scene = tapped.parentGraph.getScene();
+    if (nodePointerRosterOf(scene).pressed !== null && !inXR(scene)) {
+        return;
+    }
+
+    if (!tapped.isDisposed()) {
+        expandOnClick(tapped);
+    }
+}
+
+/**
+ * A click on a node: expand it from its source when no fetchers are set and `behavior.expand.trigger`
+ * is `"click"`.
+ * @param node - The node clicked.
+ */
+function expandOnClick(node: GraphNode): void {
     const graph = node.parentGraph as Graph & { fetchNodes?: unknown; fetchEdges?: unknown };
     if (!graph.fetchNodes || !graph.fetchEdges) {
         expandFromSource(node, "click");
@@ -1294,6 +1403,7 @@ export class NodeDragHandler {
             if (eventManager) {
                 eventManager.emitNodeEvent("node-hover", {
                     node: this.node,
+                    nodeId: this.node.id,
                     data: this.node.data,
                 });
             }
@@ -1413,6 +1523,12 @@ export class NodeDragHandler {
                 data: this.node.data,
                 event: this.clickState.pointerEvent,
             });
+        }
+
+        // The click a pointer made expands the node it selected, whatever the release landed on
+        // (issue #11354). XR's select() has no pointer event: its tap expands (clickNode).
+        if (this.clickState?.pointerEvent) {
+            expandOnClick(this.node);
         }
     }
 

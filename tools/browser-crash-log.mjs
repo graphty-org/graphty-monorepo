@@ -31,10 +31,15 @@ const QUOTE = "  | ";
 
 /**
  * Where a crash report starts: the signal handler's header ("Received signal 11 SEGV_MAPERR ...") or, with no
- * header, the first stack frame. A renderer that crashed can take minutes to be reported gone (#9850: 3.5 minutes,
- * by when the report had scrolled out of the last 60 lines), so each report is kept apart from the tail.
+ * header, the first stack frame; or one of V8's fatal errors, which abort with no signal report of their own:
+ * "# Fatal error in <file>, line <n>" (a failed check), "Fatal JavaScript ..." and "<--- Last few GCs --->"
+ * (out of memory), Chromium's own "FATAL:" log line, and the "Stacktrace:" block (ptr0=... failure_message_object=...)
+ * V8 prints when it dies on a broken invariant (#11234). A renderer that crashed can take minutes to be reported gone
+ * (#9850: 3.5 minutes, by when the report had scrolled out of the last 60 lines), so each report is kept apart from
+ * the tail, with the lines before it, which carry the reason a fatal error printed first.
  */
-const CRASH_START = /Received signal \d+|\[err\] #0 0x/;
+const CRASH_START =
+    /Received signal \d+|\[err\] #0 0x|\[err\] Stacktrace:\s*$|# Fatal error in|Fatal JavaScript|<--- Last few GCs --->|:FATAL:/;
 /** Where it ends. */
 const CRASH_END = "[end of stack trace]";
 /** How many lines before a report are kept with it: Chromium's own log lines there carry the crashing pid. */
@@ -174,12 +179,53 @@ function memoryReport() {
 }
 
 /**
- * Prints what happened, Chromium's crash reports, its last stderr lines and the memory.
- * @param event - what went away and how
+ * The tests running when the page went away, from tools/running-tests.mjs's record (GRAPHTY_RUNNING_TESTS, set
+ * for a run with a deadline): vitest names only the file whose page closed, and once that run ends at once
+ * rather than at the job's deadline, nothing else names the test (#12026).
+ * @returns lines to print, none without a record
  */
-function report(event) {
+function runningReport() {
+    const file = process.env.GRAPHTY_RUNNING_TESTS;
+    if (!file) {
+        return [];
+    }
+    const { existsSync, readFileSync } = process.getBuiltinModule("node:fs");
+    const open = new Map();
+    let lines;
+    try {
+        lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
+    } catch (error) {
+        return [`running: the record ${file} could not be read: ${String(error)}`];
+    }
+    for (const line of lines) {
+        const [id, at] = line.slice(2).split("\t");
+        if (line.startsWith("+ ")) {
+            open.set(id, Number(at));
+        } else {
+            open.delete(id);
+        }
+    }
+    const ids = [...open.keys()].filter((id) => ![...open.keys()].some((other) => other.startsWith(`${id} > `)));
+    return ids.length === 0
+        ? ["running: no test"]
+        : ids.map((id) => `running: ${id} (started ${String(Math.round((Date.now() - open.get(id)) / 1000))} s ago)`);
+}
+
+/** How many of a page's last console errors and warnings a report quotes. */
+const KEEP_CONSOLE = 10;
+
+/**
+ * Prints what happened, the tests running, the page's last console errors, Chromium's crash reports, its last
+ * stderr lines and the memory.
+ * @param event - what went away and how
+ * @param [consoleLines] - the page's last console errors and warnings
+ */
+function report(event, consoleLines = []) {
     const lines = [
         `[browser-crash-log] ${event} at ${new Date().toISOString()}`,
+        ...runningReport(),
+        `the page's last ${String(consoleLines.length)} console errors and warnings:`,
+        ...consoleLines.map((l) => `${QUOTE}${l}`),
         ...crashes.flatMap((lines, i) => [
             `Chromium's crash report ${String(i + 1)} of ${String(crashes.length)}, whole:`,
             ...lines.map((l) => `${QUOTE}${l}`),
@@ -218,6 +264,24 @@ function noteClose(target) {
 }
 
 /**
+ * Makes closing a page whose renderer crashed close its context instead, in WebKit. Headless WebKit on Linux
+ * (the WPE port) never settles `page.close()` once the page's web process is gone, while `context.close()` does
+ * at once; vitest's provider awaits every page's close when the run ends, so after a renderer crash it printed
+ * its summary and then waited until the job's deadline killed it (#12026). The context holds only that page.
+ * @param page - the page that crashed
+ * @param context - its context
+ */
+function closeCrashedByContext(page, context) {
+    if (context.browser()?.browserType?.().name() !== "webkit") {
+        return;
+    }
+    page.close = async () => {
+        asked.add(page);
+        await context.close();
+    };
+}
+
+/**
  * Reports a page that crashes, and a page that closes or a browser that disconnects when nothing asked
  * it to (vitest closes its pages, contexts and browser when a run ends, and a session's old page
  * before opening its new one).
@@ -241,10 +305,21 @@ function watch(provider) {
     provider.openBrowserPage = async (...args) => {
         const page = noteClose(await openBrowserPage(...args));
         const context = noteClose(page.context());
-        page.on("crash", () => report(`the page's renderer crashed (${page.url()})`));
+        // WebKit prints nothing when its web process dies, so what the page said last is often all there is.
+        const consoleLines = [];
+        page.on("console", (message) => {
+            if (message.type() === "error" || message.type() === "warning") {
+                consoleLines.push(`${new Date().toISOString()} ${message.type()}: ${message.text().slice(0, 300)}`);
+                consoleLines.splice(0, Math.max(0, consoleLines.length - KEEP_CONSOLE));
+            }
+        });
+        page.on("crash", () => {
+            report(`the page's renderer crashed (${page.url()})`, consoleLines);
+            closeCrashedByContext(page, context);
+        });
         page.on("close", () => {
             if (![page, context, context.browser()].some((t) => t && asked.has(t))) {
-                report(`the page closed while tests were running (${page.url()})`);
+                report(`the page closed while tests were running (${page.url()})`, consoleLines);
             }
         });
         return page;

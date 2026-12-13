@@ -9,6 +9,8 @@ import {
     DEFAULT_BUDGET,
     earlierActive,
     FULL_RUN_MAX_PARALLEL,
+    MASTER_GATE,
+    MASTER_HOLD_MINUTES,
     MASTER_SHARE,
     MAX_WAIT_MINUTES,
     namedIssues,
@@ -206,6 +208,53 @@ test("yields to a master push build waiting for a runner, until it holds MASTER_
         (await waitTurn({ cap: 2, runId: ME.id, ...fake({ ci: [ME], master, jobs: full }) })).outcome,
         "proceeded",
     );
+});
+
+// #11369: GitHub creates a job only when the jobs it needs finish, so between master's stages nothing of it is
+// queued; a pull request run admitted then fanned out just as master's next stage queued (run 47196025955)
+test("a running master build with jobs still to start holds new pull request runs, for MASTER_HOLD_MINUTES", async () => {
+    const id = 47196025955;
+    const master = [run(id, "2026-12-03T20:34:47Z", "in_progress", "push")];
+    const at = (stage) => fake({ ci: [ME], master, jobs: { [id]: stage } });
+    const plain = (name, status) => ({ name, status, labels: ["ubuntu-24.04"] });
+    // Build running, nothing queued: the Lint/Checks/Docs stage, All Checks Pass and the last stage are still to start
+    const building = [plain("Run cap", "completed"), plain("Build", "in_progress"), plain("Storybooks", "in_progress")];
+    assert.equal(
+        await firstTurn(at(building), { cap: 2 }),
+        `waiting: master build ${id} is running with jobs still to start`,
+    );
+    // All Checks Pass created and running: the last stage is still to start
+    const gating = [...building.map((j) => ({ ...j, status: "completed" })), plain(MASTER_GATE, "in_progress")];
+    assert.match(await firstTurn(at(gating), { cap: 2 }), /is running with jobs still to start/);
+    // the last stage (All Checks Pass finished, its dependents running): nothing left to start
+    const last = [
+        ...gating.map((j) => ({ ...j, status: "completed" })),
+        plain("Release due", "in_progress"),
+        plain("Cache hygiene", "in_progress"),
+        plain("Timings", "in_progress"),
+    ];
+    assert.equal(await firstTurn(at(last), { cap: 2 }), "proceeded");
+    // a finished master build holds nothing
+    const done = [run(id, "2026-12-03T20:34:47Z", "completed", "push")];
+    assert.equal(await firstTurn(fake({ ci: [ME], master: done, jobs: { [id]: building } }), { cap: 2 }), "proceeded");
+    // one GET of the build's jobs per check, though two rules read them
+    const f = at(building);
+    await firstTurn(f, { cap: 2 });
+    assert.equal(f.calls.filter((c) => c.includes("/jobs")).length, 1);
+    // the hold is bounded: a pull request run waits on a running build MASTER_HOLD_MINUTES, then proceeds
+    const r = await waitTurn({ cap: 2, runId: ME.id, ...at(building) });
+    assert.equal(r.outcome, "proceeded");
+    assert.equal(r.waitedSeconds, MASTER_HOLD_MINUTES * 60);
+    // a master build that already holds its share no longer holds pull requests back
+    const full = [...legs("Lint", MASTER_SHARE, "in_progress"), plain("Build", "completed")];
+    assert.equal(await firstTurn(at(full), { cap: 2 }), "proceeded");
+});
+
+test("MASTER_GATE is a ci.yml job that the master build's last stage needs", () => {
+    const yml = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+    assert.match(yml, new RegExp(`\\n {4}all-checks:\\n {8}name: ${MASTER_GATE}\\n`));
+    for (const id of ["release-due", "cache-hygiene"])
+        assert.match(yml, new RegExp(`\\n {4}${id}:\\n(?: {8}.*\\n)*? {8}needs: all-checks\\n`), id);
 });
 
 test("never fails: an API error proceeds, and no cap asks nothing", async () => {

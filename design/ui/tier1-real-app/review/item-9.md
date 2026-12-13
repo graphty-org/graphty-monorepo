@@ -195,7 +195,7 @@ minor release.
 - **Sections for label style fields, #834 (evolution).** Deferred, with a residual risk below.
   Widening `target` later is additive, but the `channels` field holds `ChannelDescriptor`s.
 - **The performance cost of a sort (performance).** Moot: nothing is sorted per call.
-- **Fix the British spelling "Node Colour" in `plainName` (personas).** Correct, but outside
+- **Fix the British spelling "Node Color" in `plainName` (personas).** Correct, but outside
   this item. It is a published string, so change it in its own commit, not under #789.
 
 ## One-way doors

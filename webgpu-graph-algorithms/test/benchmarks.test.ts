@@ -1152,11 +1152,24 @@ describe("benchmarks/layout-progress.ts (issue #10577)", () => {
             timeStep: 0.5,
             gravity: undefined,
             springCoefficient: undefined,
+            coolingIterations: null,
         });
-        expect(parseLayoutProgressArgs(["--nodes", "200", "--time-step", "5", "--gravity", "-12"])).toMatchObject({
+        expect(
+            parseLayoutProgressArgs([
+                "--nodes",
+                "200",
+                "--time-step",
+                "5",
+                "--gravity",
+                "-12",
+                "--cooling-iterations",
+                "300",
+            ]),
+        ).toMatchObject({
             nodes: 200,
             edges: 2000,
             timeStep: 5,
+            coolingIterations: 300,
             gravity: -12,
         });
         expect(() => parseLayoutProgressArgs(["--speed", "1"])).toThrow(/unknown option --speed/);

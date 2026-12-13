@@ -29,7 +29,7 @@
         },
         "format": {
             "type": "string",
-            "description": "The format id this plan was written for, from the element's format catalogue. Advisory."
+            "description": "The format id this plan was written for, from the element's format catalog. Advisory."
         },
         "knownFields": {
             "type": "object",

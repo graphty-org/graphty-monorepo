@@ -51,7 +51,7 @@ Hamburger Menu
 │  └─────────────────────────────────────────────────────┘   │
 │                                                             │
 │  Dimensions                                                 │
-│  (●) 2D   (○) 3D  ← greyed out if rendering in 2D mode     │
+│  (●) 2D   (○) 3D  ← grayed out if rendering in 2D mode     │
 │                                                             │
 │  ┌─────────────────────────────────────────────────────┐   │
 │  │ Layout Options                                      │   │

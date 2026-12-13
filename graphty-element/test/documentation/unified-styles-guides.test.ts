@@ -35,10 +35,10 @@ const PAGES: readonly Page[] = [
     {
         file: "style-tree.md",
         check: (session, printed) => {
-            assert.deepEqual(printed, ["layer Big bottom 0", "folder Notes none 1"]);
+            assert.deepEqual(printed, ["layer Big bottom 0", "layer Everything none 0", "folder Notes none 1"]);
             const red = session.styles.list().find((layer) => layer.name === "Red");
             assert.isDefined(red);
-            assert.isTrue(session.styles.tree()[1]?.children[0]?.locked, "the reader's lock is on Red");
+            assert.isTrue(session.styles.tree()[2]?.children[0]?.locked, "the reader's lock is on Red");
         },
     },
     {
@@ -54,7 +54,14 @@ const PAGES: readonly Page[] = [
     {
         file: "starting-rows.md",
         check: (session, printed) => {
-            assert.deepEqual(printed, ["Everything bottom", "Filtered Out top", "Selected top", "Hovered top", "1"]);
+            assert.deepEqual(printed, [
+                "Everything bottom",
+                "Filtered Out top",
+                "Selected top",
+                "Hovered top",
+                "Peeked top",
+                "1",
+            ]);
         },
     },
     {
@@ -74,9 +81,10 @@ const PAGES: readonly Page[] = [
                 9,
                 "every node with a score is in a step",
             );
-            assert.isEmpty(
-                session.styles.list().filter((layer) => !layer.locked),
-                "a preview writes nothing",
+            assert.deepEqual(
+                session.styles.tree().map((row) => row.name),
+                ["Everything"],
+                "a preview writes nothing: the default look is all there is",
             );
         },
     },
@@ -92,7 +100,14 @@ const PAGES: readonly Page[] = [
             assert.lengthOf(printed, 1, "two spellings of one color are one entry");
             assert.match(printed[0] ?? "", /^#d55e00 .*,.*$/, "naming both layers");
             assert.deepEqual(
-                session.styles.colors(session.styles.tree().map((row) => row.id)).map((entry) => entry.color),
+                session.styles
+                    .colors(
+                        session.styles
+                            .tree()
+                            .filter((row) => row.name !== "Everything")
+                            .map((row) => row.id),
+                    )
+                    .map((entry) => entry.color),
                 ["#009e73"],
             );
         },

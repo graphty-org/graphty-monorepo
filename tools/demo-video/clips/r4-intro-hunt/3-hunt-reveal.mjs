@@ -17,6 +17,7 @@ let size;
 
 export default {
     id: "hunt-reveal",
+    undercrank: K,
     ...CINE_CLIP,
     ...HUNT,
     async setup(h) {

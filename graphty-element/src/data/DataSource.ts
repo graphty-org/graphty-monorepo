@@ -38,6 +38,7 @@ import {
     sourceGraph,
     toRecords,
 } from "./graph-io-import.js";
+import { noteNodesAhead } from "./lateRecords.js";
 import { keepFetched, readOrRefuse, type SourceData, type SourceInput, toSourceInput } from "./source-bytes.js";
 
 /** What every reader is configured with, whatever its format. */
@@ -118,6 +119,16 @@ type DataSourceClass = (new (opts: object) => DataSource) & FormatStatics;
 const dataSourceRegistry = new SharedImplementationMap<DataSourceClass>("format");
 
 /**
+ * The class registered for a format, without making a reader: a reader's constructor may act (a
+ * registered source records its options), so a question about the format asks the class.
+ * @param type - The format.
+ * @returns The class, or undefined when no reader reads the format.
+ */
+export function readerClassOf(type: string): (new (opts: object) => DataSource) | undefined {
+    return dataSourceRegistry.get(type);
+}
+
+/**
  * The keys in an options object that belong to the ELEMENT rather than to the format.
  *
  * Three of them are how bytes arrive and two are the limits the base class applies, all declared
@@ -190,7 +201,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.id",
             `the reader registered as "${type}" describes itself as "${String(fields.id)}"; ` +
-                "one format has one name, and the two halves disagreeing is how a catalogue entry " +
+                "one format has one name, and the two halves disagreeing is how a catalog entry " +
                 "comes to name a reader nothing registered",
         );
     }
@@ -198,7 +209,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
     if (!Array.isArray(fields.extensions) || fields.extensions.length === 0) {
         refuseRegistration(
             "descriptor.extensions",
-            `the format "${type}" claims no file extension, so no file could ever be recognised as it`,
+            `the format "${type}" claims no file extension, so no file could ever be recognized as it`,
         );
     }
 
@@ -223,7 +234,7 @@ function readFormatDescriptor(type: string, value: unknown): FormatDescriptor {
         refuseRegistration(
             "descriptor.canExport",
             `the reader "${type}" says its format can be written; a writer is registered with ` +
-                "registerFormatWriter, which marks the catalogue entry, so a reader's descriptor keeps canExport: false",
+                "registerFormatWriter, which marks the catalog entry, so a reader's descriptor keeps canExport: false",
         );
     }
 
@@ -880,6 +891,7 @@ export abstract class DataSource {
      * @yields DataSourceChunk objects containing chunked nodes and edges
      */
     protected *chunkData(nodes: AdHocData[], edges: AdHocData[]): Generator<DataSourceChunk, void, unknown> {
+        noteNodesAhead(this, nodes);
         // Yield nodes in chunks
         for (let i = 0; i < nodes.length; i += this.chunkSize) {
             const nodeChunk = nodes.slice(i, i + this.chunkSize);

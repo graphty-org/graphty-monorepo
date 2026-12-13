@@ -14,7 +14,7 @@ import { sleep } from "../context.js";
 import { originOf } from "../credentials.js";
 import { defineSource } from "../define.js";
 import { failAlone, failOn, warnOn } from "../fail.js";
-import { REST_SOURCE_ID } from "../ids.js";
+import { REST_SOURCE_ID, SOURCE_ENTITY_ATTR, SOURCE_STUB_ATTR } from "../ids.js";
 import {
     type ExpandRequest,
     type GraphSource,
@@ -346,8 +346,10 @@ function batches(ids: readonly string[], max: number): string[][] {
 
 /**
  * Breadth-first expansion: each hop runs the direction's requests with the frontier's ids in
- * `{ids}` batches; the nodes it adds are the next frontier. A capped first hop records where it
- * stopped, so expanding again continues from there.
+ * `{ids}` batches; the nodes it adds are the next frontier. A direction whose request is the
+ * `hydrate` request reads the frontier's own records, so its neighbors arrive as stubs: after the
+ * last hop they are hydrated, so every neighbor within the depth has its record. A capped first hop
+ * records where it stopped, so expanding again continues from there.
  * @param run - the call
  * @param request - the seeds and how far to go
  * @param sink - where to write
@@ -372,6 +374,8 @@ class Expansion {
     private readonly types: ReadonlySet<string> | undefined;
     private added = 0;
     private wrote = false;
+    /** The stubs the last hop's `hydrate` request reached: the frontier's neighbors, read after it. */
+    private ends: string[] = [];
 
     /**
      * Check the expansion and set the sink's direction.
@@ -411,13 +415,36 @@ class Expansion {
         const depth = Math.max(1, this.request.depth ?? 1);
         for (let hop = 1; hop <= depth && frontier.length > 0; hop++) {
             const reached: string[] = [];
+            this.ends = [];
             const stop = await this.hop(hop, frontier, reached);
             if (stop !== null) {
                 return stop;
             }
             frontier = [...new Set(reached)];
         }
-        return this.run.finish(this.state, null);
+        return (await this.hydrateEnds(depth + 1)) ?? this.run.finish(this.state, null);
+    }
+
+    /**
+     * Read the records of the stubs the last hop's `hydrate` request reached (not on depth 0,
+     * which is the hydration itself).
+     * @param hop - the hop number this pass runs as (past the first, so a cap records no cursor)
+     * @returns the report when a cap stopped it, else null
+     */
+    private async hydrateEnds(hop: number): Promise<ImportReport | null> {
+        const name = this.mapping.hydrate;
+        const ends = [...new Set(this.ends)].filter((id) => this.state.stubs.has(id));
+        if (name === undefined || this.request.depth === 0 || ends.length === 0) {
+            return null;
+        }
+        const max = this.mapping.requests[name].batch?.max ?? 1;
+        for (const [b, batch] of batches(ends, max).entries()) {
+            const stop = await this.readBatch({ hop, x: this.names.length, b }, name, batch, ends, []);
+            if (stop !== null) {
+                return stop;
+            }
+        }
+        return null;
     }
 
     /**
@@ -497,7 +524,7 @@ class Expansion {
             } catch (err) {
                 return this.authStop(err, at.hop === 1 ? { x: at.x, b: at.b, at: position ?? null } : null);
             }
-            this.writeNew(page, r.entity, reached);
+            this.writeNew(page, r.entity, reached, name === this.mapping.hydrate);
             const stop = this.capStop(at, page, frontier);
             if (stop !== null || page.next === null) {
                 return stop;
@@ -529,8 +556,10 @@ class Expansion {
      * @param page - the page
      * @param entity - its records' entity
      * @param reached - collects the ids it adds
+     * @param ownRecords - whether the page holds the frontier's own records (the `hydrate` request),
+     *   so the stubs of its entity it adds are the frontier's neighbors, to hydrate after the last hop
      */
-    private writeNew(page: Page, entity: string, reached: string[]): void {
+    private writeNew(page: Page, entity: string, reached: string[], ownRecords: boolean): void {
         const { state } = this;
         const before = new Set([...state.full, ...state.stubs]);
         // The page's stubs stop at the expansion's limit and the node cap ("at most this many new
@@ -548,6 +577,9 @@ class Expansion {
             if (!before.has(id) && !state.known.has(id)) {
                 reached.push(id);
                 this.added++;
+                if (ownRecords && node[SOURCE_STUB_ATTR] === true && node[SOURCE_ENTITY_ATTR] === entity) {
+                    this.ends.push(id);
+                }
             }
         }
     }

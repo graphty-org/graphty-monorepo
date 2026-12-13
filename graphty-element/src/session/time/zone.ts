@@ -165,3 +165,69 @@ export function instantOfWall(wall: number, zone: string): number {
 
     return wallClock(later, zone) === wall ? later : wall - before;
 }
+
+/** The coarsest calendar unit an instant begins, as `TimeApi.calendarOf` reports it. */
+export type TimeCalendarStart = "year" | "month" | "day" | "minute" | "second";
+
+/** An instant as a zone's calendar and clock read it: numbers and a code, never words. */
+export interface TimeCalendar {
+    /** The year, astronomical (1 BCE is 0). */
+    readonly year: number;
+    /** The month, 1 to 12. */
+    readonly month: number;
+    /** The day of the month, 1 to 31. */
+    readonly day: number;
+    /** The hour, 0 to 23. */
+    readonly hour: number;
+    /** The minute, 0 to 59. */
+    readonly minute: number;
+    /** The second, 0 to 59. */
+    readonly second: number;
+    /** The millisecond, 0 to 999. */
+    readonly millisecond: number;
+    /**
+     * The coarsest unit the instant begins in the zone, or null when it begins none (it falls
+     * inside a second). A day that starts after a midnight the clocks skipped still begins at its
+     * first instant, so `startOf` is `"day"` though `hour` is not 0.
+     */
+    readonly startOf: TimeCalendarStart | null;
+}
+
+/**
+ * An instant's calendar fields in a zone, and the coarsest unit it begins there.
+ * @param at - The instant, epoch milliseconds.
+ * @param zone - The zone.
+ * @returns The calendar.
+ */
+export function calendarAt(at: number, zone: string): TimeCalendar {
+    const wall = wallClock(at, zone);
+    const date = new Date(wall);
+    const day = date.getUTCDate();
+    const midnight = Math.floor(wall / MS_PER_DAY) * MS_PER_DAY;
+    const yearStart = new Date(0);
+    yearStart.setUTCFullYear(date.getUTCFullYear(), 0, 1);
+    const begins = (start: number): boolean => instantOfWall(start, zone) === at;
+    let startOf: TimeCalendarStart | null = null;
+    if (begins(yearStart.getTime())) {
+        startOf = "year";
+    } else if (begins(midnight - (day - 1) * MS_PER_DAY)) {
+        startOf = "month";
+    } else if (begins(midnight)) {
+        startOf = "day";
+    } else if (wall % 60_000 === 0) {
+        startOf = "minute";
+    } else if (wall % 1000 === 0) {
+        startOf = "second";
+    }
+
+    return {
+        year: date.getUTCFullYear(),
+        month: date.getUTCMonth() + 1,
+        day,
+        hour: date.getUTCHours(),
+        minute: date.getUTCMinutes(),
+        second: date.getUTCSeconds(),
+        millisecond: date.getUTCMilliseconds(),
+        startOf,
+    };
+}

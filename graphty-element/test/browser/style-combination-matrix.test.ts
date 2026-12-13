@@ -24,8 +24,8 @@ import { commands } from "vitest/browser";
 import type { Graphty } from "../../index.js";
 import type { LayerSpec } from "../../src/catalog/types";
 import { operationQueueOf } from "../../src/Graph";
-import { haloAxisScale } from "../../src/meshes/flatHalo";
-import { convexHull } from "../../src/meshes/shapeOutlines";
+import { haloAxisScale, isGrownHalo } from "../../src/meshes/flatHalo";
+import { convexHull, growOutline } from "../../src/meshes/shapeOutlines";
 import {
     allCases,
     AMOUNTS,
@@ -349,22 +349,31 @@ function meshChecks(settings: Settings, id: string, measure: Measure, sizeFactor
  * node's own geometry and scaling, with its border's reach, each axis's stretch taken along the plane's u and v. The
  * stretch is of the node's outline (where the plain node ends), not of its fill: a centered or inside border draws the
  * fill `inset` in, and haloAxisScale grows that fill back out by the inset, so the outline, `inset` larger on each
- * side, is grown by the same band less the inset.
+ * side, is grown by the same band less the inset. A 3D halo's own geometry is that outline exactly (the node's plain
+ * shape), so its extents are read from it: a polygon's drawn-in fill has a box more than `inset` inside its outline's,
+ * and a vee's outline taken as its fill's box grown by `inset` came out small, so its halo was expected too far out
+ * (issue #11076).
+ * @param id - The node.
  * @param measure - The node's plane and world frame.
  * @param haloScale - The halo's scale.
  * @param border - The border's reach, in world units.
  * @param inset - How far in from the outline the fill is drawn, in world units.
  * @returns The stretch along u and v.
  */
-function haloGrowOf(measure: Measure, haloScale: number, border: number, inset: number): [number, number] {
+function haloGrowOf(id: string, measure: Measure, haloScale: number, border: number, inset: number): [number, number] {
     const { mesh } = measure;
     const own = mesh.scaling;
     const perUnit = own.x === 0 ? 0 : 1 / Math.abs(own.x);
     const fill = mesh.getBoundingInfo().boundingBox.extendSize;
     const into = inset * perUnit;
     const face = Math.min(fill.x, fill.y);
-    // the element's halo reaches `fill + band` along each axis (haloAxisScale); the outline is `fill + into`
-    const outline = { x: fill.x + into, y: fill.y + into, z: fill.z > face / 4 ? fill.z + into : fill.z };
+    const { halo } = element.graph.getDataManager().nodes.get(id) as unknown as Rings;
+    // the element's halo reaches `outline + band` along each axis (haloAxisScale); with no 3D halo to read, the outline
+    // is taken as `fill + into`
+    const outline =
+        halo !== null && !isGrownHalo(halo)
+            ? halo.getBoundingInfo().boundingBox.extendSize
+            : { x: fill.x + into, y: fill.y + into, z: fill.z > face / 4 ? fill.z + into : fill.z };
     const grow = haloAxisScale(outline, haloScale, border * perUnit - into);
     const toLocal = mesh.getWorldMatrix().clone().invert();
     const along = (axis: Vector3): number => {
@@ -390,6 +399,15 @@ function haloHullOf(id: string, measure: Measure, haloScale: number, border: num
     const { halo } = element.graph.getDataManager().nodes.get(id) as unknown as Rings;
     if (halo === null) {
         return [];
+    }
+    if (isGrownHalo(halo)) {
+        // a 2D halo is the node's plain outline (its fill grown back out by `inset`) grown by one band
+        // (applyFlatHalo): `haloScale - 1` times the plain outline's smaller half-extent, past the border's reach
+        // beyond that outline
+        const fill = hullOf(measure.mesh, measure);
+        const across = (k: 0 | 1): number => Math.max(...fill.map((p) => p[k])) - Math.min(...fill.map((p) => p[k]));
+        const face = Math.min(across(0), across(1)) / 2 + inset;
+        return convexHull(growOutline(fill, inset + (haloScale - 1) * face + border - inset));
     }
     const own = measure.mesh.scaling;
     const perUnit = own.x === 0 ? 0 : 1 / Math.abs(own.x);
@@ -575,7 +593,7 @@ async function runCase(c: MatrixCase, override: Expectations = {}): Promise<{ re
                 view: c.condition.view,
                 // "bottom" is the screen's bottom only in an unturned view
                 labelReadable: c.condition.angle === "0",
-                haloGrow: (haloScale, border, inset) => haloGrowOf(measure, haloScale, border, inset),
+                haloGrow: (haloScale, border, inset) => haloGrowOf(id, measure, haloScale, border, inset),
                 // a hull bridges a concave shape's hollows, so there the model above is used; a torus's hollow is
                 // inside it, where no ray from its fill reads a halo, and its outer edge is convex from every side
                 haloHull: (haloScale, border, inset) =>

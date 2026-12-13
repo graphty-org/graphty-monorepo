@@ -166,6 +166,58 @@
         },
         "derived": []
     },
+    "cytoscape-web": {
+        "units": "px",
+        "node": {
+            "fill": "#89d0f5",
+            "fillOpacity": 1,
+            "shape": "round-rectangle",
+            "width": 75,
+            "height": 35,
+            "borderColor": "#cccccc",
+            "borderWidth": 0,
+            "borderStyle": "solid",
+            "borderOpacity": 1,
+            "borderPosition": "center",
+            "opacity": 1,
+            "labelColor": "#000000",
+            "labelFont": "sans-serif",
+            "labelSize": 12,
+            "labelPosition": "center",
+            "labelWrapWidth": 100,
+            "labelLineHeight": 1,
+            "labelWrapTrailingSpace": true,
+            "labelWrapSkipEndSpace": true
+        },
+        "edge": {
+            "color": "#848484",
+            "width": 2,
+            "lineStyle": "solid",
+            "opacity": 1,
+            "sourceArrow": "none",
+            "targetArrow": "none",
+            "sourceArrowColor": "#000000",
+            "targetArrowColor": "#000000",
+            "arrowSize": 1,
+            "curved": false,
+            "fanSpacing": 20,
+            "fanned": true,
+            "labelColor": "#000000",
+            "labelFont": "sans-serif",
+            "labelSize": 10,
+            "labelPosition": "center",
+            "labelLineHeight": 1
+        },
+        "graph": {
+            "background": "#ffffff"
+        },
+        "derived": [
+            {
+                "kind": "labelFromColumn",
+                "column": "name"
+            }
+        ]
+    },
     "graphviz": {
         "units": "px",
         "node": {
@@ -210,6 +262,8 @@
         "node": {
             "fill": "#ccccff",
             "shape": "rectangle",
+            "width": 30,
+            "height": 30,
             "borderColor": "#000000",
             "borderWidth": 1,
             "borderStyle": "solid",

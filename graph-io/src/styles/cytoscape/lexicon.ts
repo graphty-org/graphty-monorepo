@@ -297,6 +297,52 @@ export const arrowGap: CytoscapeValueParser = (raw, site) => {
     return CY_ARROW_GAPS.get(key) ?? (CY_ARROWS.has(key) ? 0 : null);
 };
 
+/**
+ * How far back from the node's outline Cytoscape desktop ends an edge's line under each arrow, in units of the
+ * arrow's size plus the edge's width (the scale its unit glyph is drawn at): the glyph's back, measured on Cytoscape
+ * 3.10.5's SVG of the CX2 arrows specimen sheets (DELTA's 2, a square's 1.25 past its 0.25 gap, T's bar at 1). Every
+ * other arrow ends the line 2 back, as DELTA does; NONE at the outline.
+ */
+const CY_ARROW_BACKS: ReadonlyMap<string, number> = new Map([
+    ["none", 0],
+    ["circle", 1],
+    ["open_circle", 1],
+    ["open-circle", 1],
+    ["t", 1],
+    ["tee", 1],
+    ["triangle-tee", 1],
+    ["half_top", 0.5],
+    ["half_bottom", 0.5],
+    ["half-top", 0.5],
+    ["half-bottom", 0.5],
+    ["half_circle", 1],
+    ["open_half_circle", 1],
+    ["square", 1.25],
+    ["open_square", 1.25],
+    ["open-square", 1.25],
+    ["delta_short_1", 1],
+    ["delta_short_2", 0.5],
+    ["diamond_short_1", 1],
+    ["diamond_short_2", 0.5],
+    ["arrow_short", 1.2],
+]);
+
+/**
+ * The parser of how far back from the node's outline Cytoscape desktop ends an edge's line under an arrow, in units
+ * of the arrow's size plus the edge's width (`CY_ARROW_BACKS`), from the arrow's name.
+ * @param raw - the arrow's name
+ * @param site - where it was read
+ * @returns the distance; null for a name it does not know (the shape's parser notes it)
+ */
+export const arrowBack: CytoscapeValueParser = (raw, site) => {
+    const s = scalarText(raw, site);
+    if (s === null) {
+        return null;
+    }
+    const key = arrowKey(s);
+    return CY_ARROW_BACKS.get(key) ?? (CY_ARROWS.has(key) ? 2 : null);
+};
+
 /** Cytoscape's line types, lowercase. */
 const CY_LINES: ReadonlyMap<string, string> = new Map([
     ["solid", "solid"],

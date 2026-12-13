@@ -33,6 +33,7 @@ import { bindResultPath, type ResultSummary, type RunResult } from "../results/t
 import type { HeldCaptures } from "../sets/captures";
 import type { CodedFact, CodedFactParam } from "../shared";
 import { type StyleSuggestion, suggestStyles } from "../styles/derive";
+import { combinedRule } from "../visibility/conditions";
 import { caveat, type PartialCode } from "./caveatFacts";
 import { keepGroupNumbers } from "./groupNumbers";
 import {
@@ -815,6 +816,24 @@ export class ManagedRun<T = RunResult> implements Run<T> {
     }
 
     /**
+     * {@link ManagedRun.result}, or undefined once the run is removed: what `status` and `result`
+     * read together, with the slice's entry looked up once. Internal: a style walk reads a run's
+     * result once per element, and the two getters looked the entry up twice each time (issue
+     * #11868).
+     * @returns The result, or undefined when there is none or the run is removed.
+     */
+    resultUnlessRemoved(): T | undefined {
+        if (this.surroundings.entry === undefined) {
+            return this.statusValue === "removed" ? undefined : this.resultValue;
+        }
+
+        const entry = this.surroundings.entry();
+        const status = this.live || !this.committed ? this.statusValue : (entry?.record.status ?? "removed");
+
+        return status === "removed" ? undefined : (entry?.result as T | undefined);
+    }
+
+    /**
      * The result the latest execution produced, before it is recorded: what a commit writes.
      * @returns The result, or undefined when the execution produced none.
      */
@@ -1365,9 +1384,17 @@ export class ManagedRun<T = RunResult> implements Run<T> {
         // The window the scope resolved in travels with the numbers, so a reader can say which
         // stretch of time a result describes.
         const window = this.scopeFactsValue?.window;
+        // A run over the visible graph says whether a filter or a time window narrowed it.
+        const visible = this.scopeFactsValue?.live?.visible;
         const merged: Caveats = {
             ...this.definition.caveats,
             ...(window === undefined || window === null ? {} : { window }),
+            ...(visible === undefined
+                ? {}
+                : {
+                      filterScope: combinedRule(visible.filter, visible.conditions) !== null,
+                      windowScope: visible.window !== null,
+                  }),
             ...reported,
         };
 

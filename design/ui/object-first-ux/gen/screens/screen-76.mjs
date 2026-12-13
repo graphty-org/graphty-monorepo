@@ -59,7 +59,7 @@ export default {
           columns: [
             { label: "Node", width: "72px" },
             { label: "Node", width: "72px" },
-            { label: "Shared neighbours", width: "136px" },
+            { label: "Shared neighbors", width: "136px" },
             { label: "Score", width: "80px", sorted: true },
             { label: "", width: "104px" },
             { label: "", width: "1fr" },
@@ -87,7 +87,7 @@ export default {
     title: "node 12: About",
     rows: [
       { type: "keyValue", pairs: [{ label: "Unusual", value: "0.91", note: "rank 1 of 34", chevron: true }] },
-      { type: "note", text: "Why: one link only, to the busiest node; unlike its neighbours." },
+      { type: "note", text: "Why: one link only, to the busiest node; unlike its neighbors." },
     ],
   }],
   toolbar: { active: "select", mode: "2D" },
@@ -112,6 +112,6 @@ export default {
   status: { counts: { nodes: 34, edges: 78 }, layout: "Spread out: settled", zoom: "100%" },
   caption: {
     title: "Screen 76: Findings and the Findings table.",
-    text: `Nothing selected, so the inspector is the Dataset's Overview. Look at: FINDINGS with three results that have no members (Distances as two rows with this graph's real diameter 5, radius 3 and mean path 2.41; Likely missing links with "Open in table"; Triangles, stale and greyed, with Re-run); its "+" open as a dark menu (Distances, Likely missing links, Pattern..., each with its cost); the Table dock on its Findings tab listing the 25 most likely missing links by Adamic-Adar score, the top pair (${first.a} and ${first.b}, ${first.shared} shared neighbours) under the pointer so both nodes halo on the canvas (in the design a dashed line joins them), and "Select both" and "Make a path" on every row. Unusual nodes is not here: it gives every node a value, so it is a Measure under Rank, and a node's About tab shows its score and the reason (the inset; the score is illustrative).`,
+    text: `Nothing selected, so the inspector is the Dataset's Overview. Look at: FINDINGS with three results that have no members (Distances as two rows with this graph's real diameter 5, radius 3 and mean path 2.41; Likely missing links with "Open in table"; Triangles, stale and grayed, with Re-run); its "+" open as a dark menu (Distances, Likely missing links, Pattern..., each with its cost); the Table dock on its Findings tab listing the 25 most likely missing links by Adamic-Adar score, the top pair (${first.a} and ${first.b}, ${first.shared} shared neighbors) under the pointer so both nodes halo on the canvas (in the design a dashed line joins them), and "Select both" and "Make a path" on every row. Unusual nodes is not here: it gives every node a value, so it is a Measure under Rank, and a node's About tab shows its score and the reason (the inset; the score is illustrative).`,
   },
 };

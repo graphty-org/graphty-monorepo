@@ -56,6 +56,19 @@ export function afterNextFrame(rendering: boolean): Promise<void> | undefined {
     });
 }
 
+/**
+ * How many times longer than the last pause a load reads before it pauses again. A pause over a large graph costs
+ * the graph as well as the rows just read (the freeze its paint reads, a frame over every mesh), so a pause for each
+ * slice as long as itself spent a third of a 1,000,000-edge load on that fixed cost (issue #11665).
+ */
+const READ_PER_PAUSE = 2;
+
+/**
+ * The longest a load reads on {@link READ_PER_PAUSE}'s account: a pause also costs the rows read before it, so a slice
+ * twice as long as a long pause makes the next pause longer still, and the reader waits seconds between updates.
+ */
+const MOST_READ_MS = 2500;
+
 /** The most frames a pause waits for the paint of the rows just read to reach the canvas. */
 const MOST_FRAMES = 30;
 
@@ -72,8 +85,10 @@ export interface LoadPauseHost {
 /**
  * The pause a load takes after a chunk: until a frame shows what is in after its first chunk, so
  * the first nodes show at once, and then again whenever it has read for {@link LOAD_SLICE_MS}, or
- * for as long as the last pause took if that was longer: a frame of a large graph can take seconds
- * (a software-rendered GPU), and a load never spends longer drawing than reading (#10741).
+ * for {@link READ_PER_PAUSE} times as long as the last pause took if that was longer (up to
+ * {@link MOST_READ_MS}, and never less than the pause itself): a frame of a large graph can take
+ * seconds (a software-rendered GPU), a load never spends longer drawing than reading (#10741), and
+ * one whose pauses are short spends a third of its time on them at most (#11665).
  * No frame is drawn while a row waits for its paint, and a frame applies only so much paint, so
  * the pause waits for the pass that paints the rows and then frame by frame until one is drawn.
  * @returns The pause to take after each chunk, told how many chunks are in.
@@ -82,7 +97,7 @@ export function loadSlicer(): (chunks: number, host: LoadPauseHost) => Promise<v
     let resumed = 0;
     let lastPause = 0;
     return (chunks, host) => {
-        const slice = Math.max(LOAD_SLICE_MS, lastPause);
+        const slice = Math.max(LOAD_SLICE_MS, lastPause, Math.min(READ_PER_PAUSE * lastPause, MOST_READ_MS));
         if ((chunks > 1 && performance.now() - resumed < slice) || !framesComing(host.rendering)) {
             return undefined;
         }

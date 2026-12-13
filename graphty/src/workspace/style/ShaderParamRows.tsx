@@ -15,9 +15,10 @@ import {
     type ShaderTextDraft,
 } from "@graphty/graphty-element/catalog";
 import { ActionIcon, Group, Text, Tooltip } from "@mantine/core";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { AddButton } from "./Section";
 import { ParamControl } from "./ShaderParams";
 import { GEAR_FIELDS } from "./shaderSlots";
@@ -89,6 +90,7 @@ export function NumberTextField({
     range,
     onChange,
 }: Readonly<NumberTextFieldProps>): React.JSX.Element {
+    // on reload: fresh: derived: written to the kept draft on each key, and shown from it again
     const [typed, setTyped] = useState(() => numberText(value));
     // A value from elsewhere (a load, a clamp) replaces the text unless the text already reads as it.
     useEffect(() => {
@@ -343,6 +345,7 @@ interface ParamGearProps {
  * @returns The gear and its pop-out
  */
 function ParamGear({ row, rowName, marked, onChange }: Readonly<ParamGearProps>): React.JSX.Element {
+    // on reload: fresh: pointer: a settings pop-out opened for a change; each change is written at once
     const [open, setOpen] = useState(false);
     const type = typeOf(row);
     const fields: readonly string[] = type === undefined ? [] : shaderParamShape(type).fields;
@@ -525,12 +528,23 @@ function ParamRow({
 }: Readonly<ParamRowProps>): React.JSX.Element {
     const name = typeof row.name === "string" ? row.name : "";
     const rowName = name === "" ? EDITOR_WORDS.unnamedParam : name;
-    // The name commits on Enter or leaving the field, so one rename is one call.
-    const [typed, setTyped] = useState(name);
+    // The name commits on Enter or leaving the field, so one rename is one call. What is typed
+    // before that is kept in the workspace store, so a reload opens the editor on it.
+    const [kept, keep] = useKeptEntry("textDrafts", `shader-editor:param:${String(index)}:name`);
+    const typed = kept?.words ?? name;
+    const setTyped = (words: string): void => {
+        keep(words === name ? undefined : { words });
+    };
+    // A name changed from elsewhere (a rename, the code typed) replaces the words typed.
+    const shown = useRef(name);
     useEffect(() => {
-        setTyped(name);
-    }, [name]);
+        if (shown.current !== name) {
+            shown.current = name;
+            keep(undefined);
+        }
+    }, [name, keep]);
     const commitName = (): void => {
+        keep(undefined);
         if (typed !== name) {
             onRename(name, typed);
         }

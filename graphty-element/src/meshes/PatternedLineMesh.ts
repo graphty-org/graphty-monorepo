@@ -15,9 +15,9 @@
 
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+import { routeMiddle } from "@graphty/graph-io/styles";
 
 import type { ArrowCap } from "./ArrowCapBatch";
-import { routeMiddle } from "./edgeRoute";
 import {
     PATTERN_DEFINITIONS,
     type PatternDefinition,
@@ -130,7 +130,7 @@ export function discreteMeshCount(lineLength: number, meshWidth: number, pattern
 
 /**
  * Distances along the line, measured from its start, at which each discrete pattern
- * element's CENTRE sits.
+ * element's CENTER sits.
  *
  * The rule, unchanged from before this repair: the first element's left edge touches the
  * start boundary, the last element's right edge touches the end boundary, and the interior
@@ -892,7 +892,12 @@ export class PatternedLineMesh {
      */
     routeMiddle(): Vector3 {
         const points = this.laid?.points ?? [Vector3.Zero()];
-        return Vector3.FromArray(routeMiddle(points.flatMap((p) => [p.x, p.y, p.z])));
+        return Vector3.FromArray(
+            routeMiddle(
+                points.flatMap((p) => [p.x, p.y, p.z]),
+                3,
+            ),
+        );
     }
 
     /**

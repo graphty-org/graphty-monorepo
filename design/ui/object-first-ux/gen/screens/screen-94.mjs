@@ -46,6 +46,6 @@ export default {
   },
   caption: {
     title: "Screen 94: saving, applying and importing styles.",
-    text: "Group 2 on its Style tab, as screen 3, with the saved-style rows at its foot. Look at: Apply [Orange outline] (the list holds only the saved styles that fit a Group, with a preview chip each; an edge style is listed greyed with \"fits edge Sets\"); \"Save this style...\" names the current rows as a saved style, stored in the project file; Reset returns the Group to its inherited colour. Over the canvas, the dialog a style file opens (file menu > \"Import styles...\", or a dropped .json): what it holds, what each item fits, Import as [Add to mine | Replace all] with what each does and that one undo restores it, and the name clash rule. Export > \"Export styles...\" writes the same file (screen 95).",
+    text: "Group 2 on its Style tab, as screen 3, with the saved-style rows at its foot. Look at: Apply [Orange outline] (the list holds only the saved styles that fit a Group, with a preview chip each; an edge style is listed grayed with \"fits edge Sets\"); \"Save this style...\" names the current rows as a saved style, stored in the project file; Reset returns the Group to its inherited color. Over the canvas, the dialog a style file opens (file menu > \"Import styles...\", or a dropped .json): what it holds, what each item fits, Import as [Add to mine | Replace all] with what each does and that one undo restores it, and the name clash rule. Export > \"Export styles...\" writes the same file (screen 95).",
   },
 };

@@ -54,8 +54,19 @@ function star(): { nodes: { id: string }[]; edges: { src: string; dst: string }[
 
 async function settle(g: Graph): Promise<void> {
     await operationQueueOf(g).waitForCompletion();
-    // The frames draw every node at its size first: a nodeGap layout spends its pre-steps only then.
-    await g.waitForStableFrame();
+    // The frames draw every node at its size first: a nodeGap layout does not step while a size is still to come
+    // (UpdateManager.updateLayout). Then the steps below run the layout to rest at once. Waiting for a stable frame
+    // instead ran it to rest at one step a frame: ngraph's took about 9 s a test, 93 of the file's 150 s (#11218).
+    const painter = g.getStylePainter();
+    for (
+        let frame = 0;
+        frame < 100 && (painter.isPainting || painter.hasPendingNodes || painter.hasPendingEdges);
+        frame++
+    ) {
+        g.scene.render();
+        await nextFrame();
+    }
+    assert.isFalse(painter.isPainting || painter.hasPendingNodes || painter.hasPendingEdges, "every style was drawn");
     for (let frame = 0; frame < 4000 && !g.getLayoutManager().isSettled; frame++) {
         g.getLayoutManager().step();
     }

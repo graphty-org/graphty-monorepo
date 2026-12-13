@@ -13,6 +13,7 @@ import { GraphtyLogger } from "../../src/logging/GraphtyLogger.js";
 import { resetLoggingConfig } from "../../src/logging/LoggerConfig.js";
 import { LogLevel, type LogRecord } from "../../src/logging/types.js";
 import { createGraphSession } from "../../src/session";
+import { floorLayerIds } from "../../src/session/styles/defaultLook";
 import { disposedAfterEach } from "../helpers/disposed-after-each";
 
 const owned = disposedAfterEach();
@@ -67,10 +68,12 @@ function colour(name: string, binding: Record<string, unknown>): LayerSpec {
  * @returns Layer name to palette id (undefined when it names none).
  */
 function palettes(session: ReturnType<typeof createGraphSession>): Record<string, unknown> {
+    // Every layer but the floor, the default look the session started with.
+    const floor = floorLayerIds(session.styles.list());
     return Object.fromEntries(
         session.styles
             .list()
-            .filter((layer) => !layer.locked)
+            .filter((layer) => !floor.has(layer.id))
             .map((layer) => {
                 const binding = layer.encode?.["node.color"];
                 return [layer.name, binding !== undefined && "by" in binding ? binding.palette : undefined];

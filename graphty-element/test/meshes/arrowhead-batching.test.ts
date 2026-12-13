@@ -248,3 +248,43 @@ describe("2D and sphere-dot arrowheads are batched by shape and colour", () => {
         assert.closeTo(scaling.x, large.size, 1e-6);
     });
 });
+
+describe("round caps are one size for one arrowHeadSize (issue #10959)", () => {
+    /**
+     * How wide a cap is drawn along its line, in scene units: its source mesh's width times its slot's scale.
+     * @param cap - The cap.
+     * @returns Its drawn width.
+     */
+    function drawnWidth(cap: ArrowCap): number {
+        const positions = cap.batchMesh?.getVerticesData("position");
+        assert.isDefined(positions ?? undefined, "the cap has no geometry");
+        const xs = Array.from(positions ?? []).filter((_, i) => i % 3 === 0);
+        return (Math.max(...xs) - Math.min(...xs)) * cap.size;
+    }
+
+    function widthsOfRoundCaps(size: number): Record<string, number> {
+        return Object.fromEntries(
+            ["dot", "open-dot", "sphere-dot"].map((type) => [type, drawnWidth(head(type, { size }))]),
+        );
+    }
+
+    for (const twoD of [false, true]) {
+        test(`${twoD ? "2D" : "3D"}: a sphere-dot is as wide as a dot and an open dot, and as long as its extent`, () => {
+            if (twoD) {
+                scene.metadata = { twoD: true };
+                const ortho = new FreeCamera("ortho", new Vector3(0, 0, -10), scene);
+                ortho.mode = Camera.ORTHOGRAPHIC_CAMERA;
+                scene.activeCamera = ortho;
+            }
+
+            for (const size of [1, 2.5]) {
+                const widths = widthsOfRoundCaps(size);
+                const expected = EdgeMesh.calculateArrowLength() * size;
+                for (const [type, width] of Object.entries(widths)) {
+                    assert.closeTo(width, expected, 1e-6, `${type} at size ${String(size)}`);
+                    assert.closeTo(EdgeMesh.capExtent(type, size), expected, 1e-9, `${type}'s extent`);
+                }
+            }
+        });
+    }
+});

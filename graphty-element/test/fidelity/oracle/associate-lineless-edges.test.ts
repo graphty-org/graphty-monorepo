@@ -403,5 +403,57 @@ describe("an edge drawn with no line, only its heads", () => {
             assert.deepEqual(ends("u", "w"), [["target", "triangle"]]);
             assert.deepEqual(ends("u", "v"), [["target", "triangle"]]);
         });
+
+        /**
+         * A lone triangle head drawn up to t's bottom, 17.3 px long, then s, t and a box x painted over the head.
+         * @param sTop - where s's box starts, below t's (which ends at 696.2)
+         * @returns the edges read from s to t
+         */
+        const underCover = (sTop: number): PEdge[] => {
+            index = 0;
+            const boxes: typeof BOXES = [
+                ...BOXES.slice(0, 4),
+                ["t", 269.5, 653.2, 342.9, 696.2],
+                ["s", 290, sTop, 363.4, sTop + 42.6],
+            ];
+            const cover: [string, number, number, number, number] = ["x", 255.8, sTop - 20, 393.7, sTop + 32];
+            const tip = 696.19;
+            const prims = [
+                prim({
+                    corners: 3,
+                    points: [
+                        [301.63, tip + 17.31],
+                        [305.71, tip],
+                        [310.29, tip + 17.31],
+                        [301.63, tip + 17.31],
+                    ],
+                    fill: { color: "#0099ff", opacity: 1, gradient: null },
+                }),
+                ...[...boxes, cover].map(box),
+            ];
+            const o = associate(
+                prims,
+                1200,
+                900,
+                guideOf([...boxes, cover], [{ ...edge("s", "t", "#0099ff"), arrows: [] }]),
+            ).scene;
+            assert.deepEqual(o.strays, []);
+            return o.edges.filter((x) => x.source === "s" && x.target === "t");
+        };
+
+        it("reads a lone head hidden under a node painted after it, between two nodes apart", () => {
+            // cx2-signor-aml 99 -> 101: the two boxes 8.3 px apart, the triangle head drawn alone from 99's top to 101's
+            // bottom, then NfKb-p65/p50 painted over both and the head; graphty paints that node first and shows the
+            // edge, which was read as one the program does not draw
+            assert.deepEqual(
+                underCover(704.5).map((e) => e.arrows.map((a) => [a.end, a.shape])),
+                [[["target", "triangle"]]],
+            );
+        });
+
+        it("leaves a head hidden under a node alone between two nodes drawn on one another", () => {
+            // cx2-signor-aml 106 -> 107: the program hides that edge under the two, as graphty does
+            assert.deepEqual(underCover(690.5), []);
+        });
     });
 });

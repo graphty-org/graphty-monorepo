@@ -80,12 +80,42 @@ describe("the issues a version 2 save keeps", () => {
         opened.dispose();
     });
 
+    it("writes the fixed issues, and a reopen holds them fixed with nothing reported left out", async () => {
+        const session = await loaded(REPEATED);
+        await session.data.fix("repeated-edge:edge", "keep");
+        const { data } = await sectionsOf(session);
+        const { fixed } = data.issues as { fixed: JsonObject[] };
+        assert.deepEqual(
+            fixed.map((each) => [each.id, each.fixedBy]),
+            [["repeated-edge:edge", "keep"]],
+        );
+
+        const saved = await session.project.save({ format: 2 });
+        assert.notInclude(
+            saved.report.leftOut.map((each) => JSON.stringify(each.params)),
+            JSON.stringify({ kind: "graphty-session", field: "issues" }),
+        );
+        const opened = createGraphSession(ON);
+        await opened.project.open(saved.text);
+        assert.deepEqual(
+            opened.data
+                .issues({ includeFixed: true })
+                .filter((each) => each.status === "fixed")
+                .map((each) => each.id),
+            ["repeated-edge:edge"],
+        );
+        session.dispose();
+        opened.dispose();
+    });
+
     it("writes no kept pair whose ends the reader removed since", async () => {
         const session = await loaded(REPEATED);
         await session.data.fix("repeated-edge:edge", "keep");
         await session.data.removeNodes(["A", "B"]);
         const { data } = await sectionsOf(session);
-        assert.notProperty(data, "issues", "nothing ignored and no pair left to keep");
+        const issues = data.issues as JsonObject;
+        assert.lengthOf((issues.kept ?? []) as unknown[], 0, "no pair left to keep");
+        assert.lengthOf(issues.fixed as unknown[], 1, "the fix stays on record");
         session.dispose();
     });
 

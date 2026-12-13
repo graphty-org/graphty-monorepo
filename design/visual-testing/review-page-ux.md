@@ -298,7 +298,7 @@ the commit status: then it stays available, so Finish can post the status again.
    with the record hash from step 1 as the challenge and `userVerification: "required"`. Nothing is
    awaited between the tap and that call: iPad Safari refuses WebAuthn outside the user's tap. A
    canceled or failed Face ID leaves the sheet open, puts focus back on the final button, and says
-   "Passkey cancelled: nothing was changed."; the same button tries again, and the sheet never asks
+   "Passkey canceled: nothing was changed."; the same button tries again, and the sheet never asks
    the Finish question twice. The assertion, the challenge and the digest go to `POST /api/finish`.
    The server refuses with "Decisions changed since this sheet opened: check the summary again."
    when the digest no longer matches (the sheet then reloads its summary and challenge), checks
@@ -727,8 +727,8 @@ No string lives only in a tooltip.
 | Sheet, passkey               | -                                                                                       | "Your passkey confirms this Finish (Face ID or a security key)."                                                                                     |
 | Sheet, no passkey            | -                                                                                       | "Not yet protected: no passkey is registered, so this Finish is not approved by you and the CI gate does not check who accepted. ..."                |
 | Sheet button                 | "Finish #201"                                                                           | "Sign and finish #201" once a passkey is known; otherwise "Finish #201", or "Post 3 rejects to #201" for rejects alone                               |
-| Canceled                     | "Finish cancelled: nothing was changed."                                                | Unchanged                                                                                                                                            |
-| Passkey canceled             | -                                                                                       | "Passkey cancelled: nothing was changed."                                                                                                            |
+| Canceled                     | "Finish canceled: nothing was changed."                                                 | Unchanged                                                                                                                                            |
+| Passkey canceled             | -                                                                                       | "Passkey canceled: nothing was changed."                                                                                                             |
 | Decisions changed            | -                                                                                       | "Decisions changed since this sheet opened: check the summary again."                                                                                |
 | Running (1752)               | "Finishing #201: committing..."                                                         | The step list (section 2), e.g. "Uploading images to LFS: 120 of 214", with "1 min 12 s"; each step "done", "in progress" or "waiting"               |
 | Lost contact (1769)          | "Lost contact with the server (...); Finish goes on there. Retrying..."                 | Unchanged                                                                                                                                            |
@@ -864,7 +864,7 @@ memory limit, so these are checked on the owner's iPad before the redesign is ca
    the status row stay on screen, and Enter sends a waiting reject.
 2. Five projects of 170 items each, each grid scrolled end to end and 20 items of each opened, in
    one tab, without Safari reloading the tab.
-3. Finish with Face ID; Finish with Face ID canceled ("Passkey cancelled: nothing was changed.");
+3. Finish with Face ID; Finish with Face ID canceled ("Passkey canceled: nothing was changed.");
    Register passkey.
 4. Safari discards the tab in the background (open many other tabs); returning reopens the same
    item at the same pass position.

@@ -595,7 +595,7 @@ export interface ElementSet {
     readonly order: number;
     readonly definition: SetDefinition;
     readonly createdFrom: SetCreatedFrom;
-    /** `r1:<hex>`, section 12.2. Derived: an accessor computed on first read, memoised per record. */
+    /** `r1:<hex>`, section 12.2. Derived: an accessor computed on first read, memoized per record. */
     readonly revision: string;
 }
 ```
@@ -1320,7 +1320,7 @@ input(orientation: "declared" | "undirected", options?: ScopedInputOptions): Sco
 /** OPEN: may gain members. */
 export interface ScopedInputOptions {
     /**
-     * How parallel edges merge in `subgraph()`. OPEN UNION. Default "sum", today's behaviour
+     * How parallel edges merge in `subgraph()`. OPEN UNION. Default "sum", today's behavior
      * (`Algorithm.ts:356`), right for flow, strength and layout; shortest paths want "min".
      */
     readonly simplify?: "sum" | "min" | "max" | "none";
@@ -1500,7 +1500,7 @@ result. The scoped subgraph stays internal as algorithm input. An element export
 - A style document that names `{ set: id }` is bound to its project. On import, an unknown set is
   reported detached, never dropped. Layer `ids` selectors keep naming session counter edge ids and
   are not rebound on re-import; a layer that must survive one names a set instead.
-- "Colour a set" is an ordinary layer. Appearance never becomes a property of the set.
+- "Color a set" is an ordinary layer. Appearance never becomes a property of the set.
 
 **Visibility filter.** The leaf `{ kind: "member", of }` maps the resolution onto the filter's
 halves by the composition rule in section 4.3. `visibility.set` refuses a tree that reaches

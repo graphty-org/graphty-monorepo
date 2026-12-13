@@ -9,7 +9,7 @@
  * Register the public methods a test covers in a sibling `<name>.counted-work.ts` module (see
  * `test/cost-coverage/counted-work.ts`).
  */
-import { assert } from "vitest";
+import { afterAll, assert, beforeAll } from "vitest";
 
 /** How the work should grow from the small size to the large one. */
 export type Growth = "constant" | "linear";
@@ -156,4 +156,22 @@ export async function visitsDuring(work: () => unknown): Promise<number> {
     }
 
     return visited;
+}
+
+/**
+ * Turn strict state off for the enclosing `describe`, as it is for a consumer: its checks walk the whole graph after
+ * every pass by design, which a count of an operation's own work must leave out.
+ */
+export function withoutStrictState(): void {
+    const scope = globalThis as { __GRAPHTY_STRICT_STATE__?: boolean };
+    let strict: boolean | undefined;
+
+    beforeAll(() => {
+        strict = scope.__GRAPHTY_STRICT_STATE__;
+        scope.__GRAPHTY_STRICT_STATE__ = false;
+    });
+
+    afterAll(() => {
+        scope.__GRAPHTY_STRICT_STATE__ = strict;
+    });
 }

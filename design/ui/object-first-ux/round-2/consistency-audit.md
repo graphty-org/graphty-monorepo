@@ -444,12 +444,12 @@ Every text run containing a digit was classified by regular expression
 | "6, 5" | `\d+, \d+` | the legend's Paths block (screen 8) |
 | "412 of 1,204 nodes, 1,910 of 5,830 edges" | `\d+ of \d+ nodes, ...` | the transport bar (screen 10) |
 
-Other count strings, each used one way: "5 nodes" / "34 values" / "4 groups" / "12 neighbours"
+Other count strings, each used one way: "5 nodes" / "34 values" / "4 groups" / "12 neighbors"
 (tree, summary, legend), bare numbers on Group rows and in the legend (by spec), "N of M"
 ("Computing 1 of 1", "rank 2 of 115", "412 of 1,204"), "N%" ("42%", "94%", "100%"), "N selected",
 "and N more" (legend and inspector), "N more (Other)" (tree), "read 613, kept 613", "N to M"
 ("1 to 17"), "0.8x to 2.2x", "about 2 s" / "about 80 ms" / "about 4 min", "Run (4 min)", "2 px",
-"9 colours", "1 option". Two of these say the same overflow three ways on screen 7: the tree
+"9 colors", "1 option". Two of these say the same overflow three ways on screen 7: the tree
 "4 more (Other)  28", the legend "and 4 more" then "Other  28", the inspector "and 3 more" (of
 the eight shown) then "Other". Each is right for its place; together they make a reader count.
 Fail (major) on the node-and-edge pair; note on the rest.
@@ -471,8 +471,8 @@ not counted.
 | 5 | 104 | 104 | 21 | "Computing 1 of 1 Cancel" (5) |
 | 6 | 97 | 97 | 27 | "Node 34 has the most influence; the top three hold a third of it." (14) |
 | 7 | 122 | 122 | 20 | "12 conferences; the largest has 13 teams." (7) |
-| 8 | 135 | 135 | 41 | "Shares 1 edge with Path: 1 -> 34; this path wins Colour, Width and Pattern on it" (17) |
-| 9 | 157 | 157 | 15 | "Colour, Size, Outline" (3) |
+| 8 | 135 | 135 | 41 | "Shares 1 edge with Path: 1 -> 34; this path wins Color, Width and Pattern on it" (17) |
+| 9 | 157 | 157 | 15 | "Color, Size, Outline" (3) |
 | 10 | 155 | 108 | 31 (49 with the popover) | "1,204 people joined by 5,830 emails over 12 months, in 3 parts." (12) |
 | 11 | 677 | 345 | 224 | the reference sheet's paragraphs |
 | 12 | 114 | 114 | 25 | as screen 3 |
@@ -592,7 +592,7 @@ is consistent across screens.
 | 14 | minor | Unselected mode-switch options are primary text; Figma's are secondary | `.k-mode-opt.has-text` |
 | 15 | minor | Screen 7's overflow is stated three ways at once ("4 more (Other)  28", "and 4 more" + "Other  28", "and 3 more" + "Other") | tree, legend, Style tab on `screen-7.html` |
 | 16 | minor | Screen 8's note row is 64 tall (three lines, 17 words), the only row off the 32 / 40 / 50 set | `.k-row-note` on `screen-8.html` |
-| 17 | minor | Values drift from `screens.md`: screen 9 shows BrighamYoung (id 0, rank 2) for FloridaState (id 1, rank 3); screen 7 overrides conference 4 for 7, "9 colours" for "Tol vibrant 7 colours", "4 more (Other) 28" for 36, "and 3 more" for "and 7 more"; screen 3 "From Communities" for "Inherited from Communities"; screen 2 "Undirected (file)" for "Undirected, from file"; screen 5's tree row reads "Bridges" for "Bridges (Betweenness)" | screens 2, 3, 5, 7, 9 |
+| 17 | minor | Values drift from `screens.md`: screen 9 shows BrighamYoung (id 0, rank 2) for FloridaState (id 1, rank 3); screen 7 overrides conference 4 for 7, "9 colors" for "Tol vibrant 7 colors", "4 more (Other) 28" for 36, "and 3 more" for "and 7 more"; screen 3 "From Communities" for "Inherited from Communities"; screen 2 "Undirected (file)" for "Undirected, from file"; screen 5's tree row reads "Bridges" for "Bridges (Betweenness)" | screens 2, 3, 5, 7, 9 |
 | 18 | note | `screen-11.html` and `toolbar-reference.html` are byte-identical; two files carry one sheet | `mocks/v2/` |
 | 19 | note | `screens.md` line 578 gives the dark selected pill tab as #444; the kit and Figma use #383838. The spec line is wrong, not the mock | `round-2/screens.md` |
 

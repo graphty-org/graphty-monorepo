@@ -143,11 +143,11 @@ export const LouvainMoreCommunitiesThanColours: Story = {
 
         await holds(
             colours.size === 9 && colours.has(OTHER_GREY),
-            `expected the 8 palette colours plus the grey, drew ${[...colours].join(", ")}`,
+            `expected the 8 palette colors plus the gray, drew ${[...colours].join(", ")}`,
         );
         await holds(
             [...greyed].sort().join(",") === SMALLEST_CLIQUES.join(","),
-            `expected the grey on exactly the three smallest communities, drew it on ${[...greyed].join(", ")}`,
+            `expected the gray on exactly the three smallest communities, drew it on ${[...greyed].join(", ")}`,
         );
 
         const block = session.styles.legend().find((entry) => entry.channel === "node.color");
@@ -250,7 +250,7 @@ export const KCore: Story = {
         await holds(
             [...byCore.values()].every((colours) => colours.size === 1) &&
                 new Set([...byCore.values()].map((c) => [...c][0])).size === 3,
-            `expected one colour per core number and three different colours, drew ${JSON.stringify([...byCore].map(([core, c]) => [core, [...c]]))}`,
+            `expected one color per core number and three different colors, drew ${JSON.stringify([...byCore].map(([core, c]) => [core, [...c]]))}`,
         );
     },
 };

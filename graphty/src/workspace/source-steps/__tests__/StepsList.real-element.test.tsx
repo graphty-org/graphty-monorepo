@@ -12,13 +12,29 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import { createGraphSession, type GraphSession, type SourceClashRule } from "@graphty/graphty-element/session";
+import {
+    createGraphSession,
+    type GraphSession,
+    type SourceClashRule,
+    type SourceDraft,
+} from "@graphty/graphty-element/session";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { withFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
-import { choose, done, emptyProject, joinLines, openJoins as workspace, removeOpen, selectJoin } from "./sourceSteps";
+import {
+    choose,
+    done,
+    emptyProject,
+    joinAs,
+    joinLines,
+    openJoins as workspace,
+    pickFields,
+    pickSources,
+    removeOpen,
+    selectJoin,
+} from "./sourceSteps";
 
 withFeatures(["source-steps"]);
 
@@ -78,6 +94,22 @@ async function mergeHr(session: GraphSession, rule: SourceClashRule, pick = fals
 }
 
 /**
+ * HR's list with B4, a person only HR names, merged into people (dept kept), with the reader's picks.
+ * @param session - the session.
+ * @param picks - the picks, made on the merge's draft.
+ */
+async function mergeHrWithB4(session: GraphSession, picks: (merge: SourceDraft, hr: string) => void): Promise<void> {
+    const hr = await session.data.stage(
+        { type: "csv", config: { data: `${HR}\nB4,Ops` }, name: "hr.csv" },
+        { key: "badge" },
+    );
+    const merge = session.data.draft();
+    merge.merge({ from: { source: hr, field: "badge" }, into: { space: "person" }, clash: { dept: "keep" } });
+    picks(merge, hr);
+    await merge.commit();
+}
+
+/**
  * Whether a source is still in the graph.
  * @param session - the session.
  * @param key - the source.
@@ -85,6 +117,20 @@ async function mergeHr(session: GraphSession, rule: SourceClashRule, pick = fals
  */
 function sourcesHold(session: GraphSession, key: string): boolean {
     return session.data.sources().some((each) => each.key === key);
+}
+
+/**
+ * Opens a source's menu in the Data place and presses Remove, as a reader does.
+ * @param name - the source's file name.
+ * @returns the workspace it opens and its strip for the removal.
+ */
+async function removeFromMenu(name: string): Promise<{ modal: HTMLElement; strip: HTMLElement }> {
+    const row = await screen.findByRole("listitem", { name });
+    await userEvent.click(page.elementLocator(row).getByRole("button", { name: `${name} menu`, exact: true }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Remove", exact: true }));
+    const modal = await screen.findByRole("dialog", { name: "Join" });
+    const strip = await within(modal).findByRole("region", { name: `Remove ${name.replace(/\.csv$/u, "")}` });
+    return { modal, strip };
 }
 
 describe("steps and reader edits in the join workspace (source-steps)", () => {
@@ -240,6 +286,40 @@ describe("steps and reader edits in the join workspace (source-steps)", () => {
         assert.strictEqual(session.data.statistics({ scope: "all" }).nodeCount, nodes, "every node is back");
     });
 
+    it("Remove on hr.csv names the later join whose edges it moves, the reference it unbinds and the edit it loses", async () => {
+        const { session } = await withPeople();
+        // HR's list adds B4, a person only HR names, and picks HR's dept on every row.
+        await mergeHrWithB4(session, (merge, hr) => {
+            merge.pickAll({ column: "dept", source: hr, only: "all" });
+            merge.pick({ space: "person", key: "B4" }, "dept", hr);
+        });
+        // E7 badges B4, so one entered edge ends on HR's node.
+        const entries = await session.data.stage(
+            { type: "csv", config: { data: `${ENTRIES}\nE7,B4,D1` }, name: "entries.csv" },
+            { key: "entry", type: "entry" },
+        );
+        const connect = session.data.draft();
+        connect.connect({ from: { source: entries, field: "badge" }, into: { space: "person" }, edgeType: "entered" });
+        await connect.commit();
+        const edits = session.data.edits().length;
+        assert.isAbove(edits, 0, "the picks are reader edits");
+
+        const row = await screen.findByRole("listitem", { name: "hr.csv" });
+        await userEvent.click(page.elementLocator(row).getByRole("button", { name: "hr.csv menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Remove", exact: true }));
+        const modal = await screen.findByRole("dialog", { name: "Join" });
+        const strip = await within(modal).findByRole("region", { name: "Remove hr" });
+        const later = within(strip).getByRole("group", { name: "Other joins" });
+        assert.strictEqual(
+            later.textContent,
+            "Other joins 1people + entries: 6 edges -> 5 edges",
+            "the entries' join stays, one edge fewer: E7's end goes with HR's B4",
+        );
+        assert.strictEqual(within(strip).getByLabelText("References after").textContent, "1");
+        assert.strictEqual(within(strip).getByLabelText("Reader edits after").textContent, "2 apply, 1 lost");
+        assert.lengthOf(session.data.edits(), edits, "nothing removed yet");
+    });
+
     it("Remove on a source from a file saved with the experiment off takes its nodes out", async () => {
         const off = createGraphSession({ features: [] });
         await off.data.import({ type: "csv", config: { data: "source,target\na,b\nb,c" }, name: "links.csv" });
@@ -258,5 +338,109 @@ describe("steps and reader edits in the join workspace (source-steps)", () => {
         });
         assert.strictEqual(session.data.statistics({ scope: "all" }).nodeCount, 0, "its nodes go with it");
         assert.isNull(screen.queryByRole("dialog", { name: "Join" }), "no workspace for it");
+    });
+    it("Remove on entries.csv takes no other join with it, and every reader edit still applies", async () => {
+        const { session } = await withPeople();
+        await mergeHr(session, "keep", true);
+        await joinEntries(session);
+        const edits = session.data.edits().length;
+        assert.isAbove(edits, 0, "the picks are reader edits");
+        const { strip } = await removeFromMenu("entries.csv");
+        assert.isNull(within(strip).queryByRole("group", { name: "Other joins" }), "only its own join goes");
+        assert.isNull(within(strip).queryByLabelText("References after"), "no reference is left unbound");
+        assert.strictEqual(within(strip).getByLabelText("Reader edits after").textContent, `${String(edits)} apply`);
+    });
+
+    it("Remove on people.csv names links.csv, an edge list on people's badges, by its file: its ends come back as nodes", async () => {
+        const { session } = await withPeople();
+        const links = await session.data.stage({
+            type: "csv",
+            config: { data: "from,to\nB1,B2\nB2,B3\nB3,B1" },
+            name: "links.csv",
+        });
+        await session.data.setMapping(links, {
+            rows: "edges",
+            edges: { source: "from", target: "to", sourceSpace: "person", targetSpace: "person" },
+        });
+        await session.data.add(links);
+        assert.lengthOf(session.data.edges(), 3);
+        const { strip } = await removeFromMenu("people.csv");
+        const later = within(strip).getByRole("group", { name: "Other joins" });
+        assert.strictEqual(
+            later.textContent,
+            "Other joins 1links: 0 nodes, 3 edges -> 3 nodes, 3 edges",
+            "links.csv is no join line, so it is named by its file",
+        );
+    });
+
+    it("a join made beside Remove on hr.csv counts in the totals, never under Other joins", async () => {
+        const { session } = await withPeople();
+        await mergeHr(session, "keep");
+        await session.data.stage(
+            { type: "csv", config: { data: ENTRIES }, name: "entries.csv" },
+            { key: "entry", type: "entry" },
+        );
+        const { modal, strip } = await removeFromMenu("hr.csv");
+        assert.strictEqual(within(strip).getByLabelText("Edges after").textContent, "no change");
+        assert.deepStrictEqual(joinLines(modal), [], "hr's join goes with it");
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: "Join", exact: true }));
+        await pickSources(modal, "people", "entries");
+        await pickFields(modal, "badge", "badge");
+        await joinAs(modal, "Node per entries row, linked to people");
+        await waitFor(() => {
+            assert.notStrictEqual(within(strip).getByLabelText("Edges after").textContent, "no change");
+        });
+        assert.isNull(
+            within(strip).queryByRole("group", { name: "Other joins" }),
+            "the new join is no committed step the removal moves",
+        );
+    });
+
+    it("lists the edit Remove on hr.csv loses as lost, and Del on its row deletes it", async () => {
+        const { session } = await withPeople();
+        await mergeHrWithB4(session, (merge, hr) => {
+            merge.pick({ space: "person", key: "B4" }, "dept", hr);
+            merge.pick({ space: "person", key: "B1" }, "dept", hr);
+        });
+        const { modal } = await removeFromMenu("hr.csv");
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Reader edits/ }));
+        const list = await within(modal).findByRole("list", { name: "Reader edits" });
+        const b4 = within(list).getByRole("listitem", { name: "Pick B4" });
+        assert.include(b4.textContent ?? "", "lost", "B4 is only hr's");
+        assert.notInclude(within(list).getByRole("listitem", { name: "Pick B1" }).textContent ?? "", "lost");
+        const remove = page.elementLocator(b4).getByRole("button", { name: "Delete Pick B4", exact: true });
+        await userEvent.click(remove);
+        await waitFor(() => {
+            assert.isNull(within(list).queryByRole("listitem", { name: "Pick B4" }));
+        });
+        const b1 = within(list).getByRole("listitem", { name: "Pick B1" });
+        within(b1).getByRole("button", { name: "Delete Pick B1" }).focus();
+        await userEvent.keyboard("{ArrowRight}");
+        assert.isNotNull(within(list).queryByRole("listitem", { name: "Pick B1" }), "another key deletes nothing");
+        await userEvent.keyboard("{Delete}");
+        await waitFor(() => {
+            assert.isNull(within(modal).queryByRole("list", { name: "Reader edits" }), "no edit is left to list");
+        });
+    });
+
+    it("lists a value the reader typed with no source, and a pick whose source has changed under it", async () => {
+        const { session } = await withPeople();
+        const hr = await mergeHr(session, "keep");
+        const pick = session.data.draft();
+        pick.pick({ space: "person", key: "B1" }, "dept", hr);
+        await pick.commit();
+        await session.data.updateNodes([{ id: "B2", values: { name: "Bob" } }]);
+        await session.data.replaceSource(hr, {
+            type: "csv",
+            config: { data: "badge,dept\nB1,Finance\nB2,Research\nB3,Sales" },
+            name: "hr.csv",
+        });
+        const modal = await workspace();
+        await userEvent.click(page.elementLocator(modal).getByRole("button", { name: /^Reader edits/ }));
+        const list = await within(modal).findByRole("list", { name: "Reader edits" });
+        const value = within(list).getByRole("listitem", { name: "Value B2" });
+        assert.include(value.textContent ?? "", "name = Bob");
+        assert.notInclude(value.textContent ?? "", "hr.csv", "a typed value names no source");
+        assert.include(within(list).getByRole("listitem", { name: "Pick B1" }).textContent ?? "", "source changed");
     });
 });

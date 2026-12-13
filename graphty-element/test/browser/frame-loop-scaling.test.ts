@@ -830,16 +830,20 @@ describe("the frame loop and the repaints do work in proportion to the graph", (
 
 // A finished run's layer repaints every node, and applying 3,214 nodes' paint in one frame took
 // 450 ms at a 6x CPU throttle. A frame now paints in batches and stops starting batches once its
-// time is up. Given no time at all, each frame paints exactly one batch.
+// time is up. Given no time at all, each frame paints exactly one batch. The repaint here changes
+// the look (a size), not only the color: on the "batched" path a color-only repaint is one color
+// write a row and finishes on one frame (batched-recolor-one-frame.test.ts, issue #11236).
 describe("a repaint of every node", () => {
     it("is drawn across several frames, one batch a frame when the frame has no time to spare", async () => {
         const size = 400;
         const element = await mount(size);
         try {
             const { graph } = element;
-            await graph
-                .getSession()
-                .styles.add({ name: "Red", selector: { match: "everything" }, set: { "node.color": "#ff0000" } });
+            await graph.getSession().styles.add({
+                name: "Red and larger",
+                selector: { match: "everything" },
+                set: { "node.color": "#ff0000", "node.size": 2 },
+            });
             await settled(graph);
             const painter = graph.getStylePainter();
             assert.isTrue(painter.hasPending, "the repaint is waiting for the next frame");

@@ -222,7 +222,7 @@ describe("per-value entries", () => {
         );
         assert.strictEqual(colorOf(harness, layer, "blue"), "#00ff00");
         assert.deepStrictEqual(
-            (styles.toDocument().layers[0]?.encode?.["node.color"] as { map?: unknown }).map,
+            (styles.toDocument().layers.at(-1)?.encode?.["node.color"] as { map?: unknown }).map,
             { blue: "#00ff00" },
             "the entry is saved",
         );
@@ -246,7 +246,7 @@ describe("per-value entries", () => {
 
         await styles.setValueEntry(layer.id, "node.size", 1, 10);
 
-        const saved = styles.toDocument().layers[0]?.encode?.["node.size"] as { scale?: string; map?: unknown };
+        const saved = styles.toDocument().layers.at(-1)?.encode?.["node.size"] as { scale?: string; map?: unknown };
         assert.strictEqual(saved.scale, "linear", "the ramp the binding read before the entry");
         assert.deepStrictEqual(saved.map, { "1": 10 });
         harness.session.dispose();

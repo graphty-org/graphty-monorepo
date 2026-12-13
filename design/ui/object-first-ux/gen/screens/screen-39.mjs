@@ -42,7 +42,7 @@ export default {
       title: "BrighamYoung: Attributes",
       rows: [
         { type: "keyValue", pairs: [{ label: "value", was: "7", value: "9", action: "Revert" }] },
-        { type: "note", text: "Conference re-ran (instant): the node moved from group 7 to group 9 and took its colour. Nothing else reads value." },
+        { type: "note", text: "Conference re-ran (instant): the node moved from group 7 to group 9 and took its color. Nothing else reads value." },
         { type: "text", text: "Status bar: Edited value of BrighamYoung: 7 -> 9 [Undo]", tone: "success" },
       ],
     },

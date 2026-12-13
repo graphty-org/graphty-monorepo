@@ -337,7 +337,7 @@ Places where the current design uses a technical or inconsistent word:
 | tree row names | "Communities (Louvain)", "Bridges (Betweenness)" | "Communities", "Influence"; the method in Made by and the tooltip; a second run is "Communities 2" or named by its changed parameter | the reader named the question, not the algorithm |
 | Rank flyout | "Bridges" for betweenness | "Brokers" | "bridge" is already the graph-theory word for a cut edge (Structure's "Bridge edges"); the intelligence and marketing personas say "brokers" and "brokerage" |
 | components | "Separate pieces", "Largest connected part", "Parts 1" | "Parts" everywhere: "Parts", "Largest part", "Parts 1" | three words for one thing |
-| neighbors | "Around a node" (tool), "Links" (node tab), "Connected to", "Select neighbours" | "Neighbours" for the node tab and the right-click; "Around a node" for the tool only | one word for the thing, one phrase for the verb |
+| neighbors | "Around a node" (tool), "Links" (node tab), "Connected to", "Select neighbors" | "Neighbors" for the node tab and the right-click; "Around a node" for the tool only | one word for the thing, one phrase for the verb |
 | states | stale, frozen, waiting | "out of date", "fixed", "not run" | plain words for the three states the reader must act on |
 | last tab of every object | Record | Made by | says what it holds; 7 characters, fits the tab width |
 | Combine buttons | Union, Intersect, Subtract, Exclude | tooltips "In either", "In both", "In the first only", "In one but not both"; icons unchanged | the Figma words are shape words, not set words |

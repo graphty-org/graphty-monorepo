@@ -417,7 +417,7 @@ selects neighbors); the node's "..." > Expand from server; the right-click menu.
 header of such a dataset says where it comes from ("bolt://lab, Neo4j query").
 
 **States.**
-- **Fetching:** the status bar's computing slot reads "Fetching neighbours of 34...  [Cancel]"
+- **Fetching:** the status bar's computing slot reads "Fetching neighbors of 34...  [Cancel]"
   and the node shows the progress ring used for a computing object.
 - **Done** (screen 42): the nodes the graph did not hold are outlined; "Added 14 nodes  40 edges
   from server  [Undo]" in the status bar; the node's About tab carries "Server  14 added just now
@@ -425,7 +425,7 @@ header of such a dataset says where it comes from ("bolt://lab, Neo4j query").
   rather than re-running, because a reader who is expanding will expand again (the stale chip
   "2 stale  [Re-run all]" is one click away); the layout settles the new nodes around their
   source.
-- **Nothing new:** "34 has no neighbours the graph does not hold" in the same slot.
+- **Nothing new:** "34 has no neighbors the graph does not hold" in the same slot.
 - **Failed:** "Server did not answer (timeout after 10 s)  [Retry]" in the slot, and the node
   unchanged.
 

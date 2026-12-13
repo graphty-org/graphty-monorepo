@@ -31,8 +31,13 @@ export const MAX_RUNS = 4_096;
  * written slots are kept as a list and sorted into runs of neighbors when the buffer uploads.
  *
  * DIRTY WITH NO SLOTS LISTED MEANS THE WHOLE BUFFER, and stays that way until the upload. That is
- * the state of a write made with ranged uploads off, and of a list that grew past half the slots,
- * so a later write can never shrink an upload below what was written before it.
+ * the state of a list that grew past half the slots, or, with ranged uploads off, past
+ * {@link MAX_RUNS} slots, so a later write can never shrink an upload below what was written before it.
+ *
+ * Off, a few writes are still listed: a hover that builds one node's `Node` re-places only that node's
+ * edges, and sent whole their batch was every curve piece of a 100,000-node graph, 140 ms of upload on
+ * the first hover after load (issue #11925). Past {@link MAX_RUNS} the list stops, so a frame that
+ * writes every slot (a running layout) lists and sorts no more than that.
  */
 export class DirtyRuns {
     /** Whether anything was written since the last upload. */
@@ -44,20 +49,18 @@ export class DirtyRuns {
     /**
      * Note one slot's write.
      * @param slot - The slot.
-     * @param ranged - Whether ranged uploads are on: off, no list is kept.
+     * @param ranged - Whether ranged uploads are on: off, at most {@link MAX_RUNS} slots are listed.
      * @param slots - How many slots the buffer draws.
      */
     mark(slot: number, ranged: boolean, slots: number): void {
         const { written } = this;
-        if (!ranged) {
-            this.whole();
-        } else if (!this.dirty || written.length > 0) {
+        if (!this.dirty || written.length > 0) {
             this.dirty = true;
             if (written.at(-1) !== slot) {
                 written.push(slot);
             }
 
-            if (written.length * 2 > slots) {
+            if (written.length * 2 > slots || (!ranged && written.length > MAX_RUNS)) {
                 written.length = 0;
             }
         }
@@ -73,11 +76,11 @@ export class DirtyRuns {
 
     /**
      * Say what to upload, and start the next frame's list.
-     * @param ranged - Whether ranged uploads are on.
+     * @param ranged - Whether the caller can upload runs; false asks for the whole buffer.
      * @returns The runs as flat pairs of first slot and end slot (exclusive) in slot order, at most
      *     {@link MAX_RUNS} of them, or null for the whole buffer.
      */
-    take(ranged: boolean): readonly number[] | null {
+    take(ranged = true): readonly number[] | null {
         this.dirty = false;
         const sorted = ranged ? Uint32Array.from(this.written).sort() : null;
         this.written.length = 0;

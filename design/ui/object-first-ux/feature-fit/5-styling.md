@@ -125,7 +125,7 @@ reader sees twelve entries rather than forty.
 | List / get layers | shipped | Nowhere: the tree is the list. No reader-facing layer list exists | natural | `session.styles.list()` feeds the tree order; the objects API (object-model section 11) owns the order | no / no / it is the tree |
 | Add a layer over "everything" (the app's "+ Add a style layer", #380) | shipped in the element, broken in the app | Two homes by intent. To paint some elements: Filter tool > Create, then the Set's Fill. To paint everything: the Dataset's Fill section (new): the locked Default look rows plus a "+" that adds an editable channel for the whole graph | natural; the empty-layer defect disappears because a Fill row always writes a channel | `session.styles.add` with `{match: "everything"}` at the bottom of the user stack, source `user`; no gap | Dataset Fill sits below every object (a parent's Fill is under its children) / repaint / no row for it |
 | Add a layer with an expression selector (the app's "Which nodes" field, #383) | shipped (selectors compile in the style engine) | Filter > By rule creates a Set whose Definition is the rule; its Fill is the paint. The rule field shows plain names (`session.results.term()`), never `results.degree_0bkz...` | natural | `{match: "expression"}` today for a rule Set's Fill; the standalone query engine (#149) for Select and count. Gap: the objects API must write the layer's selector from the Set's definition so the two cannot drift | new row / current or computing / adds a Set |
-| Add a layer over an id list | shipped | Ctrl+G (promote the selection) or "Colour this node..." makes a fixed Set; its Fill is the layer | natural | `{match: "ids"}` | new row / current / adds a Set |
+| Add a layer over an id list | shipped | Ctrl+G (promote the selection) or "Color this node..." makes a fixed Set; its Fill is the layer | natural | `{match: "ids"}` | new row / current / adds a Set |
 | Update a layer (the app's style-layer inspector) | shipped | The Fill section of the object; a paint row commits on Enter, Tab or blur | natural | `session.styles.update(id, patch)`; every edit is a `Run`, so a repaint over a large graph shows progress on the object's row | no / computing while the repaint runs / no |
 | Remove a layer | shipped | The minus on a paint row removes one channel; deleting the object removes all its layers | natural | `session.styles.remove`; the objects API removes by object | no / no / delete removes a row |
 | Move a layer (drag-reorder in the Layers list) | shipped | Drag a row in the tree; Ctrl+] and Ctrl+[ | natural | `session.styles.move(id, before)`; the objects API keeps parent-below-children (object-model 6.2) | yes / no / moves a row |
@@ -159,7 +159,7 @@ reader sees twelve entries rather than forty.
 | Palettes (18) and color-blind flags | shipped | Fill > Palette: a ramp swatch (sequential, diverging) or chips (categorical) that opens a picker grouped by kind, color-blind-safe marked, capacity shown for categorical | natural | `session.catalog.palettes()`, `palettesOfKind()` | no / repaint / no |
 | Custom palette plugin | shipped | Appears in the picker; a saved look carries its descriptor | natural | `registerPalette`; `toDocument()` carries non-built-in palettes | none |
 | Domain, clamp, range, reverse, midpoint, bins, exponent | shipped | Measure > Fill rows: Domain [min] [max] with Reset; "Clamp outliers" checkbox (p2, p98) with the departure sentence under it; Reverse checkbox; Midpoint (diverging only); Range on Size; scale options | natural | binding fields; the legend's `departures` supply the sentence | no / repaint / no |
-| Missing value | shipped | Fill > Missing [chit] (the gene workflow's "grey for missing") | natural | `missing: {value}` | no / repaint / no |
+| Missing value | shipped | Fill > Missing [chit] (the gene workflow's "gray for missing") | natural | `missing: {value}` | no / repaint / no |
 | Diverging palette centered on zero (log fold change) | shipped | Palette picker > Diverging; Midpoint [0] row appears | natural | `midpoint` | no / repaint / no |
 | Overflow "other" (largest N groups, rest gray) | shipped | Grouping > Groups > "Show the largest [8 v], rest as Other"; Fill > Other [chit] | natural | `overflow: "other"`; gap: the legend block must publish the Other color (#201) | no / repaint / no |
 | Overflow "shape" (cycle shapes past the palette) | shipped | Grouping > Fill: a second Channel row [Shape v] bound to the same field. The element's policy writes shape from the color layer; the reader sees two rows | awkward (note A5) | `overflow: "shape"` writes two channels in one layer; the Fill section must show it as two rows and edit it as one | no / repaint / no |
@@ -168,8 +168,8 @@ reader sees twelve entries rather than forty.
 | Combining color and size, color and shape on the same nodes | designloom requirement | Two paint rows on one Measure or Grouping ("+"), or two objects | natural | two layers under one object | no / repaint / no |
 | A Set's default color | shipped (blue-highlight for every set) | The tool assigns the next unused highlight palette (blue, green, orange) so three paths are told apart; the chip shows it | awkward (note A6) | gap A6: `highlight()` always uses `blue-highlight`; the objects API cycles | no / no / no |
 | Suggested encoding that avoids channels already written above | proposed (object-model section 11) | The default Fill of a new Measure | natural | gap: new element behavior (small) | no / no / no |
-| Resolve a bound channel to a fixed value (`resolveToStatic`) | shipped | Not on the everyday screen (note A7). The reader's equivalents: "Colour this node..." (a one-node Set), or Values > "+" > Top N set with its own Color | no fit as a control; kept as API | `session.styles.resolveToStatic` | n/a |
-| Explain an element's look | shipped | Node inspector > Look: one row per painted channel, "Colour from Communities", clickable to the object; "Covered by X on N of M" under a covered object's Fill | natural | `session.styles.explain`; gap: coverage counts over a set (object-model section 11, small) | none |
+| Resolve a bound channel to a fixed value (`resolveToStatic`) | shipped | Not on the everyday screen (note A7). The reader's equivalents: "Color this node..." (a one-node Set), or Values > "+" > Top N set with its own Color | no fit as a control; kept as API | `session.styles.resolveToStatic` | n/a |
+| Explain an element's look | shipped | Node inspector > Look: one row per painted channel, "Color from Communities", clickable to the object; "Covered by X on N of M" under a covered object's Fill | natural | `session.styles.explain`; gap: coverage counts over a set (object-model section 11, small) | none |
 | Results as attributes (origin `result`) | shipped | The data table columns; Dataset > Attributes hides `result` columns (they are objects already) | natural | `AttributeDescriptor.origin` | none |
 
 ### 2.4 Labels and declutter
@@ -190,7 +190,7 @@ reader sees twelve entries rather than forty.
 | Truncate with ellipsis, full label on hover (designloom) | proposed | Same popover ("Cut at [15] characters"); the tooltip channel shows the full text on hover | natural once shipped | gap: a `maxCharacters` on `LabelStyle` (small); tooltip exists | no / repaint / no |
 | Label overlap avoidance (#5) | proposed | Dataset > Canvas > Labels gear > "Avoid overlaps" switch. A global rendering policy, not an object's property | natural as a setting | gap: #5 (element rendering) | none |
 | Edge label at midpoint, truncation | shipped / proposed | Dataset > Canvas > Edge labels; the same popover | natural | `edge.label`; truncation as above | no / repaint / no |
-| Hover: highlight the node and its neighbors, dim the rest (designloom `hover-highlight`) | partial (a hover event; no element hover layer) | Element-owned and transient: Settings > Canvas > "Highlight neighbours on hover" with a depth (1 or 2) and a "dim the rest" switch. Not a Fill, not an object | natural as a setting; the two-way hover link (row to canvas) is the element's hover layer | gap: the hover layer (`LayerSource.reason "hover"`, designloom `hover-highlight`, object-model section 11) | none (the hover layer sits above every object, like the selection halo) |
+| Hover: highlight the node and its neighbors, dim the rest (designloom `hover-highlight`) | partial (a hover event; no element hover layer) | Element-owned and transient: Settings > Canvas > "Highlight neighbors on hover" with a depth (1 or 2) and a "dim the rest" switch. Not a Fill, not an object | natural as a setting; the two-way hover link (row to canvas) is the element's hover layer | gap: the hover layer (`LayerSource.reason "hover"`, designloom `hover-highlight`, object-model section 11) | none (the hover layer sits above every object, like the selection halo) |
 | Dim everything a set did not select (designloom `path-highlighting` "dim non-path to 30%") | reader's choice by rule (root `CLAUDE.md`, Algorithm Styles) | An overflow verb on any Set: "Dim the rest", which creates a linked Set "Not in Path: 1 -> 34" (Everything minus the set) with Opacity 0.3 on nodes and 0.2 on edges, inserted immediately below the set | natural, and it stays an object the reader can see, move and delete (note A10) | Combine with a `not` operation over the "everything" scope (the set-vocabulary unification) | yes (a new row below the set) / current / adds a Set |
 | Number path nodes 1, 2, 3; hop distance labels (designloom) | shipped data (the path's `order` field) | A Path set's Fill > Label row bound to "Hop order" (a member value) | natural | `encode` `node.label` by `results.<run>.order` with `passthrough` | no / repaint / no |
 | Several paths at once with distinct colors and a path legend (designloom) | contradicted by the element's exclusive highlight | Several Path objects in the tree, each with the next highlight color; the legend lists each as a highlight block | natural once A2 and A6 land | gaps A2, A6 | rows / current / adds Sets |
@@ -226,22 +226,22 @@ reader sees twelve entries rather than forty.
 | Hide edges entirely (designloom) | designloom | Dataset > Fill > Edge opacity 0 (honest: the edges are still there); or Focus | natural | `set` on the Dataset's edge layer | no / repaint / no |
 | Show arrowheads on directed data by default | shipped (element default) | Dataset > Canvas > Arrows [switch], defaulting from the data's direction | natural | the Dataset Fill's `edge.arrowHead` | no / repaint / no |
 | Style on load (`algorithmsOnLoad` plus auto style) | shipped (element config) | Not on the everyday screen; a recipe (file menu > Run a recipe) is the reader's version | natural | as is | rows appear as the recipe's objects |
-| Sample hint "Try colouring by conference" (#190) | removed from the app | The sample's hint link runs Attributes > Color by on load, creating the Grouping row | natural | as Color by | adds a Grouping |
+| Sample hint "Try coloring by conference" (#190) | removed from the app | The sample's hint link runs Attributes > Color by on load, creating the Grouping row | natural | as Color by | adds a Grouping |
 
 ### 2.7 Multi-object and node-level painting
 
 | Capability | Status | Home | Fit | Element API (gap) | Precedence / state / tree |
 |---|---|---|---|---|---|
 | Edit several objects' Fill at once ("Mixed") | new | Tree multi-select > Fill (object-model 4.6) | natural | `update` on each | no / repaint / no |
-| Paint one node (the three-click color change) | new | Node inspector > Look > "Colour this node..." creates a one-node fixed Set | natural | `{match: "ids"}` | new row at the top / current / adds a Set |
-| Paint a marquee selection | new | Several elements > "Colour these..." (4.9) or Ctrl+G then Fill | natural | `session.selection.promote` then a layer | adds a Set |
+| Paint one node (the three-click color change) | new | Node inspector > Look > "Color this node..." creates a one-node fixed Set | natural | `{match: "ids"}` | new row at the top / current / adds a Set |
+| Paint a marquee selection | new | Several elements > "Color these..." (4.9) or Ctrl+G then Fill | natural | `session.selection.promote` then a layer | adds a Set |
 | Which object painted this node | new | Node inspector > Look, clickable | natural | `explain()` | none |
 | Lock an object (Fill not editable, still paints) | new | The lock on the row | natural | the objects API; the element's `locked` is for element layers only, so the app-facing lock lives on the object | no / no / no |
 
 ## 3. Notes on the awkward ones and the ones that do not fit
 
 **A1. A node Set painting its inside edges.** A Set of nodes has "Inside edges 18" in its Members
-section and a reader expects "Edge colour" on that Set to paint them. The element's selectors
+section and a reader expects "Edge color" on that Set to paint them. The element's selectors
 name nodes or edges, never "edges whose both ends are in this set"; `session.selection.apply`
 has `edgesBetween` but a layer selector does not. Fix: the scope-based selector proposed in
 object-model section 11 (`{match: "scope", scope}`) resolves an edge target as the induced
@@ -287,7 +287,7 @@ moves to the objects API.
 **A7. Resolve to static.** `resolveToStatic(id, channel)` turns a Measure's color ramp into one
 fixed color on that layer. In the model a Measure's Fill is a scale by definition; a fixed
 color on a Measure would make it a Set with 34 members and no meaning. The reader's intents it
-served are covered elsewhere: "make this node red" is "Colour this node..."; "make the top ten
+served are covered elsewhere: "make this node red" is "Color this node..."; "make the top ten
 red" is Values > "+" > Top N set. The verb stays in the API for consumers and the assistant; no
 control offers it.
 

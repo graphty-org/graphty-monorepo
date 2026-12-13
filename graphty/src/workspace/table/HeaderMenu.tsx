@@ -107,6 +107,8 @@ export function HeaderMenu({ column, kind, issues, actions }: HeaderMenuProps): 
     const load = session?.data
         .sources()
         .find((source) => source.reloadable === true && (from?.includes(source.key) ?? true));
+    // A role the rows are made from is offered only where a reload can take it.
+    const remappable = load !== undefined && !(load.fixedTables ?? []).includes(kind === "node" ? "nodes" : "edges");
     const registered =
         ref === undefined ? [] : registry.columnHeader.filter((command) => command.shown?.(workspace, ref) ?? true);
 
@@ -178,7 +180,7 @@ export function HeaderMenu({ column, kind, issues, actions }: HeaderMenuProps): 
                             <Menu.Sub.Item>Role</Menu.Sub.Item>
                         </Menu.Sub.Target>
                         <Menu.Sub.Dropdown>
-                            {[null, ...headerRoles(kind, load !== undefined)].map((each) => (
+                            {[null, ...headerRoles(kind, remappable)].map((each) => (
                                 <MenuCheckItem
                                     key={each ?? "none"}
                                     radio

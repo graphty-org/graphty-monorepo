@@ -42,7 +42,7 @@ export default {
     ],
     footer: [{ label: "Run" }],
   },
-  foot: "Every flyout row is also a Ctrl+K command under both names. A plugin algorithm appears in the flyout its catalogue entry names. On a fresh session the faces are Select, By values, Shortest route, Communities, Connections, Separate pieces.",
+  foot: "Every flyout row is also a Ctrl+K command under both names. A plugin algorithm appears in the flyout its catalog entry names. On a fresh session the faces are Select, By values, Shortest route, Communities, Connections, Separate pieces.",
   caption: {
     title: "Screen 11: the toolbar reference sheet (round 4).",
     text: "The icon-only bar at 1:1 with a callout per control and its width (505 px with Time, 465 without); the fit at 1280 between the rail, the left panel and the inspector; every control's tooltip, which is its label; six flyouts and the view-mode menu open in columns (proposed rows at 50 percent with their issue numbers; Hand is Select's third row, Around a node is Filter's last); the trimmed Rank, Path and Filter strips; the Communities popover; the footnote.",

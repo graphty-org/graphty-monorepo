@@ -279,3 +279,25 @@ describe("source-steps drafts: the join workspace's reads", () => {
         session.dispose();
     });
 });
+
+describe("source-steps drafts: a file that places its nodes (#11458)", () => {
+    it("reads the position an import gives a placed node as no field, and lines up only cells", async () => {
+        const session = createGraphSession({ features: ["source-steps"] });
+        await session.data.import(csv("places.csv", "id,x,y\nA,0,0\nB,0,10"), { key: "id" });
+        const places = session.data.sources()[0].key;
+        const d = session.data.draft();
+        const sides = [{ source: places }, { space: d.spaces()[0].space }];
+        for (const side of sides) {
+            const names = d.sideFields(side).map((field) => field.name);
+            assert.includeMembers(names, ["x", "y"], JSON.stringify(side));
+            assert.notInclude(names, "position", JSON.stringify(side));
+        }
+        for (const row of d.joinRows({ a: sides[0], b: sides[1] }).rows) {
+            for (const value of [...Object.values(row.a ?? {}), ...Object.values(row.b ?? {})]) {
+                assert.isTrue(typeof value !== "object" || value === null || Array.isArray(value), String(value));
+            }
+        }
+        d.dispose();
+        session.dispose();
+    });
+});

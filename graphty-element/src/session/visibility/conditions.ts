@@ -132,11 +132,13 @@ export function wellFormed(condition: unknown): condition is FilterCondition {
  * changed.
  * @param rule - The rule.
  * @param reading - The reading to give, or a function of the reading written.
+ * @param markDefault - Mark a leaf given `"ends"` where it named none ({@link isDefaultEnds}).
  * @returns The rule.
  */
 function withReading(
     rule: RuleTree,
     reading: (nodes: AttributeLeafNodes | undefined) => AttributeLeafNodes | undefined,
+    markDefault = false,
 ): RuleTree {
     switch (rule.kind) {
         case "range":
@@ -152,11 +154,20 @@ function withReading(
             }
 
             const { nodes: _nodes, ...rest } = rule;
-            return nodes === undefined ? rest : { ...rest, nodes };
+            if (nodes === undefined) {
+                return rest;
+            }
+
+            const read: RuleTree = { ...rest, nodes };
+            if (markDefault && rule.nodes === undefined && nodes === "ends") {
+                defaultEnds.add(read);
+            }
+
+            return read;
         }
         case "all":
         case "any": {
-            const of = rule.of.map((member) => withReading(member, reading));
+            const of = rule.of.map((member) => withReading(member, reading, markDefault));
             return of.every((member, at) => member === rule.of[at]) ? rule : { kind: rule.kind, of };
         }
         default:
@@ -165,13 +176,32 @@ function withReading(
 }
 
 /**
+ * The value leaves whose `"ends"` reading a keep condition gave them, because their rule named
+ * none. The compiler reads such a leaf as `"ends"` only when the nodes do not carry its value, so
+ * "kind is note" keeps the notes even when the edges carry a kind of their own
+ * (`compileValueLeaf` in `./filter`). Held aside rather than written on the leaf, so the leaf stays
+ * a rule a consumer could have written.
+ */
+const defaultEnds = new WeakSet<RuleTree>();
+
+/**
+ * Whether a leaf's `"ends"` reading is a keep condition's default.
+ * @param leaf - The leaf.
+ * @returns True when it is.
+ */
+export function isDefaultEnds(leaf: RuleTree): boolean {
+    return defaultEnds.has(leaf);
+}
+
+/**
  * The rule a condition's effect evaluates: for keep, a value leaf with no reading keeps the nodes
- * at the ends of its edges (`"ends"`); exclude and select read the rule as written.
+ * at the ends of its edges (`"ends"`, marked as the default, {@link isDefaultEnds}); exclude and select read the rule as
+ * written.
  * @param condition - The condition.
  * @returns The rule.
  */
 function effectiveRule(condition: Pick<FilterCondition, "effect" | "rule">): RuleTree {
-    return condition.effect === "keep" ? withReading(condition.rule, (nodes) => nodes ?? "ends") : condition.rule;
+    return condition.effect === "keep" ? withReading(condition.rule, (nodes) => nodes ?? "ends", true) : condition.rule;
 }
 
 /**
@@ -234,12 +264,36 @@ function scopedToSource(rule: RuleTree, source: SourceKey | undefined, outside: 
     return Object.freeze(scoped);
 }
 
+/**
+ * The filter and the conditions' rules ANDed together: a member that reads structure (isolated,
+ * degree, a neighborhood, repeated edges, the largest component) reads the graph the other members
+ * leave, so a largest-component card counts only the edges an edge card kept. Order still never
+ * matters. Written as an `all`, so every walker that follows a rule's members sees them; only the
+ * compiler reads `conditionList` (`compileGroup` in `./filter`). Never accepted from a consumer:
+ * {@link combinedRule} makes it.
+ */
+export interface ConditionListRule {
+    readonly kind: "all";
+    readonly of: readonly RuleTree[];
+    /** Structure members read what the other members leave. */
+    readonly conditionList: true;
+}
+
+/**
+ * Whether a rule is a {@link ConditionListRule}.
+ * @param rule - The rule.
+ * @returns True when it is.
+ */
+export function isConditionList(rule: RuleTree): rule is RuleTree & ConditionListRule {
+    return rule.kind === "all" && (rule as Partial<ConditionListRule>).conditionList === true;
+}
+
 /** The rule last combined from each conditions list, with the filter it was combined with. */
 const combined = new WeakMap<readonly FilterCondition[], { filter: RuleTree | null; rule: RuleTree | null }>();
 
 /**
  * The one rule the masks evaluate: the single filter AND every keep condition that is on AND no
- * exclude condition that is on. Select conditions are not part of it.
+ * exclude condition that is on (a {@link ConditionListRule}). Select conditions are not part of it.
  *
  * The same object comes back for the same filter and conditions list, so a caller may compare
  * rules by identity.
@@ -269,7 +323,8 @@ export function combinedRule(filter: RuleTree | null, conditions: readonly Filte
 
     let rule: RuleTree | null = rules.length === 1 ? rules[0] : null;
     if (rules.length > 1) {
-        rule = Object.freeze({ kind: "all", of: rules });
+        const list: ConditionListRule = { kind: "all", of: rules, conditionList: true };
+        rule = Object.freeze(list);
     }
 
     combined.set(conditions, { filter, rule });
@@ -321,7 +376,7 @@ export function stepsOf(conditions: readonly FilterCondition[]): readonly Filter
             .filter((each) => each.effect === "keep" || each.effect === "exclude")
             .map((each): FilterStep => {
                 const rule: RuleTree =
-                    each.effect === "exclude" ? { kind: "not", of: each.rule } : withReading(each.rule, asStep);
+                    each.effect === "exclude" ? { kind: "not", of: each.rule } : withReading(each.rule, asStep, true);
                 return Object.freeze({ id: each.id, on: each.on, rule });
             }),
     );

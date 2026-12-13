@@ -16,6 +16,13 @@
 // that share, so past it pull requests take the rest), and while a ci.yml build of a push to master waits for one
 // and holds fewer than MASTER_SHARE (#9153: with no job priority, master's build queued behind every pull request
 // job and no master build finished for nearly three hours, so canary and the full run's restart stalled).
+// A master build that is running with jobs still to start holds new pull request runs too, not only while a job
+// of it waits (#11369: run 47196025955 took 2 h 39 min, its stages waiting 27-43 min for runners, because a pull
+// request run admitted while master's current stage ran fanned out just as master's next stage queued). GitHub
+// creates a job only when the jobs it needs finish, so "jobs still to start" means its MASTER_GATE job (All
+// Checks Pass, which every later job needs) has not finished; the stage after it is the last. That hold is
+// bounded: once a pull request run has waited MASTER_HOLD_MINUTES (for any reason), only the waiting rule above
+// holds it, so master builds following one another as merges land never starve pull requests.
 // A release run is judged by its jobs, never by its run status: GitHub reports a whole run as "queued" while
 // its own max-parallel holds back one matrix leg, and the jobs API shows that leg as "queued" too, the same as
 // a leg waiting for a runner. So a queued hosted job counts as waiting for a runner only when its matrix
@@ -73,6 +80,11 @@ export const RELEASE_SHARE = Object.values(FULL_RUN_MAX_PARALLEL).reduce((a, b) 
 // the runners kept free for a master push: its ci.yml build (13 jobs, 2026-11-20) and the other workflows a push
 // to master starts (about 15 more), and the slack a newly admitted pull request run fans out into
 export const MASTER_SHARE = 30;
+// the job every later job of a master build needs: once it has finished, the build is in its last stage
+export const MASTER_GATE = "All Checks Pass";
+// past this wait a running master build no longer holds a pull request run (a waiting one still does): one
+// master build when runners are free (about 40 minutes, #11369)
+export const MASTER_HOLD_MINUTES = 40;
 // the hosted jobs GitHub ran at once for this repository, never more, measured 2026-11-13 (176-184)
 const RUNNER_CEILING = 180;
 export const DEFAULT_BUDGET = RUNNER_CEILING - RELEASE_SHARE - MASTER_SHARE;
@@ -210,15 +222,34 @@ export async function runWaiting(runs, jobsOf, share) {
 }
 
 /**
+ * A master build that is running with jobs still to start (its MASTER_GATE job has not finished) and holds fewer
+ * than MASTER_SHARE hosted runners.
+ * @param runs workflow_runs of a master ci.yml runs listing
+ * @param jobsOf run id -> jobs of that run
+ * @returns the id of that build, or null
+ */
+export async function masterBuilding(runs, jobsOf) {
+    for (const r of runs.filter((x) => x.status === "in_progress")) {
+        const jobs = await jobsOf(r.id);
+        const running = jobs.filter((j) => j.status === "in_progress" && (j.labels ?? []).some((l) => HOSTED.test(l)));
+        if (running.length >= MASTER_SHARE) continue;
+        if (jobs.find((j) => j.name === MASTER_GATE)?.status !== "completed") return r.id;
+    }
+    return null;
+}
+
+/**
  * One check: why this run must wait, or null to proceed.
  * @param ctx the check's inputs
  * @param ctx.me this run ({ id, run_started_at })
  * @param ctx.cap the cap on earlier active runs, or null for none
  * @param ctx.budget the budget of earlier runs' jobs, or null for none
  * @param ctx.api path -> parsed JSON of a GET under the repository (path, body: a GraphQL POST)
+ * @param ctx.masterHold whether a running master build with jobs still to start holds this run (false once it
+ * has waited MASTER_HOLD_MINUTES)
  * @returns null to proceed, else why it waits and how many places it is from its turn
  */
-export async function check({ me, cap, budget, api }) {
+export async function check({ me, cap, budget, api, masterHold = true }) {
     // two small listings (active runs only) and one GraphQL query for their jobs
     const list = async (status) =>
         (await api(`actions/workflows/ci.yml/runs?event=pull_request&status=${status}&per_page=100`)).workflow_runs;
@@ -232,7 +263,8 @@ export async function check({ me, cap, budget, api }) {
             return { why: `${ahead.length} earlier pull request runs hold ${held} jobs (budget ${budget})`, places };
         }
     }
-    const jobsOf = async (id) => {
+    const fetched = new Map();
+    const fetchJobs = async (id) => {
         const jobs = [];
         for (let page = 1; ; page++) {
             const r = await api(`actions/runs/${id}/jobs?per_page=100&filter=latest&page=${page}`);
@@ -240,9 +272,16 @@ export async function check({ me, cap, budget, api }) {
             if (r.jobs.length < 100 || jobs.length >= r.total_count) return jobs;
         }
     };
+    // each run's jobs once per check: the two master rules read the same build
+    const jobsOf = (id) => {
+        if (!fetched.has(id)) fetched.set(id, fetchJobs(id));
+        return fetched.get(id);
+    };
     const master = await api("actions/workflows/ci.yml/runs?event=push&branch=master&per_page=5");
     const build = await runWaiting(master.workflow_runs, jobsOf, MASTER_SHARE);
     if (build) return { why: `master build ${build} is waiting for runners`, places: 1 };
+    const running = masterHold ? await masterBuilding(master.workflow_runs, jobsOf) : null;
+    if (running) return { why: `master build ${running} is running with jobs still to start`, places: 1 };
     const rel = await api("actions/workflows/release.yml/runs?per_page=10");
     const waiting = await runWaiting(rel.workflow_runs, jobsOf, RELEASE_SHARE);
     return waiting ? { why: `release run ${waiting} is waiting for runners`, places: 1 } : null;
@@ -295,7 +334,8 @@ export async function waitTurn({
         const me = await api(`actions/runs/${runId}`);
         for (;;) {
             checks++;
-            const turn = await check({ me, cap, budget, api });
+            const masterHold = now() - start < MASTER_HOLD_MINUTES * 60e3;
+            const turn = await check({ me, cap, budget, api, masterHold });
             const waited = Math.round((now() - start) / 1000);
             if (!turn) return { waitedSeconds: waited, outcome: "proceeded", checks };
             const left = maxWaitSeconds - waited;

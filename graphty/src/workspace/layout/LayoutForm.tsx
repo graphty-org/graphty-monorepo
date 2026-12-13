@@ -1,16 +1,16 @@
-import { FieldRow, PanelField, PanelLabelsProvider, Popout, SegmentedControl } from "@graphty/compact-mantine";
+import { FieldRow, PanelField, PanelLabelsProvider, Popout } from "@graphty/compact-mantine";
 import type { Graphty as GraphtyElement } from "@graphty/graphty-element";
 import type { LayoutDescriptor, OptionDescriptor } from "@graphty/graphty-element/catalog";
 import type { BasemapConfig } from "@graphty/graphty-element/schema";
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { Button, Group, Input, Stack, Text, Tooltip } from "@mantine/core";
+import { Button, Checkbox, Group, Input, Stack, Text, Tooltip } from "@mantine/core";
 import React, { useEffect, useId, useRef, useState } from "react";
 
 import { costLine, optionWords } from "../analyze/words";
 import { cutOptions, groupName, MAX_ROWS, useMoreOptions } from "../options/MoreOptions";
 import { OptionsForm } from "../options/OptionsForm";
 import { layoutChanged } from "../privacy/useUsageEvents";
-import { useWorkspace } from "../state/WorkspaceContext";
+import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { MapSourceFields } from "./MapSourceFields";
 import {
     engineOf,
@@ -66,16 +66,6 @@ function drawnLine(element: GraphtyElement | null): string | undefined {
     return location.kind === "columns" ? `${location.latitude}, ${location.longitude}` : location.column;
 }
 
-/** A form's unapplied values, with the values it opened on. */
-type Draft = { basis: Record<string, unknown>; values: Record<string, unknown> };
-
-/**
- * What the reader edited in each layout's form and has not applied, by session and layout row, with
- * the values the form opened on: a form closed without Apply opens again on the edits, as long as
- * it would still open on the same values (the drawn layout, the selection, unchanged).
- */
-const drafts = new WeakMap<GraphSession, Map<string, Draft>>();
-
 /** Props for LayoutForm. */
 interface LayoutFormProps {
     session: GraphSession;
@@ -92,8 +82,7 @@ interface LayoutFormProps {
     /** Key handling of the host (the popover's Esc). */
     onKeyDown?: (event: React.KeyboardEvent) => void;
     /**
-     * Whether the form offers its own 3D | 2D Shape (the popover). Graph settings leaves it out:
-     * the toolbar's Mode menu is the one 3D | 2D control there.
+     * Whether the form offers its own Flat box (the popover). Graph settings leaves it out.
      */
     shapeChoice?: boolean;
 }
@@ -187,42 +176,43 @@ function shapePicked(
 }
 
 /**
- * Shape: whether the layout is drawn in 3D or flat in the 3D view.
+ * Flat: whether the layout is drawn flat in the 3D view (for the map, a flat map rather than a
+ * globe). A box, not a 2D | 3D choice: the Mode tool is the one place that switches the view
+ * between 2D and 3D, and this only flattens the drawing inside the 3D view.
  * @param props - Component props
  * @param props.shape - The shape asked for
  * @param props.onPick - Called with the shape picked
- * @param props.flat - Whether the layout only draws flat (Shape dimmed at 2D)
+ * @param props.isMap - Whether the layout is the map (its box is Flat map)
+ * @param props.flat - Whether the layout only draws flat (Flat ticked and dimmed)
  * @returns The field
  */
 function ShapeField({
     shape,
     onPick,
+    isMap = false,
     flat = false,
 }: Readonly<{
     shape: "2d" | "3d";
     onPick: (picked: "2d" | "3d") => void;
+    isMap?: boolean;
     flat?: boolean;
 }>): React.JSX.Element {
     const control = (
-        <SegmentedControl
-            label="Shape"
-            fullWidth
+        <Checkbox
             size="xs"
+            label={isMap ? "Flat map" : "Flat"}
             disabled={flat}
-            value={shape}
-            data={[
-                { value: "3d", label: "3D" },
-                { value: "2d", label: "2D" },
-            ]}
-            onChange={(picked) => {
-                onPick(picked === "2d" ? "2d" : "3d");
+            checked={shape === "2d"}
+            aria-description={flat ? "Draws flat" : undefined}
+            onChange={(event) => {
+                onPick(event.currentTarget.checked ? "2d" : "3d");
             }}
         />
     );
-    // A layout that only draws flat shows Shape dimmed at 2D, and says so on hover.
+    // A layout that only draws flat shows Flat ticked and dimmed, and says so on hover.
     return flat ? (
         <Tooltip label="Draws flat">
-            <div aria-description="Draws flat">
+            <div>
                 <FieldRow>{control}</FieldRow>
             </div>
         </Tooltip>
@@ -423,22 +413,33 @@ export function LayoutForm({
     const current = session.layout;
     // The descriptor carries the engine its row applies: an engine row's, else the default.
     const isCurrent = isDrawn(session, descriptor);
+    // on reload: fresh: read: the values the form opens on, read again from graphty-element's layout
     const [start] = useState(() => ({
         values: startingValues(session, descriptor),
         engine: engineOf(descriptor),
     }));
+    // What the reader edited and has not applied is kept in the store (layoutDrafts), so a form
+    // closed without Apply, or a reload, opens again on the edits while it would still open on the
+    // same values (the drawn layout, the selection, unchanged).
     const draftKey = `${descriptor.id}/${start.engine ?? ""}`;
-    const [values, setValues] = useState<Record<string, unknown>>(() => {
-        const draft = drafts.get(session)?.get(draftKey);
-        return draft !== undefined && sameValues(draft.basis, start.values) ? draft.values : start.values;
-    });
-    useEffect(() => {
-        const own = drafts.get(session) ?? new Map<string, Draft>();
-        drafts.set(session, own);
-        own.set(draftKey, { basis: start.values, values });
-    }, [session, draftKey, start.values, values]);
+    const draft = useWorkspaceState(
+        (state) => state.layoutDrafts[draftKey] as (typeof state.layoutDrafts)[string] | undefined,
+    );
+    const values: Record<string, unknown> =
+        draft !== undefined && sameValues(draft.basis, start.values) ? draft.values : start.values;
+    const setValues = (next: Record<string, unknown>): void => {
+        store.set((state) => {
+            const { [draftKey]: _was, ...rest } = state.layoutDrafts;
+            return {
+                layoutDrafts: sameValues(next, start.values)
+                    ? rest
+                    : { ...rest, [draftKey]: { basis: start.values, values: next } },
+            };
+        });
+    };
     // Undefined: the catalog's default engine for the layout. Each engine has a row of its own.
     const { engine } = start;
+    // on reload: fresh: notice: a refusal shown above Apply, which Apply shows again
     const [error, setError] = useState<string | null>(null);
     const formRef = useRef<HTMLFormElement>(null);
     // Focus starts on the button so Enter applies; on the first control when it is disabled
@@ -596,7 +597,7 @@ export function LayoutForm({
                     >
                         <PanelLabelsProvider showLabels>
                             <Stack gap={4}>
-                                {showShape ? <ShapeField shape={shape} onPick={pickShape} /> : null}
+                                {showShape ? <ShapeField shape={shape} onPick={pickShape} isMap={isMap} /> : null}
                                 {drawsFlat ? <ShapeField shape="2d" onPick={pickShape} flat /> : null}
                                 {isMap ? (
                                     <MapLocation

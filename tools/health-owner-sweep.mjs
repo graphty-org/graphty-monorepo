@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // health-owner-sweep.mjs -- every round of the pipeline-round skill: does every health dashboard member that is not
-// ok, and every row of its chronic, flaky-quarantine and owner tables, have a LIVE owner? (#5052)
+// ok, every row of its chronic, flaky-quarantine and owner tables, and every open red alarm issue (`Full run red`,
+// `Failing on master`, `Red master`, `lane red on master`), have a LIVE owner? (#5052, #11251)
 //
 //   node tools/health-owner-sweep.mjs [--json]
 //
@@ -19,6 +20,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { ALARM_SEARCH, ALARM_TITLE } from "./ci-run-cap.mjs";
 
 export const STATUS_API = "https://bsn9dvawxd.execute-api.us-east-2.amazonaws.com/v1";
 const HOUR = 3_600_000;
@@ -84,12 +87,13 @@ export function tableRows(pages) {
 const PR_FIELDS =
     "number state mergeable commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }";
 const FIELDS =
-    "__typename ... on Issue { number state createdAt comments(last: 20) { nodes { body createdAt } } " +
+    "__typename ... on Issue { number title state createdAt comments(last: 20) { nodes { body createdAt } } " +
     `closedByPullRequestsReferences(first: 5, includeClosedPrs: false) { nodes { ${PR_FIELDS} } } } ` +
     `... on PullRequest { ${PR_FIELDS} }`;
 
 /**
- * The first GraphQL query: each referenced issue or pull request, and a search per member for the open ones naming it.
+ * The first GraphQL query: each referenced issue or pull request, a search per member for the open ones naming it,
+ * and the open red alarm issues (`alarms`).
  * @param repo owner/name
  * @param numbers the referenced numbers
  * @param members the member ids
@@ -103,6 +107,8 @@ export function ownerQuery(repo, numbers, members) {
         return `m${i}: search(query: ${query}, type: ISSUE, first: 5) { nodes { ${FIELDS} } }`;
     });
     const repoPart = items.length ? `repository(owner: "${owner}", name: "${name}") { ${items.join(" ")} }` : "";
+    const alarms = JSON.stringify(`repo:${repo} is:issue is:open ${ALARM_SEARCH}`);
+    searches.push(`alarms: search(query: ${alarms}, type: ISSUE, first: 20) { nodes { ${FIELDS} } }`);
     return `{ ${repoPart} ${searches.join(" ")} }`;
 }
 
@@ -215,7 +221,17 @@ const tag = (best) => {
 const hours = (since, now) => (since ? `${Math.floor((now - Date.parse(since)) / HOUR)} h` : "? h");
 
 /**
- * The sweep: every not-ok member and owned row, its owner and whether that owner is live.
+ * The open red alarm issues among an answer of ownerQuery: the search is fuzzy, so keep only the alarm titles.
+ * @param gql the answer's data
+ * @returns the issues
+ */
+export function alarmIssues(gql) {
+    return (gql?.alarms?.nodes ?? []).filter((n) => n?.__typename === "Issue" && ALARM_TITLE.test(n.title ?? ""));
+}
+
+/**
+ * The sweep: every not-ok member, owned row and open red alarm, its owner and whether that owner is live. A red alarm
+ * owns itself only through real work: a fix branch, pull request or live `taken` marker (#11251).
  * @param o the inputs
  * @param o.status GET /v1/status
  * @param o.pages the owned tables' pages
@@ -248,11 +264,17 @@ export function sweep({ status, pages, gql, branches, alive, now }) {
         if (best) who = `${best.n ? ref(best.n) : "#" + best.x.n} (${best.l.why})`;
         lines.push(`${tag(best)} ${r.table} "${r.label}": ${who}`);
     }
-    const total = members.length + rows.length;
+    const alarms = alarmIssues(gql);
+    for (const a of alarms) {
+        const l = liveness(a, now, { branches, alive });
+        if (!l.live) unowned++;
+        lines.push(`${tag({ l })} alarm #${a.number} "${a.title}": ${l.why}`);
+    }
+    const total = members.length + rows.length + alarms.length;
     lines.push(
         unowned
-            ? `${unowned} of ${total} not-ok members and rows have no live owner`
-            : `${members.length} members not ok, ${rows.length} rows, all owned`,
+            ? `${unowned} of ${total} not-ok members, rows and red alarms have no live owner`
+            : `${members.length} members not ok, ${rows.length} rows, ${alarms.length} red alarms, all owned`,
     );
     return { lines, unowned };
 }
@@ -306,8 +328,7 @@ async function main(env = process.env) {
     for (const page of new Set(TABLES.map(([p]) => p))) pages[page] = await getJson(`${api}/page/${page}`);
     const members = notOkMembers(status).map((m) => m.id);
     const numbers = tableRows(pages).flatMap((r) => r.refs.map((x) => x.n));
-    let gql = {};
-    if (members.length || numbers.length) gql = graphql(ownerQuery(repo, numbers, members));
+    const gql = graphql(ownerQuery(repo, numbers, members));
     const issues = issueNumbers(gql);
     const branches = issues.length ? (graphql(branchQuery(repo, issues)).repository ?? {}) : {};
     const r = sweep({ status, pages, gql, branches, alive: sessionAlive, now: Date.now() });

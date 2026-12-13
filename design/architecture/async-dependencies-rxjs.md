@@ -908,7 +908,7 @@ operation$ = command$.pipe(
 Best for: Multiple approaches to same goal
 
 ```typescript
-fastestResult$ = race(this.cachedData$, this.fetchFromAPI$, this.computeLocally$); // First to emit wins, others cancelled
+fastestResult$ = race(this.cachedData$, this.fetchFromAPI$, this.computeLocally$); // First to emit wins, others canceled
 ```
 
 ## Critical Design Questions & Answers

@@ -69,6 +69,7 @@ function FramesRow({ estimate }: Readonly<{ estimate: CaptureEstimate | null }>)
 function RecordingBar({ tour }: Readonly<{ tour: string | null }>): React.JSX.Element {
     const { element } = useWorkspace();
     const tourProgress = useWorkspaceState((state) => state.tourProgress);
+    // on reload: fresh: in flight: a recording under way, which a reload ends
     const [progress, setProgress] = useState(0);
     useEffect(() => {
         if (element === null) {
@@ -112,6 +113,7 @@ function useEstimate(
     element: ReturnType<typeof useWorkspace>["element"],
     asking: EstimateAsk | null,
 ): CaptureEstimate | null {
+    // on reload: fresh: read: asked of graphty-element again as the output opens
     const [estimate, setEstimate] = useState<CaptureEstimate | null>(null);
     const tour = asking !== null && "tour" in asking ? asking.tour : null;
     const duration = asking !== null && "duration" in asking ? asking.duration : null;
@@ -270,7 +272,9 @@ export function TourVideoOutput({
 }: Readonly<TourVideoOutputProps>): React.JSX.Element {
     const { element, session } = useWorkspace();
     const project = useWorkspaceState((state) => state.project?.name ?? "untitled");
+    // on reload: fresh: in flight: a recording under way, which a reload ends
     const [recording, setRecording] = useState(false);
+    // on reload: fresh: notice: why the last recording failed, said again on the next Record
     const [failure, setFailure] = useState<string | null>(null);
     useViewsChanged(element);
 

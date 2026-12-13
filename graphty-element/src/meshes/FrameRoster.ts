@@ -75,8 +75,9 @@ export class FrameRoster {
     }
 
     /**
-     * Whether a scene's batches upload only the slots written rather than whole buffers. Off by
-     * default. A batch holds this object and reads `on` at every write, so it stays one property
+     * Whether a scene's batches list every slot written (up to half a buffer) and upload only those.
+     * Off by default, when they list at most `MAX_RUNS` slots a frame and upload whole past that
+     * (`DirtyRuns`). A batch holds this object and reads `on` at every write, so it stays one property
      * read on the path every edge of a settling layout takes.
      * @param scene - The scene.
      * @returns Its switch.

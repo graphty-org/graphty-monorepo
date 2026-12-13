@@ -94,22 +94,32 @@ export async function removeStaged(workspace: WorkspaceStore, session: GraphSess
  * @param workspace - The workspace store.
  * @param session - The element's session.
  * @param draft - The workspace's draft.
- * @param onError - Shows a refusal where the reader is; default a notice.
- * @param words - What the undo notice says of it; default what the commit did, in general words.
+ * @param options - How it is committed.
+ * @param options.onError - Shows a refusal where the reader is; default a notice.
+ * @param options.words - What the undo notice says of it; default what the commit did, in general words.
+ * @param options.relayout - True lays the joined graph out again in the same undo step; default false keeps the
+ *     arrangement.
  * @returns True once committed; false when the commit was refused, which leaves the draft open.
  */
 export async function commitWorkspace(
     workspace: WorkspaceStore,
     session: GraphSession,
     draft: SourceDraft,
-    onError: (error: unknown) => void = (error) => {
-        workspace.set({ notice: { message: refusedWords(error), error: true } });
-    },
-    words?: string,
+    {
+        onError = (error) => {
+            workspace.set({ notice: { message: refusedWords(error), error: true } });
+        },
+        words,
+        relayout = false,
+    }: {
+        readonly onError?: (error: unknown) => void;
+        readonly words?: string;
+        readonly relayout?: boolean;
+    } = {},
 ): Promise<boolean> {
     const before = undoTarget(session);
     try {
-        await draft.commit();
+        await draft.commit({ relayout });
     } catch (error) {
         onError(error);
         return false;
@@ -155,7 +165,7 @@ export async function editJoins(
         workspace.set({ notice: { message: refusedWords(error), error: true } });
         return false;
     }
-    const committed = await commitWorkspace(workspace, session, draft, undefined, words);
+    const committed = await commitWorkspace(workspace, session, draft, { words });
     if (!committed && draft.open) {
         draft.dispose();
     }

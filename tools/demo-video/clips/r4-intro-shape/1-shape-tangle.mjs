@@ -31,6 +31,7 @@ const BATCHES = [4, 4, 3, 3, 3];
 
 export default {
     id: "shape-tangle",
+    undercrank: K,
     ...CINE_CLIP,
     caption: "Shape-shifter: tangle to 3D",
     tag: "Synthetic data",

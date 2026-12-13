@@ -18,6 +18,7 @@ import {
     commandWhat,
     COUNT_MAX_AGE_MS,
     HELD,
+    heldVar,
     laneOf,
     liveTickets,
     nextCount,
@@ -583,6 +584,88 @@ describe("test-slots", () => {
         assert.match(out, /second ran/);
         assert.deepEqual(readdirSync(dirs.GRAPHTY_GPU_SLOTS_DIR), [], "the GPU slot was given back");
         releaseTest();
+    });
+
+    it("runs a nested --gpu at once when its environment names the live GPU slot holder (#11288)", async () => {
+        const dir = fresh();
+        const holder = sleeper();
+        const release = await acquire({ ...quiet, dir, slots: 1, kind: "gpu", pid: holder.pid, label: "holder" });
+        // Not a descendant of the holder: only the variable ties it to the held slot.
+        const nested = await acquire({
+            ...quiet,
+            dir,
+            slots: 1,
+            kind: "gpu",
+            pid: sleeper().pid,
+            env: { [heldVar("gpu")]: String(holder.pid) },
+            label: "nested",
+        });
+        assert.equal(liveTickets(dir).length, 1, "the nested run took no ticket of its own");
+        nested();
+        // A variable naming a process that holds no slot gives nothing: that run queues as usual.
+        const stray = queue({
+            ...quiet,
+            dir,
+            slots: 1,
+            kind: "gpu",
+            pid: sleeper().pid,
+            env: { [heldVar("gpu")]: String(sleeper().pid) },
+            label: "stray",
+        });
+        assert.equal(await settled(stray), false, "a run under no holder waits for the slot");
+        release();
+        (await stray)();
+    });
+
+    it("a --gpu command inside a --gpu command runs at once, with the outer holder named in its environment", () => {
+        const dirs = { GRAPHTY_TEST_SLOTS_DIR: fresh(), GRAPHTY_GPU_SLOTS_DIR: fresh() };
+        const env = { ...process.env, ...dirs, GITHUB_ACTIONS: "", GRAPHTY_TEST_SLOTS: "4", [HELD]: "" };
+        delete env[heldVar("gpu")];
+        const inner = `console.log(JSON.stringify({ held: process.env.${heldVar("gpu")}, ppid: process.ppid }))`;
+        const outer = spawnSync(
+            process.execPath,
+            [
+                SCRIPT,
+                "--gpu",
+                process.execPath,
+                "-e",
+                `const r = require("child_process").spawnSync(process.execPath, [${JSON.stringify(SCRIPT)}, "--gpu",
+                   process.execPath, "-e", ${JSON.stringify(inner)}], { encoding: "utf8" });
+                 process.stdout.write(JSON.stringify({ wrapper: process.ppid, out: r.stdout }));`,
+            ],
+            { env, encoding: "utf8" },
+        );
+        assert.equal(outer.status, 0, outer.stderr);
+        const { wrapper, out } = JSON.parse(outer.stdout);
+        assert.equal(JSON.parse(out).held, String(wrapper), "the inner command sees the outer holder's pid");
+        assert.doesNotMatch(outer.stderr, /waiting for one of/, "the inner run never queued");
+        assert.deepEqual(readdirSync(dirs.GRAPHTY_GPU_SLOTS_DIR), [], "the GPU slot was given back");
+    });
+
+    it("status names a waiter that runs under the holder of its own slot as deadlocked", async () => {
+        const dir = fresh();
+        // This process holds the slot, and a child of it waits for that slot: the deadlock of #11288.
+        const release = await acquire({ ...quiet, dir, slots: 1, kind: "gpu", pid: process.pid, label: "outer" });
+        const child = sleeper();
+        writeFileSync(
+            join(dir, "2"),
+            JSON.stringify({ pid: child.pid, start: null, label: "inner", since: Date.now() }),
+        );
+        // A waiter outside the holder's tree (this process's parent) is an ordinary wait.
+        writeFileSync(
+            join(dir, "3"),
+            JSON.stringify({ pid: process.ppid, start: null, label: "else", since: Date.now() }),
+        );
+        const lines = statusLines(dir, 1).slice(1);
+        assert.match(
+            lines.find((l) => l.includes("inner")),
+            new RegExp(`^waits .*DEADLOCKED: it runs under pid ${process.pid}, which holds this slot$`),
+        );
+        assert.doesNotMatch(
+            lines.find((l) => l.includes("else")),
+            /DEADLOCKED/,
+        );
+        release();
     });
 
     it("takes the slot before the GPU browser runner's time limit starts, so the wait never counts against it", async () => {

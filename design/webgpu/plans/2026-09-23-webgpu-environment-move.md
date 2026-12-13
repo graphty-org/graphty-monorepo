@@ -146,7 +146,7 @@ finding ENV-F2 and is the one item that must reach the owner before the branch m
       `ubuntu-latest` IS 24.04 -- which is the point: it makes the next move a reviewed commit. GitHub has
       announced `ubuntu-latest` becoming Ubuntu 26 from 2026-10-19 (`actions/runner-images#14748`).
 - [x] Add a header comment to `ci.yml` stating what the label did and why it is now named.
-- [x] Add a "Record the image, glibc and rasteriser versions" step to the lavapipe lane, printing `PRETTY_NAME`,
+- [x] Add a "Record the image, glibc and rasterizer versions" step to the lavapipe lane, printing `PRETTY_NAME`,
       `ldd --version` and the installed `mesa-vulkan-drivers` / `libvulkan1` / `libegl1` versions. It never fails
       the step (DEPARTURE-4).
 - [x] Record the measured T4 image facts in `gpu.yml`'s runner comment, and state there that its Ubuntu 22.04 is
@@ -277,7 +277,7 @@ export GRAPHTY_GPU_REQUIRE=hardware XDG_RUNTIME_DIR=/tmp
 ### 7.3 The commit subjects of this phase
 
 ```
-ci(workflows): name ubuntu-24.04 and record the lane's rasteriser versions
+ci(workflows): name ubuntu-24.04 and record the lane's rasterizer versions
 build(deps): move the webgpu devDependency from 0.4.0 to 0.6.1
 docs(webgpu-graph-algorithms): record the environment move and its gate
 ```

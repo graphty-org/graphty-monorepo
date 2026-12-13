@@ -319,7 +319,7 @@ export const projectTool: ToolDefinition = {
                 { door: "ProjectApi.id" },
                 { door: "ProjectApi.name" },
                 { door: "ProjectApi.dirty" },
-                { door: "SessionConfig.editableBase" },
+                { door: "SessionConfig.hideUnpainted" },
                 { door: "SessionConfig.timelineHiddenLook" },
                 { door: "SessionConfig.timelineHiddenAdded" },
                 ...Object.keys(SETTING_GROUPS).map((group) => ({ door: `SessionConfig.${group}` })),
@@ -331,7 +331,7 @@ export const projectTool: ToolDefinition = {
                         name: tx.project.name,
                         dirty: tx.project.dirty,
                         undoable: session.history.position,
-                        editableBase: tx.config.editableBase,
+                        hideUnpainted: tx.config.hideUnpainted,
                         timelineHiddenLook: tx.config.timelineHiddenLook,
                         timelineHiddenAdded: tx.config.timelineHiddenAdded,
                         // Every setting group, as it reads now.

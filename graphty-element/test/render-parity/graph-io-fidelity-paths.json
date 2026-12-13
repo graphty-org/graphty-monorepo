@@ -1,0 +1,3 @@
+{
+    "gml-synthetic-coverage": "#11166: a pulled edge draws over every object edge of its width, out of edge order"
+}

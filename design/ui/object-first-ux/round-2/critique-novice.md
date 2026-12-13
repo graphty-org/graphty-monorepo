@@ -227,7 +227,7 @@ hover (section 6.9), the same task is a 4. Four things hold it back.
 **With labels, the buttons cannot stay 32 px wide, and the bar then does not fit the 1280 px
 window the frame argument relies on.** The only place Figma draws a 9 px label under an icon is
 the rail, whose buttons are 56 px wide for that reason (`design/ui/figma/left-sidebar/README.md`
-section 1). At 9 px Inter, "Neighbours" is about 45 px and "Structure" about 41; on a 32 px
+section 1). At 9 px Inter, "Neighbors" is about 45 px and "Structure" about 41; on a 32 px
 button they spill into the 8 px gaps on both sides. Computed for the bar as specified (ten
 tools, six 16 px chevrons, three dividers, the 122 px mode switch, 8 px gaps, 8 px padding): 661
 px at 32 px buttons, 741 at 40, 821 at 48. Section 1.5 rejects the rail partly because "two 240
@@ -302,7 +302,7 @@ drawn strongly (a hollow circle plus text is not much; a secondary button in the
 is). Two defects.
 
 **The first-free-channel rule is not per kind, so the second run can paint nonsense.** Step 8:
-"Colour if no visible object above writes it, else Size, else Outline, else Colour anyway".
+"Color if no visible object above writes it, else Size, else Outline, else Color anyway".
 The suggestion rows offer "Rank by connections (R)" before "Find groups (G)"; a reader who
 takes them in that order gets a Measure on Color, then a Grouping whose first free channel is
 Size: four communities drawn as four node sizes. A Grouping has no order, so Size is
@@ -338,17 +338,17 @@ Style tab as specified:
 | Kind | Rows as written |
 |---|---|
 | Set (a Path) | NODES header, "[chit] 1B9E77 100% [eye][-]"; EDGES header, "[chit] 1B9E77 100% [eye][-]", "Width [3]", "Pattern [Dash v]" |
-| Grouping | "Channel [Colour v] [eye][-]", "Palette [Okabe-Ito v]", swatch rows..., "+" listing "Edge colour" |
-| Measure | "Channel [Colour v] [eye][-]", "Scale", "Palette", ..., "+" listing "Edge width, Edge colour" |
+| Grouping | "Channel [Color v] [eye][-]", "Palette [Okabe-Ito v]", swatch rows..., "+" listing "Edge color" |
+| Measure | "Channel [Color v] [eye][-]", "Scale", "Palette", ..., "+" listing "Edge width, Edge color" |
 
 So a Set says which element kind it paints with a section header (NODES, EDGES) and leaves
 its Color row unlabeled (Figma's fill row) while labeling Width and Pattern; a Measure and a
-Grouping say it with a word prefixed to the channel name ("Edge colour") in one flat list, and
+Grouping say it with a word prefixed to the channel name ("Edge color") in one flat list, and
 label every row. A reader who learned the Set tab on a Path and then opens a Measure meets a
 different layout for the same idea. This is the exact place the owner's instinct ("node style,
 edge style") should be honored in every tab, and the revision honors it in one. Fix: every
 Style tab has the NODES and EDGES section headers with a "+" each; a paint row and an encoding
-block both begin "Colour [chit or ramp] ..."; the Set's Color row gets its label like its
+block both begin "Color [chit or ramp] ..."; the Set's Color row gets its label like its
 siblings; a Measure's "+" under EDGES lists Width, Color, Opacity. One grammar, and "Edge
 color" disappears as a channel name.
 
@@ -411,7 +411,7 @@ speed, step keys and the change-count ticks are all right.
 |---|---|
 | 1 Tools unlabeled, tooltip delay | fixed: labels, 0 ms delay (section 3.1); width unresolved (this critique, section 3) |
 | 2 Locked inherited swatch is a dead click | fixed: the chit creates the override (5.3) |
-| 3 "Colour this node..." too easy, no door to the group | fixed: "Style its group..." (2.4, Node) |
+| 3 "Color this node..." too easy, no door to the group | fixed: "Style its group..." (2.4, Node) |
 | 4 The reading buried behind "Made by" and "?" | fixed: the reading row in the header block (2.3) |
 | 5 No labels before a Measure exists | fixed: hover label on any node (6.9) |
 | 6 Row name not the verb clicked | fixed: plain name first in the row |
@@ -440,7 +440,7 @@ device; minor = friction she notices and passes.
 | 3 | major | The 24-row budget assumes a 960 px window; the header block is 144 px (its own four rows), not 112; on a 768-tall laptop the budget is 14 rows and six tabs exceed it | `revision.md` 2.3, 2.6 rule 3; `screens.md` | set the rule at 14 rows; cap member rows at 5; Export off the Data tab; Node Overview sections show 3 rows then "and N more"; correct 112 to 144 |
 | 4 | major | A node's default tab is a report about objects (empty Values, "In no set", empty Look, three doors) on a fresh load; the novice's questions "what is it" and "who does it connect to" are on the other two tabs | `revision.md` 2.4 Node | Overview leads with the label, three attributes and "Connected to 17 nodes >", then the object sections, empty ones as headers only |
 | 5 | major | The suggested-encoding rule (Color, else Size, else Outline) is not per kind; Rank then Groups paints communities as node sizes | `revision.md` 4 step 8, 5.7 | per-kind free-channel order: Measure Color, Size, Opacity; Grouping Color, Shape, Outline; Set Outline, Color, Glow |
-| 6 | major | Style tabs use three grammars for "which element kind and channel": NODES/EDGES headers with an unlabeled Color row on a Set; "Edge colour" as a channel name in one flat list on a Measure and a Grouping | `revision.md` 5.2, 5.3, 5.4 | NODES and EDGES headers on every kind; every paint row and block starts with its channel name; the Measure's EDGES "+" lists Width, Color, Opacity |
+| 6 | major | Style tabs use three grammars for "which element kind and channel": NODES/EDGES headers with an unlabeled Color row on a Set; "Edge color" as a channel name in one flat list on a Measure and a Grouping | `revision.md` 5.2, 5.3, 5.4 | NODES and EDGES headers on every kind; every paint row and block starts with its channel name; the Measure's EDGES "+" lists Width, Color, Opacity |
 | 7 | major | Setting a time window marks every Measure and Grouping stale, contradicting "a mask exactly as Focus"; the tree turns amber when the slider moves | `revision.md` 6.1, 8 | a window never marks stale; "computed on <range>" is a caveat in the legend and summary; the opt-in switch stays; drop the hash change |
 | 8 | major | A time column has no door: the Time tab appears only after Data > column "..." > Set as time, which nothing on screen suggests | `revision.md` 6.1, 2.4 Dataset | a Findings row "Time column: sent, 2019-01 to 2019-12 [Show over time]" when a time-typed column has no role, plus a "Time [sent v]" row in Data |
 | 9 | major | With labels the tool buttons cannot stay 32 px; the bar is 661 to 821 px wide against the 800 px canvas at 1280 that section 1.5 relies on, and it collides with the legend card | `revision.md` 3.1, 1.5; `screens.md` screen 11 | 40 px buttons with 8 px labels; no label on Select and Hand; legend docks above the toolbar's right end; draw screen 11 at 1280 too |

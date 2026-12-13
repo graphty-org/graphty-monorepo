@@ -62,7 +62,12 @@ function snapshot(session: GraphSession): Snapshot {
     session.positions.read(0, position);
     return {
         runs: session.runs.list().map((run) => run.id),
-        styles: session.styles.toDocument(),
+        // A saved project opens through the version 1 to 2 migration, and version 2 layers have no
+        // `kind` (there are no special layers), so a reopened layer's kind is not compared.
+        styles: (({ layers, ...document }) => ({
+            ...document,
+            layers: layers.map(({ kind: _kind, ...layer }) => layer),
+        }))(session.styles.toDocument()),
         selection: [...session.selection.nodes].map(String),
         nodes: session.data.statistics().nodeCount,
         label: binding !== undefined && "by" in binding ? binding.by : undefined,

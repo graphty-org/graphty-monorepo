@@ -4,11 +4,10 @@
  * in this file; `Project.real-element.test.tsx` walks save and reopen on it.
  */
 import { browserProjects, type GraphSession, GraphtyError } from "@graphty/graphty-element/session";
-import { act } from "react";
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createRegistry } from "../../commands/registry";
 import { createWorkspaceStore, type WorkspaceState } from "../../state/store";
 import { Workspace } from "../../Workspace";
@@ -88,6 +87,18 @@ describe("the Project package", () => {
         const save = await screen.findByRole("menuitem", { name: /^Save(?! as| local)/ });
         assert.equal(save.getAttribute("aria-disabled"), "true");
         assert.isNotNull(within(save).getByText("The graph is still loading"));
+    });
+
+    it("opens nothing on the start screen for Save's and Save as's keys, with no project open", async () => {
+        const store = createWorkspaceStore();
+        render(<Workspace store={store} />);
+        await screen.findByRole("heading", { level: 1, name: /^Analyze any network\./ });
+
+        await userEvent.keyboard("{Control>}s{/Control}");
+        await userEvent.keyboard("{Shift>}{Control>}s{/Control}{/Shift}");
+        assert.isNull(store.get().dialog);
+        assert.isNull(screen.queryByRole("dialog"));
+        assert.isNotNull(screen.getByRole("heading", { level: 1, name: /^Analyze any network\./ }));
     });
 
     it("closes a project with nothing unsaved straight to the start screen", async () => {
@@ -264,6 +275,10 @@ describe("the Project package", () => {
         assert.equal(
             saveProblemSentence("Karate", unsupported("storage-failed")),
             "Karate could not be saved: this browser's storage refused it. Save a local copy instead.",
+        );
+        assert.equal(
+            saveProblemSentence("Karate", unsupported("storage-blocked")),
+            "Karate could not be saved: another graphty tab is holding this browser's storage. Close it, then save again.",
         );
     });
 });

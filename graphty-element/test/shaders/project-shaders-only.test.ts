@@ -291,26 +291,6 @@ describe("a project's shaders are its own", () => {
             clearRegisteredShadersForTesting();
         }
     });
-
-    it("holds a revoked hash with shader.revoked, even after approve", async () => {
-        const revoked = shaderContentHash(TINT);
-        vi.resetModules();
-        vi.doMock("../../src/catalog/revoked-shader-hashes.json", () => ({ default: [revoked] }));
-        try {
-            const fresh = await import("../../src/session");
-            const s = fresh.createGraphSession();
-            await s.data.addNodes([{ id: "a" }]);
-            await s.styles.applyTemplate(documentNaming("user/tint", TINT));
-            await s.shaders.approve("user/tint");
-            assert.deepEqual(s.shaders.status("user/tint"), {
-                state: "held",
-                problem: { code: "shader.revoked", params: { id: "user/tint" } },
-            });
-        } finally {
-            vi.doUnmock("../../src/catalog/revoked-shader-hashes.json");
-            vi.resetModules();
-        }
-    });
 });
 
 /**
@@ -473,7 +453,7 @@ describe("every saved place carries the shader it names", () => {
         assert.deepEqual(
             opened.styles
                 .list()
-                .filter((layer) => layer.name !== "Node defaults" && layer.name !== "Edge defaults")
+                .filter((layer) => layer.name !== "Everything")
                 .map((layer) => [layer.name, layer.set?.["node.shaders"]]),
             [
                 ["Marbles", [{ shader: "pearl" }]],
@@ -542,5 +522,29 @@ describe("every saved place carries the shader it names", () => {
         await reader.flush();
         assert.isUndefined(await store.read(id));
         reader.stop();
+    });
+});
+
+// Last in the file: it resets the module graph, and every project open after it would load the
+// lazily imported document modules fresh, beside the sessions the file's own imports built.
+describe("a revoked shader hash", () => {
+    it("holds a revoked hash with shader.revoked, even after approve", async () => {
+        const revoked = shaderContentHash(TINT);
+        vi.resetModules();
+        vi.doMock("../../src/catalog/revoked-shader-hashes.json", () => ({ default: [revoked] }));
+        try {
+            const fresh = await import("../../src/session");
+            const s = fresh.createGraphSession();
+            await s.data.addNodes([{ id: "a" }]);
+            await s.styles.applyTemplate(documentNaming("user/tint", TINT));
+            await s.shaders.approve("user/tint");
+            assert.deepEqual(s.shaders.status("user/tint"), {
+                state: "held",
+                problem: { code: "shader.revoked", params: { id: "user/tint" } },
+            });
+        } finally {
+            vi.doUnmock("../../src/catalog/revoked-shader-hashes.json");
+            vi.resetModules();
+        }
     });
 });

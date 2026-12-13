@@ -7,6 +7,8 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
+import { openIndexedDb } from "../../openIndexedDb";
+
 /**
  * A File System Access file handle, as much of it as graphty-element reads: its name, its file,
  * and its read permission where the browser has the permission calls.
@@ -52,18 +54,7 @@ async function withStore<T>(
         return undefined;
     }
 
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const open = factory.open(DATABASE, 1);
-        open.onupgradeneeded = (): void => {
-            open.result.createObjectStore(STORE);
-        };
-        open.onsuccess = (): void => {
-            resolve(open.result);
-        };
-        open.onerror = (): void => {
-            reject(open.error ?? new Error(DATABASE));
-        };
-    });
+    const db = await openIndexedDb(factory, DATABASE, 1, (created) => created.createObjectStore(STORE));
     try {
         return await new Promise<T>((resolve, reject) => {
             const request = use(db.transaction(STORE, mode).objectStore(STORE));

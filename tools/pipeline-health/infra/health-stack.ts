@@ -46,9 +46,11 @@ export const READ_THROTTLE = { rate: 5, burst: 20 };
 export const WRITE_THROTTLE = { rate: 20, burst: 100 };
 export const MONTHLY_BUDGET_USD = 50;
 /** The release scheduler's switch: "dry-run" logs the dispatch it would make, "live" makes it (#3608). */
-export const RELEASE_DISPATCH_MODE: "dry-run" | "live" = "dry-run";
-/** The release slots, in EventBridge Scheduler cron syntax (UTC): the Worker's four crons. */
+export const RELEASE_DISPATCH_MODE: "dry-run" | "live" = "live";
+/** The release slots, in EventBridge Scheduler cron syntax (UTC): the full run's four slots. */
 export const RELEASE_SLOTS = "cron(0 0,6,12,18 * * ? *)";
+/** The daily deploy key check (UTC). */
+export const DEPLOY_KEY_CHECK = "cron(17 3 * * ? *)";
 /**
  * The tag on every resource of the stack. The Budget cannot filter on it: this project's account is
  * a linked account, and Billing refuses to activate cost-allocation tags there ("Linked account
@@ -170,6 +172,9 @@ export class HealthStack extends Stack {
         readParams(ingest, ["ssm:GetParameter"], ["local-token-sha256"]);
         // The collector also recomputes rollups, runs the SLA engine and writes about 40 gzipped page items.
         const collector = fn("Collector", 1, 240, 512);
+        // A cycle that timed out is not run again: Lambda's two default retries of the scheduled invocation each read
+        // another 240 s of raw items, and the next cycle is 5 minutes away anyway (#11436).
+        collector.configureAsyncInvoke({ retryAttempts: 0 });
         readParams(
             collector,
             ["ssm:GetParameter", "ssm:GetParameters"],
@@ -272,8 +277,8 @@ export class HealthStack extends Stack {
             stage.node.addDependency(route);
         }
 
-        // The release scheduler (#3608), in dry run beside the Cloudflare Worker (tools/release-scheduler/): it logs the
-        // release.yml dispatch it would make and dispatches nothing until RELEASE_DISPATCH is "live".
+        // The release scheduler (#3608): it starts release.yml at each slot, the only clock that does (the Cloudflare
+        // Worker it replaced is deleted). RELEASE_DISPATCH "dry-run" would log the dispatch and make none.
         const releaseScheduler = fn("ReleaseScheduler", 1, 30, 256, "release-scheduler");
         releaseScheduler.addEnvironment("RELEASE_DISPATCH", RELEASE_DISPATCH_MODE);
         readParams(releaseScheduler, ["ssm:GetParameters"], appParams("release-scheduler"));
@@ -283,7 +288,15 @@ export class HealthStack extends Stack {
                 retryAttempts: 0,
                 input: scheduler.ScheduleTargetInput.fromObject({ slot: scheduler.ContextAttribute.scheduledTime }),
             }),
-            description: "Start release.yml at 00:00, 06:00, 12:00 and 18:00 UTC (dry run until RELEASE_DISPATCH=live)",
+            description: "Start release.yml at 00:00, 06:00, 12:00 and 18:00 UTC",
+        });
+        new scheduler.Schedule(this, "DeployKeyCheckSchedule", {
+            schedule: scheduler.ScheduleExpression.expression(DEPLOY_KEY_CHECK),
+            target: new LambdaInvoke(releaseScheduler, {
+                retryAttempts: 0,
+                input: scheduler.ScheduleTargetInput.fromObject({ check: "deploy-keys" }),
+            }),
+            description: "Check that the release key is graphty-monorepo's only write deploy key",
         });
 
         new scheduler.Schedule(this, "CollectorSchedule", {
@@ -352,6 +365,29 @@ export class HealthStack extends Stack {
         });
         alertsAlarm.addAlarmAction(new SnsAction(topic));
         alertsAlarm.addOkAction(new SnsAction(topic));
+
+        // The release clock's own dead-man switch (#3608): each slot logs one `releaseScheduler` line, dry run or live.
+        // Two empty 6-hour periods in a row means a slot was missed (the newest period may still be filling), as when
+        // the stack's schedules stopped for six days in November 2026 with nothing noticing.
+        const slotsLogged = new logs.MetricFilter(this, "ReleaseSlotsFilter", {
+            logGroup: releaseScheduler.logGroup,
+            filterPattern: logs.FilterPattern.exists("$.releaseScheduler"),
+            metricNamespace: "graphty-health",
+            metricName: "ReleaseSlots",
+            metricValue: "1",
+        });
+        const slotsAlarm = new cloudwatch.Alarm(this, "ReleaseSlotsMissed", {
+            alarmName: "graphty-health-release-slot-missed",
+            alarmDescription: "The release scheduler logged no slot for two 6-hour periods in a row",
+            metric: slotsLogged.metric({ period: Duration.hours(6), statistic: "Sum" }),
+            threshold: 1,
+            comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+            evaluationPeriods: 2,
+            datapointsToAlarm: 2,
+            treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+        });
+        slotsAlarm.addAlarmAction(new SnsAction(topic));
+        slotsAlarm.addOkAction(new SnsAction(topic));
 
         // Spend protection, layer 2 (section 10.5): a monthly Budget that emails and, at 100%
         // actual, attaches a deny-all policy to the Lambda roles.

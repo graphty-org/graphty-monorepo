@@ -16,7 +16,7 @@ import { GraphtyLogger, type Logger } from "../logging";
 import { DEFAULT_GLOW_COLOR, DEFAULT_OUTLINE_COLOR } from "../session/styles/channels";
 import type { GraphSceneMetadata } from "../types/sceneMetadata";
 import { readColor } from "./readColor";
-import { convexHull, offsetOutline, type Point2, signedArea } from "./shapeOutlines";
+import { convexHull, growOutline, type Point2, sameOutline, signedArea } from "./shapeOutlines";
 
 const logger: Logger = GraphtyLogger.getLogger(["graphty", "meshes", "effects"]);
 
@@ -94,22 +94,6 @@ interface OutlineRingMetadata {
     world: Matrix;
     /** The outline the ring was last built round, in its own plane, in world units; empty before the first. */
     drawn: Point2[];
-}
-
-/**
- * Whether two outlines are the same to within {@link RING_REBUILD_TOLERANCE}.
- * @param a - One outline.
- * @param b - The other.
- * @returns True when they match point for point.
- */
-function sameOutline(a: readonly Point2[], b: readonly Point2[]): boolean {
-    return (
-        a.length === b.length &&
-        a.every(
-            ([x, y], i) =>
-                Math.abs(x - b[i][0]) < RING_REBUILD_TOLERANCE && Math.abs(y - b[i][1]) < RING_REBUILD_TOLERANCE,
-        )
-    );
 }
 
 /**
@@ -606,7 +590,7 @@ export class NodeEffects {
             rings.length > 0
                 ? outline.map(([x, y]): Point2 => [x / OUTLINE_RING_INNER, y / OUTLINE_RING_INNER])
                 : outline;
-        if (!sameOutline(fitted, metadata.drawn)) {
+        if (!sameOutline(fitted, metadata.drawn, RING_REBUILD_TOLERANCE)) {
             this.rebuildRing(ring, fitted);
         }
 
@@ -733,7 +717,7 @@ export class NodeEffects {
             return { local: shape.points, notched: false };
         }
         const notched = convexHull(shape.front).length < shape.front.length;
-        const front = border > 0 ? offsetOutline(shape.front, border) : shape.front;
+        const front = border > 0 ? growOutline(shape.front, border) : shape.front;
         if (notched) {
             // the face whose depth runs toward the camera along the mesh's own z
             const near = m.m[8] * toCamera.x + m.m[9] * toCamera.y + m.m[10] * toCamera.z >= 0 ? 1 : 0;
@@ -978,7 +962,7 @@ export class NodeEffects {
         const scene = mesh.getScene();
         const renderedMesh = this.resolveRenderedMesh(mesh);
 
-        // A COLOUR SWITCHES GLOW ON; a strength alone does not. `node.glowStrength` writes
+        // A COLOR SWITCHES GLOW ON; a strength alone does not. `node.glowStrength` writes
         // `effect.glow.strength`, so a layer that binds only a strength (to a metric, say) leaves
         // an `effect.glow` with no color on every node it paints. Treated as "glow on", that drew
         // the white fallback on all of them (#2068). The strength only scales a color some layer set.

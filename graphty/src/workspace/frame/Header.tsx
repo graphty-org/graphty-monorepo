@@ -76,13 +76,15 @@ function useHistoryVersion(session: GraphSession | null): void {
             },
         };
     }, [session]);
+    // on reload: fresh: read: the session's undo history, read again from graphty-element
     useSyncExternalStore(store.subscribe, store.read);
 }
 
 /**
  * The header (tier1-design.md section 2.1): the main menu, the project name (a tap or F2
  * renames it), Undo and Redo, the filter chip while a filter step is on (tier2-design.md
- * section 1), the time chip while a time window is on and, on canary and nightly, the site's name.
+ * section 1), the time chip while a time window is on, and at its far end the button that hides
+ * and shows both side panels.
  * The autosave state and the privacy chip report state the reader does not act on here, so they sit
  * in the status bar (Frame).
  * @returns The header
@@ -147,6 +149,10 @@ export function Header(): React.JSX.Element {
                 <CommandButton id="history.redo" icon={<GLYPHS.redo size={16} aria-hidden />} keepsPopouts />
                 <FilterChip />
                 <TimeChip />
+                {/* One button hides and shows both side panels, at the header's far end. */}
+                <span className="ws-header-end">
+                    <CommandButton id="view.toggle-panels" icon={<GLYPHS.panels size={16} aria-hidden />} />
+                </span>
             </header>
         </RenderCount>
     );

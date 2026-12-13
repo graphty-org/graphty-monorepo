@@ -11,14 +11,9 @@ import type { GraphSession, Layer } from "@graphty/graphty-element/session";
 import { assert, beforeAll, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /** A hub "a" with three spokes, and the givers' donations. */
 const NODES = [
@@ -158,6 +153,24 @@ describe("the find box", () => {
         assert.strictEqual((find as HTMLInputElement).value, "Ben");
     });
 
+    it("takes every letter typed right after '/' into the box, none as a canvas shortcut (#11259)", async () => {
+        await openWithGraph();
+        await screen.findByRole("combobox", { name: "Find" });
+        const toolbar = await screen.findByRole("toolbar", { name: "Canvas tools" });
+        const [first] = within(toolbar).getAllByRole("button");
+        first.focus();
+        // No pause after "/": "l" is the Legend's key, and must reach the box instead.
+        await userEvent.keyboard("/lead");
+
+        const find = await screen.findByRole("combobox", { name: "Find" });
+        assert.strictEqual((find as HTMLInputElement).value, "lead");
+        assert.strictEqual(
+            screen.getByRole("button", { name: "Legend" }).getAttribute("aria-pressed"),
+            "false",
+            "the Legend stays off",
+        );
+    });
+
     it("makes a layer from a number rule named by its card, and shows the rule as that card", async () => {
         const session = await openWithGraph();
         await focusFind();
@@ -174,8 +187,8 @@ describe("the find box", () => {
         await userEvent.click(page.getByRole("menuitem", { name: /New layer from selection/ }));
         const tab = await screen.findByTestId("style-tab", {});
         await userEvent.click(page.elementLocator(tab).getByRole("button", { name: "Add to node fill", exact: true }));
-        // Fill also offers Picture, so its "+" opens a menu.
-        await userEvent.click(page.getByRole("menuitem", { name: "Color", exact: true }));
+        // Fill lists its paints, so its "+" opens a menu: Solid is the color.
+        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
         const field = page.getByRole("textbox", { name: /^Node color(,|$)/ });
         await userEvent.clear(field);
         await userEvent.type(field, "00AA55{Enter}");

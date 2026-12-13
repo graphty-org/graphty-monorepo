@@ -42,7 +42,7 @@ this is an open decision (README).
 The model is the element API design's `Note` (`design/element-api/element-api-design.md` section
 4.15.3), which graphty-element does not yet implement, with these additions: notes on the graph, on
 groups (one cluster of a clustering run, or a kept set) and on definitions (runs and style layers),
-which the design studio asks for ("red is our lab's colour for down-regulated"); quotes and
+which the design studio asks for ("red is our lab's color for down-regulated"); quotes and
 citations, which a findings report needs; a stable edge reference, because the element's edge ids
 are a session counter that restarts on every load; and a status, revisions and a digest, which an
 evidence chain needs. The W3C Web Annotation model (body, target, selector, provenance) is the shape

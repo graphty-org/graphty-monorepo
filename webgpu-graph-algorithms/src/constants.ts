@@ -109,7 +109,7 @@ export const LAYOUT_TUNING_DEFAULTS: Readonly<{
     repulsion: "auto";
     /** `EXACT_MAX_NODES`. */
     exactMaxNodes: number;
-    /** The grid tier's near-field neighbour cap. */
+    /** The grid tier's near-field neighbor cap. */
     nearMax: 64;
     /** Fixed summation order. */
     deterministic: true;
@@ -200,6 +200,8 @@ export const FR_DEFAULTS: Readonly<{
  * kinetic energy still at the clamp; a uniform 1/1000 factor settled in 1,000 with the energy decayed 25x).
  */
 export const SE_SCALE_REFERENCE_NODES = 300;
+/** Spring-electrical `coolingIterations`: the share of `timeStep` the step cools to (cosmos.gl's alphaMin 0.001). */
+export const SE_COOLING_FLOOR = 0.001;
 /** Spring-electrical defaults: ngraph.forcelayout 3.3.1's (`lib/createPhysicsSimulator.js`), plus the shared simulation defaults. `gravity` is ngraph's Coulomb constant: negative repels. */
 export const SE_DEFAULTS: Readonly<{
     /** The rest length of an edge. */

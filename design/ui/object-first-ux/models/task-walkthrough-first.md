@@ -107,7 +107,7 @@ Jordan (marketing), David (supply chain), Chris (recommender), Dr Kim (knowledge
 | Structure check | Same section: Direction "Undirected (from file)", Weighted "yes (weight)", Self-loops, Parallel edges | good |
 | Distribution scan | **Rank** tool > Connections creates the Measure "Connections"; its inspector **Values** section shows the histogram and "top 5" | good; degree is instant, so this is the first object most readers make |
 | Sample inspection | Table dock (Shift+T) shows all nodes with every column; click a row to select the node | good |
-| Attribute assessment | Dataset inspector **Columns** section: one row per attribute with type, completeness bar, unique count; each row's "..." offers "Colour by", "Filter by", "Size by" | good |
+| Attribute assessment | Dataset inspector **Columns** section: one row per attribute with type, completeness bar, unique count; each row's "..." offers "Color by", "Filter by", "Size by" | good |
 
 ### W02 Visual exploration, overview to detail (Elena, Alex, Emma)
 
@@ -148,7 +148,7 @@ Jordan (marketing), David (supply chain), Chris (recommender), Dr Kim (knowledge
 | Pick source and target | **Path** tool: click A, click B (or Ctrl+F to find A by name, then P from its inspector "Path from here") | good; a drawing tool with two clicks |
 | Path finding | The Path object appears, selected; **Steps** section lists each hop with the edge type | good |
 | Compare alternative paths | Path inspector **Rule**: "Shortest" or "All paths up to N hops" (element #329); the latter creates a Path per route, nested under "Paths: A -> B" | ok |
-| Show in context | Neighborhood tool on the path's members ("+ Neighbourhood" in the Path inspector) creates a child set; its eye hides the rest | good |
+| Show in context | Neighborhood tool on the path's members ("+ Neighborhood" in the Path inspector) creates a child set; its eye hides the rest | good |
 | Interpret intermediates | Click each hop in **Steps** to select the node | good |
 | Not connected | Path object with state failed and reason "No route" | good |
 
@@ -302,7 +302,7 @@ Jordan (marketing), David (supply chain), Chris (recommender), Dr Kim (knowledge
 | Get the network | Import edge list (STRING fetch is outside scope) | ok |
 | Trim to the connected part | Find groups > Separate pieces; select "Part 1 (largest)"; **Focus** on it (section 4.6) so it is the working network | good |
 | Join the data table | Dataset > **Data** > "Join a table": key column picker, then "412 matched, 38 unmatched (list)" | ok; #298 |
-| Encode measurements | Columns > logFC "..." > "Colour by": creates the Measure "logFC" whose Fill is a diverging ramp centered on 0, Missing = gray; "Size by" a second column | good; this is the direct-manipulation win |
+| Encode measurements | Columns > logFC "..." > "Color by": creates the Measure "logFC" whose Fill is a diverging ramp centered on 0, Missing = gray; "Size by" a second column | good; this is the direct-manipulation win |
 | Driver genes thicker | Picked set "Drivers" with Fill: Outline 2 px; placed above the Measure in the tree | good |
 | Lay out and read | Arrangement; click nodes | good |
 | Save the figure | Share > Export image with legend; Export node table | good when #292 lands |
@@ -393,7 +393,7 @@ What it is: nodes and/or edges. Five sub-kinds, differing only in their **Rule**
 | Sub-kind | Definition | Created by | Live? |
 |---|---|---|---|
 | Filter | A rule: range, categories, degree band, expression, "above N standard deviations" of a Measure, top N of a Measure, combinators | Filter tool; a column's "Filter by"; a Measure's "+ Top N" | yes, re-evaluates on data change |
-| Neighborhood | Seeds plus depth plus direction | Neighborhood tool; a node's "Neighbourhood" action | yes |
+| Neighborhood | Seeds plus depth plus direction | Neighborhood tool; a node's "Neighborhood" action | yes |
 | Path | Source, target, method (shortest, all up to N hops), weighted or not | Path tool | no: a run; goes stale |
 | Result set | An algorithm whose answer is a set: cheapest network (MST), weakest link (min cut), best pairing, bridges (#311) | Path tool flyout ("connecting" tools) | no: a run |
 | Picked | An explicit list of ids | "Save as set" on a selection (Ctrl+G); "Add to set" | not live; stale only if members leave the data |
@@ -405,7 +405,7 @@ counts; for a Path, the ordered **Steps**.
 ### 3.3 Measure
 
 What it is: one value per node or per edge. Created by the Rank tool (an algorithm), a column's
-"Colour by" or "Size by" (an imported attribute promoted to an object), or "New score" (a
+"Color by" or "Size by" (an imported attribute promoted to an object), or "New score" (a
 formula over other Measures and columns; proposed as computed attributes).
 Properties: field (value, rank, percentile), min, max, mean, median, histogram, top 5, missing
 count; **Fill** is a scale: color by value (palette, scale type, domain, center, missing color),
@@ -420,7 +420,7 @@ Label propagation, Girvan-Newman, Separate pieces, Steps away from a node, and "
 a categorical attribute such as type or tier). Also produced as a side result by Best pairing
 and Weakest link (the two sides).
 Properties: group count, modularity or level count, sizes, "hide groups smaller than N",
-**Fill** "one colour per group" (categorical palette, overflow "Other" for the rest).
+**Fill** "one color per group" (categorical palette, overflow "Other" for the rest).
 A Group is a real Set: selectable, renamable (#191), with its own **Members**, **Profile** and
 **Fill**. Its Fill reads "From Communities" until the reader overrides a channel, which then
 shows in the row as its own swatch. A Group's Fill row sits above its Partition's in
@@ -536,7 +536,7 @@ Rules that hold for every tool:
 - The run's suggested style becomes the object's Fill, so the picture changes when the run
   completes, exactly as drawing a rectangle gives it a default gray fill.
 - Every tool is also a palette command (Ctrl+K) and a right-click menu row where a node is
-  under the pointer ("Path from here", "Neighbourhood").
+  under the pointer ("Path from here", "Neighborhood").
 
 Bridges, one of the owner's five verbs, is Rank > Bridges today (a Measure) and becomes a
 Path-group Result set ("Bridge edges", "Cut points") when #311 lands; the flyout will hold both.
@@ -593,7 +593,7 @@ header with a "+". Below, sections are listed top to bottom, with their rows.
 - **Groups**: a table (name, size, swatch), sorted by size, click selects the Group row; "Hide
   groups smaller than" number row.
 - **Parameters**: resolution, seed, iterations; "Within".
-- **Fill**: one row "One colour per group" (categorical palette select, Overflow: "largest N,
+- **Fill**: one row "One color per group" (categorical palette select, Overflow: "largest N,
   rest Other"), plus optional Size, Label rows applying to all groups.
 - **Made by**, **Notes**, **Export** ("Membership as CSV").
 
@@ -617,7 +617,7 @@ Title row: "Node" and its label; "Copy id"; "Locate" (camera to it); Pin toggle.
 
 - **Attributes**: every column and value, filter field when more than ten.
 - **Belongs to**: one row per object the node is a member of, with the object's swatch and,
-  per channel, which object's Fill won ("Colour: Path", "Size: Connections"), from
+  per channel, which object's Fill won ("Color: Path", "Size: Connections"), from
   `session.styles.explain()`. Click a row to select that object. This is the answer to "why is
   this node gold".
 - **Values**: one row per Measure: "Connections 17 (rank 1)".
@@ -627,7 +627,7 @@ Title row: "Node" and its label; "Copy id"; "Locate" (camera to it); Pin toggle.
   named after the node at the top of the tree and edits that set's Fill. So "make this one red"
   is three clicks and still lives in a layer.
 - **Notes**.
-- Actions row (Figma's secondary bar under the title): "Path from here", "Neighbourhood",
+- Actions row (Figma's secondary bar under the title): "Path from here", "Neighborhood",
   "Merge with..." (proposed), "Remove" (proposed data edits).
 
 An edge's inspector is the same with **Endpoints** in place of **Connections**. It needs the
@@ -753,7 +753,7 @@ click, so a four-minute run is never a surprise. Dependent objects (a Top N set 
 Measure, a Combination of it) inherit the stale state, so the tree shows what is out of date
 at a glance.
 
-**Fit 4: a Measure is both a picture and a source of sets.** "Colour by PageRank" is a Fill,
+**Fit 4: a Measure is both a picture and a source of sets.** "Color by PageRank" is a Fill,
 but "the top 10 by PageRank" is a set the reader wants to intersect with other top 10s (W23).
 Resolution: a Measure's Fill is a scale (color ramp, size range, top-N labels); its "+" makes
 "Top N" child Filter sets; sets combine through the Combination object, which is Figma's

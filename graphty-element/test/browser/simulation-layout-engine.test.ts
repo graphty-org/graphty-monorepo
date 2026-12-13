@@ -1335,7 +1335,7 @@ describe("the default force arrangement, which has two drivers", () => {
         const fake = createFakeAccelerator();
         graph.acceleration.setAccelerator(fake);
 
-        // THE CATALOGUE ID, which is what a picker offers and what a consumer who chose nothing
+        // THE CATALOG ID, which is what a picker offers and what a consumer who chose nothing
         // else would type. Neither spelling names an engine, a capability or a device.
         await graph.setLayout("force");
 

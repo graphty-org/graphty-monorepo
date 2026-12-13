@@ -282,11 +282,10 @@ export type GraphtyErrorCode =
      */
     | "E_DUPLICATE_PLUGIN"
     /**
-     * The target is owned by the element and may not be removed or edited: the base and
-     * selection style layers carry `locked: true` and exist by construction. `details` name the
-     * target. The caller adds its own layer above instead of editing the protected one. Also what
-     * saving a view under a camera view's id refuses with, and a saved view that a camera view's
-     * id shadows; `details` are then `{ name }`, and the caller picks another name.
+     * The name is held by a camera view: what saving a view under a camera view's id refuses
+     * with, and a saved view that a camera view's id shadows. `details` are `{ name }`, and the
+     * caller picks another name. No style layer is ever refused with it: every layer may be
+     * changed or removed.
      */
     | "E_PROTECTED"
     /**
@@ -816,7 +815,7 @@ export type GraphtyErrorCode =
      * `"clipboard"` for a failed copy, and `cause` carries the original failure. A recording that
      * stopped for a reason of its own carries `details.reason`: `"hidden"` (the tab went to the
      * background, so no frames were drawn), `"resized"` (the canvas changed size), or how the tour
-     * it recorded ended early: `"interrupted"`, `"replaced"` or `"mode-changed"`. Retrying may work.
+     * it recorded ended early: `"interrupted"`, `"replaced"`, `"mode-changed"` or `"removed"`. Retrying may work.
      * Since 3.40.0.
      */
     | "E_CAPTURE_FAILED"
@@ -845,6 +844,13 @@ export type GraphtyErrorCode =
      * experiment.
      */
     | "E_JOIN_SPACE_SAME"
+    /**
+     * A link join (`shape: "link"`) linked no pair of nodes, so it would add nothing. `details` are
+     * `{ shape, pairsLinked, valuesOverCap, pairsBelowMin, maxShared, minShared }`: values held by
+     * more than `maxShared` nodes were left unused, and pairs sharing fewer than `minShared` values
+     * were not linked. The caller raises `maxShared`, lowers `minShared` or links other columns.
+     */
+    | "E_JOIN_NO_LINKS"
     /**
      * A merge or Make an edge reads node rows the source does not hold. `details.source` is the
      * source. Experimental: the source-steps experiment.
@@ -1339,6 +1345,7 @@ const CODE_TABLE = {
     E_SPACE_RESERVED: "E_SPACE_RESERVED",
     E_AMBIGUOUS_ID: "E_AMBIGUOUS_ID",
     E_JOIN_SPACE_SAME: "E_JOIN_SPACE_SAME",
+    E_JOIN_NO_LINKS: "E_JOIN_NO_LINKS",
     E_STEP_NEEDS_NODES: "E_STEP_NEEDS_NODES",
     E_EDIT_ROLE_COLUMN: "E_EDIT_ROLE_COLUMN",
     E_CLASH_RULE_TYPE: "E_CLASH_RULE_TYPE",

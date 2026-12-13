@@ -57,7 +57,7 @@ export const NdexWp5483 = sourceStory({
             "A biological pathway published on NDEx (ndexbio.org), the network exchange of the Cytoscape " +
             "community: WikiPathways WP5483, how cancer cells change gene activity without mutations. The " +
             "`ndex` source downloads it by its NDEx id as a CX2 file and graph-io's CX2 importer reads it. " +
-            "Each blue, labelled node is a gene, molecule or complex (its `name`); the small gray ones are " +
+            "Each blue, labeled node is a gene, molecule or complex (its `name`); the small gray ones are " +
             "the boxes and notes of the pathway drawing, which NDEx stores as nodes too; the edges are the " +
             "pathway's arrows.",
         use: "To draw a network someone published on NDEx, by its id, without downloading the file yourself.",
@@ -94,7 +94,7 @@ export const Neo4jMovies = sourceStory({
             "The movies database on Neo4j's public demo server (demo.neo4jlabs.com, login movies/movies), " +
             "asked with one Cypher query, `MATCH p = (:Person {name: $name})-[:ACTED_IN]->() RETURN p`, " +
             "through Neo4j's HTTP Query API. Every path the query returns becomes nodes and edges: the " +
-            "person, labelled by `name`, and each film, labelled by `title`.",
+            "person, labeled by `name`, and each film, labeled by `title`.",
         use: "To draw the result of a Cypher query against a Neo4j database the page can reach over HTTPS.",
         code: `import { credentials } from "@graphty/graphty-element";
 
@@ -192,7 +192,7 @@ export const OpenAlexCiting = sourceStory({
             "OpenAlex (openalex.org) is an open catalog of scholarly papers. The `openalex` source asks it " +
             "for one work, Watts and Strogatz's \"Collective dynamics of 'small-world' networks\" " +
             "(W2112090702), and works that cite it (30 of them, recorded), through graph-io's REST mapping. " +
-            "Each paper is labelled by its year and sized by how often it is cited. The papers those works " +
+            "Each paper is labeled by its year and sized by how often it is cited. The papers those works " +
             "cite in turn arrive as placeholders with no details (about 2,400 of them); this story removes " +
             "them after the load, so only the 31 papers with details are drawn.",
         use: "To draw the citation network around one paper from the OpenAlex catalog, by its work id.",
@@ -250,7 +250,7 @@ export const StringTp53 = sourceStory({
             "network for TP53, the tumor suppressor p53, with its 20 closest functional partners in humans " +
             "(species 9606). It is the `rest` source's catalog example, loaded by its id with " +
             '`session.data.loadExample("rest", "string-tp53")`: the example carries the REST mapping, so no code ' +
-            "here knows STRING's response shape. Each protein is labelled by its gene name, and each edge's " +
+            "here knows STRING's response shape. Each protein is labeled by its gene name, and each edge's " +
             "width is STRING's combined score, its confidence that the two proteins work together.",
         use:
             "To load one of the examples a source lists in the catalog, by its id, with its parameters, " +
@@ -288,7 +288,7 @@ export const CustomSource = sourceStory({
             "A source any application can write: `defineSource` with one `records` function that fetches " +
             "`/api/people?team=core` and returns plain nodes and edges, registered on the page and then " +
             "loaded by its id, like a built-in one. The service (people.example.com) is made up, so its " +
-            "answer is always the recording; each person is labelled by `name`.",
+            "answer is always the recording; each person is labeled by `name`.",
         use: "When your data sits behind your own HTTP API and no built-in source reads it.",
         code: `import { defineSource, registerSource } from "@graphty/graphty-element";
 

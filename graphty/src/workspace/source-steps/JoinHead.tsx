@@ -6,7 +6,7 @@ import React from "react";
 import { ariaKey, formatKey } from "../keys/keys";
 import { SIDE_KEY } from "./keys";
 import { counted, PREVIEW_WORDS, WORKSPACE_WORDS } from "./words";
-import { MERGED_COLOR, NEW_COLOR, REMOVED_COLOR } from "./workspaceCards";
+import { REMOVED_COLOR } from "./workspaceCards";
 
 /** One item of the header's key. */
 interface KeyItem {
@@ -17,26 +17,24 @@ interface KeyItem {
 }
 
 /**
- * The header's key: each effect by the mark the preview draws for it (a ring, a dashed border, a dashed
- * line), then the counts of what is not marked.
+ * The header's key: each effect by the mark Card colors draws for it (a ring, a fill, a dashed line), then the
+ * counts of what is not marked. Each element is drawn in its card's color, so the marks are in the text's; what goes
+ * is in the removed color.
  * @param marks - the preview's marks
  * @param rings - the rings the preview draws wider than the merged ring
- * @param colors - whether each card has a color
  * @returns the items
  */
-function keyOf(marks: SourceDraftMarkCounts, rings: readonly DraftRing[], colors: boolean): readonly KeyItem[] {
-    // While each card has a color, an element is drawn in its card's: the key names the marks alone.
-    const markColor = (color: string): string => (colors ? "inherit" : color);
+function keyOf(marks: SourceDraftMarkCounts, rings: readonly DraftRing[]): readonly KeyItem[] {
     const items: readonly KeyItem[] = [
-        { id: "merged", color: markColor(MERGED_COLOR), label: WORKSPACE_WORDS.nodesMerged, count: marks.nodes.merged },
+        { id: "merged", color: "inherit", label: WORKSPACE_WORDS.nodesMerged, count: marks.nodes.merged },
         // Each wider ring the preview draws, by its own row.
         ...rings.map((ring) => ({
             id: `ring-${ring.kind}`,
-            color: markColor(MERGED_COLOR),
+            color: "inherit",
             label: WORKSPACE_WORDS.rings[ring.kind],
             count: ring.nodes,
         })),
-        { id: "new", color: markColor(NEW_COLOR), label: WORKSPACE_WORDS.nodesNew, count: marks.nodes.new },
+        { id: "new", color: "inherit", label: WORKSPACE_WORDS.nodesNew, count: marks.nodes.new },
         ...(
             [
                 ["nodes-removed", REMOVED_COLOR, WORKSPACE_WORDS.nodesRemoved, marks.nodes.removed],
@@ -44,8 +42,8 @@ function keyOf(marks: SourceDraftMarkCounts, rings: readonly DraftRing[], colors
                 // Named only where a join leaves nodes of the type it reads unreached.
                 ["untouched", "inherit", WORKSPACE_WORDS.untouched, marks.nodes.untouched],
                 // The edges after the nodes, in the nodes' order: merged, new, removed, changed.
-                ["edges-merged", markColor(MERGED_COLOR), WORKSPACE_WORDS.edgesMerged, marks.edges.merged],
-                ["edges", markColor(NEW_COLOR), WORKSPACE_WORDS.edgesNew, marks.edges.new],
+                ["edges-merged", "inherit", WORKSPACE_WORDS.edgesMerged, marks.edges.merged],
+                ["edges", "inherit", WORKSPACE_WORDS.edgesNew, marks.edges.new],
                 ["edges-removed", REMOVED_COLOR, WORKSPACE_WORDS.edgesRemoved, marks.edges.removed],
                 ["edges-changed", "inherit", WORKSPACE_WORDS.edgesChanged, marks.edges.changed ?? 0],
             ] as const
@@ -156,7 +154,8 @@ export function JoinHead({
 }
 
 /**
- * The key: what the commit would do, counted, each effect by the mark the preview draws for it.
+ * The key: what the commit would do, counted, each effect by the mark Card colors draws for it; Styled draws no
+ * change mark, so there the key is the counts alone.
  * @param props - Component props
  * @param props.marks - the preview's marks
  * @param props.rings - the rings the preview draws wider than the merged ring
@@ -170,9 +169,11 @@ export function JoinKey({
 }: Readonly<{ marks: SourceDraftMarkCounts; rings: readonly DraftRing[]; colors: boolean }>): React.JSX.Element {
     return (
         <div className="jw-key sel-count">
-            {keyOf(marks, rings, colors).map((each, at, all) => (
+            {keyOf(marks, rings).map((each, at, all) => (
                 <Group key={each.id} gap={4} wrap="nowrap" aria-label={counted(each.count, each.label)}>
-                    <span className="jw-key-mark" data-mark={each.id} style={{ color: each.color }} aria-hidden />
+                    {colors ? (
+                        <span className="jw-key-mark" data-mark={each.id} style={{ color: each.color }} aria-hidden />
+                    ) : null}
                     {/* One list: "57 merged nodes, 12 new nodes, 1 removed node". */}
                     <Text size="sm">{`${counted(each.count, each.label)}${at < all.length - 1 ? "," : ""}`}</Text>
                 </Group>

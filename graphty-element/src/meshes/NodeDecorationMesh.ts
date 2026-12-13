@@ -628,7 +628,10 @@ function buildImage(
         const picture = new Image();
         // drawn on a canvas that is read back: a picture from another origin must not taint it
         picture.crossOrigin = "anonymous";
-        picture.onload = () => {
+        picture.src = src;
+        // `decode()`, not `load`: Chrome fires `load` on an SVG before it can be drawn, and a busy page then drew
+        // nothing onto the canvas, so the node showed a blank picture of the right size (#10969)
+        const draw = (): void => {
             const canvas = document.createElement("canvas");
             canvas.width = picture.naturalWidth;
             canvas.height = picture.naturalHeight;
@@ -646,10 +649,9 @@ function buildImage(
             }
             settle(png);
         };
-        picture.onerror = () => {
+        picture.decode().then(draw, () => {
             settle(null);
-        };
-        picture.src = src;
+        });
     };
     load([image.src ?? "", image.fallback ?? ""].filter((u) => u !== ""));
     mat.useAlphaFromDiffuseTexture = true;

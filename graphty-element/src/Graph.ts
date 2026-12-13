@@ -1344,7 +1344,10 @@ export class Graph implements GraphContext {
      * @returns True when a node no layer gives a detail is drawn low.
      */
     #overDetailBudget(): boolean {
-        return fullDetailOverBudget(this.dataManager.nodes.size, this.#limits.effective.fullDetailTriangleBudget);
+        return fullDetailOverBudget(
+            dataManagerInternals.nodesOnceStored(this.dataManager),
+            this.#limits.effective.fullDetailTriangleBudget,
+        );
     }
 
     /** Aborted by `shutdown()`, so no whole-graph repaint runs against a torn-down graph. */

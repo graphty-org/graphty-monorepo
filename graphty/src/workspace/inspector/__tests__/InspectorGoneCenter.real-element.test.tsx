@@ -54,7 +54,7 @@ describe("the inspector when its node leaves the graph", () => {
         });
         // The center left with its label, so the header names it by its id, under the same kind, and
         // shows no color chip for a node nothing draws any more.
-        const title = await inspector().findByRole("heading", { name: "a", exact: true });
+        const title = await inspector().findByRole("heading", { name: "a" });
         const header = title.parentElement;
         assert.isNotNull(header);
         assert.isNull(header.querySelector(".mantine-ColorSwatch-root"));

@@ -839,3 +839,12 @@ describe("Input.Wrapper - label matches the field labels (Browser)", () => {
         expectLegendLabel(styleOf(container, ".mantine-InputWrapper-label"));
     });
 });
+
+describe("a field's list with nothing to show (Browser)", () => {
+    it("draws no empty box when every tag is chosen (#11467)", () => {
+        renderWithTheme(<TagsInput label="Tags" data={["money"]} value={["money"]} dropdownOpened />);
+        const dropdown = document.querySelector(".cm-listbox-frame[data-hidden]");
+        expect(dropdown).not.toBeNull();
+        expect(getComputedStyle(dropdown as Element).display).toBe("none");
+    });
+});

@@ -21,6 +21,26 @@ beforeEach(async () => {
     await clearRecent();
 });
 
+/**
+ * Opens Florentine families, selects its first node, presses N, types a note and adds the new tag
+ * "money" with Enter, leaving focus in the Tags field.
+ * @returns the element's session
+ */
+async function noteTaggedMoney(): Promise<Awaited<ReturnType<typeof openSampleFromStart>>["session"]> {
+    const store = createWorkspaceStore();
+    const { session } = await openSampleFromStart("Florentine families", store);
+    const [first] = session.data.nodes();
+    await session.selection.apply({ nodes: [first.id] });
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    await userEvent.keyboard("n");
+    await screen.findByRole("textbox", { name: "Note" });
+    await userEvent.keyboard("Ask about the bank");
+    await userEvent.click(page.getByRole("textbox", { name: "Tags", exact: true }));
+    await userEvent.keyboard("money{Enter}");
+    return session;
+}
+
 describe("Notes, on the real element", () => {
     it("writes a note about the selected node with N and brings it back after save and reopen", async () => {
         const store = createWorkspaceStore();
@@ -90,17 +110,7 @@ describe("Notes, on the real element", () => {
     });
 
     it("writes a note's tags as words, not pills (owner, 2026-11-17)", async () => {
-        const store = createWorkspaceStore();
-        const { session } = await openSampleFromStart("Florentine families", store);
-        const [first] = session.data.nodes();
-        await session.selection.apply({ nodes: [first.id] });
-        (document.activeElement as HTMLElement | null)?.blur();
-
-        await userEvent.keyboard("n");
-        await screen.findByRole("textbox", { name: "Note" });
-        await userEvent.keyboard("Ask about the bank");
-        await userEvent.click(page.getByRole("textbox", { name: "Tags", exact: true }));
-        await userEvent.keyboard("money{Enter}");
+        const session = await noteTaggedMoney();
         await userEvent.click(page.getByRole("textbox", { name: "Note", exact: true }));
         await userEvent.keyboard("{Control>}{Enter}{/Control}");
 
@@ -109,6 +119,15 @@ describe("Notes, on the real element", () => {
         assert.equal(note.querySelector("[aria-label='Tags']")?.textContent, "#money");
         assert.deepEqual(session.notes.list()[0]?.tags, ["money"]);
         assertNoPills(list, "the Notes list");
+    });
+
+    it("closes the Tags list once a new tag leaves nothing to suggest, so Save note takes a click (#11467)", async () => {
+        const session = await noteTaggedMoney();
+        await userEvent.click(page.getByRole("button", { name: "Save note" }));
+
+        const list = await screen.findByRole("list", { name: "Notes" });
+        assert.isNotNull(within(list).getByRole("listitem", { name: "Ask about the bank" }));
+        assert.deepEqual(session.notes.list()[0]?.tags, ["money"]);
     });
 
     it("moves focus to the next note after a delete, and to Add note when none is left", async () => {

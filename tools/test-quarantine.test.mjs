@@ -502,22 +502,22 @@ describe("runShard", () => {
     });
 
     // #11218: browser-8's [HANG] named an XRUIManager test that had finished near the start of the run.
-    it("pairs a test's end with its start by id, and drops a finished file's tests", () => {
+    it("pairs a test's end with its start by id, and ends a finished file's tests", () => {
         const file = join(fresh(), "record");
-        writeFileSync(
-            file,
-            [
-                "+ src/xr.test.ts\t0",
-                "- src/xr.test.ts > ends before its start\t10",
-                "+ src/xr.test.ts > ends before its start\t5",
-                "+ src/xr.test.ts > never ends\t20",
-                "- src/xr.test.ts\t30",
-                "+ src/slow.test.ts\t40",
-                "- src/slow.test.ts > ends out of order\t50",
-                "+ src/slow.test.ts > ends out of order\t45",
-                "+ src/slow.test.ts > hangs\t60",
-            ].join("\n"),
-        );
+        const reporter = new RunningTests({ file });
+        const xr = { relativeModuleId: "src/xr.test.ts" };
+        const slow = { relativeModuleId: "src/slow.test.ts" };
+        const test = (module, fullName) => ({ module, fullName });
+        reporter.onTestModuleQueued(xr);
+        reporter.onTestCaseResult(test(xr, "ends before its start"));
+        reporter.onTestCaseReady(test(xr, "ends before its start"));
+        reporter.onTestCaseReady(test(xr, "its end never comes"));
+        reporter.onTestModuleEnd(xr);
+        reporter.onTestCaseReady(test(xr, "starts after its file ended"));
+        reporter.onTestModuleQueued(slow);
+        reporter.onTestCaseResult(test(slow, "ends out of order"));
+        reporter.onTestCaseReady(test(slow, "ends out of order"));
+        reporter.onTestCaseReady(test(slow, "hangs"));
         assert.deepEqual(stillRunning(file), ["src/slow.test.ts > hangs"]);
     });
 

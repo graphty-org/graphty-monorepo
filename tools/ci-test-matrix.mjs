@@ -77,7 +77,11 @@ const dirName = (project) => project.replace(/^@graphty\//, "");
  * 1,560 s deadline (TEST_STEP_LIMIT_MS), and four of 143 jobs were stopped there with no failing test (#11218;
  * 11 pull request runs, 46909757025 to 46974832364). Runner speed alone spreads a part's time 0.75 to 1.44 times its
  * median over those runs (1.9 times fastest to slowest), on about 14,200 s for the twelve parts together.
- * Sixteen parts hold about 890 s each, so a runner 1.44 times slower ends near 1,280 s, with room for growth.
+ * In master's full runs to 2026-12-13 (each part's per-test duration history, the last 5 runs of all twelve parts,
+ * 68 jobs) a job's summed test time ran 0.77 to 1.14 times its part's median (p95 1.10), and the step still took
+ * 1,103 s median and 1,368 s p90 over 7 days, with browser-8, -9 and -12 stopped at the deadline (2026-12-06 to -10).
+ * So the slow end planned for is the pull request runs' 1.44 times the median, the wider of the two measurements:
+ * sixteen parts hold about 830 to 890 s each, so such a runner ends near 1,200 to 1,280 s, inside the deadline.
  */
 const ELEMENT_BROWSER_PARTS = 16;
 
@@ -85,7 +89,8 @@ const ELEMENT_BROWSER_PARTS = 16;
  * How many parts graphty-element's gpu-loss project splits into (vitest --shard, by file count). As one shard its
  * Run tests step took 1,247 s median, 1,356 s p90 and up to 1,574 s, past the 1,560 s deadline, in the same 11 pull
  * request runs (#11218); two hold about 620 s each, and a part with shared-device-drawn (329 to 580 s alone) still
- * ends well inside the deadline on a runner 1.44 times slower.
+ * ends well inside the deadline on a runner 1.44 times slower. In master's full runs to 2026-12-13 it still took
+ * 1,159 s median and 1,364 s p90 (7 days), and its last 8 runs' summed test time spread 0.79 to 1.09 times their median.
  */
 const ELEMENT_GPU_LOSS_PARTS = 2;
 

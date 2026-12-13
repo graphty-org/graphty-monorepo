@@ -1,6 +1,6 @@
 /**
  * The Export dialog's Report on the REAL graphty-element, by real input, past what
- * ExportDialog.real-element.test.tsx reads: the Image section left out writes no image, and with the legend hidden the image carries none; a
+ * ExportDialog.real-element.test.tsx reads: the Image section left out, or an empty graph, writes no image, and with the legend hidden the image carries none; a
  * saved report picked again is let go, the fields keeping what it set; a file that is not a report
  * is refused by name; and an emptied row cap is a cap of none. Every file is caught where the page
  * hands it to the browser.
@@ -58,12 +58,13 @@ afterEach(() => {
 });
 
 /**
- * Mounts a new project (with the legend as given) over a small ring, and opens
+ * Mounts a new project (with the legend as given) over a small ring, or over nothing, and opens
  * Export > Report.
  * @param legendShown - whether the canvas's legend shows.
+ * @param ids - the ring's nodes; none leaves the graph empty.
  * @returns the Export dialog.
  */
-async function openReport(legendShown = true): Promise<HTMLElement> {
+async function openReport(legendShown = true, ids = ["a", "b", "c"]): Promise<HTMLElement> {
     await page.viewport(1440, 900);
     localStorage.removeItem(CONFIGS);
     render(<Workspace store={createWorkspaceStore({ legendShown, project: { name: "Untitled", id: 1 } })} />);
@@ -72,7 +73,6 @@ async function openReport(legendShown = true): Promise<HTMLElement> {
         assert.isDefined(found);
         return found;
     });
-    const ids = ["a", "b", "c"];
     await session.data.addNodes(ids.map((id) => ({ id })));
     await session.data.addEdges(ids.map((id, i) => ({ source: id, target: ids[(i + 1) % ids.length] })));
     await userEvent.keyboard("{Control>}e{/Control}");
@@ -133,6 +133,19 @@ describe("Export: the Report, past the plain cases", () => {
         const dialog = await openReport(false);
         const markdown = await generate(dialog, saved);
         assert.match(markdown, /## Image\n\n!\[Untitled\]\(data:image\/png;base64,[A-Za-z0-9+/=]{100,}\)/);
+    });
+
+    it("writes no image for an empty graph, with the Image section still chosen", async () => {
+        const saved = catchDownloads();
+        const dialog = await openReport(true, []);
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: /^Sections, \d+ of \d+$/ }));
+        // Chosen, and counted as holding nothing.
+        const image = await screen.findByRole("menuitemcheckbox", { name: "Image (0)" });
+        assert.strictEqual(image.getAttribute("aria-checked"), "true");
+        await userEvent.click(page.elementLocator(dialog).getByRole("textbox", { name: "Title", exact: true }));
+        const markdown = await generate(dialog, saved);
+        assert.notInclude(markdown, "## Image");
+        assert.include(markdown, "# Untitled");
     });
 
     it("lets go of a saved report picked again, keeping its fields", async () => {

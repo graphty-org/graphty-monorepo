@@ -1519,6 +1519,10 @@ export class Graph implements GraphContext {
     private xrUIManager: XRUIManager | null = null;
     /** The in-headset menu (`xr.menu`) while a session draws one. */
     private xrMenu: import("./xr/menu").XrCardStack | null = null;
+    /** The in-headset menu's module, once a session first drew it. */
+    private xrMenuModule: typeof import("./xr/menu") | null = null;
+    /** The items {@link Graph.xrMenu} shows, as ids and labels. */
+    private xrMenuDrawn = "";
     /** What VR and AR can do here, and which is presenting: `session.capabilities.xr`. */
     private readonly xrAvailability: XrAvailability;
     /** Stops redrawing the canvas XR buttons on each availability change. */
@@ -13436,23 +13440,33 @@ export class Graph implements GraphContext {
      * items or no session is running. Pressing an item emits `xr-menu-select`.
      */
     private async drawXRMenu(): Promise<void> {
-        const items = this.xrConfig().menu ?? [];
         const inSession = (): boolean => Boolean((this.scene.metadata as GraphSceneMetadata | null)?.xrHelper);
-        if (items.length === 0 || !inSession()) {
+        if ((this.xrConfig().menu ?? []).length > 0 && inSession()) {
+            // Loaded once. Every later draw then runs in the same call as the change, so the cards
+            // match `xr.menu` as soon as it is set, not a module load later (issue #12034).
+            this.xrMenuModule ??= await import("./xr/menu");
+        }
+
+        // Read after the load: the menu in force now, which a change during the load replaced.
+        const items = this.xrConfig().menu ?? [];
+        const module = this.xrMenuModule;
+        if (items.length === 0 || !inSession() || module === null) {
             this.xrMenu?.dispose();
             this.xrMenu = null;
             return;
         }
 
-        const { menuCards, MENU_HEIGHT, MENU_SIDE, XrCardStack } = await import("./xr/menu");
-        // The session can end while the module loads.
-        if (!inSession()) {
+        // The same menu set again (a host showing it once more when a session starts) keeps the
+        // cards it has: rebuilt, they were new meshes under the same names (issue #12034).
+        const drawn = JSON.stringify(items.map((item) => [item.id, item.label]));
+        if (this.xrMenu !== null && drawn === this.xrMenuDrawn) {
             return;
         }
 
-        this.xrMenu ??= new XrCardStack(this.scene, "graphty-xr-menu", MENU_HEIGHT, MENU_SIDE);
+        this.xrMenuDrawn = drawn;
+        this.xrMenu ??= new module.XrCardStack(this.scene, "graphty-xr-menu", module.MENU_HEIGHT, module.MENU_SIDE);
         this.xrMenu.show(
-            menuCards(items, (id) => {
+            module.menuCards(items, (id) => {
                 this.eventManager.emit("xr-menu-select", { id } satisfies Omit<XRMenuSelectEvent, "type">);
             }),
         );

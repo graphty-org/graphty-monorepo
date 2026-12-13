@@ -346,15 +346,16 @@ describe("Filter cards on the real element", () => {
         const { session, store } = await openWithGraph();
         // The Find box is the Graph place's.
         store.set({ place: "graph" });
-        await userEvent.type(await screen.findByRole("combobox", { name: "Find" }), "Valjean");
+        await screen.findByRole("combobox", { name: "Find" });
+        await userEvent.type(page.getByRole("combobox", { name: "Find", exact: true }), "Valjean");
         await screen.findAllByRole("option", { name: /Valjean/ });
         await userEvent.keyboard("{Enter}");
         await waitFor(() => {
             assert.deepEqual([...session.selection.nodes].map(String), ["0"]);
         });
-        const inspector = within(screen.getByRole("complementary", { name: "Inspector" }));
+        const inspector = page.getByRole("complementary", { name: "Inspector", exact: true });
         await userEvent.click(inspector.getByRole("button", { name: /Degree/ }));
-        await userEvent.click(await inspector.findByRole("button", { name: "Filter to neighbors" }));
+        await userEvent.click(inspector.getByRole("button", { name: "Filter to neighbors", exact: true }));
         // Valjean and his three neighbors stay.
         await waitFor(() => {
             assert.equal(session.visibility.summary.visibleNodes, 4);
@@ -362,8 +363,9 @@ describe("Filter cards on the real element", () => {
         assert.equal(session.visibility.conditions[0]?.rule.kind, "neighborhood");
         // The header chip names the card by its hops and opens the Data place, where the card is drawn.
         await userEvent.click(
-            await screen.findByRole("button", {
+            page.getByRole("button", {
                 name: 'Filter: 4 of 8 nodes, 3 of 9 edges, filtered by "within 1 hop of 0"',
+                exact: true,
             }),
         );
         await waitFor(() => {
@@ -385,8 +387,11 @@ describe("Filter cards on the real element", () => {
             rule: { kind: "text", reads: "id", mode: "substring", text: "1" },
         });
         await screen.findByRole("button", { name: /^Filter: .*filtered by "Node id contains 1"$/ });
-        const box = await waitFor(() => within(filters()).getByRole("checkbox", { name: "Use" }));
-        await userEvent.click(box);
+        await userEvent.click(
+            page
+                .getByRole("list", { name: "Filters", exact: true })
+                .getByRole("checkbox", { name: "Use", exact: true }),
+        );
         await waitFor(() => {
             assert.isFalse(session.visibility.conditions[0]?.on);
         });
@@ -433,5 +438,17 @@ describe("Filter cards on the real element", () => {
         await waitFor(() => {
             assert.lengthOf(filters().querySelectorAll(":scope > li > [role=group]"), 1, "one card");
         });
+    });
+
+    it("a card on one load's nodes is named by the load", async () => {
+        const { session } = await openWithGraph();
+        const [load] = session.data.sources();
+        assert.isDefined(load);
+        await session.visibility.addCondition({
+            id: "from-load",
+            effect: "keep",
+            rule: { kind: "source", sources: [load.key], side: "nodes" },
+        });
+        await screen.findByRole("button", { name: /filtered by "from les-miserables(\.gml)?"$/ });
     });
 });

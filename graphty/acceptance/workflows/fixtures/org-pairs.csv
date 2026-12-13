@@ -1,0 +1,41 @@
+source,target,count
+MIT,ETH Zurich,2
+MIT,Harvard University,3
+MIT,Oxford University,4
+MIT,Princeton University,2
+MIT,Max Planck Society,1
+MIT,University of Toronto,3
+Massachusetts Institute of Technology,ETH Zurich,5
+Massachusetts Institute of Technology,Oxford University,2
+Massachusetts Institute of Technology,Yale University,1
+Massachusetts Institute of Technology,CNRS,5
+Stanford University,Cambridge University,1
+Stanford University,Caltech,2
+UC Berkeley,Oxford University,3
+UC Berkeley,Caltech,5
+"University of California, Berkeley",ETH,3
+"University of California, Berkeley",University of Tokyo,2
+"University of California, Berkeley",University of Toronto,5
+ETH,University of Tokyo,5
+ETH,Max Planck Society,1
+ETH Zurich,Cambridge University,3
+ETH Zurich,Yale University,1
+Harvard University,Yale University,4
+Harvard University,University of Tokyo,1
+Harvard University,University of Toronto,4
+Oxford University,Tsinghua University,3
+Oxford University,University of Tokyo,4
+Cambridge University,Caltech,3
+Cambridge University,CNRS,4
+Cambridge University,University of Toronto,5
+Caltech,Yale University,3
+Caltech,University of Tokyo,5
+Princeton University,Yale University,1
+Princeton University,Max Planck Society,4
+Princeton University,CNRS,5
+Yale University,University of Tokyo,1
+Tsinghua University,University of Toronto,2
+University of Tokyo,Max Planck Society,3
+University of Tokyo,CNRS,4
+Max Planck Society,University of Toronto,3
+Caltech,Stanford University ,2

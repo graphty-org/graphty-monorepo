@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="name" for="node" attr.name="name" attr.type="string"/>
+  <key id="e_sign" for="edge" attr.name="sign" attr.type="int"/>
+  <key id="e_evidence" for="edge" attr.name="evidence" attr.type="string"/>
+  <graph id="G" edgedefault="directed">
+    <node id="K01">
+      <data key="name">K01</data>
+    </node>
+    <node id="K02">
+      <data key="name">K02</data>
+    </node>
+    <node id="K03">
+      <data key="name">K03</data>
+    </node>
+    <node id="K04">
+      <data key="name">K04</data>
+    </node>
+    <node id="K05">
+      <data key="name">K05</data>
+    </node>
+    <node id="K06">
+      <data key="name">K06</data>
+    </node>
+    <node id="K07">
+      <data key="name">K07</data>
+    </node>
+    <node id="K08">
+      <data key="name">K08</data>
+    </node>
+    <node id="K09">
+      <data key="name">K09</data>
+    </node>
+    <node id="K10">
+      <data key="name">K10</data>
+    </node>
+    <node id="K11">
+      <data key="name">K11</data>
+    </node>
+    <node id="K12">
+      <data key="name">K12</data>
+    </node>
+    <node id="K13">
+      <data key="name">K13</data>
+    </node>
+    <node id="K14">
+      <data key="name">K14</data>
+    </node>
+    <node id="K15">
+      <data key="name">K15</data>
+    </node>
+    <node id="K16">
+      <data key="name">K16</data>
+    </node>
+    <node id="K17">
+      <data key="name">K17</data>
+    </node>
+    <node id="K18">
+      <data key="name">K18</data>
+    </node>
+    <node id="K19">
+      <data key="name">K19</data>
+    </node>
+    <node id="K20">
+      <data key="name">K20</data>
+    </node>
+    <node id="K21">
+      <data key="name">K21</data>
+    </node>
+    <node id="K22">
+      <data key="name">K22</data>
+    </node>
+    <node id="K23">
+      <data key="name">K23</data>
+    </node>
+    <node id="K24">
+      <data key="name">K24</data>
+    </node>
+    <node id="K25">
+      <data key="name">K25</data>
+    </node>
+    <node id="K26">
+      <data key="name">K26</data>
+    </node>
+    <node id="K27">
+      <data key="name">K27</data>
+    </node>
+    <node id="K28">
+      <data key="name">K28</data>
+    </node>
+    <node id="K29">
+      <data key="name">K29</data>
+    </node>
+    <node id="K30">
+      <data key="name">K30</data>
+    </node>
+    <edge id="e1" source="K01" target="K02">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K01 activates K02.</data>
+    </edge>
+    <edge id="e2" source="K01" target="K03">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K01 activates K03.</data>
+    </edge>
+    <edge id="e3" source="K01" target="K04">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K01 activates K04.</data>
+    </edge>
+    <edge id="e4" source="K02" target="K05">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K02 activates K05.</data>
+    </edge>
+    <edge id="e5" source="K02" target="K06">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K02 activates K06.</data>
+    </edge>
+    <edge id="e6" source="K03" target="K07">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K03 activates K07.</data>
+    </edge>
+    <edge id="e7" source="K03" target="K08">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K03 activates K08.</data>
+    </edge>
+    <edge id="e8" source="K04" target="K09">
+      <data key="e_sign">-1</data>
+      <data key="e_evidence">K04 inhibits K09.</data>
+    </edge>
+    <edge id="e9" source="K05" target="K10">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K05 activates K10.</data>
+    </edge>
+    <edge id="e10" source="K06" target="K11">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K06 activates K11.</data>
+    </edge>
+    <edge id="e11" source="K07" target="K12">
+      <data key="e_sign">-1</data>
+      <data key="e_evidence">K07 inhibits K12.</data>
+    </edge>
+    <edge id="e12" source="K08" target="K13">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K08 activates K13.</data>
+    </edge>
+    <edge id="e13" source="K15" target="K27">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K15 activates K27.</data>
+    </edge>
+    <edge id="e14" source="K16" target="K15">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K16 activates K15.</data>
+    </edge>
+    <edge id="e15" source="K29" target="K22">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K29 activates K22.</data>
+    </edge>
+    <edge id="e16" source="K21" target="K26">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K21 activates K26.</data>
+    </edge>
+    <edge id="e17" source="K16" target="K28">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K16 activates K28.</data>
+    </edge>
+    <edge id="e18" source="K15" target="K18">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K15 activates K18.</data>
+    </edge>
+    <edge id="e19" source="K25" target="K26">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K25 activates K26.</data>
+    </edge>
+    <edge id="e20" source="K16" target="K30">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K16 activates K30.</data>
+    </edge>
+    <edge id="e21" source="K22" target="K27">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K22 activates K27.</data>
+    </edge>
+    <edge id="e22" source="K18" target="K06">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K18 activates K06.</data>
+    </edge>
+    <edge id="e23" source="K19" target="K05">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K19 activates K05.</data>
+    </edge>
+    <edge id="e24" source="K29" target="K20">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K29 activates K20.</data>
+    </edge>
+    <edge id="e25" source="K19" target="K17">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K19 activates K17.</data>
+    </edge>
+    <edge id="e26" source="K16" target="K11">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K16 activates K11.</data>
+    </edge>
+    <edge id="e27" source="K20" target="K28">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K20 activates K28.</data>
+    </edge>
+    <edge id="e28" source="K29" target="K23">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K29 activates K23.</data>
+    </edge>
+    <edge id="e29" source="K21" target="K14">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K21 activates K14.</data>
+    </edge>
+    <edge id="e30" source="K30" target="K05">
+      <data key="e_sign">-1</data>
+      <data key="e_evidence">K30 inhibits K05.</data>
+    </edge>
+    <edge id="e31" source="K16" target="K27">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K16 activates K27.</data>
+    </edge>
+    <edge id="e32" source="K20" target="K07">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K20 activates K07.</data>
+    </edge>
+    <edge id="e33" source="K15" target="K17">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K15 activates K17.</data>
+    </edge>
+    <edge id="e34" source="K24" target="K13">
+      <data key="e_sign">-1</data>
+      <data key="e_evidence">K24 inhibits K13.</data>
+    </edge>
+    <edge id="e35" source="K23" target="K20">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K23 activates K20.</data>
+    </edge>
+    <edge id="e36" source="K20" target="K25">
+      <data key="e_sign">-1</data>
+      <data key="e_evidence">K20 inhibits K25.</data>
+    </edge>
+    <edge id="e37" source="K29" target="K30">
+      <data key="e_sign">-1</data>
+      <data key="e_evidence">K29 inhibits K30.</data>
+    </edge>
+    <edge id="e38" source="K14" target="K23">
+      <data key="e_sign">1</data>
+      <data key="e_evidence">K14 activates K23.</data>
+    </edge>
+    <edge id="e39" source="K15" target="K14">
+      <data key="e_sign">-1</data>
+      <data key="e_evidence">K15 inhibits K14.</data>
+    </edge>
+    <edge id="e40" source="K30" target="K25">
+      <data key="e_sign">-1</data>
+      <data key="e_evidence">K30 inhibits K25.</data>
+    </edge>
+  </graph>
+</graphml>

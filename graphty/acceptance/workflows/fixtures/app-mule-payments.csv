@@ -1,0 +1,37 @@
+from,to,amount,time,channel,receiving_bank
+VICTIM,MULE-1,9500,2025-03-14T09:02,Faster Payments,Northbank
+MULE-1,ACC-B1,2300,2025-03-14T09:25,card,Coast Mutual
+MULE-1,ACC-B2,2300,2025-03-14T09:30,transfer,Ferro Bank
+MULE-1,ACC-B3,2300,2025-03-14T09:35,Faster Payments,Lindqvist
+MULE-1,ACC-B4,2300,2025-03-14T09:40,card,Quay Savings
+ACC-B1,ACC-C1,700,2025-03-14T11:07,transfer,Northbank
+ACC-B1,ACC-C2,700,2025-03-14T11:14,Faster Payments,Coast Mutual
+ACC-B1,ACC-C3,700,2025-03-14T11:21,card,Ferro Bank
+ACC-B2,ACC-C4,700,2025-03-14T11:28,transfer,Lindqvist
+ACC-B2,ACC-C5,700,2025-03-14T11:35,Faster Payments,Quay Savings
+ACC-B2,ACC-C6,700,2025-03-14T11:42,card,Northbank
+ACC-B3,ACC-C7,700,2025-03-14T11:49,transfer,Coast Mutual
+ACC-B3,ACC-C8,700,2025-03-14T11:56,Faster Payments,Ferro Bank
+ACC-B3,ACC-C9,700,2025-03-14T12:03,card,Lindqvist
+ACC-B4,ACC-C10,700,2025-03-14T12:10,transfer,Quay Savings
+ACC-B4,ACC-C11,700,2025-03-14T12:17,Faster Payments,Northbank
+ACC-B4,ACC-C12,700,2025-03-14T12:24,card,Coast Mutual
+ACC-C1,ACC-D1,600,2025-03-14T14:09,transfer,Ferro Bank
+ACC-C2,ACC-D2,600,2025-03-14T14:18,Faster Payments,Lindqvist
+ACC-C3,ACC-D3,600,2025-03-14T14:27,card,Quay Savings
+ACC-C4,ACC-D4,600,2025-03-14T14:36,transfer,Northbank
+ACC-C5,ACC-D5,600,2025-03-14T14:45,Faster Payments,Coast Mutual
+ACC-C6,ACC-D6,600,2025-03-14T14:54,card,Ferro Bank
+ACC-C7,ACC-D7,600,2025-03-14T15:03,transfer,Lindqvist
+ACC-C8,ACC-D8,600,2025-03-14T15:12,Faster Payments,Quay Savings
+ACC-C9,ACC-D9,600,2025-03-14T15:21,card,Northbank
+ACC-C10,ACC-D10,600,2025-03-14T15:30,transfer,Coast Mutual
+ACC-C11,ACC-D11,600,2025-03-14T15:39,Faster Payments,Ferro Bank
+ACC-C12,ACC-D12,600,2025-03-14T15:48,card,Lindqvist
+ACC-C12,ACC-D13,600,2025-03-14T15:57,transfer,Quay Savings
+ACC-C1,ACC-D5,120,2025-03-14T08:10,Faster Payments,Coast Mutual
+ACC-C4,ACC-D9,80,2025-03-14T08:25,card,Northbank
+ACC-D2,ACC-D3,45,2025-03-14T08:40,transfer,Quay Savings
+ACC-B3,ACC-C1,300,2025-03-14T08:55,Faster Payments,Northbank
+ACC-B1,ACC-C1,150,2025-03-14T16:45,card,Northbank
+ACC-C12,ACC-D12,40,2025-03-14T17:40,transfer,Lindqvist

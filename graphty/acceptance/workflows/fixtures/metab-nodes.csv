@@ -1,0 +1,61 @@
+id,name,kind,fold_change,seed,pathway
+n01,metabolite 1,metabolite,-1.98,yes,TCA cycle
+n02,metabolite 2,metabolite,-1.68,yes,TCA cycle
+n03,metabolite 3,metabolite,-2.01,yes,TCA cycle
+n04,metabolite 4,metabolite,1.31,yes,Urea cycle
+n05,metabolite 5,metabolite,1.85,yes,Urea cycle
+n06,metabolite 6,metabolite,0.17,yes,Urea cycle
+n07,gene 7,gene,0.31,no,TCA cycle
+n08,gene 8,gene,0.93,no,TCA cycle
+n09,disease 9,disease,2.95,no,TCA cycle
+n10,gene 10,gene,0.11,no,TCA cycle
+n11,gene 11,gene,-0.35,no,TCA cycle
+n12,disease 12,disease,-2.55,no,TCA cycle
+n13,gene 13,gene,1.4,no,TCA cycle
+n14,gene 14,gene,-1.32,no,TCA cycle
+n15,disease 15,disease,-0.92,no,TCA cycle
+n16,gene 16,gene,-2.49,no,TCA cycle
+n17,gene 17,gene,-1.06,no,Glycolysis
+n18,disease 18,disease,-0.65,no,Glycolysis
+n19,gene 19,gene,-1.8,no,Urea cycle
+n20,gene 20,gene,2.93,no,Urea cycle
+n21,disease 21,disease,1.77,no,Urea cycle
+n22,gene 22,gene,-0.53,no,Urea cycle
+n23,gene 23,gene,-2.08,no,Urea cycle
+n24,disease 24,disease,-2.24,no,Urea cycle
+n25,gene 25,gene,-0.57,no,Urea cycle
+n26,gene 26,gene,0.7,no,Urea cycle
+n27,disease 27,disease,-1.33,no,Fatty acid oxidation
+n28,gene 28,gene,-2.4,no,Fatty acid oxidation
+n29,disease 29,disease,-1.46,no,Fatty acid oxidation
+n30,metabolite 30,metabolite,2.56,no,Urea cycle
+n31,gene 31,gene,-1.04,no,TCA cycle
+n32,disease 32,disease,2.45,no,Glycolysis
+n33,metabolite 33,metabolite,-1.58,no,Fatty acid oxidation
+n34,gene 34,gene,-0.66,no,Urea cycle
+n35,disease 35,disease,2.7,no,TCA cycle
+n36,metabolite 36,metabolite,2.87,no,Glycolysis
+n37,gene 37,gene,0.47,no,Fatty acid oxidation
+n38,disease 38,disease,-2.5,no,Urea cycle
+n39,metabolite 39,metabolite,-1.77,no,TCA cycle
+n40,gene 40,gene,0.8,no,Glycolysis
+n41,disease 41,disease,2.08,no,Fatty acid oxidation
+n42,metabolite 42,metabolite,-1.95,no,Urea cycle
+n43,gene 43,gene,0.88,no,TCA cycle
+n44,disease 44,disease,-2.13,no,Glycolysis
+n45,metabolite 45,metabolite,1.09,no,Fatty acid oxidation
+n46,gene 46,gene,-1.1,no,Urea cycle
+n47,disease 47,disease,1.33,no,TCA cycle
+n48,metabolite 48,metabolite,1.72,no,Glycolysis
+n49,gene 49,gene,-2.55,no,Fatty acid oxidation
+n50,disease 50,disease,1.41,no,Urea cycle
+n51,metabolite 51,metabolite,0.25,no,TCA cycle
+n52,gene 52,gene,-2.51,no,Glycolysis
+n53,disease 53,disease,-1.68,no,Fatty acid oxidation
+n54,metabolite 54,metabolite,1.55,no,Urea cycle
+n55,gene 55,gene,0.54,no,TCA cycle
+n56,disease 56,disease,-2.98,no,Glycolysis
+n57,metabolite 57,metabolite,-2.8,no,Fatty acid oxidation
+n58,gene 58,gene,-2.55,no,Urea cycle
+n59,disease 59,disease,-1.05,no,TCA cycle
+n60,metabolite 60,metabolite,-0.69,no,Glycolysis

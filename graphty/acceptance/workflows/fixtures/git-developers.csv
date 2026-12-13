@@ -1,0 +1,7 @@
+id,name,email,team,left,organization
+d1,Ada,ada@example.org,Platform,no,Acme
+d2,Ben,ben@example.org,Platform,no,Acme
+d3,Cho,cho@example.org,Apps,no,Acme
+d4,Dev,dev@example.org,Apps,no,Contoso
+d5,Eli,eli@example.org,Platform,yes,Contoso
+d6,Fay,fay@example.org,Apps,no,Contoso

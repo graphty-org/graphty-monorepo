@@ -1,0 +1,7 @@
+source,target,protocol,encrypted,crosses
+u1,web,https,yes,yes
+web,api,http,no,yes
+api,db,sql,no,no
+api,q,amqp,yes,no
+api,pay,https,yes,yes
+q,api,amqp,yes,no

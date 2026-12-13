@@ -1,0 +1,11 @@
+from,to,drift,weight,type
+Root,A,0.020,,drift
+Root,B,0.035,,drift
+A,Mbuti,0.110,,drift
+A,C,0.012,,drift
+C,Han,0.080,,drift
+C,D,0.010,,drift
+D,French,0.050,,drift
+B,Karitiana,0.130,,drift
+D,X,,0.70,admix
+B,X,,0.30,admix

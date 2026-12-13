@@ -1,0 +1,13 @@
+id,name,dob,source
+r01,Ana Ruiz,1980-02-01,crm
+r02,Ana Ruiz,1980-02-01,billing
+r03,A. Ruiz,1980-02-01,web
+r04,Ben Hale,1975-06-12,crm
+r05,Benjamin Hale,1975-06-12,billing
+r06,B. Hale,1977-06-12,web
+r07,Bea Hale,1977-06-21,crm
+r08,Beatrice Hale,1977-06-21,billing
+r09,Cy Ono,1990-11-30,crm
+r10,Cyrus Ono,1990-11-30,web
+r11,Dee Park,1985-03-03,crm
+r12,Eli Stone,1969-09-09,billing

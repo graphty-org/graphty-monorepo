@@ -1,0 +1,7 @@
+entity,other,time,category
+Ann,Bo,2026-06-01T09:00,observed
+Ann,Cy,2026-06-01T12:00,observed
+Bo,Cy,2026-06-02T08:00,hypothesized
+Cy,Dee,2026-06-02T20:00,observed
+Dee,Ann,2026-06-04T10:00,hypothesized
+Bo,Dee,2026-06-05T10:00,observed

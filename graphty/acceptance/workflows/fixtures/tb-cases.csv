@@ -1,0 +1,16 @@
+id,site,smear,cavitation,onset_date,infectious_start,infectious_end
+t01,extrapulmonary,negative,yes,2025-01-10,2025-01-01,2025-01-28
+t02,pulmonary,positive,no,2025-02-10,2025-02-01,2025-02-28
+t03,pulmonary,negative,no,2025-03-10,2025-03-01,2025-03-28
+t04,pulmonary,positive,yes,2025-04-10,2025-04-01,2025-04-28
+t05,extrapulmonary,negative,no,2025-05-10,2025-05-01,2025-05-28
+t06,pulmonary,positive,no,2025-06-10,2025-06-01,2025-06-28
+t07,pulmonary,negative,yes,2025-07-10,2025-07-01,2025-07-28
+t08,pulmonary,positive,no,2025-08-10,2025-08-01,2025-08-28
+t09,extrapulmonary,negative,no,2025-09-10,2025-09-01,2025-09-28
+t10,pulmonary,positive,yes,2025-10-10,2025-10-01,2025-10-28
+t11,pulmonary,negative,no,2025-11-10,2025-11-01,2025-11-28
+t12,pulmonary,positive,no,2025-12-10,2025-12-01,2025-12-28
+t13,extrapulmonary,negative,yes,2025-01-10,2025-01-01,2025-01-28
+t14,pulmonary,positive,no,2025-02-10,2025-02-01,2025-02-28
+t15,pulmonary,negative,no,2025-03-10,2025-03-01,2025-03-28

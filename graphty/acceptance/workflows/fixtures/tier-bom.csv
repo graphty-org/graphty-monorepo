@@ -1,0 +1,36 @@
+from,to,edge_type
+T1A,OEM,trade
+T1B,OEM,trade
+T2A,T1A,trade
+T2B,T1A,trade
+T2C,T1A,trade
+T2C,T1B,trade
+T2D,T1B,trade
+T2E,T1B,trade
+T2F,T1A,trade
+R1,T2A,trade
+R2,T2A,trade
+R3,T2B,trade
+R4,T2C,trade
+R5,T2C,trade
+R5,T2D,trade
+R6,T2D,trade
+R7,T2E,trade
+R8,T2E,trade
+F1,T2B,trade
+F1,T2F,trade
+W1,T2F,trade
+R9,T2D,trade
+R10,T2E,trade
+Acme Ltd,T2A,trade
+Acme Ltd,T2E,trade
+R1,R2,trade
+R3,R4,trade
+R6,R7,trade
+R9,R10,trade
+R8,T2F,trade
+R2,T2B,trade
+R4,T2D,trade
+R7,T2F,trade
+R10,T2C,trade
+T2C,T1B,trade

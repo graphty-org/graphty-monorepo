@@ -1,0 +1,153 @@
+{
+    "version": 1,
+    "layers": [
+        {
+            "name": "Everything",
+            "target": "edge",
+            "kind": "custom",
+            "selector": {
+                "match": "everything"
+            },
+            "source": {
+                "by": "template",
+                "templateId": "graphty:starting-everything"
+            },
+            "enabled": true,
+            "set": {
+                "edge.color": "darkgrey",
+                "edge.width": 8,
+                "edge.style": "solid",
+                "edge.animationSpeed": 0
+            },
+            "row": "everything_2"
+        },
+        {
+            "name": "Everything",
+            "target": "node",
+            "kind": "custom",
+            "selector": {
+                "match": "everything"
+            },
+            "source": {
+                "by": "template",
+                "templateId": "graphty:starting-everything"
+            },
+            "enabled": true,
+            "set": {
+                "node.size": 1,
+                "node.shape": "icosphere"
+            },
+            "encode": {
+                "node.color": {
+                    "palette": "okabe-ito",
+                    "overflow": "other",
+                    "by": "data.group",
+                    "scale": "ordinal"
+                }
+            },
+            "row": "everything_2"
+        },
+        {
+            "name": "Pinned",
+            "target": "node",
+            "kind": "custom",
+            "selector": {
+                "match": "state",
+                "state": "pinned"
+            },
+            "source": {
+                "by": "template",
+                "templateId": "graphty:starting-pinned"
+            },
+            "enabled": true,
+            "set": {
+                "node.haloColor": "#868E96",
+                "node.haloScale": 1.3,
+                "node.haloOpacity": 1
+            }
+        },
+        {
+            "name": "Selected",
+            "target": "edge",
+            "kind": "custom",
+            "selector": {
+                "match": "state",
+                "state": "selected"
+            },
+            "source": {
+                "by": "template",
+                "templateId": "graphty:starting-selected"
+            },
+            "enabled": true,
+            "set": {
+                "edge.bandColor": "#0077BB",
+                "edge.bandWidth": 2.5,
+                "edge.bandOpacity": 1
+            },
+            "row": "selected_2"
+        },
+        {
+            "name": "Selected",
+            "target": "node",
+            "kind": "custom",
+            "selector": {
+                "match": "state",
+                "state": "selected"
+            },
+            "source": {
+                "by": "template",
+                "templateId": "graphty:starting-selected"
+            },
+            "enabled": true,
+            "set": {
+                "node.haloColor": "#0077BB",
+                "node.haloScale": 1.45,
+                "node.haloOpacity": 1
+            },
+            "row": "selected_2"
+        },
+        {
+            "name": "Hovered",
+            "target": "node",
+            "kind": "custom",
+            "selector": {
+                "match": "state",
+                "state": "hovered"
+            },
+            "source": {
+                "by": "template",
+                "templateId": "graphty:starting-hovered"
+            },
+            "enabled": true
+        }
+    ],
+    "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+    "palettes": [
+        {
+            "id": "okabe-ito",
+            "plainName": "Eight Distinct Colors",
+            "kind": "categorical",
+            "colors": ["#E69F00", "#56B4E9", "#009E73", "#0072B2", "#D55E00", "#CC79A7", "#000000", "#F0E442"],
+            "capacity": 8,
+            "colorblindSafe": ["deuteranopia", "protanopia", "tritanopia"]
+        }
+    ],
+    "tree": [
+        {
+            "layer": 1,
+            "pin": "bottom"
+        },
+        {
+            "layer": 2,
+            "pin": "top"
+        },
+        {
+            "layer": 4,
+            "pin": "top"
+        },
+        {
+            "layer": 5,
+            "pin": "top"
+        }
+    ]
+}

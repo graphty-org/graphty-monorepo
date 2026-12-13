@@ -1,0 +1,7 @@
+id,name,technique,confidence,kind
+a1,Phishing email,T1566,high,action
+a2,User runs macro,T1204,high,action
+a3,Credential dump,T1003,medium,action
+a4,Lateral move,T1021,low,action
+op1,AND,,,operator
+a5,Exfiltrate,T1041,medium,action

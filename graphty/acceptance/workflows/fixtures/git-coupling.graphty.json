@@ -1,0 +1,456 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": false,
+                "nodes": [
+                    { "file": "f01", "component": "core", "id": "f01", "_source.loads": ["s2", "s3"] },
+                    { "file": "f02", "component": "core", "id": "f02", "_source.loads": ["s2", "s3"] },
+                    { "file": "f03", "component": "core", "id": "f03", "_source.loads": ["s2", "s3"] },
+                    { "file": "f04", "component": "core", "id": "f04", "_source.loads": ["s2", "s3"] },
+                    { "file": "f05", "component": "ui", "id": "f05", "_source.loads": ["s2", "s3"] },
+                    { "file": "f06", "component": "ui", "id": "f06", "_source.loads": ["s2", "s3"] },
+                    { "file": "f07", "component": "ui", "id": "f07", "_source.loads": ["s2", "s3"] },
+                    { "file": "f08", "component": "data", "id": "f08", "_source.loads": ["s2", "s3"] },
+                    { "file": "f09", "component": "data", "id": "f09", "_source.loads": ["s2", "s3"] },
+                    { "file": "f10", "component": "data", "id": "f10", "_source.loads": ["s2", "s3"] }
+                ],
+                "links": [
+                    { "shared": 3, "source": "f01", "target": "f02", "_source.loads": ["s3"] },
+                    { "shared": 3, "source": "f01", "target": "f07", "_source.loads": ["s3"] },
+                    { "shared": 6, "source": "f02", "target": "f07", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f02", "target": "f03", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f03", "target": "f07", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f02", "target": "f05", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f05", "target": "f07", "_source.loads": ["s3"] },
+                    { "shared": 3, "source": "f03", "target": "f04", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f03", "target": "f05", "_source.loads": ["s3"] },
+                    { "shared": 2, "source": "f04", "target": "f05", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f03", "target": "f06", "_source.loads": ["s3"] },
+                    { "shared": 2, "source": "f04", "target": "f06", "_source.loads": ["s3"] },
+                    { "shared": 3, "source": "f08", "target": "f09", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f08", "target": "f10", "_source.loads": ["s3"] },
+                    { "shared": 2, "source": "f09", "target": "f10", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f06", "target": "f10", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f05", "target": "f06", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f01", "target": "f09", "_source.loads": ["s3"] },
+                    { "shared": 1, "source": "f01", "target": "f10", "_source.loads": ["s3"] }
+                ]
+            },
+            "source": { "type": "csv", "name": "git-files.csv", "size": 99, "fileName": "git-files.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "git-files.csv",
+                    "size": 99,
+                    "fileName": "git-files.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": { "mapping": { "rowsAre": "nodes", "key": "file" }, "directed": false },
+                    "mapping": {
+                        "tables": { "rows": { "rowsAre": "nodes", "key": "file", "label": null, "time": null } }
+                    },
+                    "tables": ["git-files.csv"],
+                    "tableRows": ["nodes"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 10, "edges": 0 },
+                    "loadedAt": "2026-12-04T15:18:47.078Z",
+                    "counts": { "nodes": 10, "edges": 0 },
+                    "reloadable": true
+                },
+                {
+                    "type": "csv",
+                    "name": "git-commits.csv",
+                    "size": 1024,
+                    "config": {},
+                    "key": "s3",
+                    "kind": "join",
+                    "joinedOnto": "s2",
+                    "join": {
+                        "source": "s3",
+                        "onto": "s2",
+                        "shape": "link",
+                        "choices": {
+                            "keys": [{ "file": "file", "graph": "id" }],
+                            "shape": "link",
+                            "link": { "columns": ["commit"], "as": "edges", "minShared": 1 }
+                        },
+                        "rows": 40,
+                        "matched": 10,
+                        "columns": ["shared"],
+                        "table": {
+                            "name": "git-commits.csv",
+                            "columns": ["commit", "file", "date", "ticket"],
+                            "rows": [
+                                { "commit": "c01", "file": "f02", "date": "2024-01-01", "ticket": "T-100" },
+                                { "commit": "c01", "file": "f07", "date": "2024-01-01", "ticket": "T-100" },
+                                { "commit": "c01", "file": "f01", "date": "2024-01-01", "ticket": "T-100" },
+                                { "commit": "c02", "file": "f02", "date": "2024-01-02", "ticket": "T-101" },
+                                { "commit": "c02", "file": "f07", "date": "2024-01-02", "ticket": "T-101" },
+                                { "commit": "c02", "file": "f03", "date": "2024-01-02", "ticket": "T-101" },
+                                { "commit": "c03", "file": "f02", "date": "2024-02-03", "ticket": "T-102" },
+                                { "commit": "c03", "file": "f07", "date": "2024-02-03", "ticket": "T-102" },
+                                { "commit": "c04", "file": "f02", "date": "2024-03-04", "ticket": "T-103" },
+                                { "commit": "c04", "file": "f07", "date": "2024-03-04", "ticket": "T-103" },
+                                { "commit": "c04", "file": "f01", "date": "2024-03-04", "ticket": "T-103" },
+                                { "commit": "c05", "file": "f02", "date": "2024-04-05", "ticket": "T-104" },
+                                { "commit": "c05", "file": "f07", "date": "2024-04-05", "ticket": "T-104" },
+                                { "commit": "c05", "file": "f05", "date": "2024-04-05", "ticket": "T-104" },
+                                { "commit": "c06", "file": "f02", "date": "2024-05-06", "ticket": "T-105" },
+                                { "commit": "c06", "file": "f07", "date": "2024-05-06", "ticket": "T-105" },
+                                { "commit": "c06", "file": "f01", "date": "2024-05-06", "ticket": "T-105" },
+                                { "commit": "c07", "file": "f03", "date": "2024-05-07", "ticket": "T-106" },
+                                { "commit": "c07", "file": "f04", "date": "2024-05-07", "ticket": "T-106" },
+                                { "commit": "c07", "file": "f05", "date": "2024-05-07", "ticket": "T-106" },
+                                { "commit": "c08", "file": "f03", "date": "2024-06-08", "ticket": "T-107" },
+                                { "commit": "c08", "file": "f04", "date": "2024-06-08", "ticket": "T-107" },
+                                { "commit": "c09", "file": "f03", "date": "2024-07-09", "ticket": "T-108" },
+                                { "commit": "c09", "file": "f04", "date": "2024-07-09", "ticket": "T-108" },
+                                { "commit": "c09", "file": "f06", "date": "2024-07-09", "ticket": "T-108" },
+                                { "commit": "c10", "file": "f08", "date": "2024-08-10", "ticket": "T-109" },
+                                { "commit": "c10", "file": "f09", "date": "2024-08-10", "ticket": "T-109" },
+                                { "commit": "c11", "file": "f08", "date": "2024-09-11", "ticket": "T-110" },
+                                { "commit": "c11", "file": "f09", "date": "2024-09-11", "ticket": "T-110" },
+                                { "commit": "c11", "file": "f10", "date": "2024-09-11", "ticket": "T-110" },
+                                { "commit": "c12", "file": "f08", "date": "2024-09-12", "ticket": "T-111" },
+                                { "commit": "c12", "file": "f09", "date": "2024-09-12", "ticket": "T-111" },
+                                { "commit": "c13", "file": "f06", "date": "2024-10-13", "ticket": "T-112" },
+                                { "commit": "c13", "file": "f10", "date": "2024-10-13", "ticket": "T-112" },
+                                { "commit": "c14", "file": "f05", "date": "2024-11-14", "ticket": "T-113" },
+                                { "commit": "c14", "file": "f06", "date": "2024-11-14", "ticket": "T-113" },
+                                { "commit": "c14", "file": "f04", "date": "2024-11-14", "ticket": "T-113" },
+                                { "commit": "c15", "file": "f01", "date": "2024-12-15", "ticket": "T-114" },
+                                { "commit": "c15", "file": "f10", "date": "2024-12-15", "ticket": "T-114" },
+                                { "commit": "c15", "file": "f09", "date": "2024-12-15", "ticket": "T-114" }
+                            ]
+                        },
+                        "made": []
+                    },
+                    "tables": ["git-commits.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 0, "edges": 19 },
+                    "loadedAt": "2026-12-04T15:18:47.175Z",
+                    "counts": { "nodes": 10, "edges": 19 }
+                }
+            ],
+            "provenance": {
+                "s2": { "nodes": ["f01", "f02", "f03", "f04", "f05", "f06", "f07", "f08", "f09", "f10"], "edges": [] },
+                "s3": {
+                    "nodes": ["f01", "f02", "f03", "f04", "f05", "f06", "f07", "f08", "f09", "f10"],
+                    "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "22719179397e3061cfba4a7d6a568f09",
+            "config": {
+                "data": {
+                    "directed": false,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "weight",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.4875211715698242, "y": 28.43112850189209, "z": 0.6460778713226318 },
+                        "target": { "x": -0.4875211715698242, "y": 1.0639634132385254, "z": 0.6460778713226318 },
+                        "cameraDistance": 27.367165088653564,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.4875211715698242, "y": -26.30320167541504, "z": 0.6460778713226318 },
+                        "target": { "x": -0.4875211715698242, "y": 1.0639634132385254, "z": 0.6460778713226318 },
+                        "cameraDistance": 27.367165088653564,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.4875211715698242, "y": 1.0639634132385254, "z": 28.013242959976196 },
+                        "target": { "x": -0.4875211715698242, "y": 1.0639634132385254, "z": 0.6460778713226318 },
+                        "cameraDistance": 27.367165088653564,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 26.87964391708374, "y": 1.0639634132385254, "z": 0.6460778713226318 },
+                        "target": { "x": -0.4875211715698242, "y": 1.0639634132385254, "z": 0.6460778713226318 },
+                        "cameraDistance": 27.367165088653564,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 27.367165088653564,
+                        "target": { "x": -0.4875211715698242, "y": 1.0639634132385254, "z": 0.6460778713226318 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["f01", "f02", "f03", "f04", "f05", "f06", "f07", "f08", "f09", "f10"],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAIB98AsAAAACgQqj+PwAAAOBS9Oo/AAAAYEUGDUAAAACAkagfwAAAAKCclAlAAAAA4K1o878AAADAq3AbwAAAAAAgwhtAAAAAYEyMEkA="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAQPVDBEAAAAAAxUICwAAAAOBk+hPAAAAAQBIAGcAAAAAg/kr6vwAAACANWPo/AAAAwNM7HcAAAABAsj7rPwAAAMC0hxbAAAAAgGnfIkA="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAA4MiD7b8AAAAAucQZwAAAAADcnuK/AAAAoLEWG8AAAADAlP0VQAAAAADVbB1AAAAAwDTwEsAAAABA7iAgQAAAAMCubeC/AAAAoB7n5L8="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "9792c1d8f8df5e75", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "git-files.csv",
+                    "loadedAt": "2026-12-04T15:18:47.078Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {
+                        "name": "git-files.csv",
+                        "size": 99,
+                        "sha256": "a5984666420e0076ecd56f1ddaacf89bfccaf1646fbf5ace92d0060f89c54210",
+                        "mediaType": "text/csv"
+                    },
+                    "mapping": { "rowsAre": "nodes", "key": "file" },
+                    "tables": ["git-files.csv"],
+                    "tableRows": ["nodes"],
+                    "added": { "nodes": 10, "edges": 0 }
+                },
+                {
+                    "id": "s3",
+                    "kind": "file",
+                    "name": "git-commits.csv",
+                    "loadedAt": "2026-12-04T15:18:47.175Z",
+                    "mode": "merge",
+                    "format": "csv",
+                    "file": { "size": 1024 },
+                    "tables": ["git-commits.csv"],
+                    "tableRows": ["edges"],
+                    "joinedOnto": "s2",
+                    "join": {
+                        "shape": "link",
+                        "choices": {
+                            "keys": [{ "file": "file", "graph": "id" }],
+                            "shape": "link",
+                            "link": { "columns": ["commit"], "as": "edges", "minShared": 1 }
+                        },
+                        "rows": 40,
+                        "matched": 10,
+                        "columns": ["shared"],
+                        "table": {
+                            "name": "git-commits.csv",
+                            "columns": ["commit", "file", "date", "ticket"],
+                            "rows": [
+                                { "commit": "c01", "file": "f02", "date": "2024-01-01", "ticket": "T-100" },
+                                { "commit": "c01", "file": "f07", "date": "2024-01-01", "ticket": "T-100" },
+                                { "commit": "c01", "file": "f01", "date": "2024-01-01", "ticket": "T-100" },
+                                { "commit": "c02", "file": "f02", "date": "2024-01-02", "ticket": "T-101" },
+                                { "commit": "c02", "file": "f07", "date": "2024-01-02", "ticket": "T-101" },
+                                { "commit": "c02", "file": "f03", "date": "2024-01-02", "ticket": "T-101" },
+                                { "commit": "c03", "file": "f02", "date": "2024-02-03", "ticket": "T-102" },
+                                { "commit": "c03", "file": "f07", "date": "2024-02-03", "ticket": "T-102" },
+                                { "commit": "c04", "file": "f02", "date": "2024-03-04", "ticket": "T-103" },
+                                { "commit": "c04", "file": "f07", "date": "2024-03-04", "ticket": "T-103" },
+                                { "commit": "c04", "file": "f01", "date": "2024-03-04", "ticket": "T-103" },
+                                { "commit": "c05", "file": "f02", "date": "2024-04-05", "ticket": "T-104" },
+                                { "commit": "c05", "file": "f07", "date": "2024-04-05", "ticket": "T-104" },
+                                { "commit": "c05", "file": "f05", "date": "2024-04-05", "ticket": "T-104" },
+                                { "commit": "c06", "file": "f02", "date": "2024-05-06", "ticket": "T-105" },
+                                { "commit": "c06", "file": "f07", "date": "2024-05-06", "ticket": "T-105" },
+                                { "commit": "c06", "file": "f01", "date": "2024-05-06", "ticket": "T-105" },
+                                { "commit": "c07", "file": "f03", "date": "2024-05-07", "ticket": "T-106" },
+                                { "commit": "c07", "file": "f04", "date": "2024-05-07", "ticket": "T-106" },
+                                { "commit": "c07", "file": "f05", "date": "2024-05-07", "ticket": "T-106" },
+                                { "commit": "c08", "file": "f03", "date": "2024-06-08", "ticket": "T-107" },
+                                { "commit": "c08", "file": "f04", "date": "2024-06-08", "ticket": "T-107" },
+                                { "commit": "c09", "file": "f03", "date": "2024-07-09", "ticket": "T-108" },
+                                { "commit": "c09", "file": "f04", "date": "2024-07-09", "ticket": "T-108" },
+                                { "commit": "c09", "file": "f06", "date": "2024-07-09", "ticket": "T-108" },
+                                { "commit": "c10", "file": "f08", "date": "2024-08-10", "ticket": "T-109" },
+                                { "commit": "c10", "file": "f09", "date": "2024-08-10", "ticket": "T-109" },
+                                { "commit": "c11", "file": "f08", "date": "2024-09-11", "ticket": "T-110" },
+                                { "commit": "c11", "file": "f09", "date": "2024-09-11", "ticket": "T-110" },
+                                { "commit": "c11", "file": "f10", "date": "2024-09-11", "ticket": "T-110" },
+                                { "commit": "c12", "file": "f08", "date": "2024-09-12", "ticket": "T-111" },
+                                { "commit": "c12", "file": "f09", "date": "2024-09-12", "ticket": "T-111" },
+                                { "commit": "c13", "file": "f06", "date": "2024-10-13", "ticket": "T-112" },
+                                { "commit": "c13", "file": "f10", "date": "2024-10-13", "ticket": "T-112" },
+                                { "commit": "c14", "file": "f05", "date": "2024-11-14", "ticket": "T-113" },
+                                { "commit": "c14", "file": "f06", "date": "2024-11-14", "ticket": "T-113" },
+                                { "commit": "c14", "file": "f04", "date": "2024-11-14", "ticket": "T-113" },
+                                { "commit": "c15", "file": "f01", "date": "2024-12-15", "ticket": "T-114" },
+                                { "commit": "c15", "file": "f10", "date": "2024-12-15", "ticket": "T-114" },
+                                { "commit": "c15", "file": "f09", "date": "2024-12-15", "ticket": "T-114" }
+                            ]
+                        },
+                        "made": []
+                    },
+                    "added": { "nodes": 0, "edges": 19 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

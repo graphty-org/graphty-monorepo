@@ -1,0 +1,9 @@
+id,type,role
+lb-public,LoadBalancer,entry
+pod-web,Pod,none
+sa-web,ServiceAccount,none
+role-reader,Role,none
+secret-db,Secret,none
+rds-prod,Database,target
+iam-ci,IAMRole,entry
+s3-backups,Bucket,target

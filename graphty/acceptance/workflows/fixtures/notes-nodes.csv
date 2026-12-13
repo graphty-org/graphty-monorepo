@@ -1,0 +1,22 @@
+id,title,kind,folder
+n01,Graph basics,note,projects
+n02,Layouts,note,projects
+n03,Centrality,note,projects
+n04,Communities,note,projects
+n05,Paths,note,projects
+n06,Reading list,note,reading
+n07,Paper A notes,note,reading
+n08,Paper B notes,note,reading
+n09,Paper C notes,note,reading
+n10,Paper D notes,note,reading
+n11,Idea: time,note,ideas
+n12,Idea: maps,note,ideas
+n13,Stray thought,note,ideas
+n14,Old draft,note,ideas
+d01,2024-03-01,daily,journal
+d02,2024-03-02,daily,journal
+d03,2024-03-03,daily,journal
+t01,#graph,tag,
+t02,#method,tag,
+a01,diagram.png,attachment,
+u01,Missing page,unresolved,

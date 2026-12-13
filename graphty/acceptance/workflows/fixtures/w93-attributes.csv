@@ -1,0 +1,11 @@
+account,kind,value
+acc1,email,a@x.test
+acc2,email,a@x.test
+acc3,phone,555-0101
+acc1,phone,555-0101
+acc2,ip,10.0.0.9
+acc3,ip,10.0.0.9
+acc4,ip,10.0.0.9
+acc5,email,b@y.test
+acc6,email,b@y.test
+acc7,device,dev-77

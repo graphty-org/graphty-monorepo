@@ -1,0 +1,6 @@
+source,target,label_kind
+c01,c02,supports
+c02,c05,leads to
+c03,c02,cites
+c04,c02,cites
+c05,c01,answers

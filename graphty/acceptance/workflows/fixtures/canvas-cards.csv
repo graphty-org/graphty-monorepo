@@ -1,0 +1,7 @@
+id,text,type,x,y
+c01,Research question,text,0,0
+c02,Method,text,200,0
+c03,paper.pdf,file,0,150
+c04,https://example.org,link,200,150
+c05,Results,text,400,75
+c06,Group: Sources,group,100,300

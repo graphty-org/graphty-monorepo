@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="name" for="node" attr.name="name" attr.type="string"/>
+  <key id="type" for="node" attr.name="type" attr.type="string"/>
+  <key id="score" for="node" attr.name="score" attr.type="int"/>
+  <key id="relationship" for="edge" attr.name="relationship" attr.type="string"/>
+  <graph id="product" edgedefault="directed">
+    <node id="p1"><data key="name">Checkout</data><data key="type">service</data><data key="score">9</data></node>
+    <node id="p2"><data key="name">Search</data><data key="type">service</data><data key="score">7</data></node>
+    <node id="p3"><data key="name">Billing</data><data key="type">service</data><data key="score">5</data></node>
+    <node id="p4"><data key="name">Payments team</data><data key="type">team</data><data key="score">3</data></node>
+    <node id="p5"><data key="name">Discovery team</data><data key="type">team</data><data key="score">6</data></node>
+    <node id="p6"><data key="name">Platform team</data><data key="type">team</data><data key="score">1</data></node>
+    <node id="p7"><data key="name">Acme Corp</data><data key="type">customer</data><data key="score">8</data></node>
+    <node id="p8"><data key="name">Globex</data><data key="type">customer</data><data key="score">2</data></node>
+    <edge id="e1" source="p4" target="p1"><data key="relationship">owns</data></edge>
+    <edge id="e2" source="p4" target="p3"><data key="relationship">owns</data></edge>
+    <edge id="e3" source="p5" target="p2"><data key="relationship">owns</data></edge>
+    <edge id="e4" source="p6" target="p1"><data key="relationship">owns</data></edge>
+    <edge id="e5" source="p6" target="p2"><data key="relationship">owns</data></edge>
+    <edge id="e6" source="p7" target="p1"><data key="relationship">uses</data></edge>
+    <edge id="e7" source="p7" target="p2"><data key="relationship">uses</data></edge>
+    <edge id="e8" source="p8" target="p1"><data key="relationship">uses</data></edge>
+    <edge id="e9" source="p8" target="p3"><data key="relationship">uses</data></edge>
+    <edge id="e10" source="p1" target="p3"><data key="relationship">uses</data></edge>
+  </graph>
+</graphml>

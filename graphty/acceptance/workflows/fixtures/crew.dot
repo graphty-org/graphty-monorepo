@@ -1,0 +1,13 @@
+graph crew {
+    ana [team = "red"];
+    ben [team = "red"];
+    cara [team = "blue"];
+    dev [team = "blue"];
+    eli [team = "green"];
+    ana -- ben;
+    ana -- cara;
+    ben -- cara;
+    cara -- dev;
+    dev -- eli;
+    eli -- ana;
+}

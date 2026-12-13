@@ -1,0 +1,13 @@
+id,name,dob,occupation,lat,lon,report_id,filer
+S-03,Subject S-03,2003-10-22,accountant,48.9645,13.5636,SAR-B-01,Bank B
+S-08,Subject S-08,2004-11-25,driver,40.2084,-3.0002,SAR-B-02,Bank B
+S-15,Subject S-15,2005-12-30,trader,38.3347,3.6918,SAR-B-03,Bank B
+S-24,Subject S-24,2007-02-03,student,40.5866,13.6732,SAR-B-01,Bank B
+S-28,Subject S-28,2008-03-09,director,47.2883,-2.9894,SAR-B-02,Bank B
+S 05,Subject S 05,2009-04-13,accountant,44.6055,16.0838,SAR-B-03,Bank B
+S-010,Subject S-010,2010-05-18,driver,39.3220,1.8885,SAR-B-01,Bank B
+B-01,Subject B-01,2011-06-22,trader,49.4356,20.3710,SAR-B-02,Bank B
+B-02,Subject B-02,2012-07-26,student,,,SAR-B-03,Bank B
+B-03,Subject B-03,2013-08-30,director,38.6559,8.8560,SAR-B-01,Bank B
+B-04,Subject B-04,2014-10-04,accountant,,,SAR-B-02,Bank B
+B-05,Subject B-05,2015-11-08,driver,40.9762,9.4039,SAR-B-03,Bank B

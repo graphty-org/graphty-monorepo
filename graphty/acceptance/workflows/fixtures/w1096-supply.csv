@@ -1,0 +1,18 @@
+from,to
+P1,Coop A
+P2,Coop A
+P3,Coop A
+P4,Coop A
+P5,Coop A
+P6,Coop A
+P7,Coop B
+P8,Coop B
+P9,Coop B
+P10,Coop B
+P11,Coop B
+P12,Coop B
+Coop A,Mill 1
+Coop B,Mill 2
+Coop B,Mill 1
+Mill 1,Batch 1
+Mill 2,Batch 2

@@ -1,0 +1,8 @@
+source,target,kind,time
+lb-public,pod-web,ExposedBy,2026-11-01
+pod-web,sa-web,RunsAs,2026-11-01
+sa-web,role-reader,BoundTo,2026-11-01
+role-reader,secret-db,CanRead,2026-11-01
+secret-db,rds-prod,Unlocks,2026-11-01
+iam-ci,s3-backups,CanWrite,2026-11-01
+iam-ci,role-reader,CanAssume,2026-11-15

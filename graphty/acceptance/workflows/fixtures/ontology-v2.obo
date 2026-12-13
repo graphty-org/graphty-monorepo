@@ -1,0 +1,308 @@
+format-version: 1.2
+data-version: release-2
+ontology: t
+
+[Term]
+id: T:0001
+name: term 1
+
+[Term]
+id: T:0002
+name: term 2
+is_a: T:0001 ! term 1
+
+[Term]
+id: T:0003
+name: term 3
+is_a: T:0001 ! term 1
+
+[Term]
+id: T:0004
+name: term 4
+is_a: T:0001 ! term 1
+
+[Term]
+id: T:0005
+name: term 5
+is_a: T:0002 ! term 2
+
+[Term]
+id: T:0006
+name: term 6
+is_a: T:0003 ! term 3
+
+[Term]
+id: T:0007
+name: term 7
+is_a: T:0004 ! term 4
+
+[Term]
+id: T:0008
+name: term 8
+is_a: T:0002 ! term 2
+
+[Term]
+id: T:0009
+name: term 9
+is_a: T:0003 ! term 3
+
+[Term]
+id: T:0010
+name: term 10
+is_a: T:0004 ! term 4
+
+[Term]
+id: T:0011
+name: term 11
+is_a: T:0005 ! term 5
+
+[Term]
+id: T:0012
+name: term 12
+is_a: T:0006 ! term 6
+
+[Term]
+id: T:0013
+name: term 13
+is_a: T:0007 ! term 7
+
+[Term]
+id: T:0014
+name: term 14
+is_a: T:0008 ! term 8
+
+[Term]
+id: T:0015
+name: term 15
+is_a: T:0009 ! term 9
+
+[Term]
+id: T:0016
+name: term 16
+is_a: T:0010 ! term 10
+
+[Term]
+id: T:0017
+name: term 17
+is_a: T:0005 ! term 5
+
+[Term]
+id: T:0018
+name: term 18
+is_a: T:0006 ! term 6
+
+[Term]
+id: T:0019
+name: term 19
+is_a: T:0007 ! term 7
+
+[Term]
+id: T:0020
+name: term 20
+is_a: T:0008 ! term 8
+
+[Term]
+id: T:0021
+name: term 21
+is_a: T:0009 ! term 9
+
+[Term]
+id: T:0022
+name: term 22
+is_a: T:0010 ! term 10
+
+[Term]
+id: T:0023
+name: term 23
+is_a: T:0011 ! term 11
+
+[Term]
+id: T:0024
+name: term 24
+is_a: T:0012 ! term 12
+
+[Term]
+id: T:0025
+name: term 25
+is_a: T:0013 ! term 13
+
+[Term]
+id: T:0026
+name: term 26
+is_a: T:0014 ! term 14
+
+[Term]
+id: T:0027
+name: term 27
+is_a: T:0015 ! term 15
+
+[Term]
+id: T:0028
+name: term 28
+is_a: T:0016 ! term 16
+
+[Term]
+id: T:0029
+name: term 29
+is_a: T:0017 ! term 17
+
+[Term]
+id: T:0030
+name: term 30
+is_a: T:0011 ! term 11
+
+[Term]
+id: T:0031
+name: term 31
+is_a: T:0030 ! term 30
+
+[Term]
+id: T:0032
+name: term 32
+is_a: T:0030 ! term 30
+
+[Term]
+id: T:0033
+name: term 33
+is_a: T:0030 ! term 30
+
+[Term]
+id: T:0034
+name: term 34
+is_a: T:0030 ! term 30
+
+[Term]
+id: T:0035
+name: term 35
+is_a: T:0011 ! term 11
+
+[Term]
+id: T:0036
+name: term 36
+is_a: T:0012 ! term 12
+
+[Term]
+id: T:0037
+name: term 37
+is_a: T:0013 ! term 13
+
+[Term]
+id: T:0038
+name: term 38
+is_a: T:0014 ! term 14
+
+[Term]
+id: T:0039
+name: term 39
+is_a: T:0015 ! term 15
+
+[Term]
+id: T:0040
+name: term 40
+is_a: T:0016 ! term 16
+
+[Term]
+id: T:0041
+name: term 41
+is_a: T:0023 ! term 23
+
+[Term]
+id: T:0042
+name: term 42
+is_a: T:0024 ! term 24
+is_a: T:0038 ! term 38
+
+[Term]
+id: T:0043
+name: term 43
+is_a: T:0025 ! term 25
+
+[Term]
+id: T:0044
+name: term 44
+is_a: T:0026 ! term 26
+relationship: part_of T:0024 ! term 24
+
+[Term]
+id: T:0045
+name: term 45
+is_a: T:0027 ! term 27
+
+[Term]
+id: T:0046
+name: term 46
+is_a: T:0028 ! term 28
+
+[Term]
+id: T:0047
+name: term 47
+is_a: T:0029 ! term 29
+
+[Term]
+id: T:0048
+name: term 48
+is_a: T:0030 ! term 30
+relationship: part_of T:0028 ! term 28
+
+[Term]
+id: T:0049
+name: term 49
+is_a: T:0031 ! term 31
+
+[Term]
+id: T:0050
+name: renamed term fifty
+is_a: T:0032 {is_inferred="true"} ! term 32
+
+[Term]
+id: T:0051
+name: term 51
+is_a: T:0033 {is_inferred="true"} ! term 33
+
+[Term]
+id: T:0052
+name: term 52
+is_a: T:0034 {is_inferred="true"} ! term 34
+relationship: part_of T:0032 ! term 32
+
+[Term]
+id: T:0053
+name: term 53
+is_a: T:0035 {is_inferred="true"} ! term 35
+
+[Term]
+id: T:0054
+name: term 54
+is_a: T:0036 {is_inferred="true"} ! term 36
+
+[Term]
+id: T:0055
+name: term 55
+is_a: T:0037 {is_inferred="true"} ! term 37
+
+[Term]
+id: T:0056
+name: term 56
+is_a: T:0038 {is_inferred="true"} ! term 38
+relationship: part_of T:0036 ! term 36
+
+[Term]
+id: T:0057
+name: term 57
+is_a: T:0039 {is_inferred="true"} ! term 39
+
+[Term]
+id: T:0058
+name: term 58
+is_a: T:0040 ! term 40
+
+[Term]
+id: T:0059
+name: term 59
+is_a: T:0023 ! term 23
+
+[Term]
+id: T:0060
+name: term 60
+is_a: T:0024 ! term 24
+relationship: part_of T:0040 ! term 40

@@ -1,0 +1,7 @@
+id,type
+evil.test,domain
+203.0.113.5,ip
+203.0.113.9,ip
+hash-a1,file
+hash-b2,file
+cdn.test,domain

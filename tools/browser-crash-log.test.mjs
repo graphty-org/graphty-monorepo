@@ -138,7 +138,7 @@ test("in WebKit, closing a page whose renderer crashed closes its context, which
     }
 });
 
-test("the report names the tests running when the page went away (#12026)", async () => {
+test("the report names the tests running and quotes the page's last console errors (#12026)", async () => {
     const { mkdtempSync, writeFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const record = `${mkdtempSync(`${tmpdir()}/crash-log-`)}/running`;
@@ -159,7 +159,11 @@ test("the report names the tests running when the page went away (#12026)", asyn
         const { provider } = fakeProvider();
         logBrowserCrashes(provider);
         const page = await provider.providerFactory().openBrowserPage("s1");
+        page.emit("console", { type: () => "error", text: () => "WebGL: CONTEXT_LOST_WEBGL" });
+        page.emit("console", { type: () => "log", text: () => "chatter" });
         const report = printed(() => page.emit("crash"));
+        assert.match(report, /last 1 console errors and warnings:\n {2}\| \S+ error: WebGL: CONTEXT_LOST_WEBGL/);
+        assert.doesNotMatch(report, /chatter/);
         assert.match(report, /running: a\.test\.ts > two \(started \d+ s ago\)/);
         assert.doesNotMatch(report, /running: a\.test\.ts > one/);
         assert.doesNotMatch(report, /running: a\.test\.ts \(/);

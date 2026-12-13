@@ -211,14 +211,21 @@ function runningReport() {
         : ids.map((id) => `running: ${id} (started ${String(Math.round((Date.now() - open.get(id)) / 1000))} s ago)`);
 }
 
+/** How many of a page's last console errors and warnings a report quotes. */
+const KEEP_CONSOLE = 10;
+
 /**
- * Prints what happened, the tests running, Chromium's crash reports, its last stderr lines and the memory.
+ * Prints what happened, the tests running, the page's last console errors, Chromium's crash reports, its last
+ * stderr lines and the memory.
  * @param event - what went away and how
+ * @param [consoleLines] - the page's last console errors and warnings
  */
-function report(event) {
+function report(event, consoleLines = []) {
     const lines = [
         `[browser-crash-log] ${event} at ${new Date().toISOString()}`,
         ...runningReport(),
+        `the page's last ${String(consoleLines.length)} console errors and warnings:`,
+        ...consoleLines.map((l) => `${QUOTE}${l}`),
         ...crashes.flatMap((lines, i) => [
             `Chromium's crash report ${String(i + 1)} of ${String(crashes.length)}, whole:`,
             ...lines.map((l) => `${QUOTE}${l}`),
@@ -298,13 +305,21 @@ function watch(provider) {
     provider.openBrowserPage = async (...args) => {
         const page = noteClose(await openBrowserPage(...args));
         const context = noteClose(page.context());
+        // WebKit prints nothing when its web process dies, so what the page said last is often all there is.
+        const consoleLines = [];
+        page.on("console", (message) => {
+            if (message.type() === "error" || message.type() === "warning") {
+                consoleLines.push(`${new Date().toISOString()} ${message.type()}: ${message.text().slice(0, 300)}`);
+                consoleLines.splice(0, Math.max(0, consoleLines.length - KEEP_CONSOLE));
+            }
+        });
         page.on("crash", () => {
-            report(`the page's renderer crashed (${page.url()})`);
+            report(`the page's renderer crashed (${page.url()})`, consoleLines);
             closeCrashedByContext(page, context);
         });
         page.on("close", () => {
             if (![page, context, context.browser()].some((t) => t && asked.has(t))) {
-                report(`the page closed while tests were running (${page.url()})`);
+                report(`the page closed while tests were running (${page.url()})`, consoleLines);
             }
         });
         return page;

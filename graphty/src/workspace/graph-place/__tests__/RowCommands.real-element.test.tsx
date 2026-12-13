@@ -195,8 +195,9 @@ describe("the style tree's row commands on the real element", () => {
         await waitFor(() => {
             assert.isUndefined(findTreeRow(session.styles.tree(), folder.id));
             assert.include(topIds(session), key);
+            // Cleared once the element's transaction settles, a moment after its tree changes.
+            assert.isNull(store.get().inspected);
         });
-        assert.isNull(store.get().inspected);
     });
 
     it("says a row paints nothing when Select what it paints finds nothing", async () => {

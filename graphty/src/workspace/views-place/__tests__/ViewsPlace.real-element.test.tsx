@@ -858,6 +858,42 @@ describe("the Views place", () => {
         assert.equal(store.get().exportOn, "video");
     });
 
+    it("duplicates a tour from its menu, and Stop ends a playing tour", async () => {
+        const { element, session } = await openRing();
+        await session.tours.save([{ name: "Walk", tour: { stops: [{ view: "Top", duration: 0, hold: 60_000 }] } }]);
+        await userEvent.click(page.elementLocator(place()).getByRole("button", { name: "More for Walk", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Duplicate", exact: true }));
+        await waitFor(() => {
+            assert.deepEqual(session.tours.get("Walk 2")?.stops, session.tours.get("Walk")?.stops);
+        });
+
+        const ended: string[] = [];
+        element.addEventListener("tour-ended", (event) => {
+            ended.push(event.detail.reason);
+        });
+        await userEvent.click(page.elementLocator(place()).getByRole("button", { name: "Play Walk", exact: true }));
+        const stop = await within(place()).findByRole("button", { name: "Stop tour" });
+        assert.equal(stop.getAttribute("aria-keyshortcuts"), "Escape");
+        await userEvent.click(page.elementLocator(place()).getByRole("button", { name: "Stop tour", exact: true }));
+        await waitFor(() => {
+            assert.lengthOf(ended, 1);
+            assert.isOk(within(place()).getByRole("button", { name: "Play Walk", exact: true }));
+        });
+        assert.notEqual(ended[0], "finished");
+    });
+
+    it("grays out Add camera with No cameras once every camera is deleted", async () => {
+        const { session } = await openRing();
+        await session.tours.save([{ name: "Walk", tour: { stops: [] } }]);
+        await session.views.remove([...session.views.keys()]);
+        await userEvent.click(page.elementLocator(place()).getByRole("button", { name: /^Expand Walk/ }));
+        const add = await within(place()).findByRole("button", { name: "Add camera to Walk" });
+        await waitFor(() => {
+            assert.equal(add.getAttribute("aria-disabled"), "true");
+        });
+        assert.equal(add.getAttribute("aria-description"), "No cameras");
+    });
+
     it("lists exactly what a saved file holds, and gives an older file the five after its own", async () => {
         const { session } = await openRing();
         // A project whose Top was deleted and Side renamed.

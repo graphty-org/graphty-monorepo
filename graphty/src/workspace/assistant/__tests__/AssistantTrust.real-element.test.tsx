@@ -624,6 +624,86 @@ describe("checking what the Assistant says", () => {
         await within(log()).findByText(/Odd it is\./);
     });
 
+    it("holds a replacing import as Replace with no second line; Keep this graph declines", async () => {
+        const { session } = await openOn(3);
+        model.turns = [
+            calling("import_data", { action: "import", format: "csv", text: "source,target\nx,y", mode: "replace" }),
+            { text: "Kept.", toolCalls: [] },
+        ];
+        await say("Load this instead");
+        const section = await screen.findByRole("region", { name: "Waiting for you" });
+        await within(section).findByText("Replace this graph's 3 nodes?");
+        // The title, then the buttons: no line between them, and no "1 of 2" while it waits alone.
+        assert.deepEqual(
+            [...section.querySelectorAll("p")].map((each) => each.textContent),
+            ["Replace this graph's 3 nodes?"],
+        );
+        await userEvent.click(
+            page.elementLocator(section).getByRole("button", { name: "Keep this graph", exact: true }),
+        );
+        await within(log()).findByText("Declined. Nothing changed.");
+        assert.strictEqual(session.data.statistics().nodeCount, 3);
+    });
+
+    it("says 1 of 2 while two held requests wait, and shows the second once the first is decided", async () => {
+        await openOn(12);
+        model.turns = [
+            {
+                text: "",
+                toolCalls: [
+                    { id: "call-a", name: "edit_data", arguments: { action: "remove_nodes", ids: ids(12) } },
+                    { id: "call-b", name: "edit_data", arguments: { action: "delete_all" } },
+                ],
+            },
+            { text: "Kept.", toolCalls: [] },
+        ];
+        await say("Remove them, then everything");
+        const section = await screen.findByRole("region", { name: "Waiting for you" });
+        await within(section).findByText("1 of 2");
+    });
+
+    it("answers a several-choice question with its checkboxes, Answer grayed out until one is picked", async () => {
+        await openOn(3);
+        model.turns = [
+            calling("ask_reader", { question: "Which groups?", choices: ["even", "odd"], multiple: true }),
+            { text: "Both it is.", toolCalls: [] },
+        ];
+        await say("Pick some");
+        await screen.findByRole("group", { name: "Which groups?" });
+        const group = page.getByRole("group", { name: "Which groups?" });
+        // Answer stays grayed out until a choice is picked (a browser click on it does nothing).
+        assert.strictEqual(
+            screen.getByRole("button", { name: "Answer", exact: true }).getAttribute("aria-disabled"),
+            "true",
+        );
+        await userEvent.click(group.getByRole("checkbox", { name: "even" }));
+        await userEvent.click(group.getByRole("checkbox", { name: "odd" }));
+        await userEvent.click(page.getByRole("button", { name: "Answer", exact: true }));
+        await screen.findByText(/Both it is\./);
+    });
+
+    it("answers from a drop-down when there are six choices, and stacks long choices", async () => {
+        await openOn(3);
+        const long = ["the even-numbered nodes", "the odd-numbered nodes"];
+        model.turns = [
+            calling("ask_reader", { question: "Which letter?", choices: ["a", "b", "c", "d", "e", "f"] }),
+            { text: "E it is.", toolCalls: [] },
+            calling("ask_reader", { question: "Which half?", choices: long }),
+            { text: "Halved.", toolCalls: [] },
+        ];
+        await say("Pick a letter");
+        await screen.findByRole("combobox", { name: "Which letter?" });
+        await userEvent.click(page.getByRole("combobox", { name: "Which letter?" }));
+        await userEvent.click(page.getByRole("option", { name: "e", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Answer", exact: true }));
+        await screen.findByText(/E it is\./);
+        await finished();
+
+        await say("Pick a half");
+        const half = await screen.findByRole("radiogroup", { name: "Which half?" });
+        assert.strictEqual(half.getAttribute("data-orientation"), "vertical");
+    });
+
     it("shows the reply beside a request while it waits, and reads once after Remove", async () => {
         await openOn(12);
         model.turns = [

@@ -13,7 +13,7 @@ import {
 import { createPortal, flushSync } from "react-dom";
 
 import { POPOUT_NESTED_GAP } from "../../constants/popout";
-import type { PopoutPanelProps, PopoutPosition } from "../../types/popout";
+import type { PopoutAnchorTarget, PopoutPanelProps, PopoutPosition } from "../../types/popout";
 import { useDirection } from "../../utils/rtl";
 import { capped, visualBand } from "../overlays/viewportCap";
 import { useFloatingPanel } from "./hooks/useFloatingPanel";
@@ -477,8 +477,17 @@ export function PopoutPanel(props: PopoutPanelProps): ReactPortal | null {
             }
         }
 
-        updatePosition();
-    }, [isOpen, updatePosition, resetDragOffset, isTabs, defaultTabId]);
+        // The layout effect of the commit that opens the panel can run before React has set the
+        // ref of an ancestor it lines up with (a row the panel is drawn inside). Placed then, it
+        // would be placed against a stand-in and painted there for a frame (#11423: a Picture
+        // pop-over drawn 380 px above its row took a drop meant for it on the page below). It
+        // stays hidden instead, and the effect below places it once every ref is attached.
+        const waiting = (target: PopoutAnchorTarget | undefined): boolean =>
+            typeof target === "object" && target.current === null;
+        if (!waiting(anchorX) && !waiting(anchorY)) {
+            updatePosition();
+        }
+    }, [isOpen, updatePosition, resetDragOffset, isTabs, defaultTabId, anchorX, anchorY]);
 
     // Keep the panel attached to what it is anchored to.
     useEffect(() => {
@@ -502,6 +511,10 @@ export function PopoutPanel(props: PopoutPanelProps): ReactPortal | null {
                 panelRef.current?.removeAttribute("data-cm-repositioning");
             });
         };
+
+        // Every ref is attached by now: a panel whose anchor ref was still empty at layout time is
+        // placed here, hidden until then.
+        updatePosition();
 
         const resizeObserver = new ResizeObserver(schedule);
         // A panel that is dragged reports its new place by changing its inline

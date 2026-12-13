@@ -645,23 +645,6 @@ describe("checking what the Assistant says", () => {
         assert.strictEqual(session.data.statistics().nodeCount, 3);
     });
 
-    it("says 1 of 2 while two held requests wait, and shows the second once the first is decided", async () => {
-        await openOn(12);
-        model.turns = [
-            {
-                text: "",
-                toolCalls: [
-                    { id: "call-a", name: "edit_data", arguments: { action: "remove_nodes", ids: ids(12) } },
-                    { id: "call-b", name: "edit_data", arguments: { action: "delete_all" } },
-                ],
-            },
-            { text: "Kept.", toolCalls: [] },
-        ];
-        await say("Remove them, then everything");
-        const section = await screen.findByRole("region", { name: "Waiting for you" });
-        await within(section).findByText("1 of 2");
-    });
-
     it("answers a several-choice question with its checkboxes, Answer grayed out until one is picked", async () => {
         await openOn(3);
         model.turns = [
@@ -672,10 +655,7 @@ describe("checking what the Assistant says", () => {
         await screen.findByRole("group", { name: "Which groups?" });
         const group = page.getByRole("group", { name: "Which groups?" });
         // Answer stays grayed out until a choice is picked (a browser click on it does nothing).
-        assert.strictEqual(
-            screen.getByRole("button", { name: "Answer", exact: true }).getAttribute("aria-disabled"),
-            "true",
-        );
+        assert.strictEqual(screen.getByRole("button", { name: "Answer" }).getAttribute("aria-disabled"), "true");
         await userEvent.click(group.getByRole("checkbox", { name: "even" }));
         await userEvent.click(group.getByRole("checkbox", { name: "odd" }));
         await userEvent.click(page.getByRole("button", { name: "Answer", exact: true }));

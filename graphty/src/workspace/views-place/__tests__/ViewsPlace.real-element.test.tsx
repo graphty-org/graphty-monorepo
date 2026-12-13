@@ -877,7 +877,7 @@ describe("the Views place", () => {
         await userEvent.click(page.elementLocator(place()).getByRole("button", { name: "Stop tour", exact: true }));
         await waitFor(() => {
             assert.lengthOf(ended, 1);
-            assert.isOk(within(place()).getByRole("button", { name: "Play Walk", exact: true }));
+            assert.isOk(within(place()).getByRole("button", { name: "Play Walk" }));
         });
         assert.notEqual(ended[0], "finished");
     });

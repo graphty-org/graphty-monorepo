@@ -87,6 +87,7 @@ export default defineConfig({
                         { text: "Result Columns", link: "/guide/result-columns" },
                         { text: "Computed Columns", link: "/guide/computed-columns" },
                         { text: "What a Run Painted", link: "/guide/run-painting" },
+                        { text: "Repeating a Run", link: "/guide/runs" },
                         { text: "Filter Conditions", link: "/guide/filter-conditions" },
                         { text: "Filter Steps", link: "/guide/filter-steps" },
                         { text: "Hidden Nodes", link: "/guide/hidden-nodes" },

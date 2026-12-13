@@ -506,6 +506,7 @@ export class AlgorithmManager implements Manager {
                 algorithm.publishResult(
                     {
                         signal: context.signal,
+                        seed: context.seed,
                         report: (progress: RunProgressReport) => {
                             context.report(progress);
                         },

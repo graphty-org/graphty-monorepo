@@ -274,6 +274,43 @@ describe("the style tree's row commands on the real element", () => {
         });
     });
 
+    it("opens a run's folder's Run settings, and Quick actions asks for a layer while the run is inspected", async () => {
+        const { store, session, key, cover } = await openScene();
+        // The reader's own colors would hold the run's color back: with them gone it paints.
+        await session.styles.remove(key);
+        await session.styles.remove(cover);
+        // Two triangles joined by one edge: two groups.
+        await session.data.addNodes([5, 6].map((id) => ({ id, name: `N${String(id)}` })));
+        await session.data.addEdges([
+            { source: 1, target: 3 },
+            { source: 4, target: 5 },
+            { source: 5, target: 6 },
+            { source: 4, target: 6 },
+        ]);
+        // A grouping run paints its groups as a folder of layers, as Analyze starts it.
+        const run = session.runs.start("louvain", undefined, { style: { name: "Louvain", groups: "layers" } });
+        await run;
+        await session.styles.settled();
+        const folder = page
+            .getByRole("tree", { name: "Style layers" })
+            .getByRole("treeitem", { name: /^Louvain, folder, / });
+        await waitFor(() => {
+            assert.isNotNull(folder.query());
+        });
+
+        await userEvent.click(folder);
+        await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+        await userEvent.click(page.getByRole("menuitem", { name: "Run settings", exact: true }));
+        await waitFor(() => {
+            assert.deepEqual(store.get().inspected, { kind: "run-row", id: run.id });
+        });
+
+        await quickActions("Duplicate");
+        const duplicate = await option("Duplicate");
+        assert.equal(duplicate.getAttribute("aria-disabled"), "true");
+        assert.include(duplicate.textContent, "Select a style layer first");
+    });
+
     it("adds a layer from Quick actions", async () => {
         const { session } = await openScene();
         const before = session.styles.tree().length;

@@ -341,6 +341,25 @@ interface RunsPage {
     workflow_runs: GhRun[];
 }
 /**
+ * Runs `fn` with at most half the time left for GitHub, so the parts after it keep the other half. Job pages are
+ * what GitHub answers slowly: a run whose pages it answered 502 after 10 s each, read again every cycle, once took the
+ * whole run (#11335), and a full run's pages timing out every cycle starved the flaky and chronic-jobs parts (#12071).
+ * @param gh - the GitHub client
+ * @param fn - the reads to bound
+ * @returns what `fn` returns
+ */
+async function withHalfTime<T>(gh: GitHub, fn: () => Promise<T>): Promise<T> {
+    const outer = gh.deadline;
+    // Whole ms: AbortSignal.timeout refuses a fractional delay, which failed every jobs read (#11436).
+    gh.deadline = Math.min(outer, Math.floor(Date.now() + (outer - Date.now()) / 2));
+    try {
+        return await fn();
+    } finally {
+        gh.deadline = outer;
+    }
+}
+
+/**
  * Every job of a run (`runs/<id>`) or of one attempt (`runs/<id>/attempts/<n>`), latest attempt's.
  * @param gh - the GitHub client
  * @param repo - owner/name of the repository
@@ -444,23 +463,16 @@ async function collectRuns(c: Cycle, gh: GitHub, repos: string[], extra: Collect
         keep.push(x);
     }
     const failed: Collected[] = [];
-    // The jobs reads get at most half the time left for GitHub: a run whose job pages GitHub answers 502 after 10 s
-    // each, read again every cycle, once took the whole run (#11335); the parts after this one keep the other half.
-    const outer = gh.deadline;
-    // Whole ms: AbortSignal.timeout refuses a fractional delay, which failed every jobs read (#11436).
-    gh.deadline = Math.min(outer, Math.floor(Date.now() + (outer - Date.now()) / 2));
-    try {
-        await mapPool(keep, 8, async (x) => {
+    await withHalfTime(gh, () =>
+        mapPool(keep, 8, async (x) => {
             try {
                 x.jobs = await allJobs(gh, x.repo, x.run.id);
             } catch (e) {
                 failed.push(x);
                 c.skipped.push(`jobs of ${x.repo} run ${x.run.id}: ${message(e)}`);
             }
-        });
-    } finally {
-        gh.deadline = outer;
-    }
+        }),
+    );
     // A run whose jobs could not be read is left out of this cycle and kept open, so the next cycle reads it again.
     for (const x of failed) {
         const open = await c.json<number[]>(`open#${x.repo}`, []);
@@ -1271,7 +1283,7 @@ async function releases(c: Cycle, gh: GitHub, heldSince: number): Promise<void> 
     const runs =
         (await gh.rest<RunsPage>(`repos/${repo}/actions/workflows/release.yml/runs?per_page=12`))?.workflow_runs ?? [];
     const seen = await c.json<Record<string, ReleaseSeen>>("release", {});
-    await mapPool(releaseTodo(runs, seen), 4, (t) => readReleaseAttempt(c, gh, seen, t));
+    await withHalfTime(gh, () => mapPool(releaseTodo(runs, seen), 4, (t) => readReleaseAttempt(c, gh, seen, t)));
     const attempts = Object.values(seen).sort((a, b) => b.at - a.at);
     await c.setJson(
         "release",

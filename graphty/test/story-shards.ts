@@ -56,8 +56,10 @@ export const FILE_SECONDS = 15;
 export const TEST_SECONDS = 3.2;
 
 /**
- * Each real-element file's measured seconds on a CI runner, loading included: the graphty-N logs of full run
- * 46541554895 (all ten parts, 2026-12-01), written by real-element-seconds.mjs. The table of 2026-11-30 (full run
+ * Each real-element file's measured seconds on a CI runner, loading included: the graphty-N logs of full runs
+ * 49143977391 and 51580472832 (all fourteen parts, 2026-12-13 and 2026-12-24), written by real-element-seconds.mjs.
+ * The table of 2026-12-01 (full run 46541554895) lacked 40 files by 2026-12-24 and its parts ran 566 to 1,346 s;
+ * graphty-features-on-5 went from about 11 to 15.5 minutes (#12067). The table of 2026-11-30 (full run
  * 46479566811) planned every part at about 1,262 s; most ran 735 to 1,000 s, but BatchedDrawing (then CosmographFlag) went from 83 s to
  * 198 s and graphty-10 ran 1,244 s and reached its deadline (#10823). The table of
  * 2026-11-28 (full run 46148647266) planned Timeline at 124 s, and after-frame listeners (#10812) made it 434 s, which

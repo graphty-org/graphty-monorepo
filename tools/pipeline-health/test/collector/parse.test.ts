@@ -950,13 +950,32 @@ describe("stress run state", () => {
             state: 2,
             foundFailures: true,
             failedJob: "File the load-sensitive tests",
+            stressJobs: 3,
         });
     });
 
     it("finds nothing when no marker step ran (a skipped marker is not a failure)", () => {
         const skipped = shards.map((j) => ({ ...j, steps: [quota, { ...marker, conclusion: "skipped" }] }));
         const run = [job("Build", "success"), ...skipped, job("File the load-sensitive tests", "success")];
-        expect(stressRunState(run)).toEqual({ state: 0, foundFailures: false });
+        expect(stressRunState(run)).toEqual({ state: 0, foundFailures: false, stressJobs: 3 });
+    });
+
+    it("reads a run whose matrix made no shard job as broken, never as found nothing (#12052)", () => {
+        // runs 49146710681 and 50609099810: the matrix passed GitHub's 256-job cap, so only Build and the filing job ran
+        const run = [job("Build", "success"), job("File the load-sensitive tests", "success")];
+        expect(stressRunState(run)).toEqual({
+            state: 2,
+            foundFailures: false,
+            failedJob: "Restricted CPU",
+            stressJobs: 0,
+        });
+    });
+
+    it("does not count a broken run's week as a week that found nothing", () => {
+        const now = Date.parse("2026-12-24T08:00:00Z");
+        const weeks = [3, 10, 17].map((d) => ({ at: now - d * DAY, foundFailures: false }));
+        expect(stressQuiet(weeks, now)).toBe(true);
+        expect(stressQuiet([{ ...weeks[0], state: 2 as const }, ...weeks.slice(1)], now)).toBe(false);
     });
 });
 

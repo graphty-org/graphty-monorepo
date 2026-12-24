@@ -502,23 +502,27 @@ describe("renderOnDemand", () => {
             document.removeEventListener("keydown", resizeOnKey);
         });
 
+        // One observer, created after the element's own ResizeObserver, so it runs after the
+        // element's in the rendering step the resize is painted in: every frame of that step has
+        // been drawn. It is made once, before the loop: on a slow machine the code after
+        // `await step` runs inside this observer's delivery, and a new observer's observe() there
+        // is skipped and reported as "ResizeObserver loop completed with undelivered notifications"
+        // (issue #12059).
+        let stepped: ((at: number) => void) | undefined;
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry.contentRect.height === heights[0]) {
+                stepped?.(Number(document.timeline.currentTime));
+            }
+        });
+        observer.observe(element);
+        cleanups.push(() => {
+            observer.disconnect();
+        });
+
         while (heights.length > 0) {
             const height = heights[0];
-            // Created after the element's own ResizeObserver, so it runs after the element's in the
-            // rendering step the resize is painted in: every frame of that step has been drawn.
             const step = new Promise<number>((resolve) => {
-                const observer = new ResizeObserver(([entry]) => {
-                    if (entry.contentRect.height !== height) {
-                        return;
-                    }
-
-                    observer.disconnect();
-                    resolve(Number(document.timeline.currentTime));
-                });
-                observer.observe(element);
-                cleanups.push(() => {
-                    observer.disconnect();
-                });
+                stepped = resolve;
             });
             const before = engine.getRenderHeight();
             await tapKey("t");

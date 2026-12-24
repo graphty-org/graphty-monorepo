@@ -43,6 +43,7 @@ import {
     main,
     MAX_ISSUES,
     MAX_POINTS,
+    fetchClosedPrs,
     metrics,
     prRecord,
     mutate,
@@ -1526,7 +1527,11 @@ describe("metrics", () => {
         assert.equal(m.single.closedUnmergedRate, 0.5);
         assert.equal(m.issuesPerMergedPr, 1.33);
         assert.equal(m.multiFixShare, 0.333);
+        assert.equal(m.mergedPrs, 3);
         assert.deepEqual(m.breaches, []);
+        // No merges in the window: no ratio, and a count of 0 so the dashboard can say too few (#12049)
+        const empty = metrics(l, [pr(13, 0, null)], NOW, 0, {});
+        assert.deepEqual([empty.mergedPrs, empty.issuesPerMergedPr, empty.multiFixShare], [0, null, null]);
         const many = Array.from({ length: 20 }, (_, k) => pr(100 + k, 2, 8));
         assert.ok(metrics(l, many, NOW, 0, {}).breaches.includes("75th percentile hours to merge, grouped, source"));
         // grouped before the rubric went live: neither grouped nor single
@@ -1625,6 +1630,26 @@ describe("folds only", () => {
         assert.deepEqual(readLedger(ledgerPath).foldsOnly, { source: 10795 });
         assert.equal(main(["folds-only", "source", "--end"], deps).out, "source groups normally again");
         assert.deepEqual(readLedger(ledgerPath).foldsOnly, {});
+    });
+});
+
+describe("fetchClosedPrs", () => {
+    it("drops a pull request closed before the 7-day window that the day-wide search still returns (#12049)", () => {
+        const node = (number, closedAt) => ({ number, createdAt: closedAt, mergedAt: closedAt, closedAt });
+        const queries = [];
+        const run = (q) => {
+            queries.push(q);
+            const nodes = [
+                node(1, new Date(NOW - 7 * 24 * HOUR - HOUR).toISOString()),
+                node(2, new Date(NOW - HOUR).toISOString()),
+            ];
+            return { search: { pageInfo: { hasNextPage: false }, nodes } };
+        };
+        assert.deepEqual(
+            fetchClosedPrs(NOW, run).map((p) => p.number),
+            [2],
+        );
+        assert.match(queries[0], /closed:>=2026-11-09/);
     });
 });
 
@@ -1837,6 +1862,7 @@ describe("the command line", () => {
                         state: "MERGED",
                         createdAt: "2026-11-16T21:30:00Z",
                         mergedAt: "2026-11-16T22:00:00Z",
+                        closedAt: "2026-11-16T22:00:00Z",
                         closingIssuesReferences: { nodes: [{ number: 1 }, { number: 2 }] },
                         commits: { nodes: [] },
                     },

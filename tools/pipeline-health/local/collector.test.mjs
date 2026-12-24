@@ -84,12 +84,18 @@ test("maps every source and posts no host path, gate log, cwd or session id", as
             at: Date.parse("2026-11-16T19:41:04.377Z"),
             issuesPerMergedPr: 0.88,
             multiFixShare: 0.023,
+            mergedPrs: 44,
             releasedShare: 0.003,
             ready: 16,
             combinable: 2,
             combinableBranches: 5,
         },
-        { id: "local.grouping.2026-11-17T08:00:00.000Z", at: Date.parse("2026-11-17T08:00:00.000Z"), ready: 0 },
+        {
+            id: "local.grouping.2026-11-17T08:00:00.000Z",
+            at: Date.parse("2026-11-17T08:00:00.000Z"),
+            mergedPrs: 0,
+            ready: 0,
+        },
     ]);
     const push = calls.find((c) => c.kind === "push-runs").body.rows;
     assert.deepEqual(push[1], {

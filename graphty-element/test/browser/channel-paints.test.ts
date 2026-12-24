@@ -262,8 +262,8 @@ function probeFor(descriptor: ChannelDescriptor): unknown {
         case "labelStyle":
             return LABEL_PROBE;
         case "shaderUses":
-            // An empty list draws the plain look on every build.
-            return [];
+            // A shipped preset for the channel's target: an empty list would draw the plain look.
+            return [{ shader: descriptor.channel === "edge.shaders" ? "fiber-optic" : "matcap-ink" }];
         default:
             return undefined;
     }

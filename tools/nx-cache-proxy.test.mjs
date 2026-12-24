@@ -13,6 +13,7 @@ describe("nx-cache-proxy", () => {
     // answered a hit as a miss. Only a stall, which the upstream below never ends, meets the short limit.
     let url;
     let stallingUrl;
+    let tricklingUrl;
     const stalled = [];
 
     before(async () => {
@@ -21,6 +22,13 @@ describe("nx-cache-proxy", () => {
             if (hash === "stall-headers") return stalled.push(res);
             if (hash === "stall-body") {
                 res.writeHead(200).write("part");
+                return stalled.push(res);
+            }
+            if (hash === "trickle-body") {
+                // A chunk every 50 ms, well inside the per-chunk limit, never ending.
+                res.writeHead(200);
+                const drip = setInterval(() => res.write("."), 50);
+                res.on("close", () => clearInterval(drip));
                 return stalled.push(res);
             }
             if (hash === "capped") return res.writeHead(429).end("daily REQUESTS cap reached");
@@ -53,6 +61,7 @@ describe("nx-cache-proxy", () => {
         };
         url = await startProxy({ NX_CACHE_PROXY_TIMEOUT_MS: undefined });
         stallingUrl = await startProxy({ NX_CACHE_PROXY_TIMEOUT_MS: "300" });
+        tricklingUrl = await startProxy({ NX_CACHE_PROXY_TIMEOUT_MS: undefined, NX_CACHE_PROXY_TOTAL_MS: "500" });
     });
 
     after(() => {
@@ -78,6 +87,10 @@ describe("nx-cache-proxy", () => {
 
     it("answers a GET whose body stops as a miss, not a truncated hit", async () => {
         assert.equal((await get("stall-body", "r", stallingUrl)).status, 404);
+    });
+
+    it("answers a GET whose body trickles past the total limit as a miss (#11524)", async () => {
+        assert.equal((await get("trickle-body", "r", tricklingUrl)).status, 404);
     });
 
     it("stores a PUT, and answers a stalled one as refused so nx skips the store", async () => {

@@ -42,6 +42,7 @@ interface Contents {
 export function DocumentOutput({ kind, onCancel, onDone }: Readonly<DocumentOutputProps>): React.JSX.Element {
     const { element, session, store } = useWorkspace();
     const project = useWorkspaceState((state) => state.project?.name ?? "untitled");
+    // on reload: fresh: read: read from graphty-element's session again as the output opens
     const [contents] = useState((): Contents | null => {
         if (session === null) {
             return null;

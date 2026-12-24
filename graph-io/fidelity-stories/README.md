@@ -38,9 +38,7 @@ The oracle PNGs are Git LFS objects; `npm run build-storybook` pulls them first.
 
 ## Which samples have a story
 
-Every sample in `graph-io/test/fidelity/samples.ts` and `corpus-samples.ts` that has an oracle, plus two whose
-story says why they have none (`pajek-iliad`: no coordinates and Pajek never ran; `cx2-imatinib-smpdb`:
-Cytoscape's CX2 reader fails on it), except `json-cyjs-synth-edges`, which draws its group boxes differently on each load and is left out
+Every sample in `graph-io/test/fidelity/samples.ts` and `corpus-samples.ts` that has an oracle, except `json-cyjs-synth-edges`, which draws its group boxes differently on each load and is left out
 until that is fixed.
 
 The stories are grouped by file format (never by file extension: Cytoscape.js, vis-network, graphology and Gephi

@@ -1975,7 +1975,9 @@ function visStyles(snapshot: GraphSnapshot, src: JsonStyleSource, context: Style
     const borderOf = (i: number): StyleValue =>
         node.values.borderColor?.[i] ?? (toolNode?.borderColor?.value as StyleValue | undefined) ?? "#2b7ce9";
     const geometry = visGeometry(snapshot, node.values, shapes);
-    const support = visSupport(options.physics, options.layout, visPlacesAll(snapshot));
+    const placed = visPlacesAll(snapshot);
+    const support = visSupport(options.physics, options.layout, placed);
+    const spacingScale = support === null || placed ? 1 : visSpacingScale(support);
     const edges = visLayer(options.edges, "edge");
     // vis-network hides an edge with a hidden end; a file graphty wrote holds graphty's drawing, which keeps it drawn
     const graphty = src.block !== null && parseStyleBlock(src.block, styleFingerprint(snapshot)).ok;
@@ -1988,6 +1990,7 @@ function visStyles(snapshot: GraphSnapshot, src: JsonStyleSource, context: Style
         dialect: "vis",
         tool: "vis-network",
         opacityInColor: true,
+        ...(spacingScale === 1 ? {} : { spacingScale }),
         units: "px",
         node: { values: values.node, rules: nodeRules, columns: nodeColumns },
         edge: { values: values.edge, rules: edge.rules, columns: edge.columns },
@@ -2996,6 +2999,36 @@ function visSupport(physics: unknown, layout: unknown, placed: boolean): Row | n
         supportCentralGravity: Math.max(0, num(given.centralGravity, base.cg)),
         ...(placed ? {} : { supportScale: "drawing" }),
     };
+}
+
+/**
+ * vis.js: how many times farther apart than by default vis-network's physics lays out the nodes: the distance two
+ * linked nodes settle at under the file's spring length, spring constant and repulsion, over the distance they settle
+ * at under the solver's defaults. Its spring pulls with k (d - L); forceAtlas2Based repels with g / d and barnesHut
+ * with g / d^2 (9.1.9 SpringSolver, ForceAtlas2BasedRepulsionSolver, BarnesHutSolver).
+ * @param support - the forces, from `visSupport`
+ * @returns the scale, 1 where the forces are the defaults or settle at no finite distance
+ */
+function visSpacingScale(support: Row): number {
+    const base = Object.values(VIS_SOLVERS).find((s) => s.model === support.supportModel);
+    const { supportSpringLength: length, supportSpringConstant: k, supportRepulsion: g } = support;
+    if (base === undefined || typeof length !== "number" || typeof k !== "number" || typeof g !== "number" || k <= 0) {
+        return 1;
+    }
+    const settled = (l: number, kk: number, gg: number): number => {
+        if (base.model === "forceAtlas2") {
+            return (l + Math.sqrt(l * l + (4 * gg) / kk)) / 2;
+        }
+        // d^2 (d - l) = g / k has one root above l, below l + cbrt(g / k)
+        let [lo, hi] = [l, l + Math.cbrt(gg / kk)];
+        for (let i = 0; i < 60; i++) {
+            const mid = (lo + hi) / 2;
+            [lo, hi] = mid * mid * (mid - l) < gg / kk ? [mid, hi] : [lo, mid];
+        }
+        return (lo + hi) / 2;
+    };
+    const scale = settled(length, k, g) / settled(base.length, base.k, -base.g);
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
 }
 
 /**

@@ -544,6 +544,40 @@ describe("the rest source", () => {
         expect(stub(snapshot.ids.requireIndex("ana"))).toBeNull();
     });
 
+    it("brings a one-step expansion's out-neighbors in full when the out request reads the seed itself", async () => {
+        // OpenAlex's shape: `out` is the `hydrate` request, so hop 1 re-reads the seed and its
+        // references arrive as stubs; they are read after the last hop (#11399).
+        const selfOut = restSource({ ...PEOPLE, expand: { in: "knows", out: "by-id" } }, { id: "self-out" });
+        const fetch = replayFetch([
+            { url: `${API}/people?id=a`, body: { items: [{ id: "a", name: "Ana", knows: ["b", "c"] }] } },
+            {
+                url: `${API}/people?id=b%2Cc`,
+                body: {
+                    items: [
+                        { id: "b", name: "Bo", knows: ["d"] },
+                        { id: "c", name: "Cy" },
+                    ],
+                },
+            },
+        ]);
+        const { snapshot } = await expandFromSource(
+            selfOut,
+            { params: {}, ids: ["a"], depth: 1, direction: "out" },
+            { fetch },
+        );
+        const stub = (id: string): unknown =>
+            snapshot.nodes.has(SOURCE_STUB_ATTR)
+                ? snapshot.nodes.value(SOURCE_STUB_ATTR, snapshot.ids.requireIndex(id))
+                : null;
+        expect(snapshot.nodes.value("name", snapshot.ids.requireIndex("b"))).toBe("Bo");
+        expect(snapshot.nodes.value("name", snapshot.ids.requireIndex("c"))).toBe("Cy");
+        expect(stub("b")).not.toBe(true);
+        expect(stub("c")).not.toBe(true);
+        // the neighbors' own references stay stubs: the expansion went one step
+        expect(stub("d")).toBe(true);
+        expect(fetch.calls).toHaveLength(2);
+    });
+
     it("caps an expansion at limit new nodes and continues from its cursor", async () => {
         const recordings: Recording[] = [
             { url: `${API}/people?knownBy=a,b`, body: { items: [{ id: "c" }, { id: "d" }] } },

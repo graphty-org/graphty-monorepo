@@ -144,6 +144,39 @@ test("a pointer press focuses the canvas without the keyboard ring, even after a
     assert.notStrictEqual(getComputedStyle(canvas).outlineStyle, "none", "a key press left the ring hidden");
 });
 
+test("focus returned to the drawing when a dialog closes shows no ring unless the reader used the keyboard (issue #10992)", async () => {
+    const { host, canvas } = await mount({ "aria-label": "Network drawing" });
+    await host.waitForStableFrame();
+    // A dialog opened from the drawing: a field the reader types in, and a button that closes it
+    // and hands focus back to the drawing, as a page's menu or pop-out does.
+    const dialog = document.createElement("div");
+    const field = document.createElement("input");
+    const close = document.createElement("button");
+    close.textContent = "Expand";
+    close.addEventListener("click", () => {
+        host.focus();
+    });
+    dialog.append(field, close);
+    document.body.appendChild(dialog);
+    mounted.push(dialog);
+
+    await userEvent.click(canvas, { position: { x: 200, y: 150 } });
+    await userEvent.click(field);
+    await userEvent.keyboard("5");
+    await userEvent.click(close);
+
+    assert.strictEqual(host.shadowRoot?.activeElement, canvas, "closing the dialog did not return focus");
+    assert.strictEqual(getComputedStyle(canvas).outlineStyle, "none", "a dialog closed by the mouse left a ring");
+
+    // Closed from the keyboard, the reader is on the keyboard, and the ring shows where focus went.
+    await userEvent.click(field);
+    close.focus();
+    await userEvent.keyboard("{Enter}");
+
+    assert.strictEqual(host.shadowRoot?.activeElement, canvas, "closing the dialog did not return focus");
+    assert.notStrictEqual(getComputedStyle(canvas).outlineStyle, "none", "a dialog closed by a key showed no ring");
+});
+
 /**
  * Resolves on the session's next event of a kind; called before the write that causes it.
  * @param host - The element.

@@ -291,6 +291,52 @@ describe.skipIf(ADAPTER === "")(`WebGPU frame pacing (${ADAPTER})`, () => {
         assert.isAtLeast(ticks.rested, restedFrom + 10, "a still on-demand graph stops drawing");
     });
 
+    // A wait for the final picture must end only once the GPU has finished the frame that drew it,
+    // as on WebGL (issues #8344, #8346). The WebGPU frames were never counted for it, so the wait
+    // ended at the next pass with that frame still on the queue (issue #10886). Each answer comes
+    // two frames late, so the loop keeps drawing and passing while the final frame is unanswered.
+    it.each(PATHS)("waits for the GPU to finish the final frame under %s", async (path) => {
+        const graph = await open(path);
+        await graph.setLayout("circular");
+        await graph.waitForStableFrame();
+        const { queue } = (graph.engine as WebGPUEngine)._device;
+        const real = queue.onSubmittedWorkDone.bind(queue);
+        const pending: (() => void)[] = [];
+        let asked = 0;
+        let answered = 0;
+        queue.onSubmittedWorkDone = (): Promise<undefined> =>
+            new Promise((resolve) => {
+                asked++;
+                pending.push(() => {
+                    answered++;
+                    resolve(undefined);
+                });
+                if (pending.length > 2) {
+                    pending.shift()?.();
+                }
+            });
+        try {
+            // The final frame is asked about at the end of the frame that announces it: the next ask.
+            let finalAsk = 0;
+            const listener = graph.eventManager.addListener("graph-frame-stable", () => {
+                finalAsk = asked + 1;
+            });
+            let answeredAtSettle = -1;
+            renderManagerOf(graph).requestFrame();
+            await graph.waitForStableFrame().then(() => {
+                answeredAtSettle = answered;
+            });
+            graph.eventManager.removeListener(listener);
+            assert.isAbove(finalAsk, 0, "a frame drew the final picture");
+            assert.isAtLeast(answeredAtSettle, finalAsk, "the wait ended before the GPU finished the final frame");
+        } finally {
+            queue.onSubmittedWorkDone = real;
+            for (const release of pending.splice(0)) {
+                release();
+            }
+        }
+    });
+
     it("answers a 256-byte map within 4 frames once a still scene has had time to fill the queue", async () => {
         // The default 300 nodes: the added compute pass, not the scene, is what fills the queue
         // (unpaced, the map waited for 269 frames drawn at 300 nodes and 256 at 4000).

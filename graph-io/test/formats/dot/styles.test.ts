@@ -1729,3 +1729,24 @@ describe("DOT block tamper fixtures", () => {
         }
     });
 });
+
+describe("DOT styles: edges that end at a node Graphviz draws nothing of", () => {
+    it("keeps every edge to an invisible node drawn, as Graphviz draws it up to the node's rim", async () => {
+        // dot-synth-nodes: Graphviz's SVG holds the edge n_lingrad2 -> n_invis but not the invis node; graph-io keeps
+        // the node (it paints nothing) and its edges, unlike vis.js and Cytoscape, which hide an edge with a hidden end
+        const { snapshot, styles } = await load(new Uint8Array(readFileSync(join(CORPUS, "fidelity/synth-nodes.gv"))));
+        const invis = snapshot.ids.requireIndex("n_invis");
+        const visible = drawn(styles, snapshot, "edge", "visible");
+        const touching = Array.from({ length: snapshot.edgeCount }, (_, e) => e).filter(
+            (e) => snapshot.edgeSource(e) === invis || snapshot.edgeTarget(e) === invis,
+        );
+        expect(touching.length).toBeGreaterThan(0);
+        expect(touching.map((e) => visible[e])).toEqual(touching.map(() => null));
+    });
+
+    it("keeps an edge to a plain node with an empty label drawn, though the node is hidden", async () => {
+        const { snapshot, styles } = await load(`digraph { a [shape=plain, label=""]; b -> a }`);
+        expect(drawn(styles, snapshot, "node", "visible")[snapshot.ids.requireIndex("a")]).toBe(false);
+        expect(drawn(styles, snapshot, "edge", "visible")).toEqual([null]);
+    });
+});

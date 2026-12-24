@@ -54,6 +54,7 @@ import {
 import { nextShared } from "../../src/collector/snapshots.js";
 import { DAY, MIN } from "../../src/model/items.js";
 import type { ReleaseSeen } from "../../src/model/snapshots.js";
+import { SLAS } from "../../src/sla/config.js";
 import { fixture, masterRuns, NOW } from "./fake-github.js";
 
 /** A GitHub Actions expression, `${{ body }}`, as a workflow file spells it. */
@@ -312,6 +313,25 @@ describe("runner use", () => {
             unassigned: false,
         });
     });
+
+    it("a pool full at GitHub's measured ceiling for this repository is saturated, not unassigned", () => {
+        // issue #11448 (2026-12-04): ci.jobs_running sat at 174-182 with 1,500 jobs waiting while the limit read
+        // 300, so ci.saturated never fired and the backlog showed as ci.not_assigned
+        const use = runnerUse(
+            [
+                {
+                    ...jobs("jobs-pr-40238975833.json")[0],
+                    status: "queued",
+                    labels: ["ubuntu-24.04"],
+                    created_at: new Date(NOW - 10 * MIN).toISOString(),
+                },
+            ],
+            [],
+            NOW,
+        );
+        const full = { ...use, running: { linux_windows: 179, macos: 0, other: 0 } };
+        expect(runnerFlags(full, SLAS.runnerLimits.linux_windows)).toEqual({ saturated: true, unassigned: false });
+    });
 });
 
 describe("runner use: jobs our own workflow holds", () => {
@@ -368,6 +388,21 @@ describe("runner use: stuck runs and jobs", () => {
     it("with nothing running, an old queued run still reads as waiting (an Actions outage)", () => {
         const run = { created_at: at(600), status: "queued" } as GhRun;
         expect(runnerUse([], [run], NOW)).toMatchObject({ stuck: 0, queuedOver2: 1, longestQueuedMs: 600 * MIN });
+    });
+
+    // 2026-12-24: a CodeQL default-setup run queued since 2026-11-13 read as a 40-day wait whenever nothing else ran
+    // (issue #12050)
+    it("with nothing running, a run queued with no jobs for over a day is stuck, not an outage", () => {
+        const run = { created_at: at(58571), status: "queued", event: "push" } as GhRun;
+        const use = runnerUse([], [run], NOW);
+        expect(use).toMatchObject({ stuck: 1, queuedOver2: 0, longestQueuedMs: 0 });
+        expect(runnerFlags(use, 300)).toEqual({ saturated: false, unassigned: false });
+        expect(runnerUse([], [{ ...run, created_at: at(23 * 60) }], NOW)).toMatchObject({ stuck: 0, queuedOver2: 1 });
+    });
+
+    it("a queued CodeQL default-setup run (event dynamic) is stuck even with nothing running", () => {
+        const run = { created_at: at(30), status: "queued", event: "dynamic" } as GhRun;
+        expect(runnerUse([], [run], NOW)).toMatchObject({ stuck: 1, queuedOver2: 0, longestQueuedMs: 0 });
     });
 
     it("waiting and pending jobs are not counted in the longest wait", () => {
@@ -930,13 +965,32 @@ describe("stress run state", () => {
             state: 2,
             foundFailures: true,
             failedJob: "File the load-sensitive tests",
+            stressJobs: 3,
         });
     });
 
     it("finds nothing when no marker step ran (a skipped marker is not a failure)", () => {
         const skipped = shards.map((j) => ({ ...j, steps: [quota, { ...marker, conclusion: "skipped" }] }));
         const run = [job("Build", "success"), ...skipped, job("File the load-sensitive tests", "success")];
-        expect(stressRunState(run)).toEqual({ state: 0, foundFailures: false });
+        expect(stressRunState(run)).toEqual({ state: 0, foundFailures: false, stressJobs: 3 });
+    });
+
+    it("reads a run whose matrix made no shard job as broken, never as found nothing (#12052)", () => {
+        // runs 49146710681 and 50609099810: the matrix passed GitHub's 256-job cap, so only Build and the filing job ran
+        const run = [job("Build", "success"), job("File the load-sensitive tests", "success")];
+        expect(stressRunState(run)).toEqual({
+            state: 2,
+            foundFailures: false,
+            failedJob: "Restricted CPU",
+            stressJobs: 0,
+        });
+    });
+
+    it("does not count a broken run's week as a week that found nothing", () => {
+        const now = Date.parse("2026-12-24T08:00:00Z");
+        const weeks = [3, 10, 17].map((d) => ({ at: now - d * DAY, foundFailures: false }));
+        expect(stressQuiet(weeks, now)).toBe(true);
+        expect(stressQuiet([{ ...weeks[0], state: 2 as const }, ...weeks.slice(1)], now)).toBe(false);
     });
 });
 

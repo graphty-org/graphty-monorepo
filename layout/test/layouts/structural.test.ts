@@ -342,23 +342,17 @@ describe("bfs", () => {
         assert.ok(row(r, 0)[1] !== row(r, 1)[1]);
     });
 
-    it("throws for a disconnected graph and a start outside the graph", () => {
-        assert.throws(() => layout.bfs(graph(4, [[0, 1]])), /disconnected/);
+    it("throws for a start outside the graph", () => {
         assert.throws(() => layout.bfs(path(3), { start: 3 }), /not in the graph/);
     });
 
-    it("refuses a disconnected graph with the code E_NOT_CONNECTED and how far it reached", () => {
-        const error = (() => {
-            try {
-                layout.bfs(graph(4, [[0, 1]]));
-            } catch (thrown) {
-                return thrown as Error & { code?: unknown; params?: unknown };
-            }
-            return null;
-        })();
-        assert.ok(error instanceof Error);
-        assert.equal(error.code, "E_NOT_CONNECTED");
-        assert.deepEqual(error.params, { nodeCount: 4, reached: 2 });
+    it("puts the nodes the start cannot reach on one extra layer after the last (#11482)", () => {
+        // 0 - 1 reached from 0; 2 and 3 unreached: three columns, 2 and 3 sharing the last
+        const r = layout.bfs(graph(4, [[0, 1]]));
+        const x = [0, 1, 2, 3].map((i) => row(r, i)[0]);
+        assert.ok(x[0] < x[1] && x[1] < x[2], x.join(","));
+        assert.equal(x[2], x[3]);
+        assert.notEqual(row(r, 2)[1], row(r, 3)[1]);
     });
 });
 

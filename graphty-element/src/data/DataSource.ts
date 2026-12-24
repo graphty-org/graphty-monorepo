@@ -38,6 +38,7 @@ import {
     sourceGraph,
     toRecords,
 } from "./graph-io-import.js";
+import { noteNodesAhead } from "./lateRecords.js";
 import { keepFetched, readOrRefuse, type SourceData, type SourceInput, toSourceInput } from "./source-bytes.js";
 
 /** What every reader is configured with, whatever its format. */
@@ -116,6 +117,16 @@ type DataSourceClass = (new (opts: object) => DataSource) & FormatStatics;
 // Shared with every other copy of graphty-element on the page, so a plugin registered through one
 // reaches them all.
 const dataSourceRegistry = new SharedImplementationMap<DataSourceClass>("format");
+
+/**
+ * The class registered for a format, without making a reader: a reader's constructor may act (a
+ * registered source records its options), so a question about the format asks the class.
+ * @param type - The format.
+ * @returns The class, or undefined when no reader reads the format.
+ */
+export function readerClassOf(type: string): (new (opts: object) => DataSource) | undefined {
+    return dataSourceRegistry.get(type);
+}
 
 /**
  * The keys in an options object that belong to the ELEMENT rather than to the format.
@@ -880,6 +891,7 @@ export abstract class DataSource {
      * @yields DataSourceChunk objects containing chunked nodes and edges
      */
     protected *chunkData(nodes: AdHocData[], edges: AdHocData[]): Generator<DataSourceChunk, void, unknown> {
+        noteNodesAhead(this, nodes);
         // Yield nodes in chunks
         for (let i = 0; i < nodes.length; i += this.chunkSize) {
             const nodeChunk = nodes.slice(i, i + this.chunkSize);

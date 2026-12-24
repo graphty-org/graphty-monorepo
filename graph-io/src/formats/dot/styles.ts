@@ -3119,7 +3119,7 @@ export function dotStyles(snapshot: GraphSnapshot, context: StyleReadContext): I
         };
         readEdgePeripheryGaps(snapshot, e, put);
         readEdgeRoute(stored, () => loops.routeOf(e, get), get, put);
-        readLabelPlaces(snapshot, places, e, get, put, cx.edge(e).directed);
+        readLabelPlaces(snapshot, places, e, get, put, cx.edge(e).directed, stored);
     }
     const graph = graphBackground(snapshot, notes);
     readGraphRotation(snapshot, graph);

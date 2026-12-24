@@ -1,7 +1,5 @@
 // Round 3, intro shot 3 and the 3D chapter's first clip: the bank, flat and colored by Louvain
 // community, bursts into 3D (Mode > 3D, key 5 badged), settles, Fit (0), then Auto-rotate (9).
-// The cosmograph experiment is off: with it on, a mode switch re-lays the graph from a jumble of
-// giant spheres (tmp/demo-video/rework/app-defects.md).
 import { modeChoice } from "../../lib/app.mjs";
 import { BANK_CLIP, bankLouvain } from "../r2-1-fraud-ring/bank.js";
 import { hideLegend } from "../r2-5b-and-more/more.js";
@@ -9,7 +7,7 @@ import { hideLegend } from "../r2-5b-and-more/more.js";
 export default {
     id: "intro-lift",
     ...BANK_CLIP,
-    featuresOff: ["file-styles", "cosmograph"],
+    featuresOff: ["file-styles"],
     caption: "One click turns it 3D",
     async setup(h) {
         const { page } = h;

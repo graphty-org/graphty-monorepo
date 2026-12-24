@@ -244,7 +244,10 @@ key move as its first part.
 - **Overdue slice**: when some unit's newest capture is older than `overdueHours` (4, under the 6-hour
   target), an idle slice starts however busy the pool is, since a CI busy all day would otherwise age the
   set past the target (issue #8796). It still waits for no slice in flight and the idle share's caps (at
-  most about 4 an hour), and it is decided on the cycles that read the store, every 15 minutes.
+  most about 4 an hour), and it is decided on the cycles that read the store, every 15 minutes. Once the
+  idle share is spent (its hour or its UTC day), an overdue slice is a base slice from the base share
+  instead: on 2026-12-03 the idle day ran out at 10:45 UTC, the busy pool never went quiet, and the set
+  went 14 hours without a slice with the base share unused (issue #11438).
 - **Base slice** when quiet, 30 or fewer running, and master's newest green build is newer than the last
   sliced commit. With 30 running, a base slice's 3 jobs still leave 27 free.
 - Otherwise nothing. A skipped base slice is not lost: the next quiet cycle slices master's newest green

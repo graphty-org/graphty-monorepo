@@ -5,6 +5,7 @@ import { ActionIcon, Menu, Tooltip } from "@mantine/core";
 import React, { useEffect, useRef, useState } from "react";
 
 import { GLYPHS } from "../glyphs";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { ControlLabel } from "./ControlLabel";
 import { shownChannel } from "./offered";
@@ -49,11 +50,7 @@ const optionAdds = new Set<(side: "node" | "edge", channel: Channel) => boolean>
  */
 function isSet(ctx: RowContext, descriptor: ChannelDescriptor): boolean {
     const line = lineIn(ctx, descriptor.channel);
-    return (
-        (line !== undefined && !line.layer.locked) ||
-        partlySet(ctx, descriptor.channel) !== undefined ||
-        modelSet(ctx, descriptor.channel)
-    );
+    return line !== undefined || partlySet(ctx, descriptor.channel) !== undefined || modelSet(ctx, descriptor.channel);
 }
 
 /**
@@ -67,7 +64,7 @@ function modelSet(ctx: RowContext, channel: Channel): boolean {
         return false;
     }
     const model = lineIn(ctx, "node.model");
-    return model !== undefined && !model.layer.locked;
+    return model !== undefined;
 }
 
 /**
@@ -155,7 +152,9 @@ interface SectionProps {
  * @returns the ref for the section, and the color channels whose opacity box is not drawn.
  */
 function useHiddenOpacityBoxes(): [(element: HTMLElement | null) => void, readonly string[]] {
+    // on reload: fresh: read: the section's box on the page, handed over as it is drawn
     const [element, ref] = useState<HTMLElement | null>(null);
+    // on reload: fresh: read: measured off the page again once the section is drawn
     const [hidden, setHidden] = useState<readonly string[]>([]);
     useEffect(() => {
         if (element === null) {
@@ -190,6 +189,7 @@ function PropertySection({ ctx, spec, actions, itemActions }: Readonly<SectionPr
     const { store } = useWorkspace();
     // The properties "+" added that the row does not set yet, waiting for a value, so adding one
     // writes nothing until the reader picks one.
+    // on reload: fresh: pointer: a line added by "+" waiting for a value; nothing is written until a pick
     const [waiting, setWaiting] = useState<readonly string[]>([]);
     // What the element offers, and a property the row already sets even when it is not offered,
     // so the reader can see it and take it out.
@@ -482,7 +482,7 @@ function ItemHead({
             const held = item.channels.filter(
                 (channel) => layer.set?.[channel] !== undefined || layer.encode?.[channel] !== undefined,
             );
-            if (held.length > 0 && !layer.locked) {
+            if (held.length > 0) {
                 await removeLine(ctx.session, layer, ...held);
             }
         }
@@ -591,8 +591,14 @@ export function WireframeRow({ ctx }: Readonly<{ ctx: RowContext }>): React.JSX.
  */
 function ShadersSection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: SectionSpec }>): React.JSX.Element {
     const { store } = useWorkspace();
-    const [gallery, setGallery] = useState(false);
-    const [code, setCode] = useShaderEditorOn(`${ctx.side}:${ctx.row.join(",")}`);
+    const list = `${ctx.side}:${ctx.row.join(",")}`;
+    // The gallery open, kept in the workspace store with its search so a reload opens it again.
+    const [galleryOpen, keepGallery] = useKeptEntry("textDrafts", `${list}:shaders:gallery`);
+    const gallery = galleryOpen?.settings === true;
+    const setGallery = (open: boolean): void => {
+        keepGallery(open ? { settings: true } : undefined);
+    };
+    const [code, setCode] = useShaderEditorOn(list);
     const sectionBox = useRef<HTMLDivElement>(null);
     const tab = ctx.side;
     const entries = shaderEntries(ctx);
@@ -676,6 +682,7 @@ function ShadersSection({ ctx, spec }: Readonly<{ ctx: RowContext; spec: Section
                         <ShaderGallery
                             session={ctx.session}
                             tab={tab}
+                            keptAs={`${list}:shaders:gallery:search`}
                             options={options}
                             marked={entries.map((entry) => entry.use.shader)}
                             onPick={(id) => {

@@ -1,4 +1,4 @@
-import type { ICanvas, ICanvasRenderingContext, ISize } from "@babylonjs/core";
+import type { AbstractEngine, ICanvas, ICanvasRenderingContext, ISize } from "@babylonjs/core";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
@@ -7,6 +7,29 @@ interface DynamicTextureFields {
     /** What `update` uploads. */
     _canvas: ICanvas | null;
     _generateMipMaps: boolean;
+}
+
+/** Each engine's one canvas that labels are shrunk onto; see {@link sharedCopy}. */
+const sharedCopies = new WeakMap<AbstractEngine, ICanvas>();
+
+/**
+ * The canvas every label of an engine is shrunk onto just before its upload. Its pixels are needed only until the
+ * upload, which reads them at once, so one canvas serves every label: each label made a canvas and a context of its
+ * own for it, about 5 ms of the frame that builds the first labels at 10,000 nodes (issue #11462).
+ * @param engine - The engine.
+ * @returns The canvas.
+ */
+function sharedCopy(engine: AbstractEngine): ICanvas {
+    let copy = sharedCopies.get(engine);
+    if (copy === undefined) {
+        copy = engine.createCanvas(1, 1);
+        // On the CPU, as the drawing is (see RichTextLabel's _createTexture): a GPU canvas's smoothing can
+        // differ by a level at scattered pixels from one page load to the next. A canvas has one context for
+        // life, so `update` gets this one.
+        copy.getContext("2d", { willReadFrequently: true });
+        sharedCopies.set(engine, copy);
+    }
+    return copy;
 }
 
 /**
@@ -29,7 +52,7 @@ interface DynamicTextureFields {
 export class LabelTexture extends DynamicTexture {
     /** The canvas the label is drawn on. Babylon's own `_canvas` is what is uploaded: this, or a smaller copy. */
     private readonly drawing: ICanvas;
-    /** The smaller copy uploaded instead of the drawing, once it is shown smaller; null until then. */
+    /** The smaller copy uploaded instead of the drawing, once it is shown smaller (the engine's one, see sharedCopy); null until then. */
     private copy: ICanvas | null = null;
     /**
      * The copy's size. The canvas itself is emptied to no pixels once the label atlas holds what it drew (issue
@@ -169,13 +192,7 @@ export class LabelTexture extends DynamicTexture {
             height = 2 ** Math.ceil(Math.log2(height));
         }
 
-        if (this.copy === null) {
-            this.copy = engine?.createCanvas(1, 1) ?? null;
-            // On the CPU, as the drawing is (see RichTextLabel's _createTexture): a GPU canvas's smoothing can
-            // differ by a level at scattered pixels from one page load to the next. A canvas has one context for
-            // life, so `update` gets this one.
-            this.copy?.getContext("2d", { willReadFrequently: true });
-        }
+        this.copy ??= engine ? sharedCopy(engine) : null;
 
         if (this.copy !== null && (this.copyWidth !== width || this.copyHeight !== height)) {
             this.copyWidth = width;
@@ -199,11 +216,14 @@ export class LabelTexture extends DynamicTexture {
         if (copied) {
             const context = shown.getContext("2d") as CanvasRenderingContext2D;
             if (shown.width !== this.copyWidth || shown.height !== this.copyHeight) {
-                // Emptied after its last upload, or resized: a canvas given a size is cleared and resets its context.
+                // Emptied after its last upload, or last sized for another label: a canvas given a size is cleared
+                // and resets its context.
                 shown.width = this.copyWidth;
                 shown.height = this.copyHeight;
+            } else {
+                // The same size as the last label it held: its pixels are still there.
+                context.clearRect(0, 0, shown.width, shown.height);
             }
-            context.clearRect(0, 0, shown.width, shown.height);
             context.imageSmoothingEnabled = true;
             context.imageSmoothingQuality = "high";
             context.drawImage(this.drawing as unknown as CanvasImageSource, 0, 0, shown.width, shown.height);
@@ -237,15 +257,10 @@ export class LabelTexture extends DynamicTexture {
         return shown !== null && shown !== this.drawing;
     }
 
-    /** Dispose the texture, and empty the smaller copy it uploads and the drawing. */
+    /** Dispose the texture, and empty the drawing. */
     override dispose(): void {
-        const shown = this.copy;
         super.dispose();
         this.release();
-        if (shown !== null) {
-            shown.width = 0;
-            shown.height = 0;
-        }
     }
 
     /**

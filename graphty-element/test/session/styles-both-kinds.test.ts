@@ -13,6 +13,7 @@ import { createGraphSession, type GraphSession } from "../../src/session";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
 import { lesMiserables } from "../helpers/les-miserables";
+import { withoutDefaultLook } from "../helpers/withoutDefaultLook";
 
 /** The Les Miserables network, read once: the snapshot is frozen, so every test can share it. */
 const LES_MISERABLES = await lesMiserables();
@@ -34,7 +35,7 @@ const ON_ROUTE: Selector = { match: "member", of: { define: { kind: "path", node
 async function lesMis(): Promise<GraphSession> {
     const sample = LES_MISERABLES;
     const ids = sample.ids ?? [];
-    const session = createGraphSession();
+    const session = await withoutDefaultLook(createGraphSession());
     await session.data.addNodes(ids.map((id) => ({ id })));
     await session.data.addEdges([...sample.src].map((src, e) => ({ source: ids[src], target: ids[sample.dst[e]] })));
 
@@ -47,7 +48,7 @@ async function lesMis(): Promise<GraphSession> {
  * @returns The layers, bottom first.
  */
 function own(styles: GraphSession["styles"]): ReturnType<GraphSession["styles"]["list"]> {
-    return styles.list().filter((layer) => !layer.locked);
+    return styles.list();
 }
 
 /**
@@ -318,7 +319,7 @@ describe("a row whose kind changes", () => {
                 }),
             };
         };
-        const session = createGraphSession({ runs: { execute } });
+        const session = await withoutDefaultLook(createGraphSession({ runs: { execute } }));
         const sample = LES_MISERABLES;
         const ids = sample.ids ?? [];
         await session.data.addNodes(ids.map((id) => ({ id, name: id })));

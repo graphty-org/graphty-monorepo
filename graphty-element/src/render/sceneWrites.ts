@@ -1,8 +1,9 @@
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { Node as SceneNode } from "@babylonjs/core/node.js";
 
 /**
  * Counts every write that can show or hide a scene node without moving one: its own enabled state or
- * `isVisible`, `inheritVisibility`, a new parent, an ancestor's enabled state reaching it, a disposal, and a graph
+ * `isVisible`, `inheritVisibility`, a mesh's layer mask, a new parent, an ancestor's enabled state reaching it, a disposal, and a graph
  * node selected or deselected (`Node.setSelected`, which rings or unrings its label). Unchanged, no mesh in any
  * scene was shown or hidden, so a frame at rest reads this instead of asking every mesh (issue #10582).
  *
@@ -89,6 +90,9 @@ function install(): void {
     countCall(proto, "setEnabled", (node) => node._nodeDataStorage._isEnabled);
     countCall(proto, "_syncParentEnabledState", (node) => node._nodeDataStorage._isParentEnabled);
     countCall(proto, "dispose");
+    // A layer mask of 0 keeps a mesh out of every camera's frame (`drawOnlyEnabledMeshes`).
+    const meshProto = AbstractMesh.prototype as unknown as Record<symbol, unknown>;
+    countSetter(meshProto, "layerMask", (node) => (node as unknown as { layerMask: number }).layerMask);
 }
 
 install();

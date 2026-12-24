@@ -13,7 +13,7 @@ import type { NodeId } from "@graphty/graph-format";
 import { runIdOfRef } from "../../catalog/sets/canonical";
 import type { EdgeId, Path, RunId } from "../../catalog/types";
 import { GraphtyError } from "../../errors";
-import type { Run } from "../runs/types";
+import { isTerminalRunStatus, type Run } from "../runs/types";
 import type { PageColumn, ResultCell, ResultColumn, ResultColumnDescriptor, ResultSort } from "../types";
 import { nearestNames } from "./ResultsApi";
 import { resultPath, resultShapeContract, type RunResult } from "./types";
@@ -146,9 +146,13 @@ export function resolveResult(
  * the kind: the same rule {@link resolveResult} enforces, as an answer rather than a refusal.
  * @param run - The run.
  * @param target - Whether the page holds nodes or edges.
- * @returns The column, or undefined when a page of this kind refuses the run.
+ * @returns The column, or undefined when a page of this kind refuses the run, or when the run
+ *     stopped (canceled, failed, removed) with no result, so its column would stay pending forever.
  */
 export function primaryResultColumn(run: Run, target: "node" | "edge"): ResultColumnDescriptor | undefined {
+    if (run.result === undefined && isTerminalRunStatus(run.status)) {
+        return undefined;
+    }
     const field = resultShapeContract(run.shape).primaryField;
     const fields = run.result?.fields ?? run.fields;
     const perRecord = fields.find((candidate) => candidate.name === field && candidate.kind === target);

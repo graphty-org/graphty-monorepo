@@ -3,7 +3,6 @@ import type { GraphSession, SavedView } from "@graphty/graphty-element/session";
 
 import { type Command, defineRegistration } from "../commands/registry";
 import { undoOrRedo } from "../frame/historyWords";
-import { panelsInView } from "../time/timeActions";
 import { goToSavedView, immersiveMode, nextName, savedViewReason } from "../toolbar/commands";
 import { nothingDrawn } from "../toolbar/disabledReasons";
 import { viewProblemWords } from "../toolbar/viewWords";
@@ -101,7 +100,7 @@ export const registration = defineRegistration({
             // another section first (the Export dialog asks for Video tours). The rail clears it.
             run: ({ workspace }) => {
                 const viewsFocus = workspace.get().viewsFocus ?? "cameras";
-                workspace.set({ page: "panels", place: "views", ...panelsInView(), viewsFocus });
+                workspace.set({ page: "panels", place: "views", viewsFocus });
             },
         },
         {

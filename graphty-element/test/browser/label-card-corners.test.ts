@@ -187,7 +187,6 @@ describe("a rounded label border (#3158)", () => {
         label.startAnimation();
         const mesh = label.labelMesh;
         assert.exists(mesh);
-        mesh?.refreshBoundingInfo();
         const extent = mesh?.getBoundingInfo().boundingBox.extendSize ?? Vector3.Zero();
 
         // An orthographic camera on which the plane is exactly SCREEN_HEIGHT pixels tall.

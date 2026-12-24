@@ -10,14 +10,21 @@ import setup, { FileGuard, hangMessage } from "./vitest-file-guard.mjs";
  * A stand-in for vitest's TestModule.
  * @param pending - the full names of the tests with no result
  * @param project - the project's name
+ * @param ended - the tests with a result, each with its state
  * @returns the module
  */
-const fileOf = (pending, project = "real-element (chromium)") => ({
-    id: pending.join() || "imports",
-    relativeModuleId: "src/a.test.tsx",
-    project: { name: project },
-    children: { allTests: (state) => (state === "pending" ? pending.map((fullName) => ({ fullName })) : []) },
-});
+const fileOf = (pending, project = "real-element (chromium)", ended = []) => {
+    const tests = [
+        ...ended.map(({ fullName, state }) => ({ fullName, result: () => ({ state }) })),
+        ...pending.map((fullName) => ({ fullName, result: () => ({ state: "pending" }) })),
+    ];
+    return {
+        id: pending.join() || "imports",
+        relativeModuleId: "src/a.test.tsx",
+        project: { name: project },
+        children: { allTests: (state) => tests.filter((test) => state === undefined || test.result().state === state) },
+    };
+};
 
 describe("vitest-file-guard", () => {
     it("sits above the test guard, so a test the page can still time out is ended by it", () => {
@@ -30,6 +37,17 @@ describe("vitest-file-guard", () => {
             "[HANG] src/a.test.tsx ran past the 2 s file guard; it had reached test: slow one",
         );
         assert.match(hangMessage(fileOf([]), 2000), /no test: it never finished importing/);
+    });
+
+    it("names the last test that ran when every test has a result, never an unfinished import (#11245)", () => {
+        const file = fileOf([], undefined, [
+            { fullName: "first", state: "passed" },
+            { fullName: "repeated", state: "failed" },
+            { fullName: "after", state: "skipped" },
+        ]);
+        const message = hangMessage(file, 2000);
+        assert.match(message, /reached test: repeated, already failed/);
+        assert.doesNotMatch(message, /never finished importing/);
     });
 
     it("is overdue only for a file still running at its limit", () => {

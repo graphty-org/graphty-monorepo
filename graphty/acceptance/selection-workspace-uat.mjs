@@ -15,8 +15,8 @@
  *     --workers <n>        scenarios at once, each in its own browser context (default 3)
  *     --out <dir>          where a failed scenario's screenshot goes (default tmp/selection-workspace-uat)
  *     --list               print the matrix and run nothing
- *     --features <a,b>     open the app with these experiments on (?features=...), e.g. cosmograph,
- *                          which draws with graphty-element's batched render path
+ *     --features <a,b>     open the app with these experiments on (?features=...), e.g.
+ *                          file-styles
  *     --report <file>      also write every scenario's result as JSON (compare-reports.mjs diffs two)
  *
  * What a selection should hold is worked out here from the graph and the runs' results, not read from
@@ -115,10 +115,9 @@ class Visit {
                 edges: s.data.edges().map((r) => ({ ...r })),
             };
         });
-        // The cosmograph experiment must really draw with the batched render path, or a run with it on
-        // checks the default path twice.
-        if (on.split(",").includes("cosmograph") && graph.renderPath !== "batched") {
-            throw new Error(`the cosmograph experiment drew with the ${graph.renderPath} render path, not batched`);
+        // The app draws every graph with the batched render path.
+        if (graph.renderPath !== "batched") {
+            throw new Error(`the app drew with the ${graph.renderPath} render path, not batched`);
         }
         this.nodes = graph.nodes;
         this.edges = graph.edges;
@@ -1387,26 +1386,10 @@ const cardKeys = async (page) => {
     const v = await visit(page, "karate", "style-nodes");
     await v.firstStep(KINDS.reference);
     await v.addCard(KINDS.touching);
-    await v
-        .card(0)
-        .getByRole("button", { name: /^More for / })
-        .click();
     // The app names Cmd and listens for it wherever the browser says it is on Apple's systems, as
     // Playwright's WebKit does on Linux too; Playwright's ControlOrMeta follows the host instead.
     const mac = await inPage(v.page, () => /Mac|iPhone|iPad/.test(navigator.userAgent));
     const mod = mac ? "Meta" : "Control";
-    // A menu draws no key (owner, #10394); each item names its key to a screen reader (aria-keyshortcuts)
-    // and in its tooltip.
-    const named = await v.page
-        .getByRole("menu")
-        .getByRole("menuitem")
-        .evaluateAll((items) => items.map((item) => item.getAttribute("aria-keyshortcuts")));
-    for (const key of ["F2", `${mod}+D`, `${mod}+]`, `${mod}+[`, "Delete"]) {
-        if (!named.includes(key)) {
-            fail(`no item of the card's menu names ${key} to a screen reader: ${named.join(", ")}`);
-        }
-    }
-    await v.page.keyboard.press("Escape");
     const grip = (at) => v.card(at).locator(".cm-card-grip");
     await grip(1).focus();
     await v.page.keyboard.press(`${mod}+]`);
@@ -1429,6 +1412,30 @@ const cardKeys = async (page) => {
     await v.page.keyboard.press("Delete");
     await v.ws.locator(".cm-card-list > .cm-list-card").nth(2).waitFor({ state: "detached" });
     await v.check("after the keys");
+    // The menu comes last: closing it hands focus back to its button late (Mantine's 10 ms timer, and
+    // its focus trap's own), and a grip focused before that runs loses its key to the button (#11678).
+    // Opened from the keyboard, as WebKit does not focus a clicked button.
+    await v
+        .card(0)
+        .getByRole("button", { name: /^More for / })
+        .focus();
+    await v.page.keyboard.press("Enter");
+    await v.page.getByRole("menu").waitFor();
+    // A menu draws no key (owner, #10394); each item names its key to a screen reader (aria-keyshortcuts)
+    // and in its tooltip.
+    const named = await v.page
+        .getByRole("menu")
+        .getByRole("menuitem")
+        .evaluateAll((items) => items.map((item) => item.getAttribute("aria-keyshortcuts")));
+    for (const key of ["F2", `${mod}+D`, `${mod}+]`, `${mod}+[`, "Delete"]) {
+        if (!named.includes(key)) {
+            fail(`no item of the card's menu names ${key} to a screen reader: ${named.join(", ")}`);
+        }
+    }
+    // Escape closes the menu even when it comes before the menu's focus trap has moved focus into it,
+    // as it can in WebKit on a busy page.
+    await v.page.keyboard.press("Escape");
+    await v.page.getByRole("menu").waitFor({ state: "detached" });
 };
 
 // A click on the Export dialog's backdrop with its settings open closes only the settings.
@@ -2057,8 +2064,14 @@ if (args.url === undefined) {
 
 // WebKit is here because a slider defect only Safari showed passed every Chromium run (#8309).
 const ENGINES = {
-    chromium: () => chromium.launch({ args: ["--ignore-certificate-errors", "--use-gl=angle"] }),
-    webkit: () => webkit.launch(),
+    // The run handles the stop signals itself (above), so the browser stays up for the screenshots.
+    chromium: () =>
+        chromium.launch({
+            args: ["--ignore-certificate-errors", "--use-gl=angle"],
+            handleSIGINT: false,
+            handleSIGTERM: false,
+        }),
+    webkit: () => webkit.launch({ handleSIGINT: false, handleSIGTERM: false }),
 };
 const engines = args.browser === "all" ? Object.keys(ENGINES) : [args.browser];
 if (!engines.every((name) => name in ENGINES)) {
@@ -2072,6 +2085,30 @@ const chosen = scenarios.filter(
 );
 mkdirSync(args.out, { recursive: true });
 const results = [];
+
+// The scenarios on screen now. A wait that never ends runs past the CI step's own limit (ci.yml's
+// timeout-minutes on this step, below the job's), where reaching the job's limit cancels the job and
+// GitHub keeps no log (#11678). The step's limit stops this run with a signal instead: each running
+// scenario keeps its screenshot, then its context closes, so the call it was waiting in fails and the
+// scenario reports FAIL with that call's line like any other failure.
+const running = new Map();
+const shotOf = (engine, scenario) => join(args.out, `${engine}-${scenario.id}.png`);
+let stopping = false;
+const stopped = async (signal) => {
+    if (stopping) {
+        return;
+    }
+    stopping = true;
+    console.log(`\nstopped by ${signal} with ${String(running.size)} scenario(s) still running`);
+    // GitHub follows SIGINT with SIGTERM and then SIGKILL within seconds: everything at once.
+    const left = [...running.values()];
+    await Promise.all(left.map((each) => each.page.screenshot({ path: each.shot }).catch(() => undefined)));
+    await Promise.all(left.map((each) => each.context.close().catch(() => undefined)));
+    await Promise.all(left.map((each) => each.finished));
+    process.exit(1);
+};
+process.on("SIGINT", stopped);
+process.on("SIGTERM", stopped);
 
 async function runOne(browser, engine, scenario) {
     // A matrix row runs as a reader who prefers less motion, so the graph is drawn once its layout
@@ -2089,21 +2126,31 @@ async function runOne(browser, engine, scenario) {
     page.setDefaultTimeout(WAIT_GUARD_MS);
     const began = Date.now();
     const result = { id: scenario.id, engine, words: scenario.words, status: "pass", message: "" };
+    let reported;
+    const finished = new Promise((resolve) => {
+        reported = resolve;
+    });
+    running.set(scenario, { context, page, shot: shotOf(engine, scenario), finished });
     try {
         await scenario.run(page);
     } catch (error) {
         result.status = "FAIL";
         const where = /selection-workspace-uat\.mjs:(\d+)/.exec(String(error.stack).split("\n").slice(1).join("\n"));
-        result.message = `${String(error.message).split("\n").slice(0, 2).join(" ").slice(0, 400)} (line ${where?.[1] ?? "?"})`;
-        result.shot = join(args.out, `${engine}-${scenario.id}.png`);
-        await page.screenshot({ path: result.shot }).catch(() => undefined);
+        const why = stopping ? "stopped while waiting: " : "";
+        result.message = `${why}${String(error.message).split("\n").slice(0, 2).join(" ").slice(0, 400)} (line ${where?.[1] ?? "?"})`;
+        result.shot = shotOf(engine, scenario);
+        if (!stopping) {
+            await page.screenshot({ path: result.shot }).catch(() => undefined);
+        }
     }
+    running.delete(scenario);
     result.seconds = Math.round((Date.now() - began) / 1000);
     results.push(result);
     console.log(`${result.status}  ${engine}  ${result.id}  ${String(result.seconds).padStart(3)}s  ${result.words}`);
     if (result.message !== "") {
         console.log(`      ${result.message}`);
     }
+    reported();
     await context.close();
 }
 

@@ -163,7 +163,6 @@ export interface LoadReport extends ImportReport {
      * Which path the load's rows took, under `render-path="batched"`: an `addEdges` (or an
      * `importColumns`) whose records qualify is read into columns and keeps no record object
      * per row. Absent under `"objects"`, and for a load from a data source.
-     * @experimental cosmograph
      */
     readonly path?: LoadPath;
     /** Edge rows naming a node no node row (nor the graph, for a merge) held, and how many distinct such names. */
@@ -197,10 +196,10 @@ export interface LoadReport extends ImportReport {
      */
     readonly errors: readonly LoadError[];
     /**
-     * What the load did with the file's styles, when it was asked to read them (`styles: "file"`):
+     * What the load did with the file's styles, when it read them (`styles: "file"`, the default):
      * the layers they made, bottom first, and what reading and translating them met, as codes and
-     * facts. Absent when the load was not asked to read styles.
-     * @experimental file-styles
+     * facts. Absent when the load was asked not to read them (`styles: "none"`) or the file carries
+     * none.
      */
     readonly styles?: LoadStyleReport;
     /**

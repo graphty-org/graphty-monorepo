@@ -71,12 +71,7 @@ async function chooseLayout(element: Element, name: RegExp): Promise<void> {
     const popover = await screen.findByRole("dialog", { name: "Layout" });
     await userEvent.click(page.elementLocator(popover).getByRole("option", { name, exact: true }));
     // Flat, so the shown nodes' angles about their center read the arrangement.
-    await userEvent.click(
-        page
-            .elementLocator(popover)
-            .getByRole("radiogroup", { name: "Shape", exact: true })
-            .getByText("2D", { exact: true }),
-    );
+    await userEvent.click(page.elementLocator(popover).getByRole("checkbox", { name: "Flat", exact: true }));
     await userEvent.click(page.elementLocator(popover).getByRole("button", { name: "Apply", exact: true }));
     await userEvent.keyboard("{Escape}");
     await element.waitForSettled();

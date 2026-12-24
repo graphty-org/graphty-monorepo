@@ -10,6 +10,7 @@ import {
     isQuiet,
     jobMinutes,
     newestGreen,
+    newestVerdict,
     nextState,
     type RunnerSample,
     SLICE_STORE_PARAMS,
@@ -199,20 +200,31 @@ describe("decideSlice: the decision table (design 4b)", () => {
             none("in-flight"),
         ],
         [
-            "overdue but the idle hour used up: no flood",
+            "overdue but the idle hour used up: a small base slice, no idle flood",
             input(
                 { store: { lastSlicedSha: "old", oldestAt: T - 5 * HOUR } },
                 { samples: samples({ queued: 1 }), spent: [spend("idle", 100, T - 30 * MIN)] },
             ),
-            none("not-quiet"),
+            dispatch("base"),
         ],
         [
-            "overdue but the idle day used up, busy: nothing",
+            "overdue, the idle day used up, busy: base share instead (#11438)",
             input(
                 { store: { lastSlicedSha: "old", oldestAt: T - 5 * HOUR } },
                 { samples: samples({ running: 60 }), spent: [spend("idle", 680, T - 3 * HOUR)] },
             ),
-            none("busy"),
+            dispatch("base"),
+        ],
+        [
+            "overdue, both shares used up: nothing",
+            input(
+                { store: { lastSlicedSha: "old", oldestAt: T - 5 * HOUR } },
+                {
+                    samples: samples({ running: 60 }),
+                    spent: [spend("idle", 680, T - 3 * HOUR), spend("base", 795, T - HOUR)],
+                },
+            ),
+            none("caps-used"),
         ],
         [
             "nothing captured yet is not overdue: waits for a quiet pool",
@@ -484,5 +496,22 @@ describe("master's newest green build", () => {
             ]),
         ).toEqual({ sha: "d" });
         expect(newestGreen([run("b", "completed", "failure")])).toBeUndefined();
+    });
+
+    describe("newestVerdict: master's newest build that reached a verdict", () => {
+        const cancelled = Array.from({ length: 30 }, (_, i) => run(`x${i}`, "completed", "cancelled"));
+        it("reads green past many cancelled and skipped builds after a success", () => {
+            const runs = [run("a", "in_progress", null), ...cancelled, run("s", "completed", "skipped")];
+            expect(
+                newestVerdict([...runs, run("ok", "completed", "success"), run("old", "completed", "failure")])
+                    ?.head_sha,
+            ).toBe("ok");
+        });
+        it("reads red past many cancelled builds after a failure", () => {
+            expect(newestVerdict([...cancelled, run("bad", "completed", "failure")])?.conclusion).toBe("failure");
+        });
+        it("is undefined when no build reached a verdict", () => {
+            expect(newestVerdict(cancelled)).toBeUndefined();
+        });
     });
 });

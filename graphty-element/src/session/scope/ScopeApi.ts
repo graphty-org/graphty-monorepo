@@ -126,7 +126,10 @@ export { edgeSpaceOf, nodeSpaceOf } from "./spaces";
 // What the resolver needs from the rest of the session
 // ---------------------------------------------------------------------------------------------
 
-/** The visible data scope: what filters and the time window have left showing. */
+/**
+ * The visible data scope: what the filters keep; for the resolver a run reads, inside the time
+ * window too.
+ */
 export interface ScopeVisibilitySource {
     /**
      * The visible nodes.

@@ -116,6 +116,27 @@ async function countMovingFramings(
     return { visits, boxes, spots };
 }
 
+/**
+ * Stop the layout and check that the last moving framing's box holds every node as it stands now, give or take the
+ * one step the layout may have taken since.
+ * @param element - The element.
+ * @param boxes - The boxes the moving framings took.
+ */
+function assertFramesEveryNode(element: Graphty, boxes: { min: Vector3; max: Vector3 }[]): void {
+    element.setRunning(false);
+    const last = boxes[boxes.length - 1];
+    assert.isDefined(last);
+    const size = Vector3.Distance(last.min, last.max);
+    assert.isAbove(size, 0, "a box with room in it");
+    for (const node of element.graph.getLayoutManager().nodes) {
+        const at = node.getPosition();
+        for (const axis of ["x", "y", "z"] as const) {
+            assert.isAtLeast(at[axis], last.min[axis] - size * 0.1, `node ${node.id} ${axis}`);
+            assert.isAtMost(at[axis], last.max[axis] + size * 0.1, `node ${node.id} ${axis}`);
+        }
+    }
+}
+
 describe("zoom-to-fit while a layout runs", () => {
     it("visits no row per framing under batched, and frames every node", async () => {
         const element = await mounted("batched");
@@ -126,18 +147,27 @@ describe("zoom-to-fit while a layout runs", () => {
 
         // The box the last framing took holds every row the layout published then, so the graph
         // as it stands now (one step on at most) sits inside it, give or take that step.
-        element.setRunning(false);
-        const last = boxes[boxes.length - 1];
-        assert.isDefined(last);
-        const size = Vector3.Distance(last.min, last.max);
-        assert.isAbove(size, 0, "a box with room in it");
-        for (const node of element.graph.getLayoutManager().nodes) {
-            const at = node.getPosition();
-            for (const axis of ["x", "y", "z"] as const) {
-                assert.isAtLeast(at[axis], last.min[axis] - size * 0.1, `node ${node.id} ${axis}`);
-                assert.isAtMost(at[axis], last.max[axis] + size * 0.1, `node ${node.id} ${axis}`);
-            }
-        }
+        assertFramesEveryNode(element, boxes);
+    });
+
+    it("visits no node per framing under batched once the widest is measured, when no batch draws a node", async () => {
+        // A border keeps every node off the batches (issue #11311: a 50,000-node yEd file in the graphty app). The
+        // framing walked every node's world box on every frame of the layout then, about a third of each frame.
+        const element = await mounted("batched");
+        await element.session.styles.add({
+            name: "bordered",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.borderWidth": 0.3, "node.borderColor": "#0000ff" },
+        } as never);
+        await element.waitForPainted();
+        assert.equal(element.graph.rowCounts.batchedNodes, 0, "no batch draws a bordered node");
+        const { visits, boxes, spots } = await countMovingFramings(element, 4);
+        assert.isAtMost(visits[0], NODES.length, "at most one walk, to measure the widest node");
+        assert.deepEqual(visits.slice(1), [0, 0, 0], "no node walked by a later moving framing");
+        assert.deepEqual(spots, [8, 8, 8, 8], "the box's corners handed to the camera as spots");
+
+        assertFramesEveryNode(element, boxes);
     });
 
     it("frames a pinned node a ForceAtlas2 run leaves out of its publish, visiting no row", async () => {
@@ -162,18 +192,7 @@ describe("zoom-to-fit while a layout runs", () => {
         assert.deepEqual(visits.slice(1), [0, 0, 0], "no node walked by a later moving framing");
         assert.deepEqual(spots, [8, 8, 8, 8], "the box's corners handed to the camera as spots");
 
-        element.setRunning(false);
-        const last = boxes[boxes.length - 1];
-        assert.isDefined(last);
-        const size = Vector3.Distance(last.min, last.max);
-        assert.isAbove(size, 0, "a box with room in it");
-        for (const node of element.graph.getLayoutManager().nodes) {
-            const at = node.getPosition();
-            for (const axis of ["x", "y", "z"] as const) {
-                assert.isAtLeast(at[axis], last.min[axis] - size * 0.1, `node ${node.id} ${axis}`);
-                assert.isAtMost(at[axis], last.max[axis] + size * 0.1, `node ${node.id} ${axis}`);
-            }
-        }
+        assertFramesEveryNode(element, boxes);
     });
 
     it("measures the widest node again after a repaint grows it, under objects", async () => {

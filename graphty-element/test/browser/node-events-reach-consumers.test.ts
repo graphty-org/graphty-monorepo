@@ -135,7 +135,7 @@ describe("the DOM mirror of a node event", () => {
 
         const node = element.graph.getNode("a");
         assert.isDefined(node, "the fixture has a node to hover");
-        element.graph.eventManager.emitNodeEvent("node-hover", { node: node, data: { id: "a" } });
+        element.graph.eventManager.emitNodeEvent("node-hover", { node: node, nodeId: node.id, data: { id: "a" } });
 
         assert.strictEqual(details.length, 1);
         assert.notProperty(details[0], "node", "a listener is handed an id, never the mesh");

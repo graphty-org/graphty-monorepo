@@ -80,8 +80,6 @@ export const ShapesIn2D: Story = {
         await assertShapeVariety(scene, TOOL_SHAPES.length);
     },
     args: {
-        // the shapes the file-styles experiment adds (rectangle, round-rectangle, ...) are drawn only with it on
-        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: { "node.color": "#5A67D8", "node.labelStyle": { sizePx: 20, color: "#000000" } },
@@ -162,8 +160,6 @@ export const PajekShapesAndMidLineArrows: Story = {
         );
     },
     args: {
-        // Pajek's shapes and mid-line arrowheads are the file-styles experiment's, drawn only with it on
-        features: ["file-styles"],
         setup: storySetup({
             viewMode: "2d",
             node: {
@@ -260,8 +256,8 @@ export const WidthAndHeight: Story = {
         await assertGraphLoaded(scene, { nodes: EXTENT_NODES.length, edges: EXTENT_NODES.length - 1 });
 
         const square = scene.nodes.filter((node) => {
-            const mesh = scene.graph.getNode(node.id)?.drawnPickMesh;
-            const extent = mesh?.getBoundingInfo().boundingBox.extendSize;
+            // drawnBoundingInfo, not drawnPickMesh: a row a batch draws (a bordered flat shape) has no mesh of its own
+            const extent = scene.graph.getNode(node.id)?.drawnBoundingInfo.boundingBox.extendSize;
 
             return extent === undefined || Math.abs(extent.x - extent.y) < 1e-6;
         });

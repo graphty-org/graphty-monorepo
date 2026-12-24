@@ -60,3 +60,13 @@ export const YED_LABEL_CHARACTER = 0.55;
 export function yedLabelHeight(text: string, fontSize: number): number {
     return text.split("\n").length * YED_LABEL_LINE * fontSize + YED_LABEL_BOX_PADDING;
 }
+
+/**
+ * The width yEd gives a label of some lines of text, from its characters, for a file that stores no width.
+ * @param text - the label's text
+ * @param fontSize - its font size
+ * @returns the width
+ */
+export function yedLabelWidth(text: string, fontSize: number): number {
+    return Math.max(...text.split("\n").map((l) => l.length)) * YED_LABEL_CHARACTER * fontSize + YED_LABEL_BOX_PADDING;
+}

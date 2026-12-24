@@ -43,6 +43,7 @@ SVG carries no ids. One script per program makes them, from
 | Script                  | Program                              | Draws                                                                                  |
 | ----------------------- | ------------------------------------ | -------------------------------------------------------------------------------------- |
 | `cytoscape-desktop.mjs` | Cytoscape desktop 3.10.5 over CyREST | XGMML, CX, CX2 and session files, and GML through Cytoscape's GML reader (a stand-in)  |
+| `cytoscape-web.mjs`     | Cytoscape Web (web.cytoscape.org)    | CX2 files written by NDEx / Cytoscape Web that Cytoscape desktop cannot open           |
 | `graphviz.mjs`          | Graphviz 14.1.2                      | DOT files, and GML sheets through `gml2gv` (a stand-in)                                |
 | `ogdf.mjs`              | OGDF 2025.10                         | GML sheets written in OGDF's dialect, and the GML draft's sheets (plain GML)           |
 | `gephi.mjs`             | Gephi Toolkit 0.11.3                 | GEXF files through Gephi's Preview, one Preview setting per specimen page              |

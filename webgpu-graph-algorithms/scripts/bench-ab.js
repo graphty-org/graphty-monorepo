@@ -18,8 +18,13 @@
  *      collected before every run, while its wall row did not move (issue #8490); on an RTX 4070 SUPER the same
  *      pairing moved the small exact-tier wall rows to x0.6-0.9 with no change under src/, and back to x1.0 with one
  *      harness. The harness imports nothing from src/, so the base's own benchmark files run under it unchanged.
- *   2. For R rounds, run `benchmarks/run.ts --no-save --runs N --samples-out <file>` once per build, base first in
- *      even rounds and candidate first in odd ones (ABBA), so a drift that is linear in time cancels.
+ *      Whether a row collects is still the row's own opt-in in each side's benchmark file, so the base also gets the
+ *      candidate's choice row by row: the candidate's samples file records it per row, and the base runs with
+ *      BENCH_AB_COLLECT_GARBAGE_ROWS naming a file of those choices. Without it a row opted in after the base was cut
+ *      collected on one side only, and "bfs top-down at 1M/10M" read 18 % slower with identical GPU work (issue #9836).
+ *   2. For R rounds, run `benchmarks/run.ts --no-save --runs N --samples-out <file>` once per build, candidate first in
+ *      even rounds and base first in odd ones (ABBA), so a drift that is linear in time cancels. The candidate goes
+ *      first in round 0 so its collection choices exist before the base's first run.
  *   3. Per row (group/name) and round, take the log of candidate minimum over base minimum (the minimum, because
  *      interference only ever makes a sample slower -- bench-compare.js's header has the argument). Report the
  *      geometric-mean ratio with a two-sided 95 % Student t interval over the rounds.
@@ -39,7 +44,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -49,6 +54,25 @@ export const DEFAULT_THRESHOLD = 1.08;
 
 /** The measuring instrument both sides run under: always the candidate's copy (see the header, step 1). */
 const HARNESS = join("benchmarks", "harness.ts");
+
+/** The harness's variable naming the file of the candidate's per-row collection choices (benchmarks/harness.ts). */
+const COLLECT_GARBAGE_ROWS_ENV = "BENCH_AB_COLLECT_GARBAGE_ROWS";
+
+/**
+ * The candidate's per-row choice of a garbage collection before each timed run, for the base to follow.
+ * @param {readonly import("./bench-ab.js").AbSample[]} samples - one candidate run's samples file
+ * @returns {Record<string, boolean>} "group/name" to whether the candidate collected; rows that do not say are left out
+ */
+export function collectGarbageRows(samples) {
+    /** @type {Record<string, boolean>} */
+    const rows = {};
+    for (const row of samples) {
+        if (row.collectGarbage !== undefined) {
+            rows[`${row.group}/${row.name}`] = row.collectGarbage;
+        }
+    }
+    return rows;
+}
 
 /** Two-sided 95 % Student t quantiles (0.975) for 1..30 degrees of freedom; beyond 30 the normal 1.96. */
 const T975 = [
@@ -124,10 +148,11 @@ export function compareRounds(rounds, options = {}) {
  * @param {string} cmd - the program
  * @param {readonly string[]} args - its arguments
  * @param {string} cwd - where to run it
+ * @param {Record<string, string>} [extra] - extra environment variables
  */
-function run(cmd, args, cwd) {
+function run(cmd, args, cwd, extra = {}) {
     console.log(`\n$ (${cwd}) ${cmd} ${args.join(" ")}`);
-    const result = spawnSync(cmd, args, { cwd, stdio: "inherit", env: { ...process.env, HUSKY: "0" } });
+    const result = spawnSync(cmd, args, { cwd, stdio: "inherit", env: { ...process.env, HUSKY: "0", ...extra } });
     if (result.status !== 0) {
         throw new Error(`${cmd} ${args.join(" ")} exited ${String(result.status ?? result.signal)}`);
     }
@@ -171,6 +196,24 @@ function parseArgs(argv) {
 }
 
 /**
+ * Runs one side's benchmarks once and reads its samples.
+ * @param {string} cwd - the side's package directory
+ * @param {{ runs: number, groups: string[] }} opts - the timed runs per row and the groups
+ * @param {string} file - where the samples go
+ * @param {Record<string, string>} extra - extra environment variables
+ * @param {string} label - the round and side, for the error
+ * @returns {import("./bench-ab.js").AbSample[]} the samples
+ */
+function runSide(cwd, opts, file, extra, label) {
+    const args = ["exec", "tsx", "benchmarks/run.ts", "--no-save", "--runs", String(opts.runs)];
+    run("pnpm", [...args, "--samples-out", file, ...opts.groups], cwd, extra);
+    if (!existsSync(file)) {
+        throw new Error(`${label}: no samples written (a software adapter times nothing)`);
+    }
+    return JSON.parse(readFileSync(file, "utf8"));
+}
+
+/**
  * Runs the paired benchmark and prints the table.
  * @param {readonly string[]} argv - process.argv.slice(2)
  * @returns {number} the exit code
@@ -192,21 +235,20 @@ function main(argv) {
         );
         const sides = { base: join(baseRepo, relative(repo, packageDir)), candidate: packageDir };
         copyFileSync(join(packageDir, HARNESS), join(sides.base, HARNESS));
+        const choices = join(scratch, "collect-garbage-rows.json");
         const rounds = [];
         for (let r = 0; r < opts.rounds; r++) {
-            const order = r % 2 === 0 ? ["base", "candidate"] : ["candidate", "base"];
+            const order = r % 2 === 0 ? ["candidate", "base"] : ["base", "candidate"];
             /** @type {Record<string, import("./bench-ab.js").AbSample[]>} */
             const round = {};
             for (const side of order) {
                 const file = join(scratch, `${side}-${String(r)}.json`);
-                const args = ["exec", "tsx", "benchmarks/run.ts", "--no-save", "--runs", String(opts.runs)];
-                run("pnpm", [...args, "--samples-out", file, ...opts.groups], sides[/** @type {"base"} */ (side)]);
-                if (!existsSync(file)) {
-                    throw new Error(
-                        `round ${String(r)} ${side}: no samples written (a software adapter times nothing)`,
-                    );
+                const extra = side === "base" ? { [COLLECT_GARBAGE_ROWS_ENV]: choices } : {};
+                const cwd = sides[/** @type {"base"} */ (side)];
+                round[side] = runSide(cwd, opts, file, extra, `round ${String(r)} ${side}`);
+                if (side === "candidate") {
+                    writeFileSync(choices, JSON.stringify(collectGarbageRows(round[side])));
                 }
-                round[side] = JSON.parse(readFileSync(file, "utf8"));
             }
             rounds.push({ base: round.base, candidate: round.candidate });
         }

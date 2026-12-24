@@ -305,7 +305,8 @@ describe("partial uploads", () => {
             ["lines", () => lines({}), JOIN_FLOATS_PER_PIECE],
             ["caps", () => caps(false), MATRIX_FLOATS],
         ] as const) {
-            it(`the switch turning on after a write in the same frame uploads ${name} whole`, () => {
+            // A few writes are listed with the switch off too (issue #11925), so flipping it keeps the runs.
+            it(`the switch turning on after a write in the same frame uploads ${name}' runs`, () => {
                 const batch = make();
                 settle(false);
 
@@ -313,17 +314,28 @@ describe("partial uploads", () => {
                 batchUploadFrames.rangedUploads(scene).on = true;
                 batch.setDrawn(20, false);
 
-                assert.deepEqual(frame(), [SLOTS * floats]);
+                assert.deepEqual(frame(), [floats, floats]);
                 batch.setDrawn(30, false);
                 assert.deepEqual(frame(), [floats], "the next frame is ranged");
             });
 
-            it(`the switch turning off before the upload uploads ${name} whole`, () => {
+            it(`the switch turning off before the upload uploads ${name}' runs`, () => {
                 const batch = make();
                 settle();
 
                 batch.setDrawn(10, false);
                 batchUploadFrames.rangedUploads(scene).on = false;
+
+                assert.deepEqual(frame(), [floats]);
+            });
+
+            it(`more than ${String(MAX_RUNS)} writes with the switch off upload ${name} whole`, () => {
+                const batch = make();
+                settle(false);
+
+                for (let i = 1; i <= MAX_RUNS + 1; i++) {
+                    batch.setDrawn(i * 10, false);
+                }
 
                 assert.deepEqual(frame(), [SLOTS * floats]);
             });
@@ -356,32 +368,47 @@ describe("partial uploads", () => {
     });
 
     describe("with the switch off", () => {
-        it("a line batch makes today's one call", () => {
+        /** Hide more slots than the switch-off list keeps, so the batch goes up whole. */
+        function hideMany(batch: { setDrawn(slot: number, drawn: boolean): void }): void {
+            for (let slot = 0; slot <= MAX_RUNS; slot++) {
+                batch.setDrawn(slot, false);
+            }
+        }
+
+        it("a few writes to a line batch upload only their slots (issue #11925)", () => {
             const batch = lines({}, 100);
             settle(false);
-            const update = vi.spyOn(Buffer.prototype, "updateDirectly");
 
             for (const slot of [10, 20, 30]) {
                 batch.setDrawn(slot, false);
             }
 
+            assert.deepEqual(frame(), [JOIN_FLOATS_PER_PIECE, JOIN_FLOATS_PER_PIECE, JOIN_FLOATS_PER_PIECE]);
+        });
+
+        it("past the list a line batch makes today's one call", () => {
+            const batch = lines({}, 2 * MAX_RUNS + 4);
+            settle(false);
+            const update = vi.spyOn(Buffer.prototype, "updateDirectly");
+
+            hideMany(batch);
+
             frame();
             assert.strictEqual(update.mock.calls.length, 1);
             const [data, at, count] = update.mock.calls[0];
-            assert.isAbove((data as Float32Array).length, 100 * JOIN_FLOATS_PER_PIECE - 1);
+            assert.isAbove((data as Float32Array).length, (2 * MAX_RUNS + 4) * JOIN_FLOATS_PER_PIECE - 1);
             assert.strictEqual((data as Float32Array).byteOffset, 0);
             assert.strictEqual(at, 0);
-            assert.strictEqual(count, 100);
+            assert.strictEqual(count, 2 * MAX_RUNS + 4);
         });
 
-        it("a matrix batch and a cap batch make today's one call", () => {
-            for (const batch of [matrixLines(100), caps(false, 100)]) {
+        it("past the list a matrix batch and a cap batch make today's one call", () => {
+            for (const batch of [matrixLines(2 * MAX_RUNS + 4), caps(false, 2 * MAX_RUNS + 4)]) {
                 settle(false);
                 const updated = vi.spyOn(batch.mesh, "thinInstanceBufferUpdated");
                 const partial = vi.spyOn(batch.mesh, "thinInstancePartialBufferUpdate");
 
-                batch.setDrawn(10, false);
-                batch.setDrawn(20, false);
+                hideMany(batch);
                 frame();
 
                 assert.deepEqual(updated.mock.calls, [["matrix"]]);
@@ -389,14 +416,15 @@ describe("partial uploads", () => {
             }
         });
 
-        it("a billboard buffer makes today's one call for each buffer written", () => {
-            const batch = caps(true, 100);
+        it("past the list a billboard buffer makes today's one call for each buffer written", () => {
+            const batch = caps(true, 2 * MAX_RUNS + 4);
             settle(false);
 
-            batch.setClip(10, 0.5);
-            batch.setClip(20, 0.5);
+            for (let slot = 0; slot <= MAX_RUNS; slot++) {
+                batch.setClip(slot, 0.5);
+            }
 
-            assert.deepEqual(frame(), [100]);
+            assert.deepEqual(frame(), [2 * MAX_RUNS + 4]);
         });
     });
 });

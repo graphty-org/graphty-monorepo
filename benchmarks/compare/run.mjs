@@ -29,6 +29,8 @@ const RENDER_PATH = process.env.BENCH_RENDER_PATH || undefined;
 const RENDERER = process.env.BENCH_RENDERER || undefined;
 const ANTIALIAS = process.env.BENCH_ANTIALIAS === undefined ? undefined : process.env.BENCH_ANTIALIAS !== "false";
 const LIMITS = process.env.BENCH_LIMITS ? JSON.parse(process.env.BENCH_LIMITS) : undefined;
+// BENCH_LAYOUT_OPTIONS: JSON for the force layout's options in graphty's quality stage, e.g. {"timeStep":5}.
+const LAYOUT_OPTIONS = process.env.BENCH_LAYOUT_OPTIONS ? JSON.parse(process.env.BENCH_LAYOUT_OPTIONS) : undefined;
 const [lib, mode, accel, n, m, dpr, ...flags] = process.argv.slice(2);
 const skip = flags.includes("skip-layout"),
     labels = flags.includes("labels"),
@@ -128,6 +130,7 @@ const out = {
     limits: lib === "graphty" ? LIMITS : undefined,
     cosmosConfig:
         lib === "cosmos" && process.env.BENCH_COSMOS_CONFIG ? JSON.parse(process.env.BENCH_COSMOS_CONFIG) : undefined,
+    layoutOptions: lib === "graphty" ? LAYOUT_OPTIONS : undefined,
     scenario: process.env.BENCH_SCENARIO || undefined,
     qualityCapS: quality && !QUALITY_STEPS ? QUALITY_CAP_MS / 1000 : undefined,
     n: N,
@@ -246,6 +249,7 @@ try {
                 renderer: RENDERER,
                 antialias: ANTIALIAS,
                 limits: LIMITS,
+                layoutOptions: LAYOUT_OPTIONS,
                 dim,
                 probe: frameCheck,
                 onDemand: !!process.env.LAYOUT_ONLY,

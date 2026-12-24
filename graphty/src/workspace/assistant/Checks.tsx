@@ -26,6 +26,7 @@ type Live = { readonly nodes: number; readonly edges: number } | null | undefine
 function useLiveCount(target: AiTarget): Live {
     const { session } = useWorkspace();
     const version = useSessionEvents(session, VISIBILITY_EVENTS);
+    // on reload: fresh: read: counted again from graphty-element
     const [live, setLive] = useState<Live>(undefined);
     const key = JSON.stringify(target);
     useEffect(() => {
@@ -138,6 +139,7 @@ interface ChipRowProps {
 export function ChipRow({ target, kinds, table = false, actions }: Readonly<ChipRowProps>): React.JSX.Element | null {
     const { store, session } = useWorkspace();
     const live = useLiveCount(target);
+    // on reload: fresh: pointer: which chip Tab reaches, moved by the arrow keys
     const [stop, setStop] = useState(0);
     const group = useRef<HTMLDivElement>(null);
     if (live === undefined) {
@@ -365,6 +367,7 @@ export function ChangeRows({
     const lines = changeLines(session, changes);
     const excluded = excludedLine(changes);
     const links = session === null || undone ? [] : openLinks(session, changes);
+    // on reload: fresh: pointer: the change lines past the first few, opened for a look
     const [all, setAll] = useState(false);
     const shown = all ? lines : lines.slice(0, MAX_LINES);
     // The button goes as the lines it stood for arrive, so focus moves to the first of them.

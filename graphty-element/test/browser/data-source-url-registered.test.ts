@@ -67,7 +67,8 @@ describe('a source registered as "url"', () => {
             document.body.appendChild(made);
             await loaded;
             assert.strictEqual(made.session.visibility.summary.totalEdges, 1);
-            assert.deepEqual(UrlSource.configs, [{ url: "not-fetched" }]);
+            // The source is told the load's styles choice: the default, the file's.
+            assert.deepEqual(UrlSource.configs, [{ url: "not-fetched", styles: "file" }]);
         });
 
         it(`reads the pair on an element never connected, with features [${features.join()}]`, async () => {
@@ -77,7 +78,8 @@ describe('a source registered as "url"', () => {
             made.dataSource = "url";
             made.dataSourceConfig = { url: "not-fetched" };
             await made.session.data.addNodes([{ id: "after" }]);
-            assert.deepEqual(UrlSource.configs, [{ url: "not-fetched" }]);
+            // The source is told the load's styles choice: the default, the file's.
+            assert.deepEqual(UrlSource.configs, [{ url: "not-fetched", styles: "file" }]);
             assert.strictEqual(made.session.visibility.summary.totalNodes, 3);
             // Connected only so the afterEach's removal disposes its engine.
             document.body.appendChild(made);

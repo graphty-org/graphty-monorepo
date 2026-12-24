@@ -7,7 +7,7 @@ on Cloudflare today move to the AWS project that already runs the pipeline healt
 What runs on Cloudflare today (all in one account, deployed by `.github/workflows/results-service.yml`):
 
 - **Results store `graphty-results`**: `tools/results-service/`. Back: D1 database, 12 tables.
-- **Release scheduler**: `tools/release-scheduler/`. Back: none (3 secrets).
+- **Release scheduler**: was `tools/release-scheduler/`; moved to AWS in 2026-12 (section 1.2). Back: none (3 secrets).
 - **nx remote cache `graphty-nx-cache`**: `tools/nx-cache-worker/`. Back: R2 bucket, objects expire after 14 days.
 
 DNS (Zonomi) and every graphty.app site (GitHub Pages) are not on Cloudflare and do not move.
@@ -174,6 +174,11 @@ SSM String parameter; `wrangler.toml`'s `[vars]` are read by the CDK code, with 
 days) goes through the same `authenticate()`: writes from CI kinds only, reads by any valid credential.
 
 ### 1.2 Release scheduler
+
+Status (2026-12, #3608): built differently and done. The `ReleaseScheduler` Lambda in the graphty-health stack
+(`tools/pipeline-health/src/handlers/release-scheduler.ts`) has its own dispatch and deploy key check rather
+than the Worker's `run()`, ran two weeks in dry run beside the Worker, then went live, and the Worker was
+deleted, so there is no backup cron and no cross-backend dedupe. The design below is kept as the record.
 
 - EventBridge Scheduler: `cron(0 0,6,12,18 * * ? *)` and `cron(17 3 * * ? *)`, UTC, flexible window off,
   retry attempts 0. Input `{"cron":"0 0,6,12,18 * * *","scheduledTime":"<aws.scheduler.scheduled-time>"}`: the

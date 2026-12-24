@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { defineOptions, type OptionsSchema } from "../config";
 import { clusterByOption, clusterStrengthOption } from "./clusterForce";
+import { coolingIterationsOption } from "./coolingOption";
 import { nodeGapFrontOption, nodeGapOption } from "./nodeGapOptions";
 import { seedSchema } from "./seedOption";
 import { SimulationLayoutEngine } from "./SimulationLayoutEngine";
@@ -74,6 +75,7 @@ const springElectricalLayoutOptionsSchema = defineOptions({
             advanced: true,
         },
     },
+    coolingIterations: coolingIterationsOption,
     scale: {
         schema: z.number().positive().default(1),
         meta: {

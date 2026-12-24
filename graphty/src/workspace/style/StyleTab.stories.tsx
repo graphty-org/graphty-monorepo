@@ -7,7 +7,6 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import { freshStore, storeOf } from "../../stories/freshStore";
 import { paintSettled } from "../../stories/paintSettled";
 import { fixWallClock } from "../../test/fixedWallClock";
-import { fileStylesOn } from "../features";
 import type { WorkspaceStore } from "../state/store";
 import { Workspace } from "../Workspace";
 import ring from "./__fixtures__/ring.json";
@@ -125,7 +124,7 @@ function styleStory(
             const element = await loadRing(canvasElement);
             // The app's choice for every project it opens: the starting rows, Everything holding
             // the base look.
-            await element.session.config.set({ startingRows: true, editableBase: true });
+            await element.session.config.set({ startingRows: true, hideUnpainted: true });
             // The Everything row's Style tab, as Why this look opens it.
             store.set({ inspected: { kind: "everything-row" } });
             await openStyleTab(canvasElement);
@@ -154,14 +153,14 @@ export const ColorPopover: Story = styleStory(async (canvasElement) => {
 });
 
 /**
- * The Shape grid: every shape the element draws, by its picture and name (`#/style-pickers/shape`).
- * With file-styles on the tab is drawn by part, and Shape's value is a button opening the shape list.
+ * The Shape list: every shape the element draws, by its picture and name (`#/style-pickers/shape`),
+ * opened from the button that is Shape's value.
  */
-export const ShapePopover: Story = styleStory(async (canvasElement, element) => {
-    const field = fileStylesOn(element.session)
-        ? tab(canvasElement).getByRole("button", { name: /^Node shape, / })
-        : tab(canvasElement).getByRole("combobox", { name: /^Node shape/ });
-    await userEvent.click(field);
+export const ShapePopover: Story = styleStory(async (canvasElement) => {
+    // Everything sets no shape (a new project's look names no built-in), so Shape's "+" adds the line.
+    await userEvent.click(await tab(canvasElement).findByRole("button", { name: "Add to node shape" }));
+    await userEvent.click(await body().findByRole("menuitem", { name: "Shape" }));
+    await userEvent.click(await tab(canvasElement).findByRole("button", { name: /^Node shape(,|$)/ }));
 });
 
 /** The bind icon opens the From data list: attributes, a refused one last (`#/style-pickers/bind-prop`). */

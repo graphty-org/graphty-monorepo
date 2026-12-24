@@ -261,7 +261,10 @@ describe("tearing many elements down at once", () => {
     it("a clear empties the scene without searching it once per mesh", async () => {
         const scene = graph.getScene();
         const owned = elementMeshes();
-        assert.isAtLeast(owned.size, NODES * 2, "every node drew a mesh and a label");
+        // A label's plane is a scene node, not a mesh (issue #11648): counted apart.
+        const planes = [...graph.getDataManager().nodes.values()].flatMap((node) => node.label?.labelMesh ?? []);
+        assert.isAtLeast(owned.size, NODES, "every node drew a mesh");
+        assert.strictEqual(planes.length, NODES, "every node drew a label");
         const batches = batchMeshes();
         assert.isNotEmpty(batches, "the edges are drawn by shared batches");
         const watch = watchRemovals(scene);
@@ -272,7 +275,7 @@ describe("tearing many elements down at once", () => {
             watch.stop();
         }
 
-        for (const mesh of owned) {
+        for (const mesh of [...owned, ...planes]) {
             assert.isTrue(mesh.isDisposed(), `${mesh.name} was disposed`);
         }
 
@@ -315,8 +318,8 @@ describe("tearing many elements down at once", () => {
 
         const after = elementMeshes();
         const gone = [...before].filter((mesh) => !after.has(mesh));
-        // Each removed node took its mesh and its label with it; v0, v10, ... also took an edge.
-        assert.isAtLeast(gone.length, removedIds.length * 2);
+        // Each removed node took its mesh with it; v0, v10, ... also took an edge.
+        assert.isAtLeast(gone.length, removedIds.length);
         const inScene = new Set(scene.meshes);
         const onRoot = new Set(graphRoot(scene).getChildren());
         for (const mesh of gone) {

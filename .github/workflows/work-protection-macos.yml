@@ -4,6 +4,7 @@
 # (design/work-protection/design.md section 9, plan.md step 7). The Linux half of the same checks is
 # ci.yml's graphty-element-lifecycle shard, on every pull request that affects graphty-element. The safari job
 # also reopens kept work while the autosave database is held (#8207), which only real Safari showed stalling.
+# The tab-return job checks that the graphty app comes back fast when Safari returns to its background tab (#11177).
 #
 # Where it runs: the release train calls it on the commit it is about to release, beside hosts.yml, and a red run
 # holds the release; and on demand (gh workflow run work-protection-macos.yml --ref <branch>). Never on a pull
@@ -73,6 +74,28 @@ jobs:
               with:
                   name: work-protection-bundle
                   path: graphty-element/dist/graphty.bundle.js
+                  retention-days: 3
+
+    # The built graphty app, for the Safari tab-return job.
+    app-bundle:
+        name: Build the app
+        if: ${{ !inputs.files || contains(inputs.files, 'safari-tab-return') }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+              with: { ref: "${{ inputs.candidate }}" }
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: actions/setup-node@v7
+              with: { node-version: 22.x }
+            - run: pnpm install --frozen-lockfile
+              env: { HUSKY: "0" }
+            - run: pnpm exec nx run graphty:build
+              env: { NODE_OPTIONS: "--max-old-space-size=8192" }
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: graphty-app-dist
+                  path: graphty/dist
                   retention-days: 3
 
     # The kill and relaunch rows: Playwright's WebKit on a persistent profile, the browser killed and relaunched,
@@ -192,6 +215,54 @@ jobs:
                   if-no-files-found: ignore
                   retention-days: 7
 
+    # Returning to a graphty tab Safari has had in the background for 60 s, five times: the median return must
+    # not reload, or reach graphty-boot done in under 2 s (issue #11177; graphty/test/safari-tab-return.ts). A
+    # dispatch also runs it once against the dev server, recorded only, to show the check can fail there.
+    tab-return:
+        name: Safari tab return (macOS)
+        needs: app-bundle
+        runs-on: macos-26
+        timeout-minutes: 30
+        # id-token: write is the results store's credential (tools/results/run-group.mjs posts each test step's record,
+        # RESULTS_RECORD_ONLY: run once as it would bare, no retry on a paid macOS runner, its exit code untouched)
+        permissions:
+            contents: read
+            id-token: write
+        env:
+            RESULTS_URL: ${{ vars.RESULTS_URL }}
+            HEALTH_API_URL: ${{ vars.HEALTH_API_URL }}
+            RESULTS_RECORD_ONLY: "1"
+        steps:
+            - uses: actions/checkout@v7
+              with: { ref: "${{ inputs.candidate }}" }
+            # the workflow's tools/ (run-group.mjs), not the checked-out commit's (tools/own-tools-overlay.test.mjs)
+            - name: Use the workflow's own tools and actions
+              env:
+                  OVERLAY: tools
+              run: |
+                  [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] && exit 0
+                  depth=$([ "$(git rev-parse --is-shallow-repository)" = true ] && echo --depth=1 || true)
+                  git fetch --quiet --no-tags $depth origin "$GITHUB_SHA"
+                  git archive "$GITHUB_SHA" $OVERLAY | tar -x
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+            - uses: actions/setup-node@v7
+              with: { node-version: 22.x }
+            - run: pnpm install --frozen-lockfile
+              env: { HUSKY: "0" }
+            - uses: actions/download-artifact@v8
+              with: { name: graphty-app-dist, path: graphty/dist }
+            - name: Allow Safari to be automated
+              run: sudo safaridriver --enable
+            # Five rounds of a 60 s hold, after Safari's first launch.
+            - name: Return to a background tab of the built app
+              timeout-minutes: 15
+              run: node tools/results/run-group.mjs macos-safari-tab-return "pnpm exec tsx graphty/test/safari-tab-return.ts"
+            - name: Return to a background tab of the dev server (recorded, gates nothing)
+              if: ${{ github.event_name == 'workflow_dispatch' }}
+              continue-on-error: true
+              timeout-minutes: 15
+              run: pnpm exec tsx graphty/test/safari-tab-return.ts --dev
+
     ios:
         name: Safari on iOS (Simulator)
         needs: bundle
@@ -273,7 +344,7 @@ jobs:
     # Last, whatever happened; never fails. Skipped when another workflow calls this one: the caller's own timings job reports the whole run.
     timings:
         name: Timings
-        needs: [bundle, webkit, safari, ios]
+        needs: [bundle, app-bundle, webkit, safari, tab-return, ios]
         if: ${{ always() && contains(github.workflow_ref, '/work-protection-macos.yml@') }}
         runs-on: ubuntu-24.04
         timeout-minutes: 10

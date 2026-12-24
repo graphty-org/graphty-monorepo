@@ -8,7 +8,6 @@
 import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { act } from "react";
 import { afterEach, assert, describe, it, vi } from "vitest";
 import { commands, page, server, userEvent } from "vitest/browser";
 
@@ -16,7 +15,7 @@ import POSTER from "../../../../../design/ui/studio/tool/files/lesmis-poster.gra
 import { withoutFeatures } from "../../../test/features";
 import { dropOnFileRow } from "../../../test/file-row";
 import { HOSTILE } from "../../../test/hostile-input";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { PROTOTYPE_SAMPLES, sampleName, sampleUrl } from "../../start/samples";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";

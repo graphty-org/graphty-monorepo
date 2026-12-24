@@ -256,7 +256,11 @@ export interface SourcePreviewRow {
 
 /** The options of `data.previewSource`. Experimental. */
 export interface SourcePreviewOptions extends Omit<SourceLoadOptions, "mode" | "cursor"> {
-    /** At most this many nodes. @defaultValue 25 */
+    /**
+     * At most this many nodes, and never more than `limits.maxNodes`, the cap a load would read to.
+     * Reaching `limits.maxNodes` warns `W_SOURCE_LIMIT` in `issues`, as the load would; reaching
+     * only this preview cap sets `more`. @defaultValue 25
+     */
     readonly maxNodes?: number;
 }
 

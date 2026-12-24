@@ -324,7 +324,6 @@ export function painterHarness(
     });
     const styles = createStylesApi({
         elements,
-        base: [],
         repaint: engine.repaint,
         ...(options.ids === true
             ? {

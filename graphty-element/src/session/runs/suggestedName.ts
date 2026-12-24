@@ -28,6 +28,7 @@ const SUGGESTED_ID = /^[a-z][a-z0-9_]*$/;
 const BUILT_IN_SETTINGS: Readonly<Record<string, readonly [option: string, word: string]>> = {
     pagerank: ["dampingFactor", "damping"],
     katz: ["alpha", "alpha"],
+    degree: ["direction", "direction"],
     eigenvector: ["mode", "direction"],
     hits: ["mode", "direction"],
     louvain: ["resolution", "resolution"],

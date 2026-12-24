@@ -6,7 +6,6 @@
 // 5-minute step of the last 24 h come from one path. Slow members and costs read daily buckets.
 
 import { groupTimes } from "../model/groups.js";
-import { quantile } from "../model/histogram.js";
 import { type Agg, type Bucket, DAY, floorTo, HOUR, type SourceItem, sourceKey, STEP_MS } from "../model/items.js";
 import { quotaUsed } from "../model/raw.js";
 import { aggQuantile, emptyAgg, loadSeries, mergeAgg, mergeBucket } from "../model/rollup.js";
@@ -168,6 +167,9 @@ const metricsOf = (m: Measure): string[] => {
     if (m.type === "rate_per_last") {
         return [m.metric, m.per];
     }
+    if (m.type === "last" && m.count !== undefined) {
+        return [m.metric, m.count];
+    }
     return "metric" in m ? [m.metric] : [];
 };
 
@@ -231,7 +233,7 @@ export function measureValue(m: Measure, b: Bucket, spanMs: number): number | un
             return b.n > 0 ? (b.sum / b.n) * scale : undefined;
         case "median":
         case "p90": {
-            const q = b.hist && quantile(b.hist, m.type === "median" ? 0.5 : 0.9);
+            const q = aggQuantile(b, m.type === "median" ? 0.5 : 0.9);
             return q === undefined ? undefined : q * scale;
         }
         case "sum":
@@ -351,6 +353,12 @@ function slowValue(ctx: Ctx, c: MemberConfig, end: number): Computed {
         const per = merged(ctx.daily.get(m.per), from, today);
         const div = per.lastAt === undefined ? undefined : per.last;
         return { ...(b.n > 0 && div ? { value: b.sum / b.n / div } : {}), n: b.n, covered };
+    }
+    if (m.type === "last" && m.count !== undefined) {
+        // A ratio read elsewhere over its own window (#12049): n is the events the newest reading covers, and none
+        // reading at all is none, so an emptied window is too few to judge, never the last reading that had a value.
+        const count = merged(ctx.daily.get(m.count), from, today);
+        return { value: measureValue(m, b, 0), n: count.lastAt === undefined ? 0 : (count.last ?? 0), covered };
     }
     return { value: measureValue(m, b, (covered || days) * DAY), n: b.n, covered };
 }

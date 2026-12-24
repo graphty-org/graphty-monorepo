@@ -1104,7 +1104,58 @@ Judgments:
 - At the batched path's 96-131 iterations a second (issue #10057), timeStep 5 would show the communities of the
   100,000-node graph in about 3-4 s. The default stays ngraph's 0.5: a larger step is the choice of a consumer
   drawing large graphs, and the default is the mechanism's own. A cooling schedule like cosmos.gl's alpha is what
-  would let a large step also come to rest; it is not built.
+  lets a large step also come to rest: `coolingIterations` (below).
+
+#### 8.8.3.2 The `coolingIterations` option (2026-11-29, issue #10577)
+
+`coolingIterations` N, on `spring-electrical` and on `ngraph` (both drivers of the default force layout), cools the
+step as cosmos.gl's alpha does: timeStep x 0.001^(i / N) at iteration i, then timeStep / 1,000. A reheat (a drag, an
+unpin, setParams) resumes the accelerated driver 70% of the way through, as Fruchterman-Reingold's temperature does;
+the processor driver cools again from the start at every restart. The default is null, no cooling, so nothing
+changes for a consumer who does not set it.
+
+Facts, counted in iterations with `layout-progress.ts --cooling-iterations` on lavapipe (10,000 nodes, the planted
+partition graph of 8.8.1, gravity -12, springCoefficient 0.8, timeStep 5):
+
+| Cooling | purity after 250 | after 500 | after 1,500 | clampShare after 1,500 | settled |
+| --- | --- | --- | --- | --- | --- |
+| none | 0.248 | 0.257 | 0.266 | 1.000 | no |
+| 2,000 iterations | 0.271 | 0.282 | 0.279 | 0.003 | at 1,500 |
+| 500 iterations | 0.028 after 100, 0.061 after 200 | 0.077 | -- | 0.001 | at 500 |
+
+- ngraph on the processor, Les Miserables in 2D at timeStep 5, seed 1: 544 steps to rest without cooling, 67 with
+  `coolingIterations` 200 (`test/layout/ngraph-settle-budget.test.ts`).
+
+Judgments:
+
+- A long schedule (2,000 iterations, about 15-20 s on the batched path's 96-131 iterations a second) keeps the
+  separation of the hot step and then comes to rest; a short one (500) freezes the drawing before the communities
+  form. The schedule has to be longer than the separation, which is why the option is a count the consumer sets
+  and not a fixed rule.
+- The 100,000-node graph is too slow for lavapipe; it was measured on the RTX 4070 SUPER below.
+
+Facts, 100,000 nodes (2026-12-01, RTX 4070 SUPER, `benchmarks/compare/matrix.sh quality-lean-m`, renderPath batched,
+WebGL renderer with the layout on its own WebGPU device, one run each, seed 7, options through
+`BENCH_LAYOUT_OPTIONS`, 60 s cap; purity at each mark, chance 0.01):
+
+| Options | after 1 s | 5 s | 15 s | 30 s | 60 s | iterations in the run | settled |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 0.009 | 0.016 | 0.333 | 0.345 | 0.348 | 46,032 in 60 s (767 a second) | no |
+| timeStep 5 | 0.009 | 0.338 | 0.339 | 0.345 | 0.339 | 44,480 in 60 s (741 a second) | no |
+| timeStep 5, coolingIterations 2,000 | 0.009 | -- | -- | -- | 0.185 at 4.6 s | 1,776 in 4.6 s | at 4.6 s |
+
+- cosmos.gl's algorithm on the same graph: 0.41 after 100 steps, 0.39 after 1,000 (stepped on SwiftShader, table
+  above). Per step graphty-element is still far behind: the default needs a few thousand iterations (5 to 15 s at
+  about 770 a second) where cosmos.gl needs 100. Per second the gap the issue reported is gone: purity 0.33 within
+  15 s by default and 0.34 within 5 s at timeStep 5, against 0.02 after 60 s when the issue was filed (the batching of
+  #10109 and the edge draw of #10057). The level it reaches, 0.34-0.35, stays below cosmos.gl's 0.39-0.41.
+- `coolingIterations` 2,000 does not close the gap at 100,000 nodes: the step cools below the settle threshold after
+  1,776 iterations, before the communities form, and the layout stops at purity 0.185. The schedule has to outlast the
+  separation, which at 100,000 nodes and timeStep 5 takes more than 2,000 iterations; a longer count was not measured.
+- The frame bench (`force-100k-frame.bench.test.ts`, WebGPU renderer sharing the layout's device): 0.57 ms an
+  iteration on the device, 89 iterations a second, a frame 161 ms, the device's queue draining 195 ms after a draw.
+  Sharing the device with the renderer runs about a ninth as many iterations a second as the WebGL row above. Its
+  teardown printed two unhandled `GpuContext "BabylonWebGPUDevice0" is disposed` rejections after the test passed.
 
 #### 8.8.4 Hover while the layout runs
 

@@ -937,11 +937,12 @@ on `PatternedLineMesh`, permanently. Caps read the same rows and include, so a c
 - **ID targets**, for hover only: RGBA8 with row + 1, no antialiasing. One for node rows with depth; one for edge rows with none, as today's
   edge hit ignores depth. Redrawn when a read finds them stale. Edges read a 13 x 13 window, then today's exact distance test.
 
-**Same-depth ties.** 2D flat rows share a depth. The rule is `scene.pick`'s: nearest float32 distance, and on an exact tie the lower row. It
-holds only while row order equals `scene.meshes` order, which the tests assert. The scan reproduces it by running the same arithmetic. An ID
-target settles overlap by draw order, so it probably cannot (inferred; none was built). So a press never reads one: the scan is 2.7-3.0 ms
-median at a million rows, narrow phase included, and no synchronous read is needed. Hover may name the other row of a same-depth overlap,
-which the agreement test lists. `"objects"` answers do not change.
+**Same-depth ties.** 2D flat rows share a depth. The rule is the nearest float32 distance, the same arithmetic as `scene.pick`, and on an
+exact tie the row drawn later: the depth test passes an equal depth, so that row covers the other on the canvas. Drawn later means by source
+(material, then the order the sources were made, which a batch's ranks copy), then by row, the order both paths draw a source's instances in
+(`drawnAfter` in `meshes/instanceRowOrder.ts`). `scene.pick` itself keeps the first mesh `scene.meshes` lists, the one drawn underneath, so
+the `"objects"` path's mesh pick takes every hit (`scene.multiPick`) and applies the same rule (issue #11209). A press never reads an ID
+target: the scan is 2.7-3.0 ms median at a million rows, narrow phase included, and no synchronous read is needed.
 
 | Question                                      | WebGL                     | WebGPU                    | XR, NullEngine, a transition |
 | --------------------------------------------- | ------------------------- | ------------------------- | ---------------------------- |
@@ -970,7 +971,7 @@ and each candidate's matrix is multiplied by the root's, so an XR gesture change
   `Node.drawnByRowScan` is false for them and the scan leaves them to the mesh pick. Every other kind passed: all 52 bodied shapes in both
   views, hidden rows, non-uniform size, `shape.rotation`, custom shapes, mixed rows, rig cameras, a turned and scaled root, NullEngine.
 - Row order equals `scene.meshes` order after a load, but not after a restyle: a rebuilt mesh goes to the end of `scene.meshes`. On an exact
-  tie `scene.pick` then answers the other row, and the scan keeps the lower row, the section 9 rule. Only a pick on an open table can
+  tie `scene.pick` then answers the other row, and the scan keeps the row drawn later. Only a pick on an open table can
   see this, and a batched row has no place in `scene.meshes` to lose.
 - An exact tie between a row and an object mesh goes to the row, whose mesh was built first.
 
@@ -1813,7 +1814,7 @@ object per element. Stages 26 to 28 remove that reason.
   `objectEdges` all 1,000,000, so a million nodes and a million edges load and each may draw as an object of its own.
   With the experiment off the app writes no `limits` and the element's defaults stand. The start page's
   `fitsInBrowser` and `isLarge` still run on `DEFAULT_LIMITS`: they are called before an element exists, so they
-  have no session to read raised limits from. `CosmographFlag.real-element.test.tsx` loads 100,001 nodes and 100,000
+  have no session to read raised limits from. `BatchedDrawing.real-element.test.tsx` loads 100,001 nodes and 100,000
   edges into the workspace with the experiment on and reads every row drawn from `rowCounts`.
 
 ## 9. Edge-case rulings (input -> expected result)
@@ -1834,7 +1835,7 @@ Picking
 
 - `elementAt` before the first frame -> `shapeRayHit` answers nodes; edges null, as today.
 - Node and edge under the cursor -> node.
-- Two 2D rows overlap at one depth -> `scene.pick`'s answer, the lower row on an exact tie; hover may name the other.
+- Two 2D rows overlap at one depth -> the row drawn later, the one the canvas shows on top (issue #11209); hover names the same one.
 - Lasso: hidden row not selected, occluded row selected; past 5,000 rows, `truncated` true.
 
 Layout and device

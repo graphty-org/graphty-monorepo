@@ -17,14 +17,24 @@ test("Playwright's browser log is on even when Playwright loaded before the firs
 
 /**
  * A provider shaped like vitest's PlaywrightBrowserProvider, over event emitters for its browser, context and pages.
+ * @param engine - the browser type's name
  * @returns the provider as `playwright()` returns it, and its browser
  */
-function fakeProvider() {
-    const browser = Object.assign(new EventEmitter(), { close: async () => {} });
+function fakeProvider(engine = "chromium") {
+    const browser = Object.assign(new EventEmitter(), {
+        close: async () => {},
+        browserType: () => ({ name: () => engine }),
+    });
     const built = {
         openBrowser: async () => browser,
         openBrowserPage: async (sessionId) => {
-            const context = { close: async () => {}, browser: () => browser };
+            const context = {
+                closed: 0,
+                close: async () => {
+                    context.closed += 1;
+                },
+                browser: () => browser,
+            };
             return Object.assign(new EventEmitter(), {
                 url: () => `http://x/${sessionId}`,
                 context: () => context,
@@ -106,6 +116,66 @@ test("a page, context or browser closed by a close() call is not reported", asyn
     );
 });
 
+test("in WebKit, closing a page whose renderer crashed closes its context, which settles (#12026)", async () => {
+    for (const [engine, closesContext] of [
+        ["webkit", 1],
+        ["chromium", 0],
+    ]) {
+        const { provider } = fakeProvider(engine);
+        logBrowserCrashes(provider);
+        const page = await provider.providerFactory().openBrowserPage("s1");
+        // WPE's page.close() never settles once the web process is gone.
+        page.close = () => new Promise(() => {});
+        printed(() => page.emit("crash"));
+        if (closesContext) {
+            await page.close();
+            assert.equal(
+                printed(() => page.emit("close")),
+                "",
+            );
+        }
+        assert.equal(page.context().closed, closesContext, engine);
+    }
+});
+
+test("the report names the tests running and quotes the page's last console errors (#12026)", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const record = `${mkdtempSync(`${tmpdir()}/crash-log-`)}/running`;
+    const at = Date.now();
+    writeFileSync(
+        record,
+        [
+            `+ a.test.ts\t${at}`,
+            `+ a.test.ts > one\t${at}`,
+            `- a.test.ts > one\t${at}`,
+            `+ a.test.ts > two\t${at}`,
+            "",
+        ].join("\n"),
+    );
+    const before = process.env.GRAPHTY_RUNNING_TESTS;
+    process.env.GRAPHTY_RUNNING_TESTS = record;
+    try {
+        const { provider } = fakeProvider();
+        logBrowserCrashes(provider);
+        const page = await provider.providerFactory().openBrowserPage("s1");
+        page.emit("console", { type: () => "error", text: () => "WebGL: CONTEXT_LOST_WEBGL" });
+        page.emit("console", { type: () => "log", text: () => "chatter" });
+        const report = printed(() => page.emit("crash"));
+        assert.match(report, /last 1 console errors and warnings:\n {2}\| \S+ error: WebGL: CONTEXT_LOST_WEBGL/);
+        assert.doesNotMatch(report, /chatter/);
+        assert.match(report, /running: a\.test\.ts > two \(started \d+ s ago\)/);
+        assert.doesNotMatch(report, /running: a\.test\.ts > one/);
+        assert.doesNotMatch(report, /running: a\.test\.ts \(/);
+    } finally {
+        if (before === undefined) {
+            delete process.env.GRAPHTY_RUNNING_TESTS;
+        } else {
+            process.env.GRAPHTY_RUNNING_TESTS = before;
+        }
+    }
+});
+
 test("Chromium's stderr lines are kept off the screen and quoted by the report", async () => {
     const { provider } = fakeProvider();
     logBrowserCrashes(provider);
@@ -141,6 +211,25 @@ test("a crash report is quoted whole, header to end, however many lines Chromium
         "trp: 0",
         "[end of stack",
     ]) {
+        assert.ok(report.includes(expected), expected);
+    }
+    assert.ok(report.includes("later.cc:299]"), "the tail is still quoted");
+});
+
+test("V8's fatal error is quoted whole with the lines before it, however many lines Chromium wrote after it (#11234)", async () => {
+    const { provider } = fakeProvider();
+    logBrowserCrashes(provider);
+    const at = "2026-12-02T19:18:23.583Z pw:browser [pid=3337][err]";
+    const v8 = ["Stacktrace:", "    ptr0=0x4ed11d2e234", "    ptr5=(nil)", "    failure_message_object=0x7f699dff0928"];
+    const later = Array.from({ length: 300 }, (_, i) => `${at} [3337:1:INFO:later.cc:${String(i)}] later`);
+    process.stderr.write(
+        [`${at} # Fatal error in ../../v8/src/heap/heap.cc, line 1`, ...v8.map((l) => `${at} ${l}`), ...later, ""].join(
+            "\n",
+        ),
+    );
+    const page = await provider.providerFactory().openBrowserPage("s1");
+    const report = printed(() => page.emit("crash"));
+    for (const expected of ["# Fatal error in ../../v8/src/heap/heap.cc", "Stacktrace:", "failure_message_object="]) {
         assert.ok(report.includes(expected), expected);
     }
     assert.ok(report.includes("later.cc:299]"), "the tail is still quoted");

@@ -48,6 +48,25 @@ function edgeColors(session: GraphSession): (string | undefined)[] {
     return Array.from({ length: edgeCount }, (_, row) => asColorValue(paint.styleOf("edge", row)["edge.color"])?.hex);
 }
 
+/**
+ * The path with every edge drawn in its source's color, each edge read once as the renderer reads every edge it
+ * draws, which is how the session learns edges follow nodes.
+ * @returns The session and its paint.
+ */
+async function followingSources(): Promise<{ session: GraphSession; paint: ElementSession["paint"] }> {
+    const session = await path();
+    await session.styles.add({
+        name: "From source",
+        target: "edge",
+        selector: { match: "everything" },
+        set: { "edge.colorFrom": "source" },
+    });
+    await session.styles.settled();
+    edgeColors(session);
+
+    return { session, paint: (session as ElementSession).paint };
+}
+
 describe("edge.colorFrom", () => {
     it("draws an edge in its source or target node's painted color", async () => {
         const session = await path();
@@ -99,17 +118,7 @@ describe("edge.colorFrom", () => {
     });
 
     it("repaints the edges that follow a node a later layer recolors", async () => {
-        const session = await path();
-        await session.styles.add({
-            name: "From source",
-            target: "edge",
-            selector: { match: "everything" },
-            set: { "edge.colorFrom": "source" },
-        });
-        await session.styles.settled();
-        const { paint } = session as ElementSession;
-        // The renderer reads every edge it draws, which is how the session learns edges follow nodes.
-        edgeColors(session);
+        const { session, paint } = await followingSources();
 
         const repainted: number[][] = [];
         const stop = paint.onPainted(() => {
@@ -133,6 +142,31 @@ describe("edge.colorFrom", () => {
             repainted.some((edges) => edges.includes(0)),
             "the edge into b follows a, not b",
         );
+        session.dispose();
+    });
+
+    it("repaints no edge for a node layer that leaves every node's color as it was", async () => {
+        // Issue #11869: every edge at every repainted node was repainted, about 150,000 of 200,000 edges on
+        // showing or hiding a layer that sets only nodes' size, though no edge's color changed.
+        const { session, paint } = await followingSources();
+
+        const repainted: number[] = [];
+        const stop = paint.onPainted(() => {
+            repainted.push(...Array.from(paint.lastPainted("edge")));
+        });
+        const { id } = await session.styles.add({
+            name: "Big",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.size": 3 },
+        });
+        await session.styles.settled();
+        await session.styles.remove(id);
+        await session.styles.settled();
+        stop();
+
+        assert.deepEqual(repainted, [], "no edge is repainted");
+        assert.deepEqual(edgeColors(session), ["#ff0000", "#00ff00"]);
         session.dispose();
     });
 });

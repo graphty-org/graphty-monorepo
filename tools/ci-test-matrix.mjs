@@ -73,8 +73,26 @@ const dirName = (project) => project.replace(/^@graphty\//, "");
  * and 1,123 s p90 in full runs, and the experiments-on twins' five parts 1,021 s and 1,303 s. Ten parts would bring the
  * p90 to 898 s only if time shrank in exact proportion, but each part also pays a fixed cost (browser launch, vitest
  * start, package import, coverage write), so twelve: about 750 s by proportion, with margin for that cost (#7849).
+ * By 2026-12-02 the twelve parts' Run tests step took 1,133 s median, 1,427 s p90 and up to 1,576 s against the
+ * 1,560 s deadline (TEST_STEP_LIMIT_MS), and four of 143 jobs were stopped there with no failing test (#11218;
+ * 11 pull request runs, 46909757025 to 46974832364). Runner speed alone spreads a part's time 0.75 to 1.44 times its
+ * median over those runs (1.9 times fastest to slowest), on about 14,200 s for the twelve parts together.
+ * In master's full runs to 2026-12-13 (each part's per-test duration history, the last 5 runs of all twelve parts,
+ * 68 jobs) a job's summed test time ran 0.77 to 1.14 times its part's median (p95 1.10), and the step still took
+ * 1,103 s median and 1,368 s p90 over 7 days, with browser-8, -9 and -12 stopped at the deadline (2026-12-06 to -10).
+ * So the slow end planned for is the pull request runs' 1.44 times the median, the wider of the two measurements:
+ * sixteen parts hold about 830 to 890 s each, so such a runner ends near 1,200 to 1,280 s, inside the deadline.
  */
-const ELEMENT_BROWSER_PARTS = 12;
+const ELEMENT_BROWSER_PARTS = 16;
+
+/**
+ * How many parts graphty-element's gpu-loss project splits into (vitest --shard, by file count). As one shard its
+ * Run tests step took 1,247 s median, 1,356 s p90 and up to 1,574 s, past the 1,560 s deadline, in the same 11 pull
+ * request runs (#11218); two hold about 620 s each, and a part with shared-device-drawn (329 to 580 s alone) still
+ * ends well inside the deadline on a runner 1.44 times slower. In master's full runs to 2026-12-13 it still took
+ * 1,159 s median and 1,364 s p90 (7 days), and its last 8 runs' summed test time spread 0.79 to 1.09 times their median.
+ */
+const ELEMENT_GPU_LOSS_PARTS = 2;
 
 /**
  * How many parts graphty-element's default and mesh tests split into. In one part they ran 908 s median and 1,241 s
@@ -106,7 +124,7 @@ const ELEMENT_REPORTERS =
     "--reporter=default ${CI:+--reporter=junit} ${VITEST_BUDGET_CHECK:+--reporter=../tools/vitest-time-budget.mjs} ${GRAPHTY_RESULTS_INVOCATION:+--reporter=../tools/results/reporter.mjs} ${GRAPHTY_RUNNING_TESTS:+--reporter=../tools/running-tests.mjs}";
 
 /** How many CI parts the `large-graph` project splits into: one per LargeGraph.*.real-element.test.tsx file. */
-export const LARGE_GRAPH_PARTS = 6;
+export const LARGE_GRAPH_PARTS = 7;
 
 // graphty's projects the graphty parts run: all but the stories and large-graph, which have shards of their own.
 const GRAPHTY_PROJECTS = "--project=browser --project=real-element --project=eslint-rules --project=node";
@@ -435,14 +453,14 @@ const OFF_SHARDS = [
         ],
     },
     // The WebGPU device destroyed and the GPU process crashed under the element, on the full Chromium build.
-    {
-        shard: "graphty-element-gpu-loss",
+    ...Array.from({ length: ELEMENT_GPU_LOSS_PARTS }, (_, i) => i + 1).map((n) => ({
+        shard: `graphty-element-gpu-loss-${n}`,
         package: "graphty-element",
-        "test-command": `cd graphty-element && pnpm exec vitest run --project=gpu-loss ${ELEMENT_REPORTERS}`,
+        "test-command": `cd graphty-element && pnpm exec vitest run --project=gpu-loss --shard=${n}/${ELEMENT_GPU_LOSS_PARTS} ${ELEMENT_REPORTERS}`,
         "needs-browser": true,
         local: "when-paths-change",
         "local-paths": ["graphty-element/test/gpu-loss/", "graphty-element/src/managers/RecoveringWebGPUEngine.ts"],
-    },
+    })),
     // graphty-element's autosave lifecycle (design/work-protection/plan.md, step 6): the "lifecycle" project
     // launches Chromium, Firefox and WebKit itself through Playwright's library API, and Chrome for Testing
     // over the raw DevTools protocol, and reloads, closes, discards, freezes, crashes and kills pages and
@@ -483,6 +501,18 @@ const OFF_SHARDS = [
         // every oracle's rasterized PNG, Git LFS objects (about 48 MB)
         lfs: "graph-io/test/fidelity/oracles/*.png",
         // Minutes of browser per slice; npx vitest run --project=fidelity test/fidelity/oracle-report.test.ts by hand.
+        local: "never",
+    })),
+    // Every graph-io-fidelity sample drawn on "objects" and on "batched" and compared pixel by pixel
+    // (graphty-element/test/render-parity/graph-io-fidelity-paths.test.ts, issue #11071): a sample that differs and
+    // graph-io-fidelity-paths.json does not list fails. Full run only, in slices of every 4th sample
+    // (VITE_PARITY_FIDELITY_SLICE), as the fidelity gate above; the render-parity shards leave it out.
+    ...[1, 2, 3, 4].map((n) => ({
+        shard: `graphty-element-render-parity-fidelity-${n}`,
+        package: "graphty-element",
+        "test-command": `cd graphty-element && GRAPHTY_BROWSER_GPU=swiftshader VITE_PARITY_FIDELITY=1 VITE_PARITY_FIDELITY_SLICE=${n}/4 pnpm exec vitest run --project=render-parity test/render-parity/graph-io-fidelity-paths.test.ts ${ELEMENT_REPORTERS}`,
+        "needs-browser": true,
+        "full-run-only": true,
         local: "never",
     })),
     // The whole forced-batched project: the browser and interaction suites again with "batched" as the default
@@ -705,7 +735,7 @@ export const STORY_RUNS = {
  * graph-io-storybook-1 and -2 (13.8 minutes of vitest together; small-browser hit its 30 minute limit with it, #5631),
  * graphty-1 to graphty-6 (about 105 minutes in all, see SHARDS), graphty-large-graph-1 to -6 (one file each, at most about 6 minutes)
  * graphty-storybook (2.1 minutes; small-browser took over 64 minutes with the graphty shards in it)
- * and graphty-element-gpu-loss (11.2 minutes of vitest in full run 42255498419; small-browser took 28 minutes
+ * and graphty-element-gpu-loss-1 and -2 (11.2 minutes of vitest in full run 42255498419; small-browser took 28 minutes
  * with it and reached its deadline before the layout and cytoscape-extensions storybooks ran, #6035)
  * and graphty-element-webgpu (143 to 312 s of vitest on SwiftShader; it joined small-browser unmeasured and
  * the group's step took 24 min 58 s of its 26 minute deadline in full run 43547830976, #7848).
@@ -767,7 +797,7 @@ export const GROUP_MEMBER_SECONDS = {
 const NO_COVERAGE = new Set([
     "webgpu-graph-algorithms-browser",
     "graphty-element-webgpu",
-    "graphty-element-gpu-loss",
+    ...Array.from({ length: ELEMENT_GPU_LOSS_PARTS }, (_, i) => `graphty-element-gpu-loss-${i + 1}`),
     "graphty-storybook",
     ...Array.from({ length: LARGE_GRAPH_PARTS }, (_, i) => `graphty-large-graph-${i + 1}`),
     "graphty-bad-input-webkit",
@@ -779,6 +809,19 @@ const NO_COVERAGE = new Set([
     "graph-io-browser",
     ...FEATURES_ON_SHARDS.map((s) => s.shard),
 ]);
+/**
+ * Whether a shard writes an lcov report: its command runs coverage and NO_COVERAGE does not exclude it.
+ * @param shard a SHARDS entry
+ * @returns true when the shard's coverage is uploaded and merged
+ */
+const writesCoverage = (shard) =>
+    !NO_COVERAGE.has(shard.shard) && /(--coverage|:coverage)\b/.test(shard["test-command"]);
+
+// The shards a full run uploads coverage for, by name: tools/merge-coverage.sh --ci fails naming any whose
+// coverage-<shard> report is missing, so a shard cut before it wrote its report never lowers the merged total
+// silently (#11949).
+export const COVERAGE_SHARDS = SHARDS.filter((s) => writesCoverage(s)).map((s) => s.shard);
+
 // Packages whose coverage ci.yml uploads in steps of their own.
 const OWN_UPLOAD = new Set(["graphty-element", "webgpu-graph-algorithms"]);
 
@@ -814,7 +857,7 @@ export function groupEntry(name, members) {
             .filter(Boolean)
             .join(","),
         coverage: members
-            .filter((m) => !NO_COVERAGE.has(m.shard))
+            .filter((m) => writesCoverage(m))
             .map((m) => `${m.shard}=${coverageFile(m)}`)
             .join(" "),
     };
@@ -862,7 +905,7 @@ export function plan(affected, only, light, pullRequest = false, shards = SHARDS
         .filter((s) => !grouped.has(s.shard) && wanted(s))
         .map((s) => {
             const e = { ...s, "test-command": ciCommand(s) };
-            return OWN_UPLOAD.has(s.package) || NO_COVERAGE.has(s.shard)
+            return OWN_UPLOAD.has(s.package) || !writesCoverage(s)
                 ? e
                 : { ...e, coverage: `${s.shard}=${coverageFile(s)}` };
         });

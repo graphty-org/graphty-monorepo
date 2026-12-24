@@ -166,7 +166,9 @@ export function useTimeZoom(
     chartRef: (chart: HTMLElement | null) => void;
     pinched: RefObject<boolean>;
 } {
+    // on reload: fresh: pointer: the axis zoomed for a look; a new session shows the whole timeline
     const [view, setView] = useState<TimeView | null>(null);
+    // on reload: fresh: read: the chart's element on the page
     const [chart, chartRef] = useState<HTMLElement | null>(null);
     const pinched = useRef(false);
     const reset = useCallback(() => {

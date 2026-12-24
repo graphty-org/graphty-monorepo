@@ -137,7 +137,8 @@ export function useSessionEvents(
                     ];
                 }
                 // Heard once the frame showing the repaint is drawn, so a re-render never holds it back.
-                return [session.on(event, bump, { afterFrame: true })];
+                // One run progress step a frame: a run reports one every 1,024 elements.
+                return [session.on(event, bump, { afterFrame: true, progress: "frame" })];
             }),
         ];
         return () => {

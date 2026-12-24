@@ -78,13 +78,6 @@ import {
     NodeSizeSpaces,
     type NodeStyleConfig,
 } from "../../config/NodeStyle";
-import {
-    FILE_STYLE_ARROWS,
-    FILE_STYLE_CHANNELS,
-    FILE_STYLE_LINE_PATTERNS,
-    FILE_STYLE_NODE_SHAPES,
-    FILE_STYLE_SIZE_MODES,
-} from "../../features/fileStyles";
 import { isAssetId } from "../assets/assetId";
 
 // ---------------------------------------------------------------------------------------------
@@ -248,7 +241,6 @@ export type EdgeLineValue = EdgeLinePattern;
 
 /**
  * A pattern an edge's outline band can be drawn in (`line.outline.type`).
- * @experimental file-styles
  */
 type EdgeOutlineValue = NonNullable<NonNullable<NonNullable<EdgeStyleConfig["line"]>["outline"]>["type"]>;
 
@@ -274,7 +266,7 @@ type LabelBorderAlignValue = "outside" | "center";
 type LabelBorderStyleValue = "solid" | "double";
 
 /** The shape of the panel behind a label's words (`labelBackgroundShape`). */
-type LabelBackgroundShapeValue = "rectangle" | "circle";
+type LabelBackgroundShapeValue = "rectangle" | "circle" | "pill" | "hexagon";
 
 /**
  * What a label's shifts are fractions of (`labelShiftOf`), or what a label outside its node is placed against it by
@@ -325,6 +317,8 @@ type NodeChartPlaceValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["pl
 type NodeChartKindValue = NonNullable<NonNullable<NodeStyleConfig["chart"]>["kind"]>;
 /** How a curved edge is drawn through its bends (`edge.bendCurve`): corners rounded, or through the midpoints. */
 type EdgeBendCurveValue = NonNullable<NonNullable<EdgeStyleConfig["line"]>["bendCurve"]>;
+/** Where a fanned edge's bow is measured from (`edge.fanFrom`). */
+type EdgeFanFromValue = NonNullable<NonNullable<EdgeStyleConfig["line"]>["fanFrom"]>;
 /** What unit an edge's support lengths and forces are in (`edge.supportScale`). */
 type EdgeSupportScaleValue = NonNullable<NonNullable<EdgeStyleConfig["line"]>["supportScale"]>;
 /** The force law an edge's support point settles under (`edge.supportModel`). */
@@ -345,7 +339,6 @@ type NodeBorderStyleValue = NonNullable<NonNullable<NodeStyleConfig["border"]>["
 
 /**
  * Where a node border sits against the node's size. @public
- * @experimental file-styles
  */
 export type NodeBorderPositionValue = NonNullable<NonNullable<NodeStyleConfig["border"]>["position"]>;
 
@@ -432,6 +425,7 @@ export interface ChannelValues {
     "node.labelShiftY": number;
     "node.labelShiftOf": LabelShiftOfValue;
     "node.labelGapOf": LabelShiftOfValue;
+    "node.labelTurnFirst": boolean;
     "node.labelBox": LabelBoxValue;
     "node.tooltip": string;
     "node.tooltipStyle": LabelStyle;
@@ -629,6 +623,8 @@ export interface ChannelValues {
     "edge.curvature": boolean;
     "edge.bends": string;
     "edge.fanSpacing": number;
+    "edge.fanSlot": number;
+    "edge.fanFrom": EdgeFanFromValue;
     "edge.fanned": boolean;
     "edge.bendCurve": EdgeBendCurveValue;
     "edge.arcRadius": number;
@@ -783,6 +779,7 @@ export interface ChannelValues {
     "edge.labelShiftY": number;
     "edge.labelShiftOf": LabelShiftOfValue;
     "edge.labelGapOf": LabelShiftOfValue;
+    "edge.labelTurnFirst": boolean;
     "edge.labelBox": LabelBoxValue;
     "node.xlabel": string;
     "node.xlabelStyle": LabelStyle;
@@ -976,7 +973,12 @@ export interface ChannelDescriptor {
      * added in a minor release.
      * @since 3.38.0
      */
-    readonly unsupported?: { readonly code: "channel.not-drawn"; readonly params: Readonly<Record<string, never>> };
+    readonly unsupported?: {
+        /** The reason, as a code. */
+        readonly code: "channel.not-drawn";
+        /** The code's parameters; `channel.not-drawn` has none. */
+        readonly params: Readonly<Record<string, never>>;
+    };
     /**
      * The value that draws nothing, on an effect that is off until a layer switches it on: the
      * outline's and the glow's `"none"`, the animation's 0, and a text background's `"none"` where
@@ -1022,13 +1024,6 @@ export interface ChannelDescriptor {
      * @since 3.36.0
      */
     readonly shaderTarget?: "node" | "edge";
-    /**
-     * The experiment the channel belongs to: `"file-styles"` on a channel added to draw the styles
-     * other programs write into graph files. `session.catalog.channels()` leaves such a channel out
-     * while the experiment is off. Absent on every other channel.
-     * @experimental file-styles
-     */
-    readonly feature?: "file-styles";
     /**
      * What a list channel's value holds, on a channel whose value is a list of items written
      * separated by spaces: `"color"` for CSS colors (a gradient's, a pie's slices), `"number"` for
@@ -1162,6 +1157,7 @@ const EDGE_BEND_CURVE_VALUES: readonly EdgeBendCurveValue[] = [
     "bezier",
     "arc",
 ];
+const EDGE_FAN_FROM_VALUES: readonly EdgeFanFromValue[] = ["centers", "outlines"];
 const EDGE_SUPPORT_MODEL_VALUES: readonly EdgeSupportModelValue[] = ["barnesHut", "forceAtlas2"];
 const EDGE_SUPPORT_SCALE_VALUES: readonly EdgeSupportScaleValue[] = ["unit", "drawing"];
 const SUPPORT_CAVEAT = " Only an edge with an `edge.supportModel` has a support point; any other ignores it.";
@@ -1645,7 +1641,7 @@ function arrowMidChannels<End extends "MiddleHead" | "MiddleTail">(
 
 /** The label channels that write one field of a label style. */
 type LabelFieldChannel<Target extends "node" | "edge"> =
-    `${Target}.label${"Color" | "Size" | "LetterSize" | "Font" | "Weight" | "Italic" | "Underline" | "WrapWidth" | "WrapTrailingSpace" | "WrapSkipEndSpace" | "WrapUnkerned" | "WrapEllipsis" | "WrapAnywhere" | "WrapSpaceCount" | "MaxLines" | "MaxLinesEllipsis" | "RunAlign" | "MinScreenSize" | "OnTop" | "Rotation" | "Background" | "Outline" | "OutlineWidth" | "Border" | "BorderWidth" | "Opacity" | "BackgroundOpacity" | "OutlineOpacity" | "BorderOpacity" | "Padding" | "CornerRadius" | "LineHeight" | "LineBox" | "BorderAlign" | "BorderStyle" | "BackgroundShape" | "Image" | "ImageWidth" | "ImageHeight" | "ImageOffsetX" | "ImageOffsetY" | "OffsetX" | "OffsetY" | "ShiftX" | "ShiftY" | "ShiftOf" | "GapOf" | "Box"}`;
+    `${Target}.label${"Color" | "Size" | "LetterSize" | "Font" | "Weight" | "Italic" | "Underline" | "WrapWidth" | "WrapTrailingSpace" | "WrapSkipEndSpace" | "WrapUnkerned" | "WrapEllipsis" | "WrapAnywhere" | "WrapSpaceCount" | "MaxLines" | "MaxLinesEllipsis" | "RunAlign" | "MinScreenSize" | "OnTop" | "Rotation" | "Background" | "Outline" | "OutlineWidth" | "Border" | "BorderWidth" | "Opacity" | "BackgroundOpacity" | "OutlineOpacity" | "BorderOpacity" | "Padding" | "CornerRadius" | "LineHeight" | "LineBox" | "BorderAlign" | "BorderStyle" | "BackgroundShape" | "Image" | "ImageWidth" | "ImageHeight" | "ImageOffsetX" | "ImageOffsetY" | "OffsetX" | "OffsetY" | "ShiftX" | "ShiftY" | "ShiftOf" | "GapOf" | "TurnFirst" | "Box"}`;
 
 /** The field of a label style each label field channel writes, by the channel's suffix. */
 const LABEL_FIELD_OF_SUFFIX = {
@@ -1696,6 +1692,7 @@ const LABEL_FIELD_OF_SUFFIX = {
     ShiftY: "shiftY",
     ShiftOf: "shiftOf",
     GapOf: "gapOf",
+    TurnFirst: "turnFirst",
     Box: "box",
 } as const satisfies Record<string, keyof LabelStyle>;
 
@@ -1996,7 +1993,9 @@ function labelFieldChannels<Target extends "node" | "edge">(
             caveat:
                 'The shape of the panel behind the label\'s words and its border: "rectangle" (rounded by Corner ' +
                 'Radius), or "circle", a disc as wide as the panel is tall, or as tall as it is wide, whichever is ' +
-                'less, centered on it. Unset, "rectangle".',
+                'less, centered on it; "pill", half circles at its ends; "hexagon", ends that come to a point. A pill\'s or ' +
+                "a hexagon's ends reach past the words by half the panel's height on each side, as yFiles draws its " +
+                'PILL and HEXAGON label shapes. Unset, "rectangle".',
         }),
         row("Image", "Image", {
             accepts: "text",
@@ -2056,6 +2055,13 @@ function labelFieldChannels<Target extends "node" | "edge">(
                 'the margins round its words, or "words", its words\' own font box, as Cytoscape.js puts a label ' +
                 'outside its node. Unset, "box".',
         }),
+        row("TurnFirst", "Turn First", {
+            accepts: "boolean",
+            caveat:
+                "A turned label outside its node (Rotation and a location beside it) is turned first and placed " +
+                "against the node by the box it is drawn in, as yEd places one. Unset or false, it is placed " +
+                "unturned and then turned about the point its shift pins, as Cytoscape and Pajek turn one.",
+        }),
         row("Box", "Box", {
             accepts: "enum",
             values: LABEL_BOX_VALUES,
@@ -2113,7 +2119,7 @@ const LABEL_BORDER_ALIGN_VALUES: readonly LabelBorderAlignValue[] = ["outside", 
 const LABEL_BORDER_STYLE_VALUES: readonly LabelBorderStyleValue[] = ["solid", "double"];
 
 /** Every value the `labelBackgroundShape` channels take. */
-const LABEL_BACKGROUND_SHAPE_VALUES: readonly LabelBackgroundShapeValue[] = ["rectangle", "circle"];
+const LABEL_BACKGROUND_SHAPE_VALUES: readonly LabelBackgroundShapeValue[] = ["rectangle", "circle", "pill", "hexagon"];
 
 /** Every value the `labelShiftOf` channels take. */
 const LABEL_SHIFT_OF_VALUES: readonly LabelShiftOfValue[] = ["box", "words"];
@@ -2202,7 +2208,7 @@ export function labelFieldOf(channel: Channel): { readonly into: Channel; readon
     }
 
     const match =
-        /^(node|edge)\.label(Color|Size|LetterSize|Font|Weight|Italic|Underline|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|WrapUnkerned|WrapEllipsis|WrapAnywhere|WrapSpaceCount|MaxLines|MaxLinesEllipsis|RunAlign|MinScreenSize|OnTop|Rotation|Background|Outline|OutlineWidth|Border|BorderWidth|Opacity|BackgroundOpacity|OutlineOpacity|BorderOpacity|Padding|CornerRadius|LineHeight|LineBox|BorderAlign|BorderStyle|BackgroundShape|Image|ImageWidth|ImageHeight|ImageOffsetX|ImageOffsetY|OffsetX|OffsetY|ShiftX|ShiftY|ShiftOf|GapOf|Box)$/.exec(
+        /^(node|edge)\.label(Color|Size|LetterSize|Font|Weight|Italic|Underline|WrapWidth|WrapTrailingSpace|WrapSkipEndSpace|WrapUnkerned|WrapEllipsis|WrapAnywhere|WrapSpaceCount|MaxLines|MaxLinesEllipsis|RunAlign|MinScreenSize|OnTop|Rotation|Background|Outline|OutlineWidth|Border|BorderWidth|Opacity|BackgroundOpacity|OutlineOpacity|BorderOpacity|Padding|CornerRadius|LineHeight|LineBox|BorderAlign|BorderStyle|BackgroundShape|Image|ImageWidth|ImageHeight|ImageOffsetX|ImageOffsetY|OffsetX|OffsetY|ShiftX|ShiftY|ShiftOf|GapOf|TurnFirst|Box)$/.exec(
             channel,
         );
 
@@ -5028,6 +5034,38 @@ const DECLARED: Readonly<Record<Channel, ChannelDescriptor>> = {
             "are drawn, in the scene's units. Left unset, they are two radii of the larger node " +
             "apart, closer when the nodes are close. A straight edge keeps the line between its nodes.",
     },
+    "edge.fanSlot": {
+        channel: "edge.fanSlot",
+        target: "edge",
+        plainName: "Edge Fan Slot",
+        shortName: "Fan slot",
+        group: "line",
+        accepts: "number",
+        stylePath: "line.fanSlot",
+        renderable: true,
+        caveat:
+            "Where a fanned curved edge sits among the curved edges between the same two nodes: this " +
+            "many fan spacings to the left of its own direction, source to target, at its middle " +
+            "(negative: to the right). Left unset, the edges spread to alternate sides of the first " +
+            "one's direction. An edge alone between its nodes ignores it.",
+    },
+    "edge.fanFrom": {
+        channel: "edge.fanFrom",
+        target: "edge",
+        plainName: "Edge Fan From",
+        shortName: "Fan from",
+        group: "line",
+        default: "centers",
+        accepts: "enum",
+        values: EDGE_FAN_FROM_VALUES,
+        stylePath: "line.fanFrom",
+        renderable: true,
+        caveat:
+            'Where a fanned curved edge\'s bow is measured from: "centers" draws a curve between the two ' +
+            'node centers whose middle is the fan\'s offset off the line; "outlines" draws a curve through ' +
+            "an anchor twice that offset off the middle of the line, from where the lines to the anchor " +
+            "leave the two nodes, so close or wide nodes bow it further. An edge alone between its nodes ignores it.",
+    },
     "edge.fanned": {
         channel: "edge.fanned",
         target: "edge",
@@ -5697,8 +5735,6 @@ export const CHANNEL_DESCRIPTORS: Readonly<Record<Channel, ChannelDescriptor>> =
                 ...(step === undefined ? {} : { step }),
                 ...(modifies === undefined ? {} : { modifies }),
                 ...(listOf === undefined ? {} : { listOf }),
-                // @experimental file-styles
-                ...(FILE_STYLE_CHANNELS.has(descriptor.channel) ? { feature: "file-styles" as const } : {}),
             },
         ];
     }),
@@ -5763,8 +5799,20 @@ export function labelStyleFieldChannels(channel: Channel, value: unknown): reado
  * @since 3.40.0
  */
 export const PRIMARY_CHANNELS = Object.freeze({
-    node: Object.freeze({ color: "node.color", size: "node.size" }),
-    edge: Object.freeze({ color: "edge.color", size: "edge.width" }),
+    /** A node's own color and size channels. */
+    node: Object.freeze({
+        /** The channel that paints a node's color. */
+        color: "node.color",
+        /** The channel that sets a node's size. */
+        size: "node.size",
+    }),
+    /** An edge's own color and size channels. */
+    edge: Object.freeze({
+        /** The channel that paints an edge's color. */
+        color: "edge.color",
+        /** The channel that sets an edge's width, which is its size. */
+        size: "edge.width",
+    }),
 } as const) satisfies Readonly<Record<"node" | "edge", { readonly color: Channel; readonly size: Channel }>>;
 
 /** Every channel that carries a color, which is the set {@link ColorChannel} names. */
@@ -5818,65 +5866,6 @@ function channelsOf(target: "node" | "edge"): readonly ChannelDescriptor[] {
 
 const NODE_CHANNELS = channelsOf("node");
 const EDGE_CHANNELS = channelsOf("edge");
-
-/**
- * The values the `file-styles` experiment adds, by the value list a channel shares: every channel
- * that takes a node shape, an arrowhead, a line pattern or a size mode reads one of these lists.
- */
-const FILE_STYLE_VALUES = new Map<readonly string[], ReadonlySet<string>>([
-    [NODE_SHAPE_VALUES, new Set(FILE_STYLE_NODE_SHAPES)],
-    [ARROW_VALUES, new Set(FILE_STYLE_ARROWS)],
-    [EDGE_LINE_VALUES, new Set(FILE_STYLE_LINE_PATTERNS)],
-    [NODE_SIZE_MODE_VALUES, new Set(FILE_STYLE_SIZE_MODES)],
-]);
-
-/**
- * A channel as it stands with the `file-styles` experiment off: without the values the experiment
- * added. The descriptor itself when it carries none of them.
- * @param descriptor - The channel.
- * @returns The descriptor, its value list narrowed.
- */
-export function withoutFileStyleValues(descriptor: ChannelDescriptor): ChannelDescriptor {
-    const gated = descriptor.values === undefined ? undefined : FILE_STYLE_VALUES.get(descriptor.values);
-    return gated === undefined
-        ? descriptor
-        : Object.freeze({
-              ...descriptor,
-              values: Object.freeze(descriptor.values?.filter((value) => !gated.has(value))),
-          });
-}
-
-/**
- * The channels of one target with the `file-styles` experiment off: none the experiment added, and
- * none of the values it added. Built once per target.
- * @param target - Nodes or edges.
- * @returns The frozen list, in table order.
- */
-function withoutFileStyles(target: "node" | "edge"): readonly ChannelDescriptor[] {
-    return Object.freeze(
-        channelsFor(target)
-            .filter((descriptor) => descriptor.feature === undefined)
-            .map(withoutFileStyleValues),
-    );
-}
-
-let offLists: { readonly node: readonly ChannelDescriptor[]; readonly edge: readonly ChannelDescriptor[] } | undefined;
-
-/**
- * The channels one session offers for a target: every channel with the `file-styles` experiment
- * on, the same array {@link channelsFor} returns; without what the experiment added otherwise.
- * @param target - Nodes or edges.
- * @param fileStyles - Whether the session switched the experiment on.
- * @returns The channels, the same array on every call with the same arguments.
- */
-export function sessionChannels(target: "node" | "edge", fileStyles: boolean): readonly ChannelDescriptor[] {
-    if (fileStyles) {
-        return channelsFor(target);
-    }
-
-    offLists ??= { node: withoutFileStyles("node"), edge: withoutFileStyles("edge") };
-    return offLists[target];
-}
 
 /**
  * Why a binding may not write `node.model`, or null when it may (design/rendering/node-models.md,

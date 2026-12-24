@@ -32,6 +32,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
+import { ELEMENT_STATES } from "../../catalog/element-states";
 import { parseScope } from "../../catalog/sets/parse";
 import type {
     EdgeId,
@@ -126,8 +127,9 @@ export type Selector =
      * the selection holds them), or under the pointer (`"hovered"`, one node at most; no edge is
      * ever hovered), drawn while a held filter condition would remove it (`"ghosted"`), left out
      * by a filter (`"filteredOut"`, drawn for the layer to hide or ghost), outside
-     * the time window (`"outsideWindow"`), or pinned in place (`"pinned"`, nodes only, as
-     * `session.positions.pinned` holds them). View state, never data: the layer follows each
+     * the time window (`"outsideWindow"`), pinned in place (`"pinned"`, nodes only, as
+     * `session.positions.pinned` holds them), or shown by a peek (`"peeked"`, what
+     * `session.selection.peek` names). View state, never data: the layer follows each
      * change without a step.
      * @since 3.26.0
      */
@@ -149,16 +151,6 @@ export type Selector =
      * @beta
      */
     | { readonly match: "type"; readonly types: readonly string[] };
-
-/** Every element state, for a refusal that lists what was allowed. */
-const ELEMENT_STATES: readonly ElementState[] = [
-    "selected",
-    "hovered",
-    "ghosted",
-    "filteredOut",
-    "outsideWindow",
-    "pinned",
-];
 
 /** The path list every selector that reads no column shares. */
 const EMPTY_PATHS: readonly Path[] = Object.freeze([]);
@@ -509,7 +501,7 @@ export type RuleSelector = Extract<
  * ```ts
  * import { selectorRule } from "@graphty/graphty-element/session";
  *
- * const route = session.styles.list().find((layer) => layer.source.by === "run" && layer.kind === "highlight");
+ * const route = session.styles.list().find((layer) => layer.source.by === "run" && layer.source.exclusive === true);
  * selectorRule(route.selector);
  * // { match: "rule", where: { kind: "text", reads: "results.route.onPath", mode: "exact", text: "true", caseSensitive: true } }
  * ```

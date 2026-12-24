@@ -7,10 +7,7 @@
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, type GraphSession } from "../../../src/session";
-import { fileStylesOn } from "../../helpers/file-styles-on";
 import { NESTED_GROUPS, NESTED_XGMML, savedWithParentRows } from "../../helpers/nested-numeric-groups";
-
-fileStylesOn();
 
 /**
  * Check, through `graphty.members`, that exactly these nodes are groups, each holding this many.

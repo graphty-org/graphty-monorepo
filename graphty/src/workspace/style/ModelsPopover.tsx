@@ -194,6 +194,7 @@ export function ModelsPopover({
     onClose,
 }: Readonly<ModelsPopoverProps>): React.JSX.Element | null {
     const { session, store } = useWorkspace();
+    // on reload: fresh: pointer: the tile Tab reaches, moved by focus
     const [focused, setFocused] = useState<string | undefined>(undefined);
     // Drawn again once the reader's x removes a model, so its tile goes.
     // on reload: fresh: derived: a redraw count, read from nothing

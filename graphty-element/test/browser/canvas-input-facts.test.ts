@@ -20,7 +20,7 @@ import {
 } from "../../session";
 import { operationQueueOf } from "../../src/Graph";
 import { drawnFrames } from "../helpers/drawn-frames";
-import { click, drag, holdKey, type Point, releaseHeldKeys, releaseKey, wheel } from "../helpers/real-input";
+import { click, drag, holdKey, type Point, releaseHeldKeys, releaseKey, tapKey, wheel } from "../helpers/real-input";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -157,8 +157,7 @@ describe("SelectionDelta.via", () => {
         await settled(element);
         const heard = selectionChanges(element);
 
-        await holdKey("Escape");
-        await releaseKey("Escape");
+        await tapKey("Escape");
 
         assert.lengthOf(heard, 1);
         assert.deepInclude(heard[0], { cause: "user", via: "keys", nodes: 0 });

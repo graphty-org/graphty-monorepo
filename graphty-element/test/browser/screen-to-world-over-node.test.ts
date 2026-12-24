@@ -67,6 +67,32 @@ describe.each(["objects", "batched"] as const)("screenToWorld over a node (%s)",
         assert.approximately(world.y, 6, 1, JSON.stringify(world));
     });
 
+    it.each(["2d", "3d"] as const)(
+        "answers the center of a node drawn smaller than a pixel where a click finds it, in %s",
+        async (dimension) => {
+            const element = await grid(renderPath, dimension);
+            await element.session.styles.add({
+                name: "Tiny",
+                target: "node",
+                selector: { match: "ids", nodes: ["n12"] },
+                set: { "node.size": 0.02 },
+            });
+            await element.waitForStableFrame();
+            const at = element.nodeScreenPosition("n12");
+            assert.isDefined(at);
+            const radius = at.radius ?? 0;
+            assert.isBelow(radius, 1, "n12 is drawn smaller than a pixel");
+            // Beside its drawn disc, inside the disc a pointer finds it within (a whole pixel a WebKit pointer lands
+            // on is up to 0.7 px off): elementAt and a click find n12 there, so screenToWorld must too (issue #11271).
+            const point = { x: at.x + radius + 0.4, y: at.y };
+            assert.deepEqual(element.elementAt(point), { kind: "node", id: "n12" });
+            const world = element.screenToWorld(point);
+            assert.isNotNull(world, "screenToWorld where elementAt finds a node");
+            assert.approximately(world.x, 6, 0.5, JSON.stringify(world));
+            assert.approximately(world.y, 6, 0.5, JSON.stringify(world));
+        },
+    );
+
     it("answers null over empty background", async () => {
         const element = await grid(renderPath, "3d");
         const a = nodePoint(element, "n11");

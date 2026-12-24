@@ -58,20 +58,39 @@ const DIGEST_HALF_WIDTH = 7;
 const DIGEST_RADIX = 36;
 
 /**
- * The FNV-1a hash of a string, as an unsigned 32-bit number.
- * @param text - The text to hash.
- * @param seed - The offset basis to start from.
- * @returns The hash.
+ * The two FNV-1a hashes behind a digest, fed a text in pieces: the digest of the pieces is the
+ * digest of their concatenation, so a long text can be hashed a slice at a time.
  */
-function hash32(text: string, seed: number): number {
-    let hash = seed >>> 0;
+export class DigestHasher {
+    #first = FNV_OFFSET >>> 0;
+    #second = FNV_OFFSET_ALTERNATE >>> 0;
 
-    for (let index = 0; index < text.length; index++) {
-        hash ^= text.charCodeAt(index);
-        hash = Math.imul(hash, FNV_PRIME) >>> 0;
+    /**
+     * Hash the next piece of the text.
+     * @param text - The piece.
+     */
+    update(text: string): void {
+        let first = this.#first;
+        let second = this.#second;
+        for (let index = 0; index < text.length; index++) {
+            const code = text.charCodeAt(index);
+            first = Math.imul(first ^ code, FNV_PRIME);
+            second = Math.imul(second ^ code, FNV_PRIME);
+        }
+        this.#first = first;
+        this.#second = second;
     }
 
-    return hash >>> 0;
+    /**
+     * The digest of the text fed so far.
+     * @returns Fourteen lower-case alphanumeric characters.
+     */
+    digest(): string {
+        const first = (this.#first >>> 0).toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
+        const second = (this.#second >>> 0).toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
+
+        return `${first}${second}`;
+    }
 }
 
 /**
@@ -84,10 +103,10 @@ function hash32(text: string, seed: number): number {
  * @returns The digest: fourteen lower-case alphanumeric characters.
  */
 export function stableDigest(text: string): string {
-    const first = hash32(text, FNV_OFFSET).toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
-    const second = hash32(text, FNV_OFFSET_ALTERNATE).toString(DIGEST_RADIX).padStart(DIGEST_HALF_WIDTH, "0");
+    const hasher = new DigestHasher();
+    hasher.update(text);
 
-    return `${first}${second}`;
+    return hasher.digest();
 }
 
 // ---------------------------------------------------------------------------------------------

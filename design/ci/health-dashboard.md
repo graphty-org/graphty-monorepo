@@ -1086,7 +1086,7 @@ the alert path can fail has its own check:
 - **The whole AWS project stops** (a paused project at the spend limit, or the Budget's deny-all):
   that silences the collector, Pushover and the SNS email together, since SNS lives in the same
   project. So `release.yml`, on GitHub, runs `tools/health-dead-man.sh` on every attempt: when the
-  health API does not answer (after three retries) or its views are over 30 minutes old, it pages through Pushover with
+  health API does not answer (after three retries) or its views are over 15 minutes old (three missed collector runs), it pages through Pushover with
   the release train's own keys. Only the first attempt of a scheduled run (mode full) on master pages,
   not that slot's hand-off run on channel/full-run, so a long outage pages at most four times a day, at priority 1 between 9:00 and 21:00 Pacific and at
   priority 0 (held by the owner's quiet hours) at night. Only the release scheduler starts scheduled runs,
@@ -1103,9 +1103,9 @@ the alert path can fail has its own check:
       `/v1/plan` is on CI's path, so it fails open on a 5xx, a 429 or a paused project. CI posts
       through the one URL variable of the #3429 wiring, so it never posts to two stores longer than
       the comparison week.
-    - **Release scheduler** (Worker crons): EventBridge Scheduler and one Lambda. It is the release
-      train's only clock, so keep the Worker until the AWS one has fired every slot for two weeks in
-      dry run.
+    - **Release scheduler** (Worker crons): EventBridge Scheduler and one Lambda. Done (#3608): the
+      `ReleaseScheduler` Lambda fired every slot for two weeks in dry run, then went live and the Worker
+      was deleted.
     - **nx remote cache** (Worker and R2): measure first. R2 egress is free and S3 egress is not;
       move only if monthly egress is well under 100 GB and nx follows presigned S3 redirects.
     - **A feed of CI's flaky detections**, since CI keeps no quarantine state.

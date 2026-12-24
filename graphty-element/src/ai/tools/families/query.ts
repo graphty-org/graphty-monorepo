@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 
-import type { RecordPageOptions } from "../../../session/types";
+import type { RecordPageOptions, TransactionScope } from "../../../session/types";
 import { effectTarget, foundEffects, wholeGraphRead } from "../effects";
 import {
     attributeNames,
@@ -100,6 +100,28 @@ function recordsAction(kind: "node" | "edge"): ActionSpec {
             });
         },
     };
+}
+
+/** How many fields an empty search names, and how many values of each. */
+const EMPTY_FIELDS = 15;
+const EMPTY_SAMPLES = 3;
+
+/**
+ * The node fields a search could have matched, each with a few of its values: a search for a word
+ * the data does not hold ("school" on data with no such column or value) answers with what it
+ * does hold, so the model names the nodes by a field or by id instead of reporting nothing.
+ * @param tx - The session.
+ * @returns The fields, as facts.
+ */
+function searchableFields(tx: TransactionScope): JsonObject[] {
+    return tx.data
+        .attributes()
+        .filter((attribute) => attribute.kind === "node")
+        .slice(0, EMPTY_FIELDS)
+        .map((attribute) => ({
+            path: attribute.path,
+            samples: toJson(attribute.sampleValues.slice(0, EMPTY_SAMPLES)),
+        }));
 }
 
 /** The `query` tool. */
@@ -261,7 +283,7 @@ export const queryTool: ToolDefinition = {
                 const records = result.records.map((hit) => toJson(hit));
                 const { text: searched } = args;
                 return Promise.resolve({
-                    ...ok(records),
+                    ...ok(records, result.total === 0 ? { fields: searchableFields(tx) } : {}),
                     page: pageOf(result.total, offset, records.length, revision),
                     effects: () => foundEffects("query", { nodes: result.total }, { text: searched }),
                 });

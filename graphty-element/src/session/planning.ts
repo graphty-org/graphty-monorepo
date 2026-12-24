@@ -20,6 +20,7 @@ import { type GraphSnapshot, INVALID_INDEX } from "@graphty/graph-format";
 import { planar } from "@graphty/layout";
 
 import { askedWeight, type LoadedWeightFact, resolveRunWeight } from "../algorithms/input/weight";
+import { algorithmByKey } from "../catalog/algorithms";
 import { layoutAlias, layoutDescriptor, layoutEntry, layoutIdForEngine } from "../catalog/layouts";
 import type {
     AlgorithmDescriptor,
@@ -196,9 +197,21 @@ export type PlanEffect =
            */
           readonly steps?: {
               /** What is left before any step. */
-              readonly start: { readonly nodes: number; readonly edges: number };
+              readonly start: {
+                  /** The nodes left visible before any step. */
+                  readonly nodes: number;
+                  /** The edges left visible before any step. */
+                  readonly edges: number;
+              };
               /** What is left after each step that is on. */
-              readonly steps: readonly { readonly id: string; readonly nodes: number; readonly edges: number }[];
+              readonly steps: readonly {
+                  /** The step's id. */
+                  readonly id: string;
+                  /** The nodes left visible after this step. */
+                  readonly nodes: number;
+                  /** The edges left visible after this step. */
+                  readonly edges: number;
+              }[];
           };
       }
     | {
@@ -451,6 +464,10 @@ function costInput(
             ...(measurements === undefined ? {} : { measurements }),
             acceleratorAvailable: context.acceleratorAvailable(),
             ...(command.sample === undefined ? {} : { sample: command.sample }),
+            // A built-in run never holds the page: its heavy work computes in the element's Worker
+            // or in chunks that yield the frame, and Cancel stops it (algorithms/offThread.ts). An
+            // extension's own compute makes no such promise.
+            chunked: algorithmByKey(command.algorithm) !== undefined,
         },
     };
 }

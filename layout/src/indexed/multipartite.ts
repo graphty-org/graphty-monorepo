@@ -3,7 +3,10 @@ import { type F64, type GraphSnapshot, type NodeSet, resolveNodeSet } from "@gra
 import { type LayoutResult, rescaleInPlace } from "../positions.js";
 import { type CommonLayoutOptions, planar, refusal, resolve, result } from "./common.js";
 
-/** Whether the layers run left to right (`vertical`: each layer is a column) or top to bottom (`horizontal`). */
+/**
+ * Whether each layer is a column (`vertical`: the first layer at the smallest x) or a row (`horizontal`: the first
+ * layer at the smallest y, as NetworkX places it; a y-down screen draws it on top, a y-up plot at the bottom).
+ */
 export type LayerAlign = "vertical" | "horizontal";
 
 /** Options of the index-based multipartite layout. */

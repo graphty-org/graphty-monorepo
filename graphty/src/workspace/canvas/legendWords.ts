@@ -85,6 +85,8 @@ const LINE_SHAPE_CHANNELS: ReadonlySet<Channel> = new Set<Channel>([
     "edge.arcHeight",
     "edge.fanSpacing",
     "edge.fanned",
+    "edge.fanSlot",
+    "edge.fanFrom",
     "edge.nodeGap",
     "edge.sourceNodeGap",
     "edge.targetNodeGap",
@@ -229,16 +231,20 @@ const SHAPE_MODE_CHANNELS: ReadonlySet<Channel> = new Set<Channel>(["node.sizeMo
  * Whether a block is a fixed value that keys nothing a reader reads: a bare number ("Corner
  * fraction 0.125", "Opacity 100%"), which the drawing shows, or a value that draws nothing
  * (`"none"`: no arrowhead, no outline). A file's defaults set dozens of these on every element.
+ * A value that draws nothing on some of the elements drawn and not the rest is read: it is what
+ * sets those elements apart (edges with no arrowhead among edges with one).
  * @param block - the block.
  * @returns true for such a fixed value.
  */
 function isUnreadValue(block: LegendBlock): boolean {
+    const some = block.scope !== undefined && block.scope.count < (block.scope.visible ?? block.scope.of);
     return (
         block.kind === "literal" &&
         block.runId === undefined &&
         block.swatches.length > 0 &&
         block.swatches.every(
-            (swatch) => (typeof swatch.value === "number" && swatch.color === undefined) || swatch.value === "none",
+            (swatch) =>
+                (typeof swatch.value === "number" && swatch.color === undefined) || (swatch.value === "none" && !some),
         )
     );
 }

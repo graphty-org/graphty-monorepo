@@ -147,7 +147,7 @@ async function openViewsPlace(): Promise<HTMLElement> {
 }
 
 describe("the Camera menu", () => {
-    it("holds exactly the cameras with their keys, Fit, Fit selection and the two switches; in 2D zoom, and no 3D-only row", async () => {
+    it("holds exactly the cameras with their keys, Fit, Fit selection and Auto-rotate; in 2D no 3D-only row and no zoom", async () => {
         const { session } = await openRing();
         await session.views.save([{ name: "Hub cluster", key: "2" }]);
 
@@ -162,7 +162,6 @@ describe("the Camera menu", () => {
             { text: "Fit0", disabled: false },
             { text: "Fit selectionSelect something firstF", disabled: true },
             { text: "Auto-rotate9", disabled: false },
-            { text: "Focus selected", disabled: false },
         ]);
         await closeMenu();
 
@@ -176,9 +175,6 @@ describe("the Camera menu", () => {
             { text: "Top7", disabled: false },
             { text: "Fit0", disabled: false },
             { text: "Fit selectionSelect something firstF", disabled: true },
-            { text: "Zoom in", disabled: false },
-            { text: "Zoom out", disabled: false },
-            { text: "Focus selected", disabled: false },
         ]);
     });
 

@@ -218,8 +218,9 @@ function quietSlice(
  * Whether to start a slice now, and which (design 4b). Never while one is in flight, without this cycle's runner
  * data, unless the pool has been quiet, or past a share's cap. An idle slice when at most `idleRunning` jobs run and
  * some unit's newest capture is older than `freshHours`; else a base slice when at most `baseRunning` run and master's
- * newest green build has not been sliced or dispatched yet. When the set is overdue (`overdueHours`), an idle slice
- * starts whatever the pool's load, so a busy CI cannot age the oldest units past the target (issue #8796).
+ * newest green build has not been sliced or dispatched yet. When the set is overdue (`overdueHours`), a slice starts
+ * whatever the pool's load, idle while its share has room and base after, so a busy CI cannot age the oldest units
+ * past the target (issues #8796, #11438).
  * @param i - the decision's inputs
  * @returns the decision: dispatch with a mode and commit, or none with a reason
  */
@@ -247,8 +248,10 @@ export function decideSlice(i: SliceInput): SliceDecision {
     if (!idleCap && !baseCap) {
         return none("caps-used");
     }
-    if (overdue && idleCap) {
-        return { action: "dispatch", mode: "idle", sha: i.newestGreen.sha };
+    // An overdue set takes the base share once the idle one is spent, so a busy day cannot freeze the rotation until
+    // the next UTC day (issue #11438: 14 hours without a slice on 2026-12-03, base share unused).
+    if (overdue) {
+        return { action: "dispatch", mode: idleCap ? "idle" : "base", sha: i.newestGreen.sha };
     }
     if (!quiet) {
         return none("not-quiet");
@@ -273,6 +276,17 @@ export function sliceMode(run: GhRun): SliceMode | undefined {
 export function newestGreen(runs: GhRun[]): { sha: string } | undefined {
     const green = runs.find((r) => r.status === "completed" && r.conclusion === "success");
     return green ? { sha: green.head_sha } : undefined;
+}
+
+/**
+ * Master's newest build that reached a verdict (success or failure) in a newest-first list of ci.yml push runs.
+ * Running, canceled and skipped builds are not verdicts: a newer push replaces a waiting master build, so a run of
+ * canceled builds can follow the last verdict (eighteen on 2026-12-03).
+ * @param runs - ci.yml push runs, newest first
+ * @returns the build, or undefined when the list holds no verdict
+ */
+export function newestVerdict(runs: GhRun[]): GhRun | undefined {
+    return runs.find((r) => r.status === "completed" && (r.conclusion === "success" || r.conclusion === "failure"));
 }
 
 /**

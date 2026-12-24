@@ -12,6 +12,7 @@
  * read. A save never brings back a record another instance deleted.
  */
 
+import { openIndexedDb } from "../../session/openIndexedDb";
 import type {
     ConversationStore,
     ConversationStoreChange,
@@ -58,34 +59,9 @@ export async function openIndexedDbStore(options: ConversationStoreOptions): Pro
  * @returns The connection.
  */
 function openDatabase(name: string): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-        const request = globalThis.indexedDB.open(name, DATABASE_VERSION);
-        let blocked = false;
-        request.onupgradeneeded = () => {
-            request.result.createObjectStore(STORE, { keyPath: "id" });
-        };
-        request.onsuccess = () => {
-            if (blocked) {
-                // Opened after it was given up on: nothing will use it.
-                request.result.close();
-                return;
-            }
-
-            const db = request.result;
-            // Let another tab delete or upgrade the database rather than wait on this connection.
-            db.onversionchange = () => {
-                db.close();
-            };
-            resolve(db);
-        };
-        request.onerror = () => {
-            reject(request.error ?? new DOMException("IndexedDB open failed", "UnknownError"));
-        };
-        request.onblocked = () => {
-            blocked = true;
-            reject(new DOMException("IndexedDB open blocked", "AbortError"));
-        };
-    });
+    return openIndexedDb(globalThis.indexedDB, name, DATABASE_VERSION, (db) =>
+        db.createObjectStore(STORE, { keyPath: "id" }),
+    );
 }
 
 /**

@@ -233,6 +233,24 @@ describe("the workflow", () => {
         assert.doesNotMatch(code, /visual-review|capture/);
     });
 
+    it("cuts the plan at GitHub's 256-job matrix cap into two stress jobs with the same steps (#12052)", () => {
+        assert.match(code, /import \{ splitLines \} from "\.\/tools\/ci-test-matrix\.mjs"/);
+        assert.match(
+            code,
+            /matrix: \$\{\{ fromJSON\(needs\.build\.outputs\.test-matrix-1\) \}\}\n\s+steps: &stress-steps/,
+        );
+        assert.match(code, /if: needs\.build\.outputs\.test-matrix-2 != ''/);
+        assert.match(
+            code,
+            /matrix: \$\{\{ fromJSON\(needs\.build\.outputs\.test-matrix-2\) \}\}\n\s+steps: \*stress-steps/,
+        );
+        assert.match(code, /needs: \[build, stress, stress-2\]/);
+        assert.equal(
+            code.match(/name: Restricted CPU \(\$\{\{ matrix\.shard \}\}, repeat \$\{\{ matrix\.repeat \}\}\)/g).length,
+            2,
+        );
+    });
+
     it("pulls the Git LFS files each shard reads, as ci.yml's test job does (#5443)", () => {
         assert.match(code, /if: matrix\.lfs\n\s+run: tools\/lfs-pull-retry\.sh --include "\$\{\{ matrix\.lfs \}\}"/);
     });

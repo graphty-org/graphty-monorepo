@@ -37,7 +37,7 @@ describe("a node color no layer paints any more", () => {
             elements,
             measured: () => undefined,
         });
-        const styles = createStylesApi({ elements, base: [], repaint: engine.repaint });
+        const styles = createStylesApi({ elements, repaint: engine.repaint });
         const painter = new StylePainter();
         painter.bind(engine);
 

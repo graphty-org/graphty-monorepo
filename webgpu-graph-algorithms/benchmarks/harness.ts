@@ -103,6 +103,8 @@ export interface BenchSamples {
     readonly name: string;
     /** Wall time of each measured run, milliseconds. */
     readonly samples: readonly number[];
+    /** Whether a garbage collection ran before each measured run (absent for rows built from other numbers). */
+    readonly collectGarbage?: boolean | undefined;
 }
 
 /** Every benchmark this process has measured, in order; run.ts --samples-out writes it. Never appended to a session. */
@@ -114,9 +116,10 @@ const recorded: BenchSamples[] = [];
  * @param group - the benchmark group
  * @param name - the row name
  * @param samples - the measured samples, milliseconds, the warm-up excluded
+ * @param collectGarbage - whether a collection ran before each measured run (bench() passes it)
  */
-export function recordSamples(group: string, name: string, samples: readonly number[]): void {
-    recorded.push({ group, name, samples });
+export function recordSamples(group: string, name: string, samples: readonly number[], collectGarbage?: boolean): void {
+    recorded.push(collectGarbage === undefined ? { group, name, samples } : { group, name, samples, collectGarbage });
 }
 
 /**
@@ -145,11 +148,52 @@ export function setBenchRuns(runs: number): void {
     defaultRuns = runs;
 }
 
+/** How many collections bench() has run before a timer in this process (test/bench-ab.test.ts counts them). */
+let collections = 0;
+
 /**
  * Run the garbage collector.
  */
 function collectGarbage(): void {
+    collections += 1;
     gc();
+}
+
+/**
+ * The garbage collections bench() has run before a measured or warm-up run so far.
+ * @returns the count
+ */
+export function garbageCollections(): number {
+    return collections;
+}
+
+/**
+ * The environment variable scripts/bench-ab.js sets on the BASE side: the path of a JSON object mapping a row's
+ * "group/name" to whether the candidate collected garbage before its timed runs. Collection is a per-row opt-in in each
+ * side's own benchmark file, so without it a row the candidate opted in after the base was cut ran with a collection on
+ * one side only, and the pair compared two different measurements (issue #9836).
+ */
+export const COLLECT_GARBAGE_ROWS_ENV = "BENCH_AB_COLLECT_GARBAGE_ROWS";
+
+/**
+ * Whether bench() collects before each run of a row: the candidate's choice when bench:ab handed one over, else the
+ * row's own option.
+ * @param group - the benchmark group
+ * @param name - the row name
+ * @param own - the row's own `collectGarbage` option
+ * @returns true to collect before each run
+ */
+function rowCollects(group: string, name: string, own: boolean | undefined): boolean {
+    const file = process.env[COLLECT_GARBAGE_ROWS_ENV];
+    if (file !== undefined && file !== "") {
+        const choice = (JSON.parse(readFileSync(file, "utf8")) as Record<string, boolean | undefined>)[
+            `${group}/${name}`
+        ];
+        if (choice !== undefined) {
+            return choice;
+        }
+    }
+    return own === true;
 }
 
 /**
@@ -192,9 +236,10 @@ export async function bench<T>(
     const times: number[] = [];
     const deltas: number[] = [];
     let keepAlive: unknown = NEVER;
+    const collect = rowCollects(group, name, options.collectGarbage);
     for (let i = 0; i <= runs; i++) {
         const input = await benchCase.setup();
-        if (options.collectGarbage === true) {
+        if (collect) {
             collectGarbage();
         }
         const before = residentBytes();
@@ -214,7 +259,7 @@ export async function bench<T>(
     if (keepAlive === NEVER) {
         throw new Error("unreachable: runs >= 1 always assigns keepAlive (the read keeps the result live)");
     }
-    recordSamples(group, name, times);
+    recordSamples(group, name, times, collect);
     const medianMs = median(times);
     const items = options.items ?? null;
     return {

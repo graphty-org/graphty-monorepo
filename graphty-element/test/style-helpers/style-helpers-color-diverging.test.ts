@@ -83,14 +83,12 @@ describe("StyleHelpers.color.diverging.redBlue", () => {
 
     it("returns white (#f7f7f7) for value 0.5 (midpoint)", () => {
         const result = StyleHelpers.color.diverging.redBlue(0.5);
-        // Red-Blue palette has 10 colors, so 0.5 may not land exactly on white
-        // Check that it's a valid hex color in the neutral range
-        assert.match(result, /^#[0-9a-f]{6}$/i);
+        assert.strictEqual(result, "#f7f7f7");
     });
 
-    it("returns deep blue (#2166ac) for value 1", () => {
+    it("returns deep blue (#053061) for value 1", () => {
         const result = StyleHelpers.color.diverging.redBlue(1);
-        assert.strictEqual(result, "#2166ac");
+        assert.strictEqual(result, "#053061");
     });
 
     it("uses custom midpoint", () => {
@@ -109,6 +107,6 @@ describe("StyleHelpers.color.diverging.redBlue", () => {
 
     it("clamps values to [0,1] range", () => {
         assert.strictEqual(StyleHelpers.color.diverging.redBlue(-0.5), "#67001f");
-        assert.strictEqual(StyleHelpers.color.diverging.redBlue(1.5), "#2166ac");
+        assert.strictEqual(StyleHelpers.color.diverging.redBlue(1.5), "#053061");
     });
 });

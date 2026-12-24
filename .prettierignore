@@ -14,6 +14,8 @@ tools/pipeline-health/cdk.out/
 benchmarks/compare/builds/
 
 # Generated files
+# ngraph.forcelayout's physics code, written by graphty-element/scripts/generate-ngraph-physics.mjs unchanged
+graphty-element/src/layout/ngraphPhysicsCode.generated.js
 # ESLint's bulk suppressions: written by `eslint --suppress-*` / `--prune-suppressions` in its own format
 **/eslint-suppressions.json
 # API reports: written by tools/api-report.mjs (api-extractor), compared byte for byte

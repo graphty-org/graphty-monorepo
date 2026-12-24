@@ -3,7 +3,9 @@
  * It understands exactly what the sparql source sends: `VALUES ?s` / `VALUES ?o` blocks, a
  * `langMatches` filter, an expansion's relationship-type filter and a trailing `LIMIT n OFFSET m`. Any other query is answered with every
  * triple, one triple per solution, so a caller's CONSTRUCT pages too. A query holding `BROKEN` is
- * refused with a 400.
+ * refused with a 400. The degree query (`urn:graphty:degree`) is answered with the number of
+ * distinct resources each `VALUES ?s` IRI links to, out or in; a fixture started with
+ * `refuseDegree` refuses it with a 400.
  */
 
 import { createServer, type Server } from "node:http";
@@ -69,6 +71,27 @@ function typed(query: string, line: string): boolean {
 }
 
 /**
+ * Answer the degree query: each asked IRI's distinct neighbor resources, as a typed literal.
+ * @param query - the query
+ * @param triples - the endpoint's triples
+ * @returns the N-Triples
+ */
+function degrees(query: string, triples: readonly string[]): string {
+    const neighbors = new Map([...(values(query, "s") ?? [])].map((iri) => [iri, new Set<string>()]));
+    for (const line of triples) {
+        const [s, , o] = line.split(" ");
+        if (!o.startsWith('"')) {
+            neighbors.get(s)?.add(o);
+            neighbors.get(o)?.add(s);
+        }
+    }
+    return [...neighbors]
+        .filter(([, around]) => around.size > 0)
+        .map(([iri, around]) => `${iri} <urn:graphty:degree> "${String(around.size)}"^^<${XSD}integer> .\n`)
+        .join("");
+}
+
+/**
  * Answer a query.
  * @param query - the query text
  * @param triples - the endpoint's triples
@@ -77,6 +100,9 @@ function typed(query: string, line: string): boolean {
 export function answer(query: string, triples: readonly string[] = TRIPLES): Answer {
     if (query.includes("BROKEN")) {
         return { status: 400, body: "MalformedQueryException: Encountered BROKEN" };
+    }
+    if (query.includes("urn:graphty:degree")) {
+        return { status: 200, body: degrees(query, triples) };
     }
     const out = values(query, "s");
     const inward = values(query, "o");
@@ -103,12 +129,15 @@ export function answer(query: string, triples: readonly string[] = TRIPLES): Ans
 /**
  * Serve answer() over HTTP: a POST of `query=...` to any path.
  * @param triples - the endpoint's triples
- * @returns the server, its endpoint and the queries it received
+ * @param refuseDegree - answer the degree query with a 400, as an endpoint without subqueries does
+ * @returns the server, its endpoint, the queries it received and, apart, the degree queries
  */
 export async function startFixture(
     triples: readonly string[] = TRIPLES,
-): Promise<{ server: Server; endpoint: string; queries: string[] }> {
+    refuseDegree = false,
+): Promise<{ server: Server; endpoint: string; queries: string[]; degreeQueries: string[] }> {
     const queries: string[] = [];
+    const degreeQueries: string[] = [];
     const server = createServer((req, res) => {
         let body = "";
         req.on("data", (chunk: Buffer) => {
@@ -116,8 +145,10 @@ export async function startFixture(
         });
         req.on("end", () => {
             const query = new URLSearchParams(body).get("query") ?? "";
-            queries.push(query);
-            const { status, body: text } = answer(query, triples);
+            const degree = query.includes("urn:graphty:degree");
+            (degree ? degreeQueries : queries).push(query);
+            const { status, body: text } =
+                degree && refuseDegree ? { status: 400, body: "subqueries are not supported" } : answer(query, triples);
             res.writeHead(status, {
                 "Content-Type": status === 200 ? "application/n-triples;charset=utf-8" : "text/plain",
             }).end(text);
@@ -127,5 +158,5 @@ export async function startFixture(
         server.listen(0, "127.0.0.1", resolve);
     });
     const { port } = server.address() as AddressInfo;
-    return { server, endpoint: `http://127.0.0.1:${String(port)}/sparql`, queries };
+    return { server, endpoint: `http://127.0.0.1:${String(port)}/sparql`, queries, degreeQueries };
 }

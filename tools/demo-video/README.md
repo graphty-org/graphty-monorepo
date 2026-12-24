@@ -44,7 +44,7 @@ films another build, and the experiment list is read from the checkout the build
 `tmp/demo-video/rec-slots`) and the machine's browser gate, on the NVIDIA card; they refuse to run
 on a software renderer. One recording at a time is the default and the measured limit (below).
 
-Knobs (environment): `DEMO_FEATURES_OFF=cosmograph,file-styles` leaves experiments off (to compare
+Knobs (environment): `DEMO_FEATURES_OFF=file-styles` leaves experiments off (to compare
 a take with and without them), `DEMO_REC_SLOTS` recordings at once, `DEMO_FPS` (30), `DEMO_DIST`
 another build, `DEMO_FFMPEG` another ffmpeg.
 
@@ -154,7 +154,7 @@ embeds the element would, and the cursor is never on screen. Their helpers are i
 
 | Helper                                                               | Does                                                                                                                                                                                                                                                                                                                                    |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CINE_CLIP`                                                          | spread into the clip: chapter 0, cosmograph and file-styles off, no still lead-in                                                                                                                                                                                                                                                       |
+| `CINE_CLIP`                                                          | spread into the clip: chapter 0, file-styles off, no still lead-in                                                                                                                                                                                                                                                                      |
 | `noCursor(h)`                                                        | cursor off screen, the app's notices closed (end of `setup`)                                                                                                                                                                                                                                                                            |
 | `fly(h, keys)`                                                       | eased camera keyframes, flown in the page one after another (`setCameraState` with `animate`, `duration`, `easing`); a key is a camera state (`position`+`target`, `alpha`/`beta`/`radius`, 2D `zoom`/`pan`) or `{ node, distance, azimuth, elevation }`, plus `ms`, `easing`, `mark` (logged at its start, `<mark>:end` when it lands) |
 | `camera(h)`, `nodePosition(h, id)`                                   | the camera state now; a node's drawn position                                                                                                                                                                                                                                                                                           |
@@ -411,8 +411,6 @@ until then the clip uses round 1's les-miserables.cys) and the saved `bank-case`
 - Node labels draw in a serif font unless the label's Font is set; `labelLayer` sets Sans serif.
 - Map layout lines nodes with no location up in a row along the bottom of the map (and says "N of M
   nodes unplaced") instead of leaving them out; the bank's devices now carry their owners' city.
-- Switching 3D to 2D with the cosmograph experiment on lays the graph out again from a jumble (big
-  nodes for about half a second) instead of flattening the 3D drawing (settle-2d shows it).
 
 Round 1: `data/` holds files made by `make-data.mjs` from graphty/public/samples/les-miserables.gml with
 graph-io: `les-miserables.gexf`, `.graphml`, `.dot`, `.cys` and `les-miserables-links.csv`

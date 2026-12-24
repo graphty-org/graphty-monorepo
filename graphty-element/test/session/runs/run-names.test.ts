@@ -211,6 +211,19 @@ describe("two runs that would take the same id", () => {
             ["louvain", "louvain_resolution_1_5"],
         );
     });
+
+    it("are separate runs for degree counted in and out, so neither replaces the other (#11465)", () => {
+        const directed = descriptor({
+            options: [{ name: "direction", plainName: "Direction", type: "enum", default: "total" }],
+        });
+        const { runs } = harness([directed]);
+
+        assert.strictEqual(runs.start("degree").id, "degree");
+        assert.deepStrictEqual(
+            [runs.start("degree", { direction: "in" }).id, runs.start("degree", { direction: "out" }).id],
+            ["degree_direction_in", "degree_direction_out"],
+        );
+    });
 });
 
 describe("an id, once given", () => {

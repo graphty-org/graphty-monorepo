@@ -149,4 +149,21 @@ describe("PendingRows", () => {
         rows.add(5);
         assert.deepEqual(rows.take(10), [5]);
     });
+
+    it("moves the ranked rows to the front, lowest rank first, and keeps the rest in order behind them", () => {
+        const rows = new PendingRows();
+        for (const row of [0, 1, 2, 3, 4, 5]) {
+            rows.add(row);
+        }
+        rows.take(1);
+
+        const ranks = new Map([
+            [4, 1],
+            [2, 2],
+        ]);
+        rows.promote((row) => ranks.get(row) ?? Number.POSITIVE_INFINITY);
+
+        assert.deepEqual(rows.take(10), [4, 2, 1, 3, 5]);
+        assert.isFalse(rows.has(4), "taken rows leave the queue");
+    });
 });

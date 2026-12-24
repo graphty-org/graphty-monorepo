@@ -429,10 +429,7 @@ export function ModelSettings({ ctx, model }: Readonly<{ ctx: RowContext; model:
     const fail = (error: unknown): void => {
         store.set({ notice: { message: failureWords("Model setting", "changed", error), error: true } });
     };
-    const owned = (channel: Channel): ReturnType<typeof lineIn> => {
-        const line = lineIn(ctx, channel);
-        return line?.layer.locked === true ? undefined : line;
-    };
+    const owned = (channel: Channel): ReturnType<typeof lineIn> => lineIn(ctx, channel);
     // What is wrong with the model is said here, never in the Style panel's Shape field: a refusal
     // (a missing part is the Parts pop-over's), and a part given that it did not need.
     const notes = problems.filter(

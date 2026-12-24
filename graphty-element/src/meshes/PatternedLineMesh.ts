@@ -15,9 +15,9 @@
 
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+import { routeMiddle } from "@graphty/graph-io/styles";
 
 import type { ArrowCap } from "./ArrowCapBatch";
-import { routeMiddle } from "./edgeRoute";
 import {
     PATTERN_DEFINITIONS,
     type PatternDefinition,
@@ -892,7 +892,12 @@ export class PatternedLineMesh {
      */
     routeMiddle(): Vector3 {
         const points = this.laid?.points ?? [Vector3.Zero()];
-        return Vector3.FromArray(routeMiddle(points.flatMap((p) => [p.x, p.y, p.z])));
+        return Vector3.FromArray(
+            routeMiddle(
+                points.flatMap((p) => [p.x, p.y, p.z]),
+                3,
+            ),
+        );
     }
 
     /**

@@ -138,6 +138,8 @@ export interface Snapshots {
     "chronic-jobs": ChronicJob[];
     /** The tests flaky.no_issue counts, as `file > name` (collector/flaky.ts). */
     "flaky-no-issue": string[];
+    /** The pull requests flaky.blocked counts, with their failed tests as `file > name` (collector/flaky.ts). */
+    "flaky-blocked": { pr: number; tests: string[] }[];
     /** The jobs allowed to fail (job-level continue-on-error in ci.yml), by name; `${{ }}` matches anything. */
     "non-gating": string[];
     /** Every job ci.yml on master defines, by name; `${{ }}` matches anything. */
@@ -157,7 +159,7 @@ export async function readSnapshot<K extends keyof Snapshots>(
     store: Store,
     name: K,
 ): Promise<Snapshots[K] | undefined> {
-    const raw = await getCursor(store, name);
+    const raw = await getCursor(store, name, { eventual: true });
     if (raw === undefined) {
         return undefined;
     }

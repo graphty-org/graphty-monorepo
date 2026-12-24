@@ -151,6 +151,7 @@ function inSentence(when: string): string {
  * @returns Its address, or undefined.
  */
 function usePicture(blob: Blob | undefined): string | undefined {
+    // on reload: fresh: derived: an address made again for the stored picture
     const [url, setUrl] = useState<string | undefined>(undefined);
     useEffect(() => {
         if (blob === undefined) {
@@ -263,11 +264,17 @@ function Headset(): React.JSX.Element {
  */
 function SampleLibrary(): React.JSX.Element {
     const workspace = useWorkspace();
+    // on reload: fresh: pointer: the search box narrows the library to pick from; nothing is made until a pick
     const [text, setText] = useState("");
+    // on reload: fresh: pointer: the field filter narrows the library to pick from; nothing is made until a pick
     const [field, setField] = useState("");
+    // on reload: fresh: pointer: tiles or a list, a way of looking at the library
     const [view, setView] = useState<"grid" | "list">("grid");
+    // on reload: fresh: in flight: a large dataset's question before it opens, which a reload ends
     const [asking, setAsking] = useState<DatasetMeta | null>(null);
+    // on reload: fresh: in flight: a generator's settings before Generate, which a reload ends
     const [configuring, setConfiguring] = useState<GeneratorDescriptor | null>(null);
+    // on reload: fresh: in flight: a network sample being read, which a reload stops
     const [reading, setReading] = useState<string | null>(null);
     const stopRead = useRef<AbortController | null>(null);
     useEffect(() => () => stopRead.current?.abort(), []);
@@ -523,6 +530,7 @@ const HEADER_HEIGHT = 52;
  * @returns True once it has.
  */
 function useScrolledPast(lockup: React.RefObject<HTMLElement | null>): boolean {
+    // on reload: fresh: read: read again from the page's scroll
     const [past, setPast] = useState(false);
     useEffect(() => {
         const target = lockup.current;
@@ -554,6 +562,7 @@ export function StartScreen(): React.JSX.Element {
     const scheme = useComputedColorScheme("dark");
     const recent = useRecentProjects();
     const newDoor = useCommand("project.new");
+    // on reload: fresh: read: the hero graph's session, given again by graphty-element when it draws
     const [session, setSession] = useState<GraphSession | null>(null);
     const onSession = useCallback((next: GraphSession) => {
         setSession(next);

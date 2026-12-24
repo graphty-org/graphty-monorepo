@@ -38,15 +38,11 @@ import jmespath from "jmespath";
 import { assert, describe, it } from "vitest";
 
 import type { Path } from "../../../src/catalog/types";
-import {
-    createStylesApi,
-    type ElementLayerSpec,
-    type RepaintContext,
-    type SessionStylesApi,
-} from "../../../src/session/styles/index";
+import { createStylesApi, type RepaintContext, type SessionStylesApi } from "../../../src/session/styles/index";
 import { createStyleInterner, internCounters } from "../../../src/session/styles/intern";
 import type { SelectorSource } from "../../../src/session/styles/predicate";
 import { createLayerRepaint, type RepaintEngine } from "../../../src/session/styles/repaint";
+import type { RowSpec } from "../../../src/session/styles/rows";
 import { assertScalesLinearly } from "../../helpers/cost";
 
 /** The element count the budget is stated at. */
@@ -89,9 +85,9 @@ const WIDE_PATH: Path = "results.betweenness.score";
 const NARROW_PATH: Path = "results.louvain.group";
 
 /** The element's own layer: a flat color over the whole graph, which every stack below sits on. */
-const ELEMENT_BASE: ElementLayerSpec = {
+const ELEMENT_BASE: RowSpec = {
     name: "Default",
-    source: { by: "element", reason: "default" },
+    target: "node",
     selector: { match: "everything" },
     set: { "node.color": "#333333", "node.size": 1 },
 };
@@ -320,7 +316,7 @@ async function makeHarness(): Promise<Harness> {
         },
     });
 
-    const styles = createStylesApi({ elements: ELEMENTS_SOURCE, base: [ELEMENT_BASE], repaint: engine.repaint });
+    const styles = createStylesApi({ elements: ELEMENTS_SOURCE, base: ELEMENT_BASE, repaint: engine.repaint });
 
     await engine.repaintAll(styles.compiled(), quietContext());
 

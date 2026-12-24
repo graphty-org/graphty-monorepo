@@ -218,6 +218,7 @@ export async function entryForHandle(handle: FileSystemFileHandle): Promise<Rece
  * @returns the list.
  */
 export function useRecentProjects(): readonly RecentProject[] {
+    // on reload: fresh: read: the recent projects are read again from this browser's database
     return useSyncExternalStore(
         (listener) => {
             listeners.add(listener);

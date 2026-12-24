@@ -18,8 +18,8 @@ export function builtInIdsForTesting(): { kind: string; ids: readonly string[] }
             ...startingRows({
                 selection: { color: "", scale: 0, edgeColor: "", edgeScale: 0 },
                 pinned: { color: "", scale: 0, opacity: 0 },
-            }).map((row) => row.templateId),
-            ...startingRows({ timelineHidden: "hidden" }).map((row) => row.templateId),
+            }).flatMap((row) => row.templateId ?? []),
+            ...startingRows({ timelineHidden: "hidden" }).flatMap((row) => row.templateId ?? []),
             LEGACY_GHOST_ROW_ID,
             LEGACY_DRAFT_ROW_ID,
         ],

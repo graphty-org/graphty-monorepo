@@ -49,7 +49,6 @@ import { useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import type { WorkspaceStore } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { type CardField, cardFields, type Side } from "../style/cards";
-import { panelsInView } from "../time/timeActions";
 import {
     conditionWords,
     keepChange,
@@ -151,21 +150,17 @@ const hides = (condition: FilterCondition): boolean => condition.effect !== "sel
  * an attribute's Filter to..., and holds the time window's row.
  * @param props - Component props
  * @param props.source - the load whose filters it lists: those made for it, and, when it is the
- * only load (`primary`), those of no load too
- * @param props.unscoped - with no `source`, list only the filters of no load (beside each load's
- * own section); otherwise every filter
+ * picked load (`primary`), those of no load too; with no `source` (no load yet), every filter
  * @param props.primary - whether it is the section the Filters command and Filter to... open (default true)
  * @param props.headingLevel - its heading's level, under a load's own section
  * @returns the section.
  */
 export function FiltersSection({
     source,
-    unscoped = false,
     primary = true,
     headingLevel,
 }: Readonly<{
     source?: SourceKey;
-    unscoped?: boolean;
     primary?: boolean;
     headingLevel?: 2 | 3 | 4;
 }> = {}): React.JSX.Element {
@@ -192,12 +187,8 @@ export function FiltersSection({
     // A filter of a load that is gone is listed with the filters of no load, so it can be removed.
     const ownless = (condition: FilterCondition): boolean =>
         condition.source === undefined || !keys.has(condition.source);
-    const listed = (condition: FilterCondition): boolean => {
-        if (source !== undefined) {
-            return condition.source === source || (primary && ownless(condition));
-        }
-        return !unscoped || ownless(condition);
-    };
+    const listed = (condition: FilterCondition): boolean =>
+        source === undefined || condition.source === source || (primary && ownless(condition));
     const conditions = (session?.visibility.conditions ?? []).filter(listed);
     // Once written, a draft is one of the element's conditions, drawn by the same card, and is let
     // go: removed later, it must not come back as a draft.
@@ -458,12 +449,55 @@ function CountChips({
             {halves.map(([kind, half]) =>
                 half === null ? null : (
                     <EntityChip key={kind} kind={kind}>
-                        {`${formatNumber(staying(effect, half))} of ${formatNumber(half.total)}${effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : ""}`}
+                        {halfWords(effect, half)}
                     </EntityChip>
                 ),
             )}
         </>
     );
+}
+
+/**
+ * One half's count as its chip says it ("8 of 16, 0 shown"), or spoken with the kind of thing
+ * counted after the count ("8 of 16 edges, 0 shown").
+ * @param effect - the card's effect.
+ * @param half - the element's count of one half.
+ * @param half.matched - how many match.
+ * @param half.total - how many there are.
+ * @param half.shown - how many of the matches are shown.
+ * @param things - the kind of thing counted, for the spoken form.
+ * @returns the words.
+ */
+function halfWords(
+    effect: FilterCondition["effect"],
+    half: { matched: number; total: number; shown: number },
+    things?: string,
+): string {
+    const shown = effect === "keep" ? shownWords({ count: half.matched, shown: half.shown }) : "";
+    const kind = things === undefined ? "" : ` ${things}`;
+    return `${formatNumber(staying(effect, half))} of ${formatNumber(half.total)}${kind}${shown}`;
+}
+
+/**
+ * What a card's count chips say, for its accessible name: each half's count, or that its column
+ * is gone.
+ * @param count - the element's count of the card.
+ * @param effect - the card's effect.
+ * @returns the words, or undefined when there is no count.
+ */
+function countSpoken(count: FilterConditionCount | undefined, effect: FilterCondition["effect"]): string | undefined {
+    if (count === undefined) {
+        return undefined;
+    }
+    if (count.unresolved.length > 0) {
+        return "Hidden or removed column";
+    }
+    const halves = [
+        [count.nodes, "nodes"],
+        [count.edges, "edges"],
+    ] as const;
+    const words = halves.flatMap(([half, things]) => (half === null ? [] : [halfWords(effect, half, things)]));
+    return words.length === 0 ? undefined : words.join("; ");
 }
 
 /**
@@ -707,7 +741,9 @@ function FilterCard({
     const ofAll = `${formatNumber(matched)} of ${formatNumber(reading.total.of)}`;
     const total = selection === null ? undefined : `${ofAll}${shownSuffix}`;
     // Spoken, the kind of thing counted follows the count, before what is shown: "12 of 77 nodes, 0 shown".
-    const spoken = selection === null ? undefined : `${ofAll} ${things}${shownSuffix}`;
+    // A card with no selection says its count chips instead.
+    const spoken =
+        selection === null ? countSpoken(count, condition?.effect ?? "keep") : `${ofAll} ${things}${shownSuffix}`;
     // While a card's workspace is open the other cards keep their rows but drop their counts.
     const editing = useWorkspaceState((state) => state.selectionWorkspace?.host === "filter");
 
@@ -1045,7 +1081,7 @@ export function FilterChip(): React.JSX.Element | null {
                     aria-label={name}
                     leftSection={<GLYPHS.filter size={12} aria-hidden />}
                     onClick={() => {
-                        store.set({ page: "panels", place: "data", ...panelsInView() });
+                        store.set({ page: "panels", place: "data" });
                     }}
                 >
                     {words}

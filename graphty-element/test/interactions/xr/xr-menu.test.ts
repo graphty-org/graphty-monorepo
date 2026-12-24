@@ -155,6 +155,38 @@ test("items set during a session redraw the menu; none takes it down", async () 
     await element.setViewMode("3d");
 });
 
+test("a menu set during a session is drawn and placed in the same call; the same menu set again keeps its cards", async () => {
+    await mount(ITEMS);
+    await enterVR();
+    await vi.waitFor(() => {
+        assert.deepEqual(menuMeshes(), ["graphty-xr-menu-0", "graphty-xr-menu-1"], "the menu is not drawn");
+    });
+    const first = element.graph.scene.getMeshByName("graphty-xr-menu-0");
+    assert.exists(first);
+
+    // As a host does when a session starts: the same items, a new array.
+    element.xr = { ...element.xr, menu: ITEMS.map((item) => ({ ...item })) };
+    assert.strictEqual(
+        element.graph.scene.getMeshByName("graphty-xr-menu-0"),
+        first,
+        "setting the same menu again rebuilt its cards",
+    );
+
+    // No frame and no wait between the change and the reads.
+    element.xr = { ...element.xr, menu: [{ id: "back", label: "Back" }, ...ITEMS] };
+    assert.deepEqual(
+        menuMeshes(),
+        ["graphty-xr-menu-0", "graphty-xr-menu-1", "graphty-xr-menu-2"],
+        "the new menu was not drawn in the same call",
+    );
+    const card = element.graph.scene.getMeshByName("graphty-xr-menu-0");
+    assert.exists(card);
+    assert.notStrictEqual(card, first, "the changed menu kept its old cards");
+    const off = card.getBoundingInfo().boundingSphere.centerWorld.subtract(card.position).length();
+    assert.isBelow(off, 1e-4, "a new card's bounds are not where the card stands until a frame is drawn");
+    await element.setViewMode("3d");
+});
+
 test.each(["objects", "batched"] as const)(
     "a press on an item in front of a node picks the item, not the node behind it, %s path",
     async (path) => {

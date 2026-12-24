@@ -10,7 +10,7 @@
  *   `data.*` keys with a home there, never written here;
  * - refused on save and reported (`NO_HOME`): the `data.*` keys with no home, when not at their
  *   default;
- * - never saved: `author`, `name`, `startingRows`, `editableBase`, and the per-project bookkeeping
+ * - never saved: `author`, `name`, `startingRows`, `hideUnpainted`, `editableBase`, and the per-project bookkeeping
  *   `timelineHiddenAdded` and `startingCamerasWritten`, worked out when a file opens (spec 8.2 rule 2).
  */
 
@@ -55,6 +55,7 @@ export const NOT_SETTINGS: ReadonlySet<string> = new Set([
     "author",
     "name",
     "startingRows",
+    "hideUnpainted",
     "editableBase",
     "timelineHiddenAdded",
     "startingCamerasWritten",
@@ -327,8 +328,9 @@ async function readSettings(settings: unknown, at: string, context: ReadContext,
         return;
     }
 
+    await backgroundShaderFirst(patch, context);
     try {
-        await context.tx.config.set(merge(defaults, patch));
+        await context.tx.config.set(merge(defaults, withReadableBackground(patch, context)));
         context.restored.add("config");
     } catch (error) {
         // Each key passed its own schema; one the settings refuse together is the file's fault.
@@ -337,6 +339,65 @@ async function readSettings(settings: unknown, at: string, context: ReadContext,
         }
         bad(context, at);
     }
+}
+
+/**
+ * Put the style section's shaders into the project before the settings name one, when the
+ * background names one the style section of the same open carries: the style section applies after the settings, and a
+ * background naming a shader the project lacks is dropped (as a version 1 open applies the style
+ * member's shaders first).
+ * @param patch - The settings patch.
+ * @param context - The open.
+ */
+async function backgroundShaderFirst(patch: JsonObject, context: ReadContext): Promise<void> {
+    const background = isObject(patch.background) ? patch.background : undefined;
+    const id = isObject(background?.shader) ? background.shader.id : undefined;
+    if (typeof id !== "string" || dispatcherOf(context.session).services.shaderReadable?.(id) === true) {
+        return;
+    }
+
+    // All of them, in the file's order, so the project holds them in that order.
+    const carried = context.other("style")?.body.shaders;
+    const shaders = (Array.isArray(carried) ? carried : []).filter(
+        (entry): entry is { id: string; text: string } =>
+            isObject(entry) && typeof entry.id === "string" && typeof entry.text === "string",
+    );
+    try {
+        if (shaders.some((entry) => entry.id === id)) {
+            await context.tx.styles.applyTemplate({ version: 1, layers: [], shaders });
+        }
+    } catch (error) {
+        // A text that does not read: the background drops the shader and reports it.
+        if (!(error instanceof GraphtyError)) {
+            throw error;
+        }
+    }
+}
+
+/**
+ * A settings patch whose background names no shader the session cannot read: such a shader is
+ * dropped and reported, and the rest of the background opens (as a version 1 open does).
+ * @param patch - The patch.
+ * @param context - The open.
+ * @returns The patch.
+ */
+function withReadableBackground(patch: JsonObject, context: ReadContext): JsonObject {
+    const background = isObject(patch.background) ? patch.background : undefined;
+    const id = isObject(background?.shader) ? background.shader.id : undefined;
+    if (
+        background === undefined ||
+        id === undefined ||
+        (typeof id === "string" && dispatcherOf(context.session).services.shaderReadable?.(id) === true)
+    ) {
+        return patch;
+    }
+
+    const { shader: _shader, ...rest } = background;
+    context.problems.push({
+        code: "shader.unknown",
+        params: { slice: "config", channel: "background", shader: typeof id === "string" ? id : JSON.stringify(id) },
+    });
+    return { ...patch, background: rest };
 }
 
 /**
@@ -407,7 +468,10 @@ async function readPlayback(playback: unknown, at: string, context: ReadContext,
     const { known, unknown } = splitPlayback(playback, at, context);
     kept.playback = unknown;
     try {
-        await (context.tx.visibility as SessionVisibilityApi).restorePlayback(known);
+        // No member set is no playback, as `time.setSettings` writes it.
+        await (context.tx.visibility as SessionVisibilityApi).restorePlayback(
+            Object.keys(known).length === 0 ? null : known,
+        );
         context.restored.add("visibility");
     } catch (error) {
         if (!(error instanceof GraphtyError)) {
@@ -417,13 +481,71 @@ async function readPlayback(playback: unknown, at: string, context: ReadContext,
     }
 }
 
+/**
+ * The settings section member a version 1 migration writes: whether the two things a project gets
+ * once (spec 8.2 rule 2) were already written when the version 1 file was saved, which version 1
+ * saved and version 2 works out on open. The open reads it (document.ts); no save writes it.
+ */
+export const WRITTEN_ONCE = "writtenOnce";
+
+/**
+ * The data section member a version 1 migration writes: the version 1 file's own data settings
+ * (`config.data`: `directed`, `algorithms` and `knownFields`) as it saved them, which an open
+ * applies over the roles' view (spec 4.1.11; codecs/data.ts). No save writes it. Kept here, beside
+ * `writtenOnce`, so what reads it needs not load the data codec.
+ */
+export const DATA_SETTINGS = "dataSettings";
+
+/**
+ * The data section member a version 1 migration writes: what a version 1 open restores beside the
+ * loads (the graph's source, whether the file listed its loads and what each supplied, its sources
+ * member's presence and what of it was skipped, and whether it named the edges' direction), which
+ * the data codec applies (spec 4.1.12). No save writes it.
+ */
+export const VERSION_1_SOURCES = "version1Sources";
+
+/**
+ * The member of a migrated source's `metadata` holding what a version 1 open restores of that load:
+ * its version 1 key, its listed record, what it supplied, its facts, its network record and its
+ * issue facts (spec 4.1.12). No save writes `metadata`.
+ */
+export const VERSION_1 = "version-1";
+
+/**
+ * The view section member a version 1 migration writes: the computed columns the version 1 file
+ * kept (`{ kind, name, expression }` or `{ kind, name, score }`), which an open adds back once the
+ * runs they may read are back (spec 4.7). No save writes it.
+ */
+export const DERIVED_COLUMNS = "derivedColumns";
+
+/**
+ * A settings section's `writtenOnce` member, its well-formed flags only.
+ * @param body - The section's body, if any.
+ * @returns Each flag the member holds as a boolean.
+ */
+export function writtenOnceOf(body: Readonly<JsonObject> | undefined): {
+    readonly timelineHiddenAdded?: boolean;
+    readonly startingCamerasWritten?: boolean;
+    /** The version 1 file had no style member: the migration made the style section it opens. */
+    readonly noStyle?: boolean;
+} {
+    const member = body?.[WRITTEN_ONCE];
+    if (!isObject(member)) {
+        return {};
+    }
+
+    const flag = (name: string): { [name: string]: boolean } =>
+        typeof member[name] === "boolean" ? { [name]: member[name] } : {};
+    return { ...flag("timelineHiddenAdded"), ...flag("startingCamerasWritten"), ...flag("noStyle") };
+}
+
 /** The `graphty-settings` section, version 1. */
 export const settingsCodec: SectionCodec = {
     section: "settings",
     version: 1,
     reads: [1],
     bound: false,
-    members: ["settings", "playback"],
+    members: ["settings", "playback", WRITTEN_ONCE],
     write,
     read,
 };

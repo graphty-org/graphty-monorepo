@@ -76,6 +76,25 @@ hit*=step(-1.0,textureSampleLevel(depthSampler,depthSamplerSampler,fragmentInput
 fragmentOutputs.color=vec4f(uniforms.outlineColor,hit);
 }`;
 
+/** The define under which the mask pass drops every instance this layer does not mark. */
+const MARKED_ONLY = "GRAPHTY_MARKED_ONLY";
+
+// The mask pass draws a model's instances in one batch, each with its selection id, 0 for an
+// unmarked node. A live frame's batch holds only the marked instances; a frame drawn from the
+// frozen list of what is drawn holds every instance of the model, and an unmarked one in front
+// wrote depth over the marked one, so the band moved to the part left uncovered: the same marks
+// drew one band in a live frame and another in a frozen one (#10837). Under MARKED_ONLY an
+// unmarked instance draws nothing into the mask, whichever list the frame drew from.
+for (const [store, anchor, drop] of [
+    [ShaderStore.ShadersStore, "float id=vSelectionId;", "if(id<=0.0){discard;}"],
+    [ShaderStore.ShadersStoreWGSL, "var id: f32=fragmentInputs.vSelectionId;", "if(id<=0.0){discard;}"],
+] as const) {
+    const source = store.selectionPixelShader;
+    if (!source.includes(MARKED_ONLY)) {
+        store.selectionPixelShader = source.replace(anchor, `${anchor}\n#ifdef ${MARKED_ONLY}\n${drop}\n#endif\n`);
+    }
+}
+
 /** Babylon's selection outline layer, its edge pass swapped for {@link BAND}'s. */
 class ModelBandLayer extends SelectionOutlineLayer {
     constructor(name: string, scene: Scene) {
@@ -86,6 +105,12 @@ class ModelBandLayer extends SelectionOutlineLayer {
         this._shadersLoaded = true;
         const engine = scene.getEngine();
         const shaderLanguage = this._shaderLanguage;
+        const thin = this._thinEffectLayer;
+        const addDefines = thin._addCustomEffectDefines.bind(thin);
+        thin._addCustomEffectDefines = (defines: string[]) => {
+            addDefines(defines);
+            defines.push(`#define ${MARKED_ONLY}`);
+        };
         this._thinEffectLayer._createMergeEffect = () =>
             engine.createEffect(
                 { vertex: "glowMapMerge", fragment: BAND },

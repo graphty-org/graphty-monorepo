@@ -16,7 +16,7 @@ let tables = 0;
  * The counts of every write that can move where a node is drawn (`Node.drawnPosition`), read without visiting a
  * node: a node's own mesh moves only through `Node.setMeshPosition`, a new mesh or a switch in or out of a batch
  * (`nodeMeshMoves`; the `local/node-position-funnel` lint rule keeps those the only writers), a batched row only
- * through its row table (`moves`) or the lane it reads an owed publish from, and a new node is counted by
+ * through its row table (`moves`, and its move log's `writes`) or the lane it reads an owed publish from, and a new node is counted by
  * `nodesBuilt`. A consumer that read a node's mesh (`Node.mesh`) can move it with no method of ours, so those
  * nodes, and only those, are read each time: their x, y and z each, so a swap of two of them is a change too. While
  * none of them changed, no node is drawn anywhere new, so a frame at rest walks no node to find out (issue #10582).
@@ -38,7 +38,7 @@ export function drawnPositionWrites(
     const lane = writableLane(dataManager);
     into[0] = nodeMeshMoves.count;
     into[1] = table?.moves ?? -1;
-    into[2] = table?.unplacedMoves ?? -1;
+    into[2] = table?.moveLog.writes ?? -1;
     into[3] = dataManagerInternals.nodesBuilt(dataManager);
     into[4] = dataManager.nodes.size;
     into[5] = lane?.relocations ?? -1;

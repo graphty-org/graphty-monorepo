@@ -1,6 +1,5 @@
 /**
- * Tests of the old Style panel, run on the Style panel by part of the drawing (graphty-element's
- * `file-styles` experiment on), on the REAL graphty-element and Les Miserables, driven by real clicks
+ * Tests of the old Style panel, run on the Style panel by part of the drawing, on the REAL graphty-element and Les Miserables, driven by real clicks
  * and keys: a just-added Shape line checks no shape in its list; a just-added Fill or Effects item's
  * heading minus takes its waiting lines away, says so and hands focus to the "+"; the Which row of
  * two layers where one holds a card says the card is held by 1 of 2 layers; Delete on the Shape
@@ -46,7 +45,7 @@ async function openScene(): Promise<Scene> {
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.styles.addRow({ name: "Both", target: "both", selector: { match: "everything" } });
     await session.styles.settled();
     return { session, store };
@@ -124,7 +123,7 @@ function written(session: GraphSession, channel: Channel): unknown {
 }
 
 describe("the old Style panel's tests on the panel by part", () => {
-    withFeatures(["file-styles"]);
+    withFeatures([]);
 
     it("the Shape list checks no shape while none is set", async () => {
         await openScene();

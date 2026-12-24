@@ -566,6 +566,36 @@ describe("AI Commands End-to-End", () => {
             assert.strictEqual(data.graph.hops, 2);
         });
 
+        it("draws the route it finds, and only the route", async () => {
+            // The command always paints the run as the element does by default, so a path it finds
+            // is drawn without the model having to ask (#10993).
+            const { styles } = graph.getSession();
+            const before = styles.list().length;
+            assertCommandRan(
+                await runAlgorithmCall({
+                    namespace: "graphty",
+                    type: "dijkstra",
+                    options: { source: "A", target: "E" },
+                }),
+            );
+            const added = new Set(
+                styles
+                    .list()
+                    .slice(before)
+                    .map((layer) => layer.id),
+            );
+            assert.isNotEmpty(added, "the path was not drawn");
+            const painted = (id: string): boolean =>
+                styles.explain({ node: id }).contributions.some((contribution) => added.has(contribution.layerId));
+            for (const id of ["A", "C", "E"]) {
+                assert.isTrue(painted(id), `${id} is on the path and not drawn`);
+            }
+
+            for (const id of ["B", "D"]) {
+                assert.isFalse(painted(id), `${id} is off the path and drawn`);
+            }
+        });
+
         it("runs pagerank with an option", async () => {
             const result = await runAlgorithmCall({
                 namespace: "graphty",

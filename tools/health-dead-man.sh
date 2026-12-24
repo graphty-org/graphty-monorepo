@@ -2,7 +2,8 @@
 # The pipeline health dashboard's dead-man switch from outside AWS (design/ci/health-dashboard.md section 13).
 # A paused AWS project or the graphty-health Budget's deny-all stops the collector, its Pushover alerts and the SNS
 # alarm email together, so release.yml runs this on every attempt: when the dashboard's API does not answer, or its
-# views are over 30 minutes old, it pushes one Pushover page. It never fails. Only the first attempt of a scheduled
+# views are over 15 minutes old (three missed 5-minute collector runs, the same limit as the page's stale banner and
+# the MCP tools' freshness), it pushes one Pushover page. It never fails. Only the first attempt of a scheduled
 # run (mode full) on master pages -- not the same slot's hand-off run on channel/full-run -- so a long outage pages at
 # most four times a day, and only loudly (priority 1) between 9:00 and 21:00 Pacific; at night it pages at priority
 # 0, which the owner's quiet hours hold.
@@ -15,17 +16,17 @@ api=${1:-https://bsn9dvawxd.execute-api.us-east-2.amazonaws.com/v1/status}
 generated=$(curl -fsS --max-time 20 --retry 3 --retry-all-errors --retry-delay 10 "$api" 2>/dev/null | jq -r '.generated // empty' 2>/dev/null || true)
 if [ -n "$generated" ]; then
     min=$((($(date +%s) - $(date -d "$generated" +%s)) / 60))
-    if [ "$min" -le 30 ]; then
+    if [ "$min" -le 15 ]; then
         echo "health dashboard updated ${min} min ago"
         exit 0
     fi
     ago="${min} min"
     [ "$min" -ge 60 ] && ago="$((min / 60)) h $((min % 60)) min"
     what="The pipeline health dashboard last updated ${ago} ago"
-    cause="Likely causes: the collector crashed (CloudWatch emails its alarm), AWS paused the project (spend limit), or the graphty-health Budget locked it at \$10."
+    cause="Likely causes: the collector crashed (CloudWatch emails its alarm), AWS paused the project (spend limit), or the graphty-health Budget's deny-all locked it."
 else
     what="The pipeline health dashboard's API does not answer"
-    cause="Usual cause: AWS paused the project (spend limit) or the graphty-health Budget locked it at \$10."
+    cause="Usual cause: AWS paused the project (spend limit) or the graphty-health Budget's deny-all locked it."
 fi
 echo "::warning::${what}"
 if [ "${GITHUB_RUN_ATTEMPT:-1}" != 1 ] || [ "${RELEASE_MODE:-full}" != full ] || [ "${SCHEDULED:-false}" != true ] ||

@@ -15,16 +15,11 @@ import { assert, describe, it } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import lesMiserables from "../../../../public/samples/les-miserables.gml?raw";
-import { withoutFeatures } from "../../../test/features";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
 import { selectWithTwin } from "../../../test/twin-layer";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { DEFAULT_NAME_KEY } from "../cards";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * Les Miserables in the workspace with its starting rows.
@@ -47,7 +42,7 @@ async function openScene(): Promise<{
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const idOf = (name: string): string => String(session.data.nodes().find((n) => n.name === name)?.id);
     return { session, store, idOf };
 }
@@ -140,7 +135,7 @@ describe("the layer panel", () => {
         await userEvent.type(box(), "missing{Enter}");
         // Kept as the reader wrote it, its count of 0 said in the row's name and tooltip, never
         // drawn in the sidebar as a badge (#8739).
-        const row = await screen.findByRole("button", { name: /^Which nodes, .*, 0 nodes(,|$)/ });
+        const row = await screen.findByRole("button", { name: "Which nodes, 0 of 77 nodes, name contains missing" });
         assert.isNull(row.querySelector(".mantine-Badge-root"), "no badge");
         assert.equal(session.styles.counts(layer.id).matched, 0);
         assert.isNull(screen.queryByRole("group", { name: "Which nodes" }), "the cards closed");

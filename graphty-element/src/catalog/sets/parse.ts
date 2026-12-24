@@ -28,6 +28,7 @@
 
 import { GraphtyError } from "../../errors/GraphtyError";
 import { noteFieldOf } from "../../session/notes/paths";
+import { ELEMENT_STATES } from "../element-states";
 import type { EdgeMember, EdgeReading, Scope, SetDefinition } from "../types";
 import { canonicalSetDefinition, DEFINITION_FIELDS, EDGE_MEMBER_FIELDS, runIdOfRef } from "./canonical";
 
@@ -838,16 +839,6 @@ function checkStepEnums(step: Loose): void {
     }
 }
 
-/** The states a `state` leaf reads. */
-const ELEMENT_STATES: ReadonlySet<string> = new Set([
-    "selected",
-    "hovered",
-    "ghosted",
-    "filteredOut",
-    "outsideWindow",
-    "pinned",
-]);
-
 /**
  * Check one rule tree node, all the way down.
  * @param value - The candidate node.
@@ -914,11 +905,17 @@ function checkTree(value: unknown, walker: Walker): void {
 
             return;
         case "neighborhood":
-            known(["seeds", "depth"]);
+            known(["seeds", "depth", "direction"]);
             checkIds(value.seeds, 'A "neighborhood" leaf\'s seeds');
 
             if (!Number.isInteger(value.depth) || (value.depth as number) < 0) {
                 throw bad('A "neighborhood" leaf\'s depth is a whole number of hops, from 0.', { depth: value.depth });
+            }
+
+            if (value.direction !== undefined && !DIRECTIONS.has(value.direction as string)) {
+                throw bad('A "neighborhood" leaf\'s direction is "in", "out" or "all".', {
+                    direction: value.direction,
+                });
             }
 
             return;
@@ -931,8 +928,8 @@ function checkTree(value: unknown, walker: Walker): void {
         case "state":
             known(["state"]);
 
-            if (!ELEMENT_STATES.has(value.state as string)) {
-                throw bad(`A "state" leaf reads one of ${[...ELEMENT_STATES].join(", ")}.`, { state: value.state });
+            if (!(ELEMENT_STATES as readonly unknown[]).includes(value.state)) {
+                throw bad(`A "state" leaf reads one of ${ELEMENT_STATES.join(", ")}.`, { state: value.state });
             }
 
             return;

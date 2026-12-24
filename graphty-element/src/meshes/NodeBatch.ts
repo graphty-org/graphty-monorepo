@@ -766,6 +766,65 @@ function inRowOrder(members: Set<BatchRow>): Iterable<BatchRow> {
 }
 
 /**
+ * Put a group's rows into its family's batch, in row order.
+ * @param batch - The batch.
+ * @param group - The group, batched.
+ */
+function putGroup(batch: NodeBatch, group: RowGroup): void {
+    const { scale, rank } = group;
+    if (group.columns === group.members.size) {
+        // rows with no `Node` draw at their source's size: no getter asked per row (issue #11867)
+        for (const row of inRowOrder(group.members) as Iterable<ColumnRow>) {
+            batch.put(row.index, row.paint.color, scale, rank, undefined, scale);
+        }
+
+        return;
+    }
+
+    for (const node of inRowOrder(group.members)) {
+        batch.put(
+            node.index,
+            node.drawnInstanceColor,
+            scale * node.wholeScale,
+            rank,
+            undefined,
+            scale * node.wholeDepthScale,
+        );
+    }
+}
+
+/**
+ * Rows of several lists, each row in one, in row order: placed by their row, with no comparison.
+ * ponytail: an array as long as the highest row; a merge of sorted lists if rows get sparse.
+ * @param lists - The lists.
+ * @returns The rows, in row order.
+ */
+function byRow(lists: readonly (readonly ColumnRow[])[]): ColumnRow[] {
+    let highest = 0;
+    for (const list of lists) {
+        for (const row of list) {
+            highest = Math.max(highest, row.index);
+        }
+    }
+
+    const at = new Array<ColumnRow | undefined>(highest + 1);
+    for (const list of lists) {
+        for (const row of list) {
+            at[row.index] = row;
+        }
+    }
+
+    const rows: ColumnRow[] = [];
+    for (const row of at) {
+        if (row !== undefined) {
+            rows.push(row);
+        }
+    }
+
+    return rows;
+}
+
+/**
  * Copy floats from one array to another.
  * @param from - The array read.
  * @param at - Where to start reading.
@@ -1935,8 +1994,15 @@ export class NodeBatches {
 
         this.dropDisposedGroups();
         let redrawn = 0;
+        const joins = new Map<Mesh, ColumnRow[][]>();
         for (const [paint, rows] of looks) {
-            redrawn += this.redrawLook(paint, rows, left);
+            redrawn += this.redrawLook(paint, rows, left, joins);
+        }
+
+        // Looks that differ only in color share a source. Joined a look at a time, a group's rows were out of row
+        // order whenever two looks interleave, and the refill sorted them (issue #11867).
+        for (const [source, lists] of joins) {
+            this.joinAll(lists.length === 1 ? lists[0] : byRow(lists), source);
         }
 
         if (left.length > 0) {
@@ -1981,9 +2047,16 @@ export class NodeBatches {
      * @param paint - The look.
      * @param rows - Its rows, each drawn with no `Node` from that paint.
      * @param left - Takes the rows no batch can draw now, for the painter.
+     * @param joins - Takes the rows to join a group the flush has not batched yet, by source, joined once every look
+     *   is drawn.
      * @returns How many rows were drawn again.
      */
-    private redrawLook(paint: NodePaint, rows: readonly number[], left: number[]): number {
+    private redrawLook(
+        paint: NodePaint,
+        rows: readonly number[],
+        left: number[],
+        joins: Map<Mesh, ColumnRow[][]>,
+    ): number {
         let painted = 0;
         const was: ColumnRow[] = [];
         for (const index of rows) {
@@ -2025,7 +2098,7 @@ export class NodeBatches {
                 this.sync(row);
             }
         } else {
-            this.joinAll(fresh, source);
+            joins.set(source, [...(joins.get(source) ?? []), fresh]);
         }
 
         return painted + fresh.length;
@@ -2732,16 +2805,7 @@ export class NodeBatches {
                     continue;
                 }
 
-                for (const node of inRowOrder(group.members)) {
-                    batch.put(
-                        node.index,
-                        node.drawnInstanceColor,
-                        group.scale * node.wholeScale,
-                        group.rank,
-                        undefined,
-                        group.scale * node.wholeDepthScale,
-                    );
-                }
+                putGroup(batch, group);
             }
         }
 

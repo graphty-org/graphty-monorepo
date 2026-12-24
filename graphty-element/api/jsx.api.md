@@ -151,6 +151,7 @@ export interface GraphtyElementJSXProps {
     "onanimation-progress"?: (event: CustomEvent<EventOfType<"animation-progress">>) => void;
     "onbasemap-status"?: (event: CustomEvent<EventOfType<"basemap-status">>) => void;
     "oncamera-state-changed"?: (event: CustomEvent<EventOfType<"camera-state-changed">>) => void;
+    "oncanvas-resized"?: (event: CustomEvent<EventOfType<"canvas-resized">>) => void;
     "ondata-added"?: (event: CustomEvent<EventOfType<"data-added">>) => void;
     "ondata-cleared"?: (event: CustomEvent<EventOfType<"data-cleared">>) => void;
     "ondata-loaded"?: (event: CustomEvent<EventOfType<"data-loaded">>) => void;

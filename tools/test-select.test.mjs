@@ -270,7 +270,7 @@ describe("shards", () => {
     it("reads each vitest run of a shard command", () => {
         const runs = shardRuns(SHARDS.find((s) => s.shard === "graphty-element-browser-2"));
         assert.deepEqual(runs, [
-            { config: null, projects: ["browser", "interactions", "xr", "minimum-work"], slice: "2/12" },
+            { config: null, projects: ["browser", "interactions", "xr", "minimum-work"], slice: "2/16" },
         ]);
         assert.deepEqual(
             shardRuns(SHARDS.find((s) => s.shard === "graph-io-browser"))[0].config,
@@ -1094,7 +1094,6 @@ describe("misses found by mutation testing", () => {
             "tools/pipeline-health/web/fixtures/ci.1h.json",
             "tools/pipeline-health/web/src/text.ts",
             "tools/results-service/migrations/0001_init.sql",
-            "tools/release-scheduler/wrangler.toml",
             "tools/nx-cache-worker/src/index.mjs",
         ]) {
             const sel = run([f], ["layout"]);

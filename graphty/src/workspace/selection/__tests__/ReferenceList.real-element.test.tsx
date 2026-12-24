@@ -27,10 +27,24 @@ import { Workspace } from "../../Workspace";
 withFeatures([]);
 
 /**
- * Les Miserables in the workspace with a set named Friends and a reader's layer selected.
+ * Loads Les Miserables.
+ * @param session - the session.
+ */
+async function loadLesMiserables(session: GraphSession): Promise<void> {
+    await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
+}
+
+/**
+ * A graph in the workspace (Les Miserables unless given) with a set named Friends and a reader's
+ * layer selected.
+ * @param load - loads the graph.
+ * @param friends - the nodes of the set named Friends.
  * @returns the session, the layer and the set's id.
  */
-async function openLayer(): Promise<{ session: GraphSession; layer: Layer; set: string }> {
+async function openLayer(
+    load: (session: GraphSession) => Promise<void> = loadLesMiserables,
+    friends: readonly string[] = ["Valjean", "Myriel"],
+): Promise<{ session: GraphSession; layer: Layer; set: string }> {
     await page.viewport(1440, 900);
     const store = createWorkspaceStore({ project: { name: "Untitled", id: 1 } });
     render(<Workspace store={store} registrations={REGISTRATIONS} />);
@@ -42,12 +56,9 @@ async function openLayer(): Promise<{ session: GraphSession; layer: Layer; set: 
     if (session === undefined) {
         throw new Error("the element never came up");
     }
-    await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
+    await load(session);
     await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
-    const set = session.sets.create(
-        { kind: "fixed", nodes: ["Valjean", "Myriel"], reading: "induced" },
-        { name: "Friends" },
-    );
+    const set = session.sets.create({ kind: "fixed", nodes: [...friends], reading: "induced" }, { name: "Friends" });
     const layer = await session.styles.add({
         name: "Near",
         target: "node",
@@ -88,17 +99,42 @@ function optionNames(): string[] {
         .map((each) => each.textContent ?? "");
 }
 
+/** Opens the selection workspace from Style Nodes... and the step menu of its empty card. */
+async function openStepMenu(): Promise<void> {
+    await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
+    await waitFor(() => {
+        assert.isNotNull(document.querySelector(".sel-ws"), "the workspace is open");
+    });
+    const empty = [...document.querySelectorAll<HTMLElement>(".sel-ws [data-new-step] [data-first-focus]")].at(-1);
+    assert.isDefined(empty, "an empty card's Value");
+    if (empty === undefined) {
+        throw new Error("no empty card");
+    }
+    await userEvent.click(empty);
+    await screen.findByRole("combobox", { name: "Find attributes, results" });
+}
+
+/**
+ * Picks Within hops of in the open step menu.
+ * @returns the card it makes.
+ */
+async function withinHopsCard(): Promise<HTMLElement> {
+    await userEvent.keyboard("Within hops of{Enter}");
+    const card = await waitFor(() => {
+        const found = document.querySelector<HTMLElement>(".sel-ws .sel-card");
+        assert.isNotNull(found);
+        return found;
+    });
+    if (card === null) {
+        throw new Error("no card");
+    }
+    return card;
+}
+
 describe("the reference picker's list", () => {
     it("opens on the live references, the sets and the node count, finds nodes by name and takes a set or a node", async () => {
         const { session, layer, set } = await openLayer();
-        await userEvent.click(page.getByRole("button", { name: /^Style Nodes\.\.\./ }));
-        await waitFor(() => {
-            assert.isNotNull(document.querySelector(".sel-ws"), "the workspace is open");
-        });
-        const empty = [...document.querySelectorAll<HTMLElement>(".sel-ws [data-new-step] [data-first-focus]")].at(-1);
-        assert.isDefined(empty, "an empty card's Value");
-        await userEvent.click(empty);
-        await screen.findByRole("combobox", { name: "Find attributes, results" });
+        await openStepMenu();
         // A reader cannot hover a node and work this menu at once: On the canvas offers no Hovered.
         await waitFor(() => {
             const names = screen.queryAllByRole("option").map((each) => each.textContent ?? "");
@@ -111,15 +147,7 @@ describe("the reference picker's list", () => {
                 names.join(", "),
             );
         });
-        await userEvent.keyboard("Within hops of{Enter}");
-        const card = await waitFor(() => {
-            const found = document.querySelector<HTMLElement>(".sel-ws .sel-card");
-            assert.isNotNull(found);
-            return found;
-        });
-        if (card === null) {
-            return;
-        }
+        const card = await withinHopsCard();
 
         // Nothing typed: the live references, the sets and the Nodes heading with no rows.
         await userEvent.click(cardLocator(card).getByRole("button", { name: /^Reference/ }));
@@ -159,5 +187,61 @@ describe("the reference picker's list", () => {
             assert.include(firstRule(session, layer.id), '"nodes":["Valjean"]', "the node is the reference");
         });
         await within(card).findByRole("button", { name: /^Reference: Valjean/ });
+
+        // A second step: So far now holds what the first step found, so it can be picked.
+        await userEvent.click(cardLocator(card).getByRole("button", { name: "Condition", exact: true }));
+        await screen.findByRole("combobox", { name: "Find attributes, results" });
+        await userEvent.keyboard("Within hops of{Enter}");
+        const second = await waitFor(() => {
+            const references = within(card).getAllByRole("button", { name: /^Reference/ });
+            assert.lengthOf(references, 2);
+            return references[1];
+        });
+        await userEvent.click(second);
+        await screen.findByRole("listbox", { name: "References" });
+        assert.notStrictEqual(
+            screen.getByRole("option", { name: "So far" }).getAttribute("aria-disabled"),
+            "true",
+            "So far holds the first step's nodes",
+        );
+    });
+
+    it("counts the sets and nodes it leaves out, finds a node by its id, and says which value found it", async () => {
+        // Ten nodes with no label column, so their names are their ids and a search reads every
+        // column: each holds the community 12 (and a flag, which is not text).
+        const ids = Array.from({ length: 10 }, (_, i) => `n${String(i)}`);
+        const { session } = await openLayer(
+            async (graph) => {
+                await graph.data.addNodes(ids.map((id) => ({ id, flag: true, community: 12 })));
+            },
+            ["n0", "n1"],
+        );
+        for (let i = 1; i <= 8; i++) {
+            session.sets.create({ kind: "fixed", nodes: ["n2"], reading: "induced" }, { name: `Team ${String(i)}` });
+        }
+        await openStepMenu();
+        const card = await withinHopsCard();
+        await userEvent.click(cardLocator(card).getByRole("button", { name: /^Reference/ }));
+        await screen.findByRole("listbox", { name: "References" });
+
+        // Nine sets: the first 8 by name, under a heading that says how many there are.
+        await screen.findByText("Sets 8 of 9");
+        const listed = optionNames();
+        assert.includeMembers(listed, ["Friends", "Team 1", "Team 7"]);
+        assert.notInclude(listed, "Team 8", "the ninth set is left out");
+
+        // A value only another column holds: 8 of the 10 nodes, each with the value that found it.
+        await userEvent.keyboard("12");
+        await screen.findByText("Nodes 8 of 10");
+        await waitFor(() => {
+            assert.lengthOf(screen.getAllByText("community 12"), 8, "each found node says what found it");
+        });
+
+        // A node's id, exactly: that node alone, with no hint, since its name shows the text.
+        await userEvent.keyboard("{Control>}a{/Control}n3");
+        await waitFor(() => {
+            assert.deepEqual(optionNames(), ["n3"]);
+        });
+        assert.lengthOf(screen.queryAllByText("community 12"), 0);
     });
 });

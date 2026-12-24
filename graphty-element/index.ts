@@ -342,6 +342,7 @@ export type {
     AnimationProgressEvent,
     BasemapStatusEvent,
     CameraStateChangedEvent,
+    CanvasResizedEvent,
     DataLoadingCompleteEvent,
     DataLoadingErrorEvent,
     DataLoadingErrorSummaryEvent,

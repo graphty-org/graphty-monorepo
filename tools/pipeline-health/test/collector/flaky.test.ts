@@ -439,7 +439,10 @@ describe("blocked by a flake", () => {
             pr(5, [{ name: "Test (graphty-1)", run: 999 }]), // nothing recorded for its run
         ];
         expect(await blockedPrs(store, open, flaky, NOW)).toEqual({
-            prs: [1, 3],
+            prs: [
+                { pr: 1, tests: ["a.test.ts > flaky one", "b.test.ts > flaky two"] },
+                { pr: 3, tests: ["a.test.ts > flaky one"] },
+            ],
             oldestMs: NOW - Date.parse("2026-10-26T19:00:00Z"),
         });
     });

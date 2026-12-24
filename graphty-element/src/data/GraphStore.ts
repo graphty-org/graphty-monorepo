@@ -13,7 +13,7 @@ import {
     type U32,
 } from "@graphty/graph-format";
 
-import { hashNodeId } from "../catalog/sets/hash";
+import { hashEdgeEnds, hashNodeId } from "../catalog/sets/hash";
 import type { EdgeId } from "../catalog/types";
 import { type InputCounters, inputCountersOf } from "../session/attributes";
 import { retainArray } from "../session/project/strict";
@@ -28,6 +28,7 @@ import {
     edgeCounterOf,
     IDENTITY_COLUMNS,
     type IdentityGraph,
+    mintedEdgeId,
     PAIRS_ORDERED_ATTRIBUTE,
     resumeEdgeCounter,
     sessionEdgeHash,
@@ -1794,6 +1795,45 @@ export class GraphStore {
         builder.setEdgeValue(this.edgeHashColumn, row, [...cells.hash]);
         builder.setEdgeValue(this.edgeOrdinalColumn, row, cells.ordinal);
         builder.setEdgeValue(this.edgeAmongColumn, row, cells.among);
+    }
+
+    /**
+     * Give a held edge the stable identity its file id names, or with none the one it had without
+     * one: what a held edge takes when `data.knownFields.edgeIdPath` changes (#11997).
+     * ponytail: an edge still uncompleted (an open load, or a deferred session hash) is skipped.
+     * @param edgeId - the element-assigned counter
+     * @param fileId - its file id at the configured path, or undefined
+     * @returns its cells before and after, or undefined when they did not change
+     */
+    rekeyEdge(
+        edgeId: number,
+        fileId?: string | number,
+    ): { prior: EdgeIdentityCells; next: EdgeIdentityCells } | undefined {
+        const prior = this.frozenEdgeIdentity(edgeId);
+        const row = this.edgeIndexOf(edgeId);
+        if (prior === undefined || row === INVALID_INDEX) {
+            return undefined;
+        }
+
+        const builder = this.current;
+        const [u, v] = builder.edgeEndpoints(row);
+        // A load edge without a file id is told apart by its ordinal; a session edge by its minted id.
+        const id = fileId ?? (prior.ordinal >= 0 ? undefined : mintedEdgeId(edgeId));
+        const { a, b } = hashEdgeEnds(
+            hashNodeId(builder.idOf(u)),
+            hashNodeId(builder.idOf(v)),
+            this.latchPairsOrdered(),
+            id,
+            prior.ordinal,
+            prior.among,
+        );
+        if (a === prior.hash[0] && b === prior.hash[1]) {
+            return undefined;
+        }
+
+        const next: EdgeIdentityCells = { ...prior, hash: [a, b] };
+        this.restoreEdgeIdentity(row, next);
+        return { prior, next };
     }
 
     /**

@@ -390,6 +390,21 @@ describe("runner use: stuck runs and jobs", () => {
         expect(runnerUse([], [run], NOW)).toMatchObject({ stuck: 0, queuedOver2: 1, longestQueuedMs: 600 * MIN });
     });
 
+    // 2026-12-24: a CodeQL default-setup run queued since 2026-11-13 read as a 40-day wait whenever nothing else ran
+    // (issue #12050)
+    it("with nothing running, a run queued with no jobs for over a day is stuck, not an outage", () => {
+        const run = { created_at: at(58571), status: "queued", event: "push" } as GhRun;
+        const use = runnerUse([], [run], NOW);
+        expect(use).toMatchObject({ stuck: 1, queuedOver2: 0, longestQueuedMs: 0 });
+        expect(runnerFlags(use, 300)).toEqual({ saturated: false, unassigned: false });
+        expect(runnerUse([], [{ ...run, created_at: at(23 * 60) }], NOW)).toMatchObject({ stuck: 0, queuedOver2: 1 });
+    });
+
+    it("a queued CodeQL default-setup run (event dynamic) is stuck even with nothing running", () => {
+        const run = { created_at: at(30), status: "queued", event: "dynamic" } as GhRun;
+        expect(runnerUse([], [run], NOW)).toMatchObject({ stuck: 1, queuedOver2: 0, longestQueuedMs: 0 });
+    });
+
     it("waiting and pending jobs are not counted in the longest wait", () => {
         const waiting = { ...base, status: "waiting", labels: ["ubuntu-24.04"], created_at: at(300) };
         expect(runnerUse([waiting, { ...waiting, status: "pending" }], [], NOW).longestQueuedMs).toBe(0);
@@ -950,13 +965,32 @@ describe("stress run state", () => {
             state: 2,
             foundFailures: true,
             failedJob: "File the load-sensitive tests",
+            stressJobs: 3,
         });
     });
 
     it("finds nothing when no marker step ran (a skipped marker is not a failure)", () => {
         const skipped = shards.map((j) => ({ ...j, steps: [quota, { ...marker, conclusion: "skipped" }] }));
         const run = [job("Build", "success"), ...skipped, job("File the load-sensitive tests", "success")];
-        expect(stressRunState(run)).toEqual({ state: 0, foundFailures: false });
+        expect(stressRunState(run)).toEqual({ state: 0, foundFailures: false, stressJobs: 3 });
+    });
+
+    it("reads a run whose matrix made no shard job as broken, never as found nothing (#12052)", () => {
+        // runs 49146710681 and 50609099810: the matrix passed GitHub's 256-job cap, so only Build and the filing job ran
+        const run = [job("Build", "success"), job("File the load-sensitive tests", "success")];
+        expect(stressRunState(run)).toEqual({
+            state: 2,
+            foundFailures: false,
+            failedJob: "Restricted CPU",
+            stressJobs: 0,
+        });
+    });
+
+    it("does not count a broken run's week as a week that found nothing", () => {
+        const now = Date.parse("2026-12-24T08:00:00Z");
+        const weeks = [3, 10, 17].map((d) => ({ at: now - d * DAY, foundFailures: false }));
+        expect(stressQuiet(weeks, now)).toBe(true);
+        expect(stressQuiet([{ ...weeks[0], state: 2 as const }, ...weeks.slice(1)], now)).toBe(false);
     });
 });
 

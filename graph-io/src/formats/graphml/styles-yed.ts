@@ -2892,20 +2892,8 @@ function readEdgeRoute(
     ]);
     if (real.type === "ArcEdge") {
         points = arcControl(treeChild(real.r, "Arc"), ends) ?? points;
-    } else if (
-        points.length > 0 &&
-        !oneCubic(real) &&
-        (real.type === "BezierEdge" || real.type === "QuadCurveEdge" || real.type === "SplineEdge")
-    ) {
-        const controls = [ends[0], ...points, ends[1]];
-        // a spline edge is the natural cubic spline through its ends and bends (yed-graphml-specimen-edges-lines
-        // spline); a quad curve edge joins its first and last legs at their middles too, straight from the ends
-        // (graphml-magiclantern-architecture n0::n1::e4, yed-graphml-specimen-edges-lines' quad curves)
-        const curve =
-            real.type === "QuadCurveEdge"
-                ? flattenQuadSpline(controls, Number(treeAttr(real.r, "straightness") ?? YED_STRAIGHTNESS), 8, true)
-                : flattenCubic(real.type === "SplineEdge" ? (naturalSplineControls(controls) ?? controls) : controls);
-        points = (curve ?? controls).slice(1, -1);
+    } else if (flattenedCurve(real, points)) {
+        points = edgeCurvePoints(real, ends, points);
     }
     put(
         "bends",
@@ -2913,6 +2901,44 @@ function readEdgeRoute(
             ? canonNodeOffsets(at(source), size(source), points, true)
             : canonBends(at(source), at(target), points, true),
     );
+}
+
+/**
+ * Whether an edge's bends are control points of a curve that is flattened into points on it (`edgeCurvePoints`): a Bezier
+ * edge other than one cubic, a quad curve edge or a spline edge, with bends.
+ * @param real - the edge realizer
+ * @param points - its stored bends
+ * @returns true when flattened
+ */
+function flattenedCurve(real: Realizer, points: readonly BendPoint[]): boolean {
+    return (
+        points.length > 0 &&
+        !oneCubic(real) &&
+        (real.type === "BezierEdge" || real.type === "QuadCurveEdge" || real.type === "SplineEdge")
+    );
+}
+
+/**
+ * The points a flattened curve edge (`flattenedCurve`) passes through between its ends.
+ * @param real - the edge realizer
+ * @param ends - where it starts and ends
+ * @param points - its stored control points
+ * @returns the points on the curve, its ends left out
+ */
+function edgeCurvePoints(
+    real: Realizer,
+    ends: readonly [BendPoint, BendPoint],
+    points: readonly BendPoint[],
+): BendPoint[] {
+    const controls = [ends[0], ...points, ends[1]];
+    // a spline edge is the natural cubic spline through its ends and bends (yed-graphml-specimen-edges-lines
+    // spline); a quad curve edge joins its first and last legs at their middles too, straight from the ends
+    // (graphml-magiclantern-architecture n0::n1::e4, yed-graphml-specimen-edges-lines' quad curves)
+    const curve =
+        real.type === "QuadCurveEdge"
+            ? flattenQuadSpline(controls, Number(treeAttr(real.r, "straightness") ?? YED_STRAIGHTNESS), 8, true)
+            : flattenCubic(real.type === "SplineEdge" ? (naturalSplineControls(controls) ?? controls) : controls);
+    return (curve ?? controls).slice(1, -1);
 }
 
 /**
@@ -3198,19 +3224,21 @@ function routeOutside(
  * @param route - the route, from port to port through its bends
  * @param centerOn - the middle of the label's box on that line, or null to keep graphty's place
  * @param put - receives the values
+ * @param drawn - the route graphty-element draws, where it differs from `route` (a curve flattened into points)
  */
 export function putEdgeLabelAt(
     boxes: readonly [readonly number[], readonly number[]],
     route: readonly BendPoint[],
     centerOn: (line: readonly BendPoint[]) => BendPoint | null,
     put: PutValue,
+    drawn: readonly BendPoint[] = route,
 ): void {
     const line = routeOutside(boxes, route);
     const center = centerOn(line);
     if (center?.every(Number.isFinite) !== true) {
         return;
     }
-    const hang = routeMiddle(route.flat());
+    const hang = routeMiddle(drawn.flat());
     put("labelPosition", "center");
     put("labelOffsetX", num6(center[0] - hang[0]) || null);
     put("labelOffsetY", num6(center[1] - hang[1]) || null);
@@ -3223,14 +3251,16 @@ export function putEdgeLabelAt(
  * @param route - the route, from port to port through its bends
  * @param label - the label
  * @param put - receives the values
+ * @param drawn - the route graphty-element draws, where it differs from `route`
  */
 export function putYedEdgeLabel(
     boxes: readonly [readonly number[], readonly number[]],
     route: readonly BendPoint[],
     label: YedEdgeLabel,
     put: PutValue,
+    drawn: readonly BendPoint[] = route,
 ): void {
-    putEdgeLabelAt(boxes, route, (line) => edgeLabelCenter(label, line), put);
+    putEdgeLabelAt(boxes, route, (line) => edgeLabelCenter(label, line), put, drawn);
 }
 
 /**
@@ -3238,7 +3268,10 @@ export function putYedEdgeLabel(
  * line by its segment and ratio, and a free label and a SmartEdgeLabelModel label off the line by the box the file
  * stores. A label naming no model is drawn by yEd's default one, six_pos at tail:
  * on the middle of the line, clear of it on its right (yed-graphml-specimen-edge-labels `default`), unless graphty
- * wrote the file, which keeps the label's place in its styles block. A curved line or a self-loop keeps graphty's place.
+ * wrote the file, which keeps the label's place in its styles block. A curve flattened into points (a quad curve, a
+ * spline, a Bezier of several pieces) is placed by the box the file stores, measured from where its control polygon
+ * leaves the source, as yEd draws it (graphml-magiclantern-architecture n0::e2's side_slider "Access"); another curved
+ * line or a self-loop keeps graphty's place.
  * @param real - the edge realizer
  * @param nodes - each node's center x and y, width and height
  * @param ends - the source's and the target's node indexes
@@ -3260,17 +3293,30 @@ function readEdgeLabelPlace(
         Number(treeAttr(p, "y")),
     ]);
     const model = treeAttr(label, "modelName") ?? (graphtyBlock ? undefined : "six_pos");
+    const curve = real.type !== "PolyLineEdge" && points.length > 0;
     if (
         label === undefined ||
         model === undefined ||
         source === target ||
-        (real.type !== "PolyLineEdge" && points.length > 0)
+        (curve && !(flattenedCurve(real, points) && treeAttr(label, "x") !== undefined))
     ) {
         return;
     }
     const box = (k: number): number[] => [...nodes.subarray(4 * k, 4 * k + 4)];
     const [s, t] = [box(source), box(target)];
     const offset = (key: string): number => Number(treeAttr(path, key) ?? 0) || 0;
+    const ports: [BendPoint, BendPoint] = [
+        [s[0] + offset("sx"), s[1] + offset("sy")],
+        [t[0] + offset("tx"), t[1] + offset("ty")],
+    ];
+    const route = [ports[0], ...points, ports[1]];
+    const storedBox = (): number[] => ["x", "y", "width", "height"].map((k) => Number(treeAttr(label, k)));
+    if (curve) {
+        const drawn = [ports[0], ...edgeCurvePoints(real, ports, points), ports[1]];
+        const size = { distance: 0, width: 0, fontSize: 0, lines: 0 };
+        putYedEdgeLabel([s, t], route, { spot: model, stored: storedBox(), ...size }, put, drawn);
+        return;
+    }
     const smart = treeChild(treeChild(label, "ModelParameter"), "SmartEdgeLabelModelParameter");
     // a label centered on its line is drawn where its ratio puts it, whatever box the file stores
     const ratio = Number(treeAttr(smart, "ratio") ?? Number.NaN);
@@ -3280,10 +3326,10 @@ function readEdgeLabelPlace(
     const placed = smartMiddle ? "centered" : model;
     putYedEdgeLabel(
         [s, t],
-        [[s[0] + offset("sx"), s[1] + offset("sy")], ...points, [t[0] + offset("tx"), t[1] + offset("ty")]],
+        route,
         {
             spot: model === "custom" && smart === undefined ? unplacedSmartSpot(label, s, t) : `${placed}/${position}`,
-            stored: stored ? ["x", "y", "width", "height"].map((k) => Number(treeAttr(label, k))) : null,
+            stored: stored ? storedBox() : null,
             smart: smartMiddle ? [Number(treeAttr(smart, "segment") ?? 0) || 0, ratio] : undefined,
             distance: Number(treeAttr(label, "distance") ?? 2) || 0,
             width: Number(treeAttr(label, "width")) || 0,

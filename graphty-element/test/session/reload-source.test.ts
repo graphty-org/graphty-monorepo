@@ -61,6 +61,25 @@ describe("data.reloadSource", () => {
         assert.isUndefined(source.loadKey);
     });
 
+    it("says which tables' roles the format sets, and refuses a mapping for them (#12009)", async () => {
+        const session = await loaded();
+        assert.isUndefined(session.data.sources()[0].fixedTables, "a CSV file's roles are the reader's");
+
+        const graph = JSON.stringify({
+            nodes: [{ id: "a" }, { id: "b" }],
+            edges: [{ source: "a", target: "b", link: "l1" }],
+        });
+        await session.data.import({ config: { file: new File([graph], "links.json") } });
+        const [source] = session.data.sources();
+        assert.strictEqual(source.reloadable, true);
+        assert.deepEqual(source.fixedTables, ["nodes", "edges"]);
+        const refused = await session.data.reloadSource(source.key, { mapping: { edges: { edgeId: "link" } } }).then(
+            () => null,
+            (error: unknown) => error,
+        );
+        assert.strictEqual((refused as { code?: string } | null)?.code, "E_BAD_COMMAND");
+    });
+
     it("says which unmatched choice a load was read with, the default included", async () => {
         const session = await loaded();
         assert.strictEqual(session.data.sources()[0].choices?.unmatched, "add");

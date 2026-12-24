@@ -67,6 +67,36 @@ Before this (commit for issue #11946), on A2 every pixel-timed input ended on th
 recorded before that commit are therefore not comparable with later ones: read them as the smoothing switch, not as
 the input. Pages that multisample every frame, or none, are measured as before.
 
+### The probe's own readback
+
+The timed box is read without stalling the frame. Reading a WebGL canvas through a 2D canvas's `getImageData`
+waits until the GPU has drawn everything queued on it, about 6.5 ms a frame on the 100,000-node page (A2), and the
+input paid that on every frame up to its result. Each frame now copies the box into a pixel buffer on the GPU
+through the canvas's own WebGL2 context, and judges the bytes once a fence says the copy is done, a frame or so
+later; the result is timed from the frame the copy was made in, so what the reader saw is still what is timed. A
+result that is never drawn is still caught as before (`noVisible`, or `notDrawn` for a case that must draw).
+
+The whole-canvas thumbnail (`pix: "all"`, the camera inputs), a box wider than 256 canvas pixels, a page drawn
+without WebGL2, and the frame log (`LAT_FRAME_LOG`, whose per-frame reads make it a diagnostic run, not a timing
+run) still read the old way and still pay the stall.
+
+What the old read added, on A2 (built app at master 88dce919d2, 7 repetitions per row, three rounds alternating the
+two probes under the GPU lock and reserved cores; median ms per round, and `getImageData` ms per input from CPU
+profiles of the old probe):
+
+| case                    | old probe       | new probe       | `getImageData` per input |
+| ----------------------- | --------------- | --------------- | ------------------------ |
+| `app-run-pagerank`      | 371 / 338 / 342 | 328 / 306 / 311 | 69                       |
+| `app-bind-style`        | 162 / 133 / 133 | 142 / 86 / 86   | 44                       |
+| `app-layer-visibility`  | 139 / 118 / 121 | 91 / 90 / 88    | 28                       |
+| `app-click-select-node` | 97 / 96 / 97    | 82 / 77 / 80    | 16                       |
+
+Every row of both probes ended on pixels, with no `noVisible` and no timeouts. A2's box-timed cells recorded before
+this change (issue #11957) in `benchmarks/results/interaction-latency-history.jsonl` are therefore not comparable
+with later ones: they include the probe's readback, about 15 to 45 ms of the median on these cases. They stay in
+the history as recorded. Smaller pages paid less (the stall scales with the GPU work queued per frame), and cells
+timed on the thumbnail or on state alone are unchanged.
+
 ### Order
 
 The app's cases share one page, and the cases that change it for good (analyses, a time column, layouts) run late,

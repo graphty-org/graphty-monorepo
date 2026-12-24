@@ -3136,16 +3136,17 @@ export function createTimeApi(sources: TimeSources): { readonly api: TimeApi; re
             }
 
             zoneOf(options.timeZone);
+            const current = cursor ?? visibility.window;
+            // Every refusal (no time field among them) throws here, before the play changes anything.
+            const start = playStart(current, options);
             interval = options.interval ?? interval;
             loop = options.loop ?? loop;
             waitForRender = options.waitForRender ?? false;
             plays++;
             smooth = (options.motion ?? (smooth ? "smooth" : "steps")) === "smooth";
-            const current = cursor ?? visibility.window;
             playing = true;
             playStep = null;
             sources.emit("time:play", { window: current });
-            const start = playStart(current, options);
 
             if (canSlide()) {
                 slideTo(start, "play");

@@ -1962,7 +1962,7 @@ export type GraphtyErrorCode =
 * `"clipboard"` for a failed copy, and `cause` carries the original failure. A recording that
 * stopped for a reason of its own carries `details.reason`: `"hidden"` (the tab went to the
 * background, so no frames were drawn), `"resized"` (the canvas changed size), or how the tour
-* it recorded ended early: `"interrupted"`, `"replaced"` or `"mode-changed"`. Retrying may work.
+* it recorded ended early: `"interrupted"`, `"replaced"`, `"mode-changed"` or `"removed"`. Retrying may work.
 * Since 3.40.0.
 */
 | "E_CAPTURE_FAILED"

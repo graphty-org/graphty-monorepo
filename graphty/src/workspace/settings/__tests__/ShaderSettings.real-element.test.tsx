@@ -1,7 +1,8 @@
 /**
  * The graph's shader settings on the REAL graphty-element, driven by real input (shader-styles
  * design, section 6.5): the Background's Shader paint, Quality and Motion as the reader's
- * preferences, Motion off in the canvas menu, held shaders named in the load report with Run, the
+ * preferences, Motion off in the canvas menu, held shaders named in the load report with Run (and how many
+ * did not pass its checks), the
  * Held shaders row, remembered approvals across a reload, and the quality the frame guard stepped
  * down to on the graph's Values tab. Every assertion reads the element back.
  */
@@ -112,11 +113,13 @@ async function pickNebula(): Promise<void> {
  * canvas, so nothing on this page has approved or compiled the shader.
  * @returns the file.
  */
-async function projectWithPastedShader(): Promise<File> {
+async function projectWithPastedShader(texts: readonly string[] = [PLATE]): Promise<File> {
     const session = createGraphSession();
     await session.data.addNodes([{ id: "a" }, { id: "b" }]);
-    const added = await session.shaders.add(PLATE);
-    assert.isTrue(added.ok, "the shader text passes the checks");
+    for (const text of texts) {
+        const added = await session.shaders.add(text);
+        assert.isTrue(added.ok, "the shader text passes the checks");
+    }
     await session.styles.add({
         name: "Plates",
         target: "node",
@@ -126,6 +129,20 @@ async function projectWithPastedShader(): Promise<File> {
     const saved = await session.project.save();
     session.dispose();
     return new File([saved.text], "plates.graphty", { type: "application/json" });
+}
+
+/**
+ * A project file holding pasted shaders whose code no longer compiles: each names a value a node
+ * does not have, as a file edited by hand after its save would.
+ * @param count - how many shaders, 1 or 2.
+ * @returns the file.
+ */
+async function projectWithBrokenShaders(count: 1 | 2): Promise<File> {
+    const second = PLATE.replace("user/plate", "user/plate-2").replace('"Plate"', '"Plate 2"');
+    const file = await projectWithPastedShader(count === 1 ? [PLATE] : [PLATE, second]);
+    const text = (await file.text()).replaceAll("n.color.rgb", "n.nothing.rgb");
+    assert.include(text, "n.nothing.rgb");
+    return new File([text], file.name, { type: file.type });
 }
 
 /**
@@ -363,6 +380,23 @@ describe("the graph's shader settings", () => {
         });
         await waitFor(() => {
             assert.isNull(screen.queryByTestId("held-shaders"));
+        });
+    });
+
+    it("says how many held shaders did not pass the checks when Run fails them", async () => {
+        const one = await openFromStart(await projectWithBrokenShaders(1));
+        assert.strictEqual(one.store.get().notice?.message, "Opened plates.graphty. Held: Plate");
+        await userEvent.click(page.getByRole("button", { name: "Run", exact: true }));
+        await waitFor(() => {
+            assert.deepEqual(one.store.get().notice, { message: "1 shader did not pass the checks", error: true });
+        });
+        assert.notStrictEqual(stateOf(one.element, "user/plate"), "ready");
+
+        unmount?.();
+        const two = await openFromStart(await projectWithBrokenShaders(2));
+        await userEvent.click(page.getByRole("button", { name: "Run", exact: true }));
+        await waitFor(() => {
+            assert.deepEqual(two.store.get().notice, { message: "2 shaders did not pass the checks", error: true });
         });
     });
 

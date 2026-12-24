@@ -3728,6 +3728,18 @@ export interface LoadedSource extends DataSourceDescriptor {
      */
     readonly tableRows?: readonly ("nodes" | "edges")[];
     /**
+     * The columns the load's own node rows and edge rows carried when it read them, sorted:
+     * what a replacement of the load takes off the rows it keeps when the newer copy lacks one,
+     * never a value written later. Absent in a project saved before it was kept.
+     * @since 3.40.0
+     */
+    readonly readColumns?: {
+        /** The node rows' columns. */
+        readonly nodes: readonly string[];
+        /** The edge rows' columns. */
+        readonly edges: readonly string[];
+    };
+    /**
      * How a CSV load's file was split into columns, as {@link DraftTable.delimiter} says while
      * drafting: the separator and whether the element detected it. For a pair of files, the node
      * file's. Absent for any other format and in a project reopened from a save.
@@ -3813,6 +3825,20 @@ export interface LoadedSource extends DataSourceDescriptor {
      * @since 3.30.0
      */
     readonly reloadable?: true;
+    /**
+     * The ids of the load's tables whose roles its format sets (`DraftTable.fixed`): a graph
+     * file's `"nodes"` and `"edges"`. {@link SessionDataApi.reloadSource} refuses a mapping for one
+     * of them with `E_BAD_COMMAND`, except one naming only `time` and `timeUnit`, so a role the
+     * rows are made from (`COLUMN_ROLES[kind].atLoad`) can be chosen again only on another table.
+     * Absent when the format sets no table's roles (a CSV file, a JSON collection) or the load was
+     * read by no format (a network source, a join).
+     *
+     * ```ts
+     * const settable = source.reloadable === true && !(source.fixedTables ?? []).includes("edges");
+     * ```
+     * @since 3.66.0
+     */
+    readonly fixedTables?: readonly string[];
     /**
      * `"reference"` when a project save keeps this load as a reference, read again on open
      * ({@link SessionDataApi.setCopy}); absent when it is kept as a copy, and always absent with

@@ -27,6 +27,7 @@ import {
     pickableWays,
     pickFields,
     pickSources,
+    pressHeader as press,
     rowWith,
     select,
     stageFile,
@@ -79,23 +80,6 @@ function rowsAt(modal: HTMLElement, name: string): Map<number, string> {
             .getAllByRole("rowheader")
             .map((cell) => [Math.round(cell.getBoundingClientRect().top), cell.textContent ?? ""]),
     );
-}
-
-/**
- * Presses a field's header in a table.
- * @param modal - the workspace.
- * @param name - the table.
- * @param field - the field.
- */
-async function press(modal: HTMLElement, name: string, field: string): Promise<void> {
-    const grid = within(modal).getByRole("grid", { name });
-    const header = within(grid)
-        .getAllByRole("columnheader")
-        .find((each) => new RegExp(`(^|Matched|suggested)${field}( |$)`).test(each.textContent ?? ""));
-    if (header === undefined) {
-        throw new Error(`no header for ${field}`);
-    }
-    await userEvent.click(page.elementLocator(header).getByRole("button"));
 }
 
 /**

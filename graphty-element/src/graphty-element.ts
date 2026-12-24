@@ -4865,7 +4865,8 @@ export class Graphty extends LitElement {
      * `cancelCameraAnimation()`; `"interrupted"` by the reader's drag, pinch, wheel, camera key or
      * press on the canvas (the camera stays where the reader left it); `"replaced"` by another
      * tour, a recording, `setCameraState`, `applyCameraView` or a screenshot with a `camera`; or
-     * `"mode-changed"` by a switch between 2D, 3D and immersive. `tour-progress` marks each stop
+     * `"mode-changed"` by a switch between 2D, 3D and immersive; or `"removed"` when the saved tour
+     * it plays is removed or renamed. `tour-progress` marks each stop
      * and phase; `tour-ended` says how it ended.
      * @param tour - A saved tour's name, a tour, or stops.
      * @param options - How to fly.

@@ -13,6 +13,7 @@ import { browserProjects, type GraphSession } from "@graphty/graphty-element/ses
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { watchDownloads } from "../../../test/downloads";
 import { withFeatures } from "../../../test/features";
 import { openSampleFromStart } from "../../../test/open";
 import { render, screen, waitFor, within } from "../../../test/test-utils";
@@ -342,6 +343,66 @@ describe("the Ref mark, with the experiment off", () => {
         const after = await kept();
         assert.strictEqual(after.version, 2);
         assert.deepEqual(after.sections?.data?.sources, before.sections?.data?.sources);
+    });
+
+    it("Save local copy... after a Save as that kept a reference downloads a version 2 file", async () => {
+        const downloads = watchDownloads();
+        const { store, session } = await threeLoads();
+        const dialog = await openSaveAs();
+        await pick(await within(dialog).findByRole("radiogroup", { name: "Sources" }), "Reference");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
+        await waitFor(() => {
+            assert.equal(store.get().notice?.message, "Saved Towns in this browser.");
+        });
+        store.set({ dialog: null });
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog"));
+        });
+
+        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Save local copy...", exact: true }));
+        await waitFor(() => {
+            assert.equal(downloads.at(-1)?.name, "Towns.graphty.json");
+        });
+        const copy = JSON.parse(await downloads[0].blob.text()) as { version?: number };
+        assert.strictEqual(copy.version, 2, "as Save keeps it: only a version 2 file keeps the reference");
+
+        // A renamed column is work a version 2 file does not hold yet: Save says so.
+        await session.data.renameColumn({ kind: "node", name: "label" }, "Title");
+        store.set({ notice: null });
+        await userEvent.keyboard("{Control>}s{/Control}");
+        const report = await screen.findByRole("dialog", { name: "Saved Towns" });
+        assert.isNotNull(within(report).getByText("Partly left out"));
+        assert.equal(store.get().notice?.message, "Saved Towns in this browser.");
+    });
+
+    it("Save local copy... of a reopened project that keeps a reference downloads a version 2 file", async () => {
+        const downloads = watchDownloads();
+        const { store, session } = await threeLoads();
+        const dialog = await openSaveAs();
+        await pick(await within(dialog).findByRole("radiogroup", { name: "Sources" }), "Reference");
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: "Save", exact: true }));
+        await waitFor(() => {
+            assert.equal(store.get().notice?.message, "Saved Towns in this browser.");
+        });
+        store.set({ dialog: null });
+
+        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Back to start", exact: true }));
+        await userEvent.click(page.getByRole("gridcell", { name: /^Towns/ }));
+        await elementSession(session);
+        await waitFor(() => {
+            assert.match(store.get().notice?.message ?? "", /^Opened Towns/);
+            assert.isNull(screen.queryByRole("dialog"));
+        });
+
+        await userEvent.click(page.getByRole("button", { name: "Main menu", exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Save local copy...", exact: true }));
+        await waitFor(() => {
+            assert.equal(downloads.at(-1)?.name, "Towns.graphty.json");
+        });
+        const copy = JSON.parse(await downloads[0].blob.text()) as { version?: number };
+        assert.strictEqual(copy.version, 2, "the reopened file's reference is kept as it was");
     });
 
     it("never shows", async () => {

@@ -435,17 +435,18 @@ its own, and shows the last data this browser loaded for the view, with its age,
 ## The release scheduler
 
 The Lambda `ReleaseScheduler`, invoked by the schedule `ReleaseSchedule` at 00:00, 06:00, 12:00 and 18:00 UTC,
-is the AWS copy of the Cloudflare Worker in `tools/release-scheduler/`, which still starts the release train. It
-runs in dry run (`RELEASE_DISPATCH_MODE` in `infra/health-stack.ts`): each slot logs one JSON line,
-`{"releaseScheduler":"dry-run","slot":...,"dispatched":false,"dispatch":{...}}`, the release.yml dispatch it would
-make, and dispatches nothing. To check the slots, look up its log group in the stack (below) and filter on
-`"releaseScheduler"`. Once it has logged all 56 slots of two weeks, one change sets the mode to `"live"` and
-deletes the Worker.
+starts the release train: it dispatches `release.yml` on master with `scheduled: "true"` and `mode: "full"` as the
+graphty-release-scheduler GitHub App, the only clock that does (GitHub's own cron in release.yml runs hours late or
+not at all). Each slot logs one JSON line, `{"releaseScheduler":"live","slot":...,"dispatched":true,"dispatch":{...}}`;
+to check the slots, look up its log group in the stack (below) and filter on `"releaseScheduler"`. With
+`RELEASE_DISPATCH_MODE` in `infra/health-stack.ts` set to `"dry-run"` it logs the dispatch and makes none. It
+replaced a Cloudflare Worker that did the same, after a two-week dry run beside it (#3608).
 
-It also does the Worker's other two jobs. At 03:17 UTC the schedule `DeployKeyCheckSchedule` invokes it with
+It also has two other jobs. At 03:17 UTC the schedule `DeployKeyCheckSchedule` invokes it with
 `{"check":"deploy-keys"}`: it reads the repository's deploy keys as the App (in dry run too) and logs
 `{"deployKeyCheck":"ok"|"failed","writeKeyIds":[...]}`; the release key must be the only write key. When that check
-fails, or a live dispatch fails, it opens the Worker's issue (or comments on the open one with the same title). In
+fails, or a live dispatch fails, it opens an issue; when one with the same title is open, it comments on it only if
+its report differs from the issue's newest comment (or its body), so a standing problem is reported once, not daily. In
 dry run it opens nothing and logs `{"wouldFileIssue":{title,body,labels}}` instead. The alarm
 `graphty-health-release-slot-missed` emails when no slot was logged for two 6-hour periods in a row.
 

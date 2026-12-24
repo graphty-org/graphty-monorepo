@@ -43,6 +43,7 @@ import {
     main,
     MAX_ISSUES,
     MAX_POINTS,
+    fetchClosedPrs,
     metrics,
     prRecord,
     mutate,
@@ -1526,7 +1527,11 @@ describe("metrics", () => {
         assert.equal(m.single.closedUnmergedRate, 0.5);
         assert.equal(m.issuesPerMergedPr, 1.33);
         assert.equal(m.multiFixShare, 0.333);
+        assert.equal(m.mergedPrs, 3);
         assert.deepEqual(m.breaches, []);
+        // No merges in the window: no ratio, and a count of 0 so the dashboard can say too few (#12049)
+        const empty = metrics(l, [pr(13, 0, null)], NOW, 0, {});
+        assert.deepEqual([empty.mergedPrs, empty.issuesPerMergedPr, empty.multiFixShare], [0, null, null]);
         const many = Array.from({ length: 20 }, (_, k) => pr(100 + k, 2, 8));
         assert.ok(metrics(l, many, NOW, 0, {}).breaches.includes("75th percentile hours to merge, grouped, source"));
         // grouped before the rubric went live: neither grouped nor single
@@ -1625,6 +1630,26 @@ describe("folds only", () => {
         assert.deepEqual(readLedger(ledgerPath).foldsOnly, { source: 10795 });
         assert.equal(main(["folds-only", "source", "--end"], deps).out, "source groups normally again");
         assert.deepEqual(readLedger(ledgerPath).foldsOnly, {});
+    });
+});
+
+describe("fetchClosedPrs", () => {
+    it("drops a pull request closed before the 7-day window that the day-wide search still returns (#12049)", () => {
+        const node = (number, closedAt) => ({ number, createdAt: closedAt, mergedAt: closedAt, closedAt });
+        const queries = [];
+        const run = (q) => {
+            queries.push(q);
+            const nodes = [
+                node(1, new Date(NOW - 7 * 24 * HOUR - HOUR).toISOString()),
+                node(2, new Date(NOW - HOUR).toISOString()),
+            ];
+            return { search: { pageInfo: { hasNextPage: false }, nodes } };
+        };
+        assert.deepEqual(
+            fetchClosedPrs(NOW, run).map((p) => p.number),
+            [2],
+        );
+        assert.match(queries[0], /closed:>=2026-11-09/);
     });
 });
 
@@ -1727,6 +1752,50 @@ describe("the command line", () => {
         assert.equal(main(["--bogus"], deps).code, 2);
     });
 
+    it("keeps a dated wait target as a label only its due time ends, and never reads its year as an issue (#12041)", () => {
+        const ledgerPath = join(tempDir(), "groups.json");
+        const { run, calls } = issueRunner();
+        const deps = { ledgerPath, run, now: NOW };
+        const due = new Date(NOW + HOUR).toISOString();
+        const said = main(["wait", "11367", "--on", "fullrun/2026-12-13T12", "--due", due, "--why", "x"], deps).out;
+        assert.match(said, /fullrun\/2026-12-13T12 is no #<n>, branch or group, so only its due time or wait --end/);
+        assert.doesNotMatch(main(["wait", "7", "--on", "fix/8609-x", "--why", "y"], deps).out, /is no #<n>/);
+        assert.equal(main(["check", "--fix"], deps).code, 0);
+        assert.ok(!calls.some((q) => /i2026:/.test(q)), "the date's year is never asked for as an issue");
+        assert.ok(
+            calls.some((q) => /i8609:/.test(q)),
+            "a fix/<n>-topic branch's issue still is",
+        );
+        assert.equal(waitPrRef(emptyLedger(), { on: "fullrun/2026-12-13T12", test: "X6" }), null);
+    });
+
+    it("check --fix reports a target GitHub cannot resolve on one line and goes on (#12041)", () => {
+        const ledgerPath = join(tempDir(), "groups.json");
+        const { run } = issueRunner();
+        const deps = { ledgerPath, run, now: NOW };
+        main(["wait", "5", "--on", "fix/404-gone", "--why", "x"], deps);
+        main(["wait", "6", "--on", "#8667", "--why", "y"], { ...deps, run: () => ({ repository: {} }) });
+        const partial = (query) => {
+            const data = run(query);
+            delete data.repository.i404;
+            throw Object.assign(new Error("gh api graphql: Could not resolve to an Issue with the number of 404."), {
+                data,
+                errors: [{ message: "Could not resolve to an Issue with the number of 404." }],
+            });
+        };
+        const r = main(["check", "--fix"], { ...deps, run: partial });
+        assert.match(r.out, /^skipped an unreadable target: Could not resolve to an Issue with the number of 404\.$/m);
+        assert.match(r.out, /fixed wait of #6 on #8667 ended/, "the rest of the round still runs");
+        const hard = () => {
+            throw new Error("gh api graphql: HTTP 502");
+        };
+        assert.throws(
+            () => main(["check", "--fix"], { ...deps, run: hard }),
+            /HTTP 502/,
+            "no answer at all still fails",
+        );
+    });
+
     it("seeds once, refusing to overwrite without --force, and refuses a bad seed", () => {
         const dir = tempDir();
         const ledgerPath = join(dir, "groups.json");
@@ -1793,6 +1862,7 @@ describe("the command line", () => {
                         state: "MERGED",
                         createdAt: "2026-11-16T21:30:00Z",
                         mergedAt: "2026-11-16T22:00:00Z",
+                        closedAt: "2026-11-16T22:00:00Z",
                         closingIssuesReferences: { nodes: [{ number: 1 }, { number: 2 }] },
                         commits: { nodes: [] },
                     },

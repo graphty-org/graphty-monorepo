@@ -3,7 +3,8 @@
 //
 //   node tools/results-service/test/index.test.mjs
 //
-// Not `node --test` in a package.json script, for the reason tools/release-scheduler/test/index.test.mjs gives.
+// Not `node --test` in a package.json script: that switches on knip's Node test runner plugin, whose test globs
+// then make every workspace's test/**/*.js an entry.
 import assert from "node:assert/strict";
 import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";

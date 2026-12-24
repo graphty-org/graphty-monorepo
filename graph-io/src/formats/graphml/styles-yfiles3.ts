@@ -295,6 +295,11 @@ function paintOf(refs: References, v: unknown, gradient: ((g: StyleObject) => vo
         const css = treeAttr(x.e, "cssString");
         return css === undefined ? null : { raw: css, dialect: "css" };
     }
+    // yEd Live 8.5.16 rejects a RadialGradient's `radius` attribute and the paint comes through null: the three such
+    // nodes of yed-live-graphml-specimen-node-fills-borders are drawn with fill="none" (its oracle's warning)
+    if (tag === "RadialGradient" && treeAttr(x.e, "radius") !== undefined) {
+        return NULL;
+    }
     if (tag.endsWith("Gradient")) {
         gradient?.(x);
         const stop = gradientStops(x)[0];

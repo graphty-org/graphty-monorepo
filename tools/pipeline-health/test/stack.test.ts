@@ -117,18 +117,18 @@ describe("health stack", () => {
         t.hasResourceProperties("AWS::Scheduler::Schedule", { ScheduleExpression: "rate(5 minutes)" });
     });
 
-    it("fires the release scheduler at the Worker's four UTC slots, in dry run, with the slot time (#3608)", () => {
+    it("fires the release scheduler live at the four UTC slots, with the slot time (#3608)", () => {
         t.hasResourceProperties("AWS::Scheduler::Schedule", {
             ScheduleExpression: "cron(0 0,6,12,18 * * ? *)",
             Target: Match.objectLike({ Input: JSON.stringify({ slot: "<aws.scheduler.scheduled-time>" }) }),
         });
         t.hasResourceProperties("AWS::Lambda::Function", {
             Timeout: 30,
-            Environment: { Variables: Match.objectLike({ RELEASE_DISPATCH: "dry-run" }) },
+            Environment: { Variables: Match.objectLike({ RELEASE_DISPATCH: "live" }) },
         });
     });
 
-    it("runs the Worker's daily deploy key check at 03:17 UTC through the release scheduler (#3608)", () => {
+    it("runs the daily deploy key check at 03:17 UTC through the release scheduler (#3608)", () => {
         t.hasResourceProperties("AWS::Scheduler::Schedule", {
             ScheduleExpression: "cron(17 3 * * ? *)",
             Target: Match.objectLike({

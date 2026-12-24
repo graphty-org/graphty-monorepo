@@ -4564,7 +4564,7 @@ describe("release.yml", () => {
     });
 
     it("tries a release on dispatch, from master's newest commit, with no GitHub cron", () => {
-        // the release scheduler Worker (tools/release-scheduler/) dispatches with scheduled=true; GitHub's cron would fire twice a slot
+        // the release scheduler (the ReleaseScheduler Lambda in tools/pipeline-health/) dispatches with scheduled=true; GitHub's cron would fire twice a slot
         const on = /^on:\n([\s\S]*?)\n\S/m.exec(release)[1];
         assert.doesNotMatch(on, /^\s*schedule:/m);
         assert.doesNotMatch(release, /^\s*- cron:/m);
@@ -7831,7 +7831,12 @@ describe("the light pull-request check (#3443, merging.md 4.1)", () => {
                 },
             ],
             whole: [],
-            none: ["graphty-element-default", "graphty-element-webgpu", "graphty-element-gpu-loss"],
+            none: [
+                "graphty-element-default",
+                "graphty-element-webgpu",
+                "graphty-element-gpu-loss-1",
+                "graphty-element-gpu-loss-2",
+            ],
         };
         const include = plan(["graphty-element"], undefined, light);
         const bin = include.find((e) => e.shard === "graphty-element-browser-1");

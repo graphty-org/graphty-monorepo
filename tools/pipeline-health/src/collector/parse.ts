@@ -370,7 +370,10 @@ export interface RunnerUse {
     /**
      * Runs queued with no jobs while a Linux or Windows job created over 2 minutes after them already holds a runner:
      * runners were free, so GitHub has dropped them (CodeQL run 43448526218 sat queued 2 days, issue #8316). They
-     * count in neither `queuedOver2` nor `longestQueuedMs`.
+     * count in neither `queuedOver2` nor `longestQueuedMs`. So does a run queued with no jobs for over a day, even
+     * with nothing running (GitHub drops a job queued 24 hours, so nothing that old still waits for a runner), and any
+     * queued run of GitHub's default code scanning setup (event `dynamic`), which no pipeline step waits on: CodeQL
+     * run queued from 2026-11-13 read as a 40-day runner wait while master was idle (issue #12050).
      */
     stuck: number;
     /** The age of the oldest Linux or Windows job, or run with no jobs, that is "queued" and really waits for a runner. */
@@ -459,11 +462,11 @@ export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number
             continue;
         }
         const created = Date.parse(r.created_at);
-        if (created < newestRunning - 2 * MIN) {
+        const age = nowMs - created;
+        if (created < newestRunning - 2 * MIN || age > DAY || r.event === "dynamic") {
             use.stuck++;
             continue;
         }
-        const age = nowMs - created;
         use.longestQueuedMs = Math.max(use.longestQueuedMs, age);
         // In an Actions outage runs sit queued before GitHub creates their jobs: each counts as one job waiting.
         if (age > 2 * MIN) {
@@ -1308,6 +1311,8 @@ export interface StressRun {
     foundFailures: boolean;
     /** The job that broke the run (Build, or the filing job), or "File the load-sensitive tests" when it never ran. */
     failedJob?: string;
+    /** Its "Restricted CPU (...)" jobs; absent on runs read before it was kept (the collector reads those again). */
+    stressJobs?: number;
 }
 
 /** One stress run as the collector's `stress` cursor keeps it (the Data sources page reads it). */
@@ -1334,11 +1339,17 @@ export function stressRunState(jobs: GhJob[]): StressRun {
             (j.steps ?? []).some((s) => s.name === STRESS_FOUND && s.conclusion === "success"),
     );
     const buildBroke = BAD.has(build?.conclusion ?? "");
+    const stressJobs = stress.length;
+    if (!buildBroke && stressJobs === 0) {
+        // Build passed and no shard job started: GitHub refused the matrix (above its 256-job cap, #12052), so the
+        // run tested nothing -- broken, never "found nothing"
+        return { state: 2, foundFailures, failedJob: "Restricted CPU", stressJobs };
+    }
     const broke = buildBroke || !report || BAD.has(report.conclusion ?? "");
     if (!broke) {
-        return { state: 0, foundFailures };
+        return { state: 0, foundFailures, stressJobs };
     }
-    return { state: 2, foundFailures, failedJob: buildBroke ? "Build" : REPORT };
+    return { state: 2, foundFailures, failedJob: buildBroke ? "Build" : REPORT, stressJobs };
 }
 
 /** Weeks of stress runs the "found nothing" rule reads. */
@@ -1347,12 +1358,16 @@ export const STRESS_WEEKS = 3;
 /**
  * Found nothing three weeks running: a run in each of the last three weeks (7-day slots back from now), and none of
  * the runs in them found a failure. Three runs alone are not three weeks: a re-run or a dispatch puts two in a week.
+ * A broken run (state 2) tested nothing, so its week is not a week that found nothing.
  * @param runs the stress runs (any order)
  * @param nowMs now
  * @returns true when every one of the last three weeks had a run and none found a failure
  */
-export function stressQuiet(runs: Pick<StressCursorRun, "at" | "foundFailures">[], nowMs: number): boolean {
-    const inRange = runs.filter((r) => nowMs - r.at < STRESS_WEEKS * 7 * DAY);
+export function stressQuiet(
+    runs: (Pick<StressCursorRun, "at" | "foundFailures"> & { state?: StressRun["state"] })[],
+    nowMs: number,
+): boolean {
+    const inRange = runs.filter((r) => r.state !== 2 && nowMs - r.at < STRESS_WEEKS * 7 * DAY);
     const weeks = new Set(inRange.map((r) => Math.floor((nowMs - r.at) / (7 * DAY))));
     return weeks.size === STRESS_WEEKS && !inRange.some((r) => r.foundFailures);
 }

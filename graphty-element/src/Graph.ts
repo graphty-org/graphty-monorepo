@@ -1344,7 +1344,10 @@ export class Graph implements GraphContext {
      * @returns True when a node no layer gives a detail is drawn low.
      */
     #overDetailBudget(): boolean {
-        return fullDetailOverBudget(this.dataManager.nodes.size, this.#limits.effective.fullDetailTriangleBudget);
+        return fullDetailOverBudget(
+            dataManagerInternals.nodesOnceStored(this.dataManager),
+            this.#limits.effective.fullDetailTriangleBudget,
+        );
     }
 
     /** Aborted by `shutdown()`, so no whole-graph repaint runs against a torn-down graph. */
@@ -1516,6 +1519,10 @@ export class Graph implements GraphContext {
     private xrUIManager: XRUIManager | null = null;
     /** The in-headset menu (`xr.menu`) while a session draws one. */
     private xrMenu: import("./xr/menu").XrCardStack | null = null;
+    /** The in-headset menu's module, once a session first drew it. */
+    private xrMenuModule: typeof import("./xr/menu") | null = null;
+    /** The items {@link Graph.xrMenu} shows, as ids and labels. */
+    private xrMenuDrawn = "";
     /** What VR and AR can do here, and which is presenting: `session.capabilities.xr`. */
     private readonly xrAvailability: XrAvailability;
     /** Stops redrawing the canvas XR buttons on each availability change. */
@@ -2554,6 +2561,11 @@ export class Graph implements GraphContext {
             this.#projectChanges++;
             if (slices.includes("views") || slices.includes("tours")) {
                 this.eventManager.emit("views-changed", {});
+            }
+            // A saved tour playing or recording ends when its tour is gone, or nothing would end it.
+            const playing = this.#tour?.name;
+            if (slices.includes("tours") && typeof playing === "string" && !this.session.tours.has(playing)) {
+                this.#endTour("removed");
             }
         });
         this.session.on("views:seeded", () => {
@@ -9886,7 +9898,7 @@ export class Graph implements GraphContext {
      *     `{ reason: "xr", mode }` while immersive; `E_CANCELED` (an `AnimationCanceledError`) when
      *     canceled; `E_CAPTURE_FAILED` `{ media: "video", reason }` when the tab is hidden
      *     (`"hidden"`), the canvas changes size (`"resized"`), or the tour ends early
-     *     (`"interrupted"`, `"replaced"`, `"mode-changed"`).
+     *     (`"interrupted"`, `"replaced"`, `"mode-changed"`, `"removed"`).
      * @example
      * ```typescript
      * // A 5-second still video
@@ -10361,8 +10373,9 @@ export class Graph implements GraphContext {
      * It ends `"finished"` after the last hold, `"canceled"` on `signal` or
      * `cancelCameraAnimation()`, `"interrupted"` when the reader moves the camera or presses the
      * canvas, `"replaced"` when another tour, a recording, `setCameraState`, `applyCameraView`, the
-     * `view.camera` op or a screenshot with a `camera` moves the camera, and `"mode-changed"`
-     * when the drawing mode switches. `tour-progress` marks each stop and phase, `tour-ended`
+     * `view.camera` op or a screenshot with a `camera` moves the camera, `"mode-changed"`
+     * when the drawing mode switches, and `"removed"` when the saved tour it plays is removed or
+     * renamed (an undo or a project load included). `tour-progress` marks each stop and phase, `tour-ended`
      * says how it ended. The element's own framing comes back as it was before the tour, except
      * after `"interrupted"`, where the reader's move stands.
      * @param tour - A saved tour's name, a tour, or stops.
@@ -13427,23 +13440,33 @@ export class Graph implements GraphContext {
      * items or no session is running. Pressing an item emits `xr-menu-select`.
      */
     private async drawXRMenu(): Promise<void> {
-        const items = this.xrConfig().menu ?? [];
         const inSession = (): boolean => Boolean((this.scene.metadata as GraphSceneMetadata | null)?.xrHelper);
-        if (items.length === 0 || !inSession()) {
+        if ((this.xrConfig().menu ?? []).length > 0 && inSession()) {
+            // Loaded once. Every later draw then runs in the same call as the change, so the cards
+            // match `xr.menu` as soon as it is set, not a module load later (issue #12034).
+            this.xrMenuModule ??= await import("./xr/menu");
+        }
+
+        // Read after the load: the menu in force now, which a change during the load replaced.
+        const items = this.xrConfig().menu ?? [];
+        const module = this.xrMenuModule;
+        if (items.length === 0 || !inSession() || module === null) {
             this.xrMenu?.dispose();
             this.xrMenu = null;
             return;
         }
 
-        const { menuCards, MENU_HEIGHT, MENU_SIDE, XrCardStack } = await import("./xr/menu");
-        // The session can end while the module loads.
-        if (!inSession()) {
+        // The same menu set again (a host showing it once more when a session starts) keeps the
+        // cards it has: rebuilt, they were new meshes under the same names (issue #12034).
+        const drawn = JSON.stringify(items.map((item) => [item.id, item.label]));
+        if (this.xrMenu !== null && drawn === this.xrMenuDrawn) {
             return;
         }
 
-        this.xrMenu ??= new XrCardStack(this.scene, "graphty-xr-menu", MENU_HEIGHT, MENU_SIDE);
+        this.xrMenuDrawn = drawn;
+        this.xrMenu ??= new module.XrCardStack(this.scene, "graphty-xr-menu", module.MENU_HEIGHT, module.MENU_SIDE);
         this.xrMenu.show(
-            menuCards(items, (id) => {
+            module.menuCards(items, (id) => {
                 this.eventManager.emit("xr-menu-select", { id } satisfies Omit<XRMenuSelectEvent, "type">);
             }),
         );

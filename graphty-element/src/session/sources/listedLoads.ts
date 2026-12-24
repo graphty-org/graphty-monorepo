@@ -14,8 +14,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** What a load's entry in the data member's `sources` holds that the sources member does not. */
-const HELD_CHOICES = ["join", "choices", "mapping", "leftOut"] as const;
+/**
+ * What a load's entry in the data member's `sources` holds that the sources member does not: the
+ * columns it read among them, which a replace takes off the rows it keeps (issue #11700).
+ */
+const HELD_CHOICES = ["join", "choices", "mapping", "leftOut", "readColumns"] as const;
 
 /**
  * The loads a sources member lists, each with the join, choices and mapping the data member's
@@ -55,7 +58,8 @@ export function isLoadedSource(value: unknown): value is LoadedSource {
         return false;
     }
 
-    const { leftOut, tableRows, join } = value;
+    const { leftOut, tableRows, join, readColumns } = value;
+    const names = (list: unknown): boolean => Array.isArray(list) && list.every((name) => typeof name === "string");
     const edgeOk = (edge: unknown): boolean =>
         isObject(edge) &&
         isObject(edge.values) &&
@@ -79,6 +83,8 @@ export function isLoadedSource(value: unknown): value is LoadedSource {
             (isObject(join) && isObject(join.table) && Array.isArray(join.table.rows) && isObject(join.choices))) &&
         (tableRows === undefined ||
             (Array.isArray(tableRows) && tableRows.every((rows) => rows === "nodes" || rows === "edges"))) &&
+        (readColumns === undefined ||
+            (isObject(readColumns) && names(readColumns.nodes) && names(readColumns.edges))) &&
         typeof value.added.nodes === "number" &&
         typeof value.added.edges === "number" &&
         leftOutOk

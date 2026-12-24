@@ -26,17 +26,16 @@ import {
     done,
     draftOf,
     drop,
-    emptyProject,
     joinAs,
     joinLines,
     joinsOf,
     newest,
     openJoins,
+    peopleAnd,
     pickField,
     pickFields,
     pickSources,
     selectJoin,
-    stageFile,
     waysToJoin,
 } from "./sourceSteps";
 
@@ -62,21 +61,10 @@ const DEVICES = "badge,device\nB1,v1\nB1,v2\nB2,v1\nB3,v3";
  * @param files - the other files' names and contents.
  * @returns the session, and the workspace.
  */
-async function opened(
+function opened(
     ...files: readonly (readonly [name: string, text: string])[]
 ): Promise<{ session: GraphSession; modal: HTMLElement }> {
-    await page.viewport(1280, 1000);
-    const { store, session } = await emptyProject();
-    await session.data.import(
-        { type: "csv", config: { data: PEOPLE }, name: "people.csv" },
-        { key: "badge", type: "person" },
-    );
-    store.set({ dockOpen: false, dockMaximized: false });
-    for (const [name, text] of files) {
-        await stageFile(name, text);
-        await screen.findByRole("listitem", { name });
-    }
-    return { session, modal: await openJoins() };
+    return peopleAnd(PEOPLE, ...files);
 }
 
 /**
@@ -89,6 +77,15 @@ async function opened(
 async function match(modal: HTMLElement, other: string, field = "badge", named = field): Promise<void> {
     await pickSources(modal, "people", other);
     await pickFields(modal, field, named);
+}
+
+/**
+ * How many committed steps join (act, link or extract), as joinsOf counts the draft's.
+ * @param session - the session.
+ * @returns the count.
+ */
+function committedJoins(session: GraphSession): number {
+    return session.data.steps().filter((row) => row.act !== null || row.link !== null || row.extract !== null).length;
 }
 
 /**
@@ -555,6 +552,35 @@ describe("a join card's choices (source-steps)", () => {
         assert.lengthOf(session.data.staged(), 1, "buildings.csv is not staged");
         assert.isNotNull(screen.queryByRole("dialog", { name: "Join" }));
     });
+
+    for (const [answer, kept] of [
+        ["Discard", 0],
+        ["Commit", 1],
+    ] as const) {
+        it(`a file dropped while the workspace is open is added after ${answer}`, async () => {
+            const { session, modal } = await opened(["hr.csv", HR]);
+            await match(modal, "hr");
+            await joinAs(modal, "Fields of hr on people");
+            await newest(session, (step) => step.act !== null, "the card has its step");
+            const joinsBefore = committedJoins(session);
+            drop("buildings.csv", "door,building\nD1,North");
+            const dialog = await screen.findByRole("dialog", { name: "Draft open" });
+            await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: answer, exact: true }));
+            await waitFor(() => {
+                assert.isTrue(
+                    session.data.sources().some((each) => each.name === "buildings.csv"),
+                    "the dropped file is made again and drawn",
+                );
+            });
+            assert.isNull(screen.queryByRole("dialog", { name: "Draft open" }));
+            assert.isNull(session.data.currentDraft(), "no draft is open");
+            assert.strictEqual(
+                committedJoins(session),
+                joinsBefore + kept,
+                `${answer} ${kept === 0 ? "drops" : "keeps"} the card's join`,
+            );
+        });
+    }
 
     it("asks Unmatched rows and Missing end in fixed words, each choice doing what it says (#10394)", async () => {
         const { session, modal } = await opened(["entries.csv", ENTRIES]);

@@ -2726,7 +2726,7 @@ export type GraphtyErrorCode =
 * `"clipboard"` for a failed copy, and `cause` carries the original failure. A recording that
 * stopped for a reason of its own carries `details.reason`: `"hidden"` (the tab went to the
 * background, so no frames were drawn), `"resized"` (the canvas changed size), or how the tour
-* it recorded ended early: `"interrupted"`, `"replaced"` or `"mode-changed"`. Retrying may work.
+* it recorded ended early: `"interrupted"`, `"replaced"`, `"mode-changed"` or `"removed"`. Retrying may work.
 * Since 3.40.0.
 */
 | "E_CAPTURE_FAILED"
@@ -4105,6 +4105,7 @@ export interface LoadedSource extends DataSourceDescriptor {
     readonly delimiter?: DraftTable["delimiter"];
     readonly endNodes?: number;
     readonly features?: SourceFeatures;
+    readonly fixedTables?: readonly string[];
     readonly issues?: readonly SourceSpaceOverlap[];
     readonly join?: JoinRecord;
     readonly joinedOnto?: SourceKey;
@@ -4123,6 +4124,10 @@ export interface LoadedSource extends DataSourceDescriptor {
     readonly loadKey?: string;
     readonly mapping?: LoadMappingRead;
     readonly named?: number;
+    readonly readColumns?: {
+        readonly nodes: readonly string[];
+        readonly edges: readonly string[];
+    };
     readonly reloadable?: true;
     readonly rowsLeftOut?: Readonly<Partial<Record<"left-out:empty-key" | "left-out:empty-end" | "left-out:unmatched" | "left-out:fan-out" | "left-out:no-step" | "left-out:repeated-key", number>>>;
     readonly sameName?: SourceKey;

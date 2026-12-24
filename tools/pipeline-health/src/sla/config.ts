@@ -21,7 +21,8 @@ export type Measure =
     | { type: "median" | "p90"; metric: string; scale?: number } // from the merged histogram
     | { type: "sum"; metric: string; scale?: number }
     | { type: "share"; metric: string; complement?: boolean } // sum / the window's ms
-    | { type: "last"; metric: string; scale?: number } // a stock's newest value
+    // A stock's newest value. With `count`, n is the newest value of that metric: how many events the reading covers.
+    | { type: "last"; metric: string; scale?: number; count?: string }
     // Dimensions whose median (from the events) passes `over`, or without it each dimension's own budget (sum / n).
     | { type: "dims_median_over"; metric: string; over?: number; minPerDim: number }
     // Test groups in full runs (model/groups.ts): the slowest group's newest summed time over its deadline.

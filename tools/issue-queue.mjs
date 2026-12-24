@@ -109,8 +109,8 @@ const ALARM_TITLES = [
     "Nightly site deploy failed", // tools/channel/nightly.mjs FAILED_TITLE
     "Nightly promotion failed:", // release.yml
     "Shadow release run:", // release.yml
-    "Release scheduler could not start", // tools/release-scheduler/src/worker.js ISSUE_TITLE
-    "graphty-monorepo's write deploy keys", // tools/release-scheduler/src/worker.js DEPLOY_KEY_ISSUE_TITLE
+    "Release scheduler could not start", // tools/pipeline-health/src/handlers/release-scheduler.ts ISSUE_TITLE
+    "graphty-monorepo's write deploy keys", // tools/pipeline-health/src/handlers/release-scheduler.ts DEPLOY_KEY_ISSUE_TITLE
 ];
 const HELD_MAJOR = new Set([676, 702, 843, 1370]);
 const PRIORITIES = ["critical", "high", "medium", "low"];

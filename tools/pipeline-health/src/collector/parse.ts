@@ -370,7 +370,10 @@ export interface RunnerUse {
     /**
      * Runs queued with no jobs while a Linux or Windows job created over 2 minutes after them already holds a runner:
      * runners were free, so GitHub has dropped them (CodeQL run 43448526218 sat queued 2 days, issue #8316). They
-     * count in neither `queuedOver2` nor `longestQueuedMs`.
+     * count in neither `queuedOver2` nor `longestQueuedMs`. So does a run queued with no jobs for over a day, even
+     * with nothing running (GitHub drops a job queued 24 hours, so nothing that old still waits for a runner), and any
+     * queued run of GitHub's default code scanning setup (event `dynamic`), which no pipeline step waits on: CodeQL
+     * run queued from 2026-11-13 read as a 40-day runner wait while master was idle (issue #12050).
      */
     stuck: number;
     /** The age of the oldest Linux or Windows job, or run with no jobs, that is "queued" and really waits for a runner. */
@@ -459,11 +462,11 @@ export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number
             continue;
         }
         const created = Date.parse(r.created_at);
-        if (created < newestRunning - 2 * MIN) {
+        const age = nowMs - created;
+        if (created < newestRunning - 2 * MIN || age > DAY || r.event === "dynamic") {
             use.stuck++;
             continue;
         }
-        const age = nowMs - created;
         use.longestQueuedMs = Math.max(use.longestQueuedMs, age);
         // In an Actions outage runs sit queued before GitHub creates their jobs: each counts as one job waiting.
         if (age > 2 * MIN) {

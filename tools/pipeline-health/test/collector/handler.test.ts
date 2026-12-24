@@ -49,6 +49,22 @@ vi.mock("@aws-sdk/lib-dynamodb", () => ({
 
 vi.mock("../../src/dynamo.ts", () => ({ dynamoStore: () => mem }));
 
+/** The GitHub App's parameters in SSM, and the run's clock faked at NOW. */
+function withApp(): void {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const app: Record<string, string> = {
+        [APP_PARAMS.appId]: "1",
+        [APP_PARAMS.installationId]: "2",
+        [APP_PARAMS.privateKey]: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    };
+    ssmSend.mockImplementation((cmd: { input: { Names: string[] } }) =>
+        Promise.resolve({
+            Parameters: cmd.input.Names.filter((n) => app[n]).map((n) => ({ Name: n, Value: app[n] })),
+        }),
+    );
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+}
+
 describe("collector handler", () => {
     afterEach(() => {
         vi.useRealTimers();
@@ -101,18 +117,7 @@ describe("collector handler", () => {
     it("stops GitHub collection when its share of the run is spent, and still writes the views in time (#11335)", async () => {
         // 2026-12-04: GitHub answered 502 after 10 s to job pages of stuck queued runs; collection took the whole
         // 240 s and the Lambda was killed before it wrote the views, every run.
-        const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-        const app: Record<string, string> = {
-            [APP_PARAMS.appId]: "1",
-            [APP_PARAMS.installationId]: "2",
-            [APP_PARAMS.privateKey]: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-        };
-        ssmSend.mockImplementation((cmd: { input: { Names: string[] } }) =>
-            Promise.resolve({
-                Parameters: cmd.input.Names.filter((n) => app[n]).map((n) => ({ Name: n, Value: app[n] })),
-            }),
-        );
-        vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+        withApp();
         const fake = fakeGitHub({ coveralls: "2026-10-25T23:00:00Z" });
         // Every GitHub request takes 10 s of the run's clock.
         let requests = 0;
@@ -129,6 +134,30 @@ describe("collector handler", () => {
         // GitHub gets the first 120 s of the 240 s: 12 requests of 10 s (the App token's among them), then none.
         expect(requests).toBe(12);
         expect([...mem.items.keys()].some((k) => k.startsWith("PAGE#status"))).toBe(true);
+    });
+
+    it("gives slow release job pages half the GitHub time left, so the parts after them still run (#12071)", async () => {
+        // 2026-12-24: the jobs of full run 51580472832 timed out every cycle; the release reads took the rest of the
+        // run's GitHub time, so the flaky and chronic-jobs parts were skipped and their snapshots went stale.
+        withApp();
+        const fake = fakeGitHub({ coveralls: "2026-10-25T23:00:00Z" });
+        // The completed release runs of release-runs.json: each jobs page takes 10 s and another full page follows.
+        const release = /\/actions\/runs\/(40219199147|40191260152|40167547801|40144982225|40119894804)\/jobs$/;
+        const page = {
+            total_count: 1000,
+            jobs: Array.from({ length: 100 }, (_, i) => ({ id: i, name: `j${i}`, status: "completed" })),
+        };
+        vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+            if (release.test(new URL(url).pathname)) {
+                vi.setSystemTime(Date.now() + 10_000);
+                return new Response(JSON.stringify(page), { status: 200 });
+            }
+            return fake.fetch(url, init);
+        });
+        const { handler } = await import("../../src/handlers/collector.ts");
+        const r = await handler(undefined, { getRemainingTimeInMillis: () => 240_000 });
+        expect(r.skipped.some((s) => s.startsWith("jobs of release run"))).toBe(true);
+        expect(r.skipped.filter((s) => /^(releases|channels|flaky|jobs): /.test(s))).toEqual([]);
     });
 
     it("answers a backfill invocation without the App by saying so, and writes nothing", async () => {

@@ -1414,7 +1414,8 @@ async function stress(c: Cycle, gh: GitHub): Promise<void> {
     // The Data sources page's stress table (views/sections.ts `stressTable`) reads this cursor: newest first.
     const cache = await c.json<Record<string, StressCursorRun>>("stress", {});
     for (const r of runs) {
-        if (cache[r.id]?.at === undefined) {
+        // a run read before stressJobs was kept is read again: it may be a broken run cached as "found nothing" (#12052)
+        if (cache[r.id]?.at === undefined || cache[r.id].stressJobs === undefined) {
             cache[r.id] = {
                 ...stressRunState(await allJobs(gh, repo, r.id)),
                 at: Date.parse(r.created_at),

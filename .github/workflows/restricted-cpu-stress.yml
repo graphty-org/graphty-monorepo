@@ -60,7 +60,10 @@ jobs:
         runs-on: ubuntu-24.04
         timeout-minutes: 30
         outputs:
-            test-matrix: ${{ steps.plan.outputs.test-matrix }}
+            # the plan cut at GitHub's 256-job matrix cap, one part per stress job (#12052): a larger matrix fails
+            # the run without starting a job. test-matrix-2 is unset when one job holds the plan.
+            test-matrix-1: ${{ steps.plan.outputs.test-matrix-1 }}
+            test-matrix-2: ${{ steps.plan.outputs.test-matrix-2 }}
         steps:
             - uses: actions/checkout@v7
 
@@ -86,10 +89,14 @@ jobs:
                   # the Off configuration only: an On twin (flags "on") would stress and file the same tests again;
                   # each browser and story shard REPEATS times (repeat 1..REPEATS), every other shard once
                   matrix=$(sed -n 's/^test-matrix=//p' <<<"$out" | jq -c --argjson n "$REPEATS" '.include |= [.[] | select(.flags != "on") | . as $s | range(1; (if $s["needs-browser"] then $n else 1 end) + 1) | $s + {repeat: .}]')
+                  # cut in two above GitHub's 256-job matrix cap (splitLines, as ci.yml's test and test-2); above two
+                  # jobs' worth it throws and the Build job fails, so the run reads as broken, never as quiet
+                  include=$(jq -c '.include' <<<"$matrix")
+                  parts=$(node --input-type=module -e 'import { readFileSync } from "node:fs"; import { splitLines } from "./tools/ci-test-matrix.mjs"; const include = JSON.parse(readFileSync(0, "utf8")); console.log(splitLines(include).join("\n") || `test-matrix-1=${JSON.stringify({ include })}`)' <<<"$include")
                   {
-                      grep -v -e '^test-matrix=' -e '^test-count=' <<<"$out"
-                      echo "test-matrix=$matrix"
-                      echo "test-count=$(jq '.include | length' <<<"$matrix")"
+                      grep -v -e '^test-matrix=' -e '^test-matrix-[12]=' -e '^test-count=' <<<"$out"
+                      echo "$parts"
+                      echo "test-count=$(jq 'length' <<<"$include")"
                   } | tee -a "$GITHUB_OUTPUT"
 
             - name: Build all
@@ -126,8 +133,10 @@ jobs:
         timeout-minutes: 240
         strategy:
             fail-fast: false
-            matrix: ${{ fromJSON(needs.build.outputs.test-matrix) }}
-        steps:
+            # the first 256 jobs of the plan; stress-2 runs the rest
+            matrix: ${{ fromJSON(needs.build.outputs.test-matrix-1) }}
+        # stress-2 runs these same steps (*stress-steps)
+        steps: &stress-steps
             - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
@@ -260,9 +269,22 @@ jobs:
                   if-no-files-found: warn
                   retention-days: 14
 
+    # The jobs of a plan past GitHub's 256-job matrix cap (#12052). The same job as stress: its steps are a YAML
+    # alias, so the two cannot drift, and its jobs carry the same name, which the pipeline health collector reads.
+    stress-2:
+        name: Restricted CPU (${{ matrix.shard }}, repeat ${{ matrix.repeat }})
+        needs: build
+        if: needs.build.outputs.test-matrix-2 != ''
+        runs-on: ubuntu-24.04
+        timeout-minutes: 240
+        strategy:
+            fail-fast: false
+            matrix: ${{ fromJSON(needs.build.outputs.test-matrix-2) }}
+        steps: *stress-steps
+
     report:
         name: File the load-sensitive tests
-        needs: [build, stress]
+        needs: [build, stress, stress-2]
         if: always() && needs.build.result == 'success'
         runs-on: ubuntu-24.04
         timeout-minutes: 15

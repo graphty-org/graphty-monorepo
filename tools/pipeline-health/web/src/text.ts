@@ -1314,6 +1314,14 @@ const S: Record<string, (p: P) => string> = {
     "note.queued_run": (p) => [`run ${runLink(num(p, "run"))}`, ...(p.workflow ? [str(p, "workflow")] : [])].join(", "),
     "note.hung_jobs": (p) => and(arr(p, "jobs").map(esc)),
     "note.flaky_no_issue": (p) => and(arr(p, "tests").map((t) => esc(t))),
+    "note.flaky_blocked": (p) => {
+        const tests = arr(p, "tests");
+        const byPr = new Map<number, string[]>();
+        arr(p, "prs").forEach((pr, i) =>
+            byPr.set(Number(pr), [...(byPr.get(Number(pr)) ?? []), esc(String(tests[i]))]),
+        );
+        return [...byPr].map(([pr, ts]) => `${prLink(pr)} on ${and(ts)}`).join("; ");
+    },
     "ci.longest_queued.note": () => "a master build run, no job yet",
     "flaky.flake_rate.note": (p) => `results since ${at(p, "since")}`,
     "note.combinable_branches": (p) => `${fmtN(num(p, "n"))} ${num(p, "n") === 1 ? "branch" : "branches"}`,

@@ -294,6 +294,12 @@ async function failedTests(store: Store, run: number, now: number): Promise<Set<
     );
 }
 
+/** A pull request red only on known-flaky tests, and those tests as `file > name`. */
+export interface BlockedPr {
+    pr: number;
+    tests: string[];
+}
+
 /**
  * Blocked by a flake (section 4.4): open pull requests red only on tests that have a flaky detection, and the age of
  * the oldest block. A candidate with no recorded failed test is not counted: nothing says what failed.
@@ -303,15 +309,15 @@ async function failedTests(store: Store, run: number, now: number): Promise<Set<
  * @param open - the open pull requests with their checks
  * @param flaky - testKeys with a flaky detection
  * @param now - the current time, in ms
- * @returns the blocked pull requests and the age of the oldest block, in ms
+ * @returns the blocked pull requests with their failed tests (as `file > name`), and the age of the oldest block, in ms
  */
 export async function blockedPrs(
     store: Store,
     open: GqlPr[],
     flaky: Set<string>,
     now: number,
-): Promise<{ prs: number[]; oldestMs: number }> {
-    const prs: number[] = [];
+): Promise<{ prs: BlockedPr[]; oldestMs: number }> {
+    const prs: BlockedPr[] = [];
     let oldest = now;
     for (const c of blockCandidates(open, now)) {
         const failed = new Set<string>();
@@ -321,7 +327,10 @@ export async function blockedPrs(
             }
         }
         if (failed.size && [...failed].every((k) => flaky.has(k))) {
-            prs.push(c.pr);
+            prs.push({
+                pr: c.pr,
+                tests: [...failed].map((k) => (JSON.parse(k) as [string, string]).join(" > ")),
+            });
             oldest = Math.min(oldest, c.since);
         }
     }
@@ -361,7 +370,8 @@ async function closedAfterLastFlake(store: Store, s: FlakySeen, closedAt: number
  * @param repo - the repository, as owner/name
  * @param open - the open pull requests with their checks
  * @param now - the current time, in ms
- * @returns the flaky members' values, by member name, and the tests flaky.no_issue counts, as `file > name`
+ * @returns the flaky members' values, by member name, the tests flaky.no_issue counts, as `file > name`, and the
+ * pull requests flaky.blocked counts
  */
 export async function flakyMembers(
     store: Store,
@@ -369,7 +379,7 @@ export async function flakyMembers(
     repo: string,
     open: GqlPr[],
     now: number,
-): Promise<{ obs: Record<string, number>; untracked: string[] }> {
+): Promise<{ obs: Record<string, number>; untracked: string[]; blocked: BlockedPr[] }> {
     const history = await flakyHistory(store, now);
     const today = floorTo(now, "1d");
     const fileRuns = await loadSeries(store, "flaky.file_runs", "1d", today - 27 * DAY, today, now);
@@ -399,5 +409,5 @@ export async function flakyMembers(
         "flaky.net_added": net.added,
         "flaky.net_resolved": net.resolved,
     };
-    return { obs, untracked: untracked.map((s) => `${s.file} > ${s.name}`) };
+    return { obs, untracked: untracked.map((s) => `${s.file} > ${s.name}`), blocked: blocked.prs };
 }

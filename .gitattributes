@@ -48,3 +48,5 @@ tools/tool-tests.txt merge=union
 # lines on a merge instead of stopping it; the next notes step tidies them.
 design/ui/studio/notes/*.md merge=union
 design/ui/studio/owner-decisions.md merge=union
+# The OpenUSD importer Babylon.js publishes, kept byte for byte (babylonjs-models/licenses/openusd/).
+babylonjs-models/vendor/** binary

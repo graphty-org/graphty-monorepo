@@ -1,10 +1,11 @@
 # OpenUSD importer
 
-The build (`scripts/copy-decoders.mjs`) downloads the four files of the OpenUSD importer Babylon.js
-publishes for its USD loader (protocol 5) from the Babylon.js repository at commit
+`vendor/openusd-importer-5.zip` holds the four files of the OpenUSD importer Babylon.js publishes
+for its USD loader (protocol 5), unchanged from the Babylon.js repository at commit
 `5560048894661a00bdd43c63de278979c72a3ace`
-(`packages/tools/babylonServer/public/babylonUsdImporter/5/`), checks each against the SHA-256
-Babylon.js records for it, and copies them into `dist/wasm/`:
+(`packages/tools/babylonServer/public/babylonUsdImporter/5/`). The build
+(`scripts/copy-decoders.mjs`) checks each against the SHA-256 Babylon.js records for it and copies
+them into `dist/wasm/`, without the network:
 
 | File                             | Size                     |
 | -------------------------------- | ------------------------ |

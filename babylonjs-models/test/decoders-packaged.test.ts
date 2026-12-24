@@ -58,6 +58,17 @@ describe("the decoders in the package", () => {
         assert.sameMembers(named, DECODER_FILES);
     });
 
+    it("are copied by a build that reads nothing from the network", () => {
+        // A build that downloaded the OpenUSD importer failed whenever the download did, and passed
+        // on the rerun (issue #12065); the importer is kept in vendor/ instead.
+        const script = readFileSync(join(ROOT, "scripts", "copy-decoders.mjs"), "utf8").replaceAll(
+            /\/\*[\s\S]*?\*\//g,
+            "",
+        );
+        assert.notMatch(script, /\bfetch\(|https?:\/\//);
+        assert.isTrue(existsSync(join(ROOT, "vendor", "openusd-importer-5.zip")));
+    });
+
     it("are declared side effects, so a bundler keeps their registrations", () => {
         // Each decoder configures Babylon and registers a glTF extension when imported, and
         // exports nothing else a caller uses: a build told it is pure empties it, and a compressed

@@ -681,6 +681,15 @@ describe("the Issues page", () => {
         expect(ys.every((y) => y >= 0 && y <= 120)).toBe(true);
     });
 
+    it("names each pull request a flake blocks with its tests (#12051)", () => {
+        const text = sentence({
+            code: "note.flaky_blocked",
+            params: { prs: [41, 41, 52], tests: ["a.test.ts > flips", "b.test.ts > flops", "c.test.ts > x"] },
+        });
+        expect(text).toContain("#41</a> on a.test.ts &#62; flips and b.test.ts &#62; flops; ");
+        expect(text).toContain("#52</a> on c.test.ts &#62; x");
+    });
+
     it('names its range "all" in words', async () => {
         const { rangeLabel } = await import("../../web/src/text.js");
         expect(rangeLabel("all")).toBe("all");

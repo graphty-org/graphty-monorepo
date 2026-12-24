@@ -334,10 +334,12 @@
             "window": "slow",
             "measure": {
                 "type": "last",
-                "metric": "issues.per_merged_pr"
+                "metric": "issues.per_merged_pr",
+                "count": "issues.merged_prs"
             },
             "ok": [">=", 1.3],
             "fail": ["<", 0.88],
+            "minN": 10,
             "slowWindow": "7d",
             "sources": ["grouping-ledger"]
         },
@@ -348,10 +350,12 @@
             "window": "slow",
             "measure": {
                 "type": "last",
-                "metric": "issues.multi_issue_share"
+                "metric": "issues.multi_issue_share",
+                "count": "issues.merged_prs"
             },
             "ok": [">=", 0.15],
             "fail": ["<", 0.023],
+            "minN": 10,
             "slowWindow": "7d",
             "sources": ["grouping-ledger"]
         },

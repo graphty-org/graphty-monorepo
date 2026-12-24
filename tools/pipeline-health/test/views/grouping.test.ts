@@ -37,6 +37,7 @@ describe("issue-grouping members", () => {
             obs("issues.per_merged_pr", 0.9, T0 - 2 * DAY),
             obs("issues.per_merged_pr", 1.4, T0 - DAY),
             obs("issues.multi_issue_share", 0.155, T0 - DAY),
+            obs("issues.merged_prs", 40, T0 - DAY),
         ];
         const minutes = job(1, { load: "pr", startedAt: T0 - 3 * HOUR - 1680 * MIN, completedAt: T0 - 3 * HOUR });
         const m = await members([...merges, minutes, ...ledger], ["collector", "grouping-ledger"]);
@@ -47,6 +48,32 @@ describe("issue-grouping members", () => {
         // No ledger reading: no value per issue, never a division by nothing.
         const alone = await members([...merges, minutes], ["collector", "grouping-ledger"]);
         expect(alone("pr.runner_minutes_per_issue").value).toBeUndefined();
+    });
+
+    it("say too few, never a bad ratio, when the newest reading's window holds too few merges (#12049)", async () => {
+        // The last reading with merges said 0.39 and 0%; the newest covers no merge and posts no ratio.
+        const before = [
+            obs("issues.per_merged_pr", 0.39, T0 - 2 * DAY),
+            obs("issues.multi_issue_share", 0, T0 - 2 * DAY),
+            obs("issues.merged_prs", 18, T0 - 2 * DAY),
+        ];
+        for (const ledger of [
+            [...before, obs("issues.merged_prs", 0, T0 - DAY)], // the empty window
+            [
+                obs("issues.per_merged_pr", 0.5, T0 - DAY),
+                obs("issues.multi_issue_share", 0, T0 - DAY),
+                obs("issues.merged_prs", 4, T0 - DAY),
+            ], // too small
+            before.slice(0, 2), // a reading from before the ledger counted its merges
+        ]) {
+            const m = await members(ledger, ["grouping-ledger"]);
+            for (const id of ["pr.issues_per_merge", "pr.multi_issue_share"]) {
+                expect(m(id)).toMatchObject({ state: "TOO FEW SAMPLES", reason: { code: "too_few" } });
+            }
+        }
+        // Enough merges in the window: the ratio is judged.
+        const judged = await members(before, ["grouping-ledger"]);
+        expect(judged("pr.issues_per_merge")).toMatchObject({ value: 0.39, n: 18, state: "FAILING" });
     });
 
     it("show the ledger's newest reading, and say not set up before its first", async () => {

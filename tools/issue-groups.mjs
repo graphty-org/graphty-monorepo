@@ -2235,6 +2235,8 @@ export function metrics(ledger, prs, now, groupedSince = RUBRIC_LIVE, capSince =
     return {
         at: new Date(now).toISOString(),
         windowDays: 7,
+        // How many merges the two ratios cover: a window with too few is too few to judge, not a bad ratio (#12049).
+        mergedPrs: merged.length,
         issuesPerMergedPr: merged.length
             ? Number((merged.reduce((t, p) => t + p.closes, 0) / merged.length).toFixed(2))
             : null,
@@ -2410,7 +2412,8 @@ export function prRecord(p) {
 }
 
 /**
- * Pull requests closed (merged or not) in the last 7 days, one paged search.
+ * Pull requests closed (merged or not) in the last 7 days, one paged search. The search takes only a date, so it
+ * reaches back to the start of that day; a pull request closed before the window's start is dropped (#12049).
  * @param now ms
  * @param run `(query) => data`
  * @returns records for metrics()
@@ -2423,7 +2426,7 @@ export function fetchClosedPrs(now, run = graphql) {
     do {
         const page = run(SEARCH_QUERY(q, after)).search;
         for (const p of page.nodes) {
-            if (p?.number) out.push(prRecord(p));
+            if (p?.number && Date.parse(p.closedAt) >= now - ARCHIVE_AFTER_MS) out.push(prRecord(p));
         }
         after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : undefined;
     } while (after);

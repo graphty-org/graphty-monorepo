@@ -390,6 +390,21 @@ describe("runner use: stuck runs and jobs", () => {
         expect(runnerUse([], [run], NOW)).toMatchObject({ stuck: 0, queuedOver2: 1, longestQueuedMs: 600 * MIN });
     });
 
+    // 2026-12-24: a CodeQL default-setup run queued since 2026-11-13 read as a 40-day wait whenever nothing else ran
+    // (issue #12050)
+    it("with nothing running, a run queued with no jobs for over a day is stuck, not an outage", () => {
+        const run = { created_at: at(58571), status: "queued", event: "push" } as GhRun;
+        const use = runnerUse([], [run], NOW);
+        expect(use).toMatchObject({ stuck: 1, queuedOver2: 0, longestQueuedMs: 0 });
+        expect(runnerFlags(use, 300)).toEqual({ saturated: false, unassigned: false });
+        expect(runnerUse([], [{ ...run, created_at: at(23 * 60) }], NOW)).toMatchObject({ stuck: 0, queuedOver2: 1 });
+    });
+
+    it("a queued CodeQL default-setup run (event dynamic) is stuck even with nothing running", () => {
+        const run = { created_at: at(30), status: "queued", event: "dynamic" } as GhRun;
+        expect(runnerUse([], [run], NOW)).toMatchObject({ stuck: 1, queuedOver2: 0, longestQueuedMs: 0 });
+    });
+
     it("waiting and pending jobs are not counted in the longest wait", () => {
         const waiting = { ...base, status: "waiting", labels: ["ubuntu-24.04"], created_at: at(300) };
         expect(runnerUse([waiting, { ...waiting, status: "pending" }], [], NOW).longestQueuedMs).toBe(0);

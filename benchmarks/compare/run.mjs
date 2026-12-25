@@ -216,8 +216,9 @@ try {
     });
     log("floor", await page.evaluate(() => B.floor()));
     log("gen", await page.evaluate(([n, m, kind]) => B.gen(n, m, kind), [N, M, planted ? "planted" : undefined]));
-    // BENCH_PROFILE_TIMED names a file prefix: the engine setup, the load, the restyle and the layout frame stages
-    // are then CPU-profiled while they are timed, into <prefix>-setup, -load, -restyle and -layout .cpuprofile, to
+    // BENCH_PROFILE_TIMED names a file prefix: the engine setup, the load, the restyle, the layout start and the layout
+    // frame stages are then CPU-profiled while they are timed, into <prefix>-setup, -load, -restyle, -layoutRun and
+    // -layout .cpuprofile, to
     // read their garbage collector and per-function time. The profiler slows them, so write those rows to their own
     // file.
     const profiled = async (stage, run, arg) => {
@@ -366,7 +367,10 @@ try {
     if (lib === "graphty") log("lasso", await page.evaluate(() => B.lasso(20)));
     if (edit) log("edit", await page.evaluate(() => globalThis.B.edit()));
     if (layout)
-        log("layoutRun", await page.evaluate(([l, f]) => globalThis.B.layoutRun(l, f, 60000), [layout, FRAMES]));
+        log(
+            "layoutRun",
+            await profiled("layoutRun", ([l, f]) => globalThis.B.layoutRun(l, f, 60000), [layout, FRAMES]),
+        );
     if (!skip) {
         log("layoutFps", await profiled("layout", () => B.layoutFps(200, 30000)));
         // The layout is still running: a hover reads the node under the pointer back from the GPU,

@@ -47,7 +47,7 @@ vi.mock("@aws-sdk/lib-dynamodb", () => ({
     BatchWriteCommand: command("BatchWrite"),
 }));
 
-vi.mock("../../src/dynamo.ts", () => ({ dynamoStore: () => mem }));
+vi.mock("../../src/dynamo.ts", () => ({ dynamoStore: () => mem, takeReadUnits: () => 0 }));
 
 /** The GitHub App's parameters in SSM, and the run's clock faked at NOW. */
 function withApp(): void {

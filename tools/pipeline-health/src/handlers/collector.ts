@@ -11,7 +11,8 @@ import { DISPATCH_APP_PARAMS, GitHub, installationToken, readAppConfig } from ".
 import type { Rates } from "../collector/parse.js";
 import { quarantineReader, SLICE_STORE_PARAMS, sliceDeps } from "../collector/slices.js";
 import { CLOUDFLARE_PARAMS, cloudflareUsage, cloudWatchUsage } from "../collector/usage.js";
-import { dynamoStore } from "../dynamo.js";
+import { dynamoStore, takeReadUnits } from "../dynamo.js";
+import { PartitionCache } from "../model/partition-cache.js";
 import { recompute } from "../model/rollup.js";
 import { recomputeAll } from "../recompute.js";
 
@@ -23,6 +24,8 @@ const awsUsage = cloudWatchUsage(process.env.TABLE_NAME ?? "graphty-health", pro
 const VIEWS_RESERVE_MS = 60_000;
 /** The time a scheduled cycle keeps after GitHub collection for recompute and VIEWS_RESERVE_MS (#11335). */
 const COLLECT_RESERVE_MS = 120_000;
+/** What the warm Lambda read of the rollup, benchmark and issue partitions, kept across cycles (#11436). */
+const cache = new PartitionCache();
 const deploy = process.env.DEPLOY_PROJECT ? codeBuildDeploy(process.env.DEPLOY_PROJECT) : undefined;
 
 /**
@@ -67,7 +70,9 @@ export async function handler(
             Item: { pk: "META", sk: "collector", lastRun },
         }),
     );
-    const store = dynamoStore(process.env.TABLE_NAME ?? "graphty-health");
+    const store = cache.over(dynamoStore(process.env.TABLE_NAME ?? "graphty-health"));
+    takeReadUnits();
+    await cache.sync(store, now);
     const app = await readAppConfig(getParams);
     const gh = app ? new GitHub(() => installationToken(app, fetch, Date.now())) : undefined;
     // Collection starts no GitHub request in the last two minutes; what it left out is in the report's skipped.
@@ -102,9 +107,12 @@ export async function handler(
             "graphty-org/graphty-monorepo",
         ),
     });
+    const collectReads = takeReadUnits();
     const rolled = await recomputeAll(store, Date.now(), { deadline });
-    // `items` is the rollup items written; `collected` the changed raw items the cycle stored (#6813).
-    console.warn(JSON.stringify({ lastRun, ...report, ...rolled, collected: report.items }));
+    // `items` is the rollup items written; `collected` the changed raw items the cycle stored (#6813); `readUnits` the
+    // read units collection and the recompute, evaluation and views spent (#11436).
+    const readUnits = { collect: collectReads, recompute: takeReadUnits() };
+    console.warn(JSON.stringify({ lastRun, ...report, ...rolled, collected: report.items, readUnits }));
     return { lastRun, ...report };
 }
 

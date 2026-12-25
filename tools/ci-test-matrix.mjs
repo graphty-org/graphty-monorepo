@@ -738,7 +738,9 @@ export const STORY_RUNS = {
  * and graphty-element-gpu-loss-1 and -2 (11.2 minutes of vitest in full run 42255498419; small-browser took 28 minutes
  * with it and reached its deadline before the layout and cytoscape-extensions storybooks ran, #6035)
  * and graphty-element-webgpu (143 to 312 s of vitest on SwiftShader; it joined small-browser unmeasured and
- * the group's step took 24 min 58 s of its 26 minute deadline in full run 43547830976, #7848).
+ * the group's step took 24 min 58 s of its 26 minute deadline in full run 43547830976, #7848)
+ * and compact-mantine (400 to 491 s, two fifths of small-browser: with it the group's members took 1,257 s of its
+ * 1,560 s deadline in full run 47723964456, and 1,253 s in 51735999618, #12075).
  */
 export const GROUPS = {
     "small-node": [
@@ -755,7 +757,6 @@ export const GROUPS = {
         "algorithms-browser",
         "graph-io-browser",
         "remote-logger",
-        "compact-mantine",
         "visual-review",
         "webgpu-graph-algorithms-browser",
         "algorithms-storybook",
@@ -765,9 +766,12 @@ export const GROUPS = {
 };
 
 /**
- * Each group member's slowest vitest Duration (seconds, summed over its vitest runs) in full runs
- * 43275345618, 43527306776 and 43547830976 (2026-11-12 to 14). Remeasure from a group job's log when a
- * member is added or grows.
+ * Each group member's slowest time (seconds, its command's tries summed) in the 72 full runs of 2026-11-27 to
+ * 2026-12-25, from the pipeline health dashboard's group view (ci.full_group_member_time); graph-format,
+ * graph-samples, babylonjs-map and babylonjs-models keep their 2026-11-14 entries. Three runs were too few: runners
+ * differ by a fifth (compact-mantine took 400 s of vitest in full run 44873487083 and 478 s in 51735999618), and
+ * every member ran past its entry (#12075). Remeasure from that view when a member is added or the dashboard flags
+ * one as stale.
  */
 export const GROUP_MEMBER_SECONDS = {
     "graph-format": 78,
@@ -775,19 +779,18 @@ export const GROUP_MEMBER_SECONDS = {
     "babylonjs-map": 3,
     // Measured locally on 2026-11-14 (about 2 s of vitest with coverage); remeasure from the group job's log.
     "babylonjs-models": 4,
-    "cytoscape-extensions": 15,
-    "cytoscape-extensions-cytoscape-versions": 25,
-    layout: 46,
-    "algorithms-default": 40,
-    "algorithms-browser": 4,
-    "graph-io-browser": 20,
-    "remote-logger": 17,
-    "compact-mantine": 463,
-    "visual-review": 286,
-    "webgpu-graph-algorithms-browser": 76,
-    "algorithms-storybook": 135,
-    "layout-storybook": 32,
-    "cytoscape-extensions-storybook": 54,
+    "cytoscape-extensions": 22,
+    "cytoscape-extensions-cytoscape-versions": 35,
+    layout: 62,
+    "algorithms-default": 49,
+    "algorithms-browser": 7,
+    "graph-io-browser": 27,
+    "remote-logger": 25,
+    "visual-review": 292,
+    "webgpu-graph-algorithms-browser": 98,
+    "algorithms-storybook": 139,
+    "layout-storybook": 38,
+    "cytoscape-extensions-storybook": 82,
 };
 
 // Group members whose lcov.info coverage.yml merges, and tools/merge-coverage.sh feeds to Coveralls. The webgpu browser smoke never uploaded coverage (the node shards measure the

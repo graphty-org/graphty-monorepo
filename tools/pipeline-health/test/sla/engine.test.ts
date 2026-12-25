@@ -251,7 +251,7 @@ describe("thresholds", () => {
         const member0 = async (store: MemoryStore, id: string) => (await evaluate(store, T0, only(id))).members[0];
         // Every member inside its own 900 s shard budget, 1,270 s together with the 10 s gaps: 81.4% of 1,560 s.
         const near = (run: number) => [
-            member(run, "compact-mantine", 463),
+            member(run, "remote-logger", 463),
             member(run, "visual-review", 286),
             member(run, "algorithms-storybook", 135),
             member(run, "webgpu-graph-algorithms-browser", 76),
@@ -270,14 +270,14 @@ describe("thresholds", () => {
         });
 
         it("judges the newest full run, not the slowest, so moving a member out clears it", async () => {
-            const later = [member(43600000000, "compact-mantine", 463), member(43600000000, "layout-storybook", 32)];
+            const later = [member(43600000000, "remote-logger", 463), member(43600000000, "layout-storybook", 32)];
             const m = await deadline(await world([...near(43547830976), ...later]));
             expect(m.facts?.group_total_ms).toBe(515_000);
             expect(m.state).toBe("OK");
         });
 
         it("is FAILING past 90%, and leaves out runs that are not a group member's", async () => {
-            const over = [...near(1), member(1, "remote-logger", 160)];
+            const over = [...near(1), member(1, "algorithms-browser", 160)];
             const outside = { ...member(1, "graphty-1", 900), variant: "graphty-1|flags=off|whole" };
             const m = await deadline(await world([...over, outside]));
             expect(m.facts?.group_total_ms).toBe(1_440_000);
@@ -287,7 +287,7 @@ describe("thresholds", () => {
         it("flags a member slower than its GROUP_MEMBER_SECONDS entry by more than 10 s", async () => {
             const table = {
                 ...CI_GROUPS.memberSeconds,
-                "compact-mantine": 342,
+                "remote-logger": 342,
                 "visual-review": 280,
                 "graph-io-browser": 150,
             };
@@ -298,12 +298,13 @@ describe("thresholds", () => {
             }
             const [g] = groupTimes(dims, { ...CI_GROUPS, memberSeconds: table });
             const stale = g.members.filter((x) => x.stale).map((x) => x.member);
-            // compact-mantine is 121 s over its entry; visual-review only 6 s, inside the 10 s a command adds
-            expect(stale).toEqual(["compact-mantine"]);
+            // remote-logger is 121 s over its entry; visual-review only 6 s, inside the 10 s a command adds
+            expect(stale).toEqual(["remote-logger"]);
             expect(g.members.find((x) => x.member === "graph-io-browser")?.maxMs).toBe(154_000);
             const m = await deadline(await world(near(7)));
-            // against today's table only graph-io-browser (154 s with its retry, entry 20 s) is flagged
-            expect(m.facts?.stale_members).toBe(1);
+            // against today's table remote-logger (463 s, entry 25 s) and graph-io-browser (154 s with its retry,
+            // entry 27 s) are flagged
+            expect(m.facts?.stale_members).toBe(2);
         });
     });
 });

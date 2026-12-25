@@ -28,7 +28,7 @@
         "constructs": "10.8.1",
         "esbuild": "0.28.2",
         "typescript": "5.9.3",
-        "vite": "8.3.5",
+        "vite": "8.3.7",
         "vitest": "4.1.12"
     },
     "packageManager": "pnpm@10.34.5"

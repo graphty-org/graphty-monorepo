@@ -624,6 +624,20 @@ element.layoutBehavior = { node: { sizeSpace: "screen" } };
 
 An XR session draws every node at its scene size, whatever the value.
 
+### Arrowhead size and the camera
+
+An arrowhead is half a scene unit long (times its `size` and its node's scale), so a graph laid out
+hundreds of units across draws it a pixel or two. To keep arrowheads readable at any zoom, give them
+a shortest length on screen, in CSS pixels:
+
+```typescript
+element.layoutBehavior = { edge: { arrowMinPixels: 12 } };
+```
+
+An arrowhead, tail or middle arrow of size 1 is then never drawn shorter than 12 pixels, other sizes
+in proportion; zoomed in far enough, it grows with the graph as before. The line still stops where
+the head starts. Unset, the default, arrowheads keep their scene size. End captions are not resized.
+
 ### Drawing a style editor
 
 `CHANNEL_DESCRIPTORS`, from `@graphty/graphty-element/catalog`, describes every channel as plain

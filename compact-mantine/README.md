@@ -80,8 +80,9 @@ change to a component shows up there without a rebuild.
 
 Stories live under `stories/`, one folder per sidebar section: `introduction/` (MDX pages),
 `foundations/`, `components/<group>/` (`panels`, `inputs`, `selection`, `color`, `actions`,
-`overlays`, `lists`, `data`, `shell`, each with an `Overview.mdx`), `patterns/`, and
-`mantine/<group>/` for the themed Mantine components. `stories/helpers/` holds the shared story
+`overlays`, `lists`, `data`, `shell`, each with an `Overview.mdx`, and `navigation`, `feedback`,
+`surfaces` for Mantine components the theme draws but does not wrap), and `patterns/`.
+`stories/helpers/` holds the shared story
 helpers. A component has exactly one story file, titled `Components/<Group>/<Name>`, laid out
 like every other:
 

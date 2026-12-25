@@ -11,27 +11,6 @@ import { cdp } from "vitest/browser";
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 
 /**
- * A point of an element (its middle unless told) in the top page's viewport, where the protocol's
- * input lands. The test page runs in an iframe of the vitest page, possibly scaled to fit.
- * @param element - The element.
- * @param at - The point, in CSS pixels from the element's top left corner; its middle when unset.
- * @returns The point in the top page's CSS pixels.
- */
-function middleOf(element: Element, at?: { readonly x: number; readonly y: number }): { x: number; y: number } {
-    const rect = element.getBoundingClientRect();
-    const x = rect.left + (at?.x ?? rect.width / 2);
-    const y = rect.top + (at?.y ?? rect.height / 2);
-    const frame = window.frameElement;
-    if (frame === null) {
-        return { x, y };
-    }
-
-    const box = frame.getBoundingClientRect();
-    const scale = box.width / window.innerWidth;
-    return { x: box.left + (frame.clientLeft + x) * scale, y: box.top + (frame.clientTop + y) * scale };
-}
-
-/**
  * A point of the test frame in the top page's viewport, where the protocol's input lands.
  * @param x - The x in the frame's CSS pixels.
  * @param y - The y in the frame's CSS pixels.
@@ -49,6 +28,38 @@ function inTopPage(x: number, y: number): { x: number; y: number } {
 }
 
 /**
+ * The page's Chrome DevTools Protocol session, typed to send any command.
+ * @returns The session; its `send` is bound, so it may be taken off it.
+ */
+export function cdpSession(): { send: Send } {
+    const session = cdp() as unknown as { send: Send };
+    return { send: session.send.bind(session) };
+}
+
+/**
+ * A point of an element in the top page's viewport, where the protocol's input lands: the middle of
+ * its part on screen unless told. The middle of an element taller than the window (a whole page) is
+ * below the fold, where no input lands.
+ * @param element - The element.
+ * @param at - The point, in CSS pixels from the element's top left corner; the middle of its part
+ * on screen when unset.
+ * @returns The point in the top page's CSS pixels.
+ */
+export function middleOf(element: Element, at?: { readonly x: number; readonly y: number }): { x: number; y: number } {
+    const rect = element.getBoundingClientRect();
+    if (at !== undefined) {
+        return inTopPage(rect.left + at.x, rect.top + at.y);
+    }
+
+    const left = Math.max(rect.left, 0);
+    const top = Math.max(rect.top, 0);
+    return inTopPage(
+        (left + Math.min(rect.right, window.innerWidth)) / 2,
+        (top + Math.min(rect.bottom, window.innerHeight)) / 2,
+    );
+}
+
+/**
  * Presses the mouse on the middle of an element, moves it in steps to a point and lets go there,
  * as a reader drags a row by its handle.
  * @param element - Where the press lands.
@@ -57,7 +68,7 @@ function inTopPage(x: number, y: number): { x: number; y: number } {
  * @param to.y - Its y.
  */
 export async function dragTo(element: Element, to: { x: number; y: number }): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const from = middleOf(element);
     const end = inTopPage(to.x, to.y);
     const steps = 10;
@@ -94,7 +105,7 @@ export async function dragTo(element: Element, to: { x: number; y: number }): Pr
  * @param element - What the pointer rests on.
  */
 export async function hoverOver(element: Element): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     await session.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...middleOf(element) });
 }
 
@@ -104,7 +115,7 @@ export async function hoverOver(element: Element): Promise<void> {
  * @param deltaY - How far, in CSS pixels; negative scrolls up.
  */
 export async function wheelOver(element: Element, deltaY: number): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     await session.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middleOf(element), deltaX: 0, deltaY });
 }
 
@@ -115,7 +126,7 @@ export async function wheelOver(element: Element, deltaY: number): Promise<void>
  * @param distance - How far the finger moves down, in CSS pixels.
  */
 export async function swipeOver(element: Element, distance: number): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const { x, y } = middleOf(element);
     const steps = 10;
     await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
@@ -138,7 +149,7 @@ export async function swipeOver(element: Element, distance: number): Promise<voi
  * @param at - Where on the element the press lands, from its top left corner; its middle when unset.
  */
 export async function dragAcross(element: Element, dx: number, at?: { x: number; y: number }): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const { x, y } = middleOf(element, at);
     const frame = window.frameElement;
     const scale = frame === null ? 1 : frame.getBoundingClientRect().width / window.innerWidth;
@@ -171,7 +182,7 @@ export async function dragAcross(element: Element, dx: number, at?: { x: number;
  * @param dx - How far it moves, in CSS pixels of the test page; negative moves left.
  */
 export async function swipeAcross(element: Element, dx: number): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const { x, y } = middleOf(element);
     const frame = window.frameElement;
     const scale = frame === null ? 1 : frame.getBoundingClientRect().width / window.innerWidth;
@@ -196,7 +207,7 @@ export async function swipeAcross(element: Element, dx: number): Promise<void> {
  * @param released - Resolves when the finger may lift (the menu the hold opens is showing).
  */
 export async function touchHold(element: Element, released: () => Promise<unknown>): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const { x, y } = middleOf(element);
     await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     try {
@@ -213,7 +224,7 @@ export async function touchHold(element: Element, released: () => Promise<unknow
  * @param element - What the finger taps.
  */
 export async function tap(element: Element): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const { x, y } = middleOf(element);
     await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
@@ -228,7 +239,7 @@ export async function tap(element: Element): Promise<void> {
  * @param spread - How far each finger moves away from the middle, in CSS pixels.
  */
 export async function pinchOver(element: Element, spread: number): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const { x, y } = middleOf(element);
     const gap = 80;
     const fingers = (apart: number): { id: number; x: number; y: number }[] => [
@@ -255,7 +266,7 @@ export async function pinchOver(element: Element, spread: number): Promise<void>
  * @param spread - How far the second finger moves right, in CSS pixels.
  */
 export async function pinchFrom(element: Element, spread: number): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const { x, y } = middleOf(element);
     const gap = 80;
     const fingers = (apart: number): { id: number; x: number; y: number }[] => [
@@ -283,7 +294,7 @@ export async function pinchFrom(element: Element, spread: number): Promise<void>
  * @returns settles once the browser is back.
  */
 export async function onTouchScreen(run: () => Promise<void>): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     try {
         await run();
@@ -299,7 +310,7 @@ export async function onTouchScreen(run: () => Promise<void>): Promise<void> {
  * @returns settles once the zone is back.
  */
 export async function inBrowserZone(zone: string, run: () => Promise<void>): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     await session.send("Emulation.setTimezoneOverride", { timezoneId: zone });
     try {
         await run();
@@ -316,7 +327,7 @@ export async function inBrowserZone(zone: string, run: () => Promise<void>): Pro
  * @param distance - How far the finger moves down before the cancel, in CSS pixels.
  */
 export async function touchDragCanceled(element: Element, distance: number): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const { x, y } = middleOf(element);
     const steps = 10;
     await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
@@ -372,7 +383,7 @@ async function endTouchMode(session: { send: Send }): Promise<void> {
  * @param file - The file's path on disk.
  */
 export async function dragFileOver(element: Element, file: string): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const at = middleOf(element);
     const data = { items: [], files: [file], dragOperationsMask: 1 };
     await session.send("Input.dispatchDragEvent", { type: "dragEnter", ...at, data });
@@ -397,7 +408,7 @@ export async function moveFileOver(element: Element, file: string): Promise<void
  * @param file - The file's path on disk.
  */
 export async function dropFileOn(element: Element, file: string): Promise<void> {
-    const session = cdp() as unknown as { send: Send };
+    const session = cdpSession();
     const data = { items: [], files: [file], dragOperationsMask: 1 };
     await session.send("Input.dispatchDragEvent", { type: "drop", ...middleOf(element), data });
 }

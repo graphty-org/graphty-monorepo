@@ -49,6 +49,13 @@ export const OPENALEX_SOURCE_ID = "openalex";
 export const SPARQL_SOURCE_ID = "sparql";
 
 /**
+ * The Gremlin source, for Gremlin Server, JanusGraph and Amazon Neptune's Gremlin endpoint.
+ * Experimental.
+ * @category Network sources
+ */
+export const GREMLIN_SOURCE_ID = "gremlin";
+
+/**
  * The URL source: a graph file at a web address. Experimental.
  * @category Network sources
  */

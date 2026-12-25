@@ -1,5 +1,5 @@
 /**
- * The source registry: the six built-ins listed without loading code, lazy loading on first use,
+ * The source registry: the built-ins listed without loading code, lazy loading on first use,
  * unknown ids, and the optional methods.
  */
 
@@ -15,10 +15,10 @@ import {
 } from "../../src/index.js";
 import { rejection } from "./helpers.js";
 
-const BUILTIN = ["ndex", "cypher", "neo4j", "neptune", "rest", "openalex", "sparql", "url"];
+const BUILTIN = ["ndex", "cypher", "neo4j", "neptune", "rest", "openalex", "sparql", "gremlin", "url"];
 
 describe("the default registry", () => {
-    it("lists eight built-in sources with descriptors and loads none of them", () => {
+    it("lists nine built-in sources with descriptors and loads none of them", () => {
         const formats = createRegistry();
         const listed = formats.listSources();
         expect(listed.map((s) => s.id)).toEqual(BUILTIN);
@@ -32,6 +32,7 @@ describe("the default registry", () => {
         expect(ndex.id).toBe("ndex");
         expect(formats.listSources().find((s) => s.id === "ndex")?.loaded).toBe(true);
         expect(formats.listSources().find((s) => s.id === "neo4j")?.loaded).toBe(false);
+        expect((await formats.source("gremlin")).id).toBe("gremlin");
     });
 
     it("answers E_SOURCE_UNKNOWN with the known ids", async () => {

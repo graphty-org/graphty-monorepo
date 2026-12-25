@@ -121,6 +121,15 @@ describe("the gremlin source over HTTP", () => {
         expect(report.counts).toMatchObject({ nodes: 2, edges: 1 });
     });
 
+    it("is a built-in source, loaded by its id with no registration", async () => {
+        const { snapshot } = await loadFromSource(
+            "gremlin",
+            { query: QUERY },
+            { endpoint: HTTP, fetch: replayFetch([call(QUERY, ok(PATH))]) },
+        );
+        expect(snapshot.nodeCount).toBe(2);
+    });
+
     it("sends the bindings and the traversal source alias, never splicing them", async () => {
         const fetch = replayFetch([
             {

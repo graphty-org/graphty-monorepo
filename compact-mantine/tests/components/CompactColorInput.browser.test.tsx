@@ -509,6 +509,73 @@ describe("CompactColorInput replacing its value", () => {
         await expect.element(hex).not.toHaveAttribute("data-committed");
     });
 
+    it("marks the box committed after Enter before a controlled owner draws the new color back", async () => {
+        /**
+         * A field whose owner draws a chosen color only when told to (the Catch up button), as an
+         * application whose panel reads the color again after the graph has drawn its next frame.
+         * @returns the owner
+         */
+        const sent: (string | undefined)[] = [];
+        function LateOwner(): React.JSX.Element {
+            const [color, setColor] = useState("#6366F1");
+            const [taken, setTaken] = useState("#6366F1");
+            return (
+                <>
+                    <CompactColorInput
+                        label="Node"
+                        color={color}
+                        defaultColor="#999999"
+                        showOpacity={false}
+                        onChangeEnd={(next) => {
+                            sent.push(next);
+                            setTaken(next ?? "#999999");
+                        }}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setColor(taken);
+                        }}
+                    >
+                        Catch up
+                    </button>
+                </>
+            );
+        }
+        renderField(<LateOwner />);
+        // What an application's Undo key reads from the box it is pressed in.
+        const undoTargets: (string | undefined)[] = [];
+        const onKey = (event: KeyboardEvent): void => {
+            if (event.ctrlKey && event.key === "z" && event.target instanceof HTMLElement) {
+                undoTargets.push(event.target.dataset.committed);
+            }
+        };
+        globalThis.addEventListener("keydown", onKey);
+        try {
+            const hex = page.getByTestId("compact-color-input-hex");
+            await userEvent.click(hex);
+            await userEvent.keyboard("red{Enter}");
+            await expect.element(hex).toHaveValue("FF0000");
+            await expect.element(hex).toHaveAttribute("data-committed");
+            await userEvent.keyboard("{Control>}z{/Control}");
+            assert.deepEqual(undoTargets, ["true"]);
+            // Leaving it before the owner answers sends nothing again: an undo in that window keeps
+            // the owner's value, so the box shows that.
+            await userEvent.tab();
+            assert.deepEqual(sent, ["#FF0000"]);
+            await expect.element(hex).toHaveValue("6366F1");
+            await userEvent.click(hex);
+            await userEvent.keyboard("red{Enter}g");
+            await expect.element(hex).not.toHaveAttribute("data-committed");
+            await userEvent.keyboard("{Escape}");
+            await userEvent.click(page.getByRole("button", { name: "Catch up" }));
+            await expect.element(hex).toHaveValue("FF0000");
+            await expect.element(hex).toHaveAttribute("data-committed");
+        } finally {
+            globalThis.removeEventListener("keydown", onKey);
+        }
+    });
+
     it("drops a refusal when the value changes and when focus moves on after it", async () => {
         /**
          * A field whose color a button outside it sets, as an undo does, among other controls. They

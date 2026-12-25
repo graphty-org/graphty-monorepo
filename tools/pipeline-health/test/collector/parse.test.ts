@@ -363,10 +363,11 @@ describe("runner use: jobs our own workflow holds", () => {
         expect(use).toMatchObject({ queuedOver2: 1, heldByRun: 0 });
     });
 
-    // 2026-12-25: the 00:00 full run (release.yml run 51690408159) created its 134 Test legs in one second and ran
-    // 24 at once (max-parallel 24) while about 45 of 180 runners were busy; the rest read as a runner outage (#12073)
+    // 2026-12-25: the 00:00 full run (release.yml run 51690408159) created its 131 Test legs from 00:03:45 to
+    // 00:03:49 and ran 24 at once (max-parallel 24) in creation order while about 45 of 180 runners were busy; the
+    // queued legs, created a few seconds after the running ones, read as a runner outage (#12073)
     const leg = (status: string, shard: number, runId = 1): GhJob => ({
-        ...j(status, at(45), runId),
+        ...j(status, new Date(NOW - 45 * MIN + Math.floor(shard / 30) * 1000).toISOString(), runId),
         name: `CI / Test (shard-${shard})`,
     });
     const matrix = (running: number, queued: number): GhJob[] => [
@@ -410,7 +411,7 @@ describe("runner use: stuck runs and jobs", () => {
 
     it("an old queued job while newer jobs run is left out of the longest wait", () => {
         const old = { ...base, status: "queued", labels: ["ubuntu-24.04"], created_at: at(3000) };
-        const fresh = { ...old, created_at: at(3) };
+        const fresh = { ...old, run_id: old.run_id + 1, created_at: at(3) };
         const use = runnerUse([running, old, fresh], [], NOW);
         expect(use).toMatchObject({ heldByRun: 1, queuedOver2: 1, longestQueuedMs: 3 * MIN });
     });

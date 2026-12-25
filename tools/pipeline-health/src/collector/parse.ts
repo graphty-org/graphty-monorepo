@@ -365,9 +365,10 @@ export interface RunnerUse {
     /**
      * Linux and Windows jobs "queued" over 2 minutes that wait on their own workflow, not on GitHub: a job created
      * later already holds a runner, so a runner was free. A matrix job held back by its `max-parallel` reads "queued".
-     * So does a matrix job while a job of the same matrix in its run, created no earlier, holds a runner and the pool
-     * is below its limit: the full run creates its 134 Test legs in one second and runs 24 at once (max-parallel), so
-     * no later job ever runs and the rest read as a runner outage (release.yml run 51690408159, issue #12073).
+     * So does a matrix job while a job of the same matrix in its run, created at most 2 minutes before it, holds a
+     * runner and the pool is below its limit: the full run creates its 131 Test legs within 5 seconds and runs 24 at
+     * once (max-parallel) in creation order, so no later job ever runs and the rest read as a runner outage
+     * (release.yml run 51690408159, issue #12073).
      */
     heldByRun: number;
     /**
@@ -422,7 +423,7 @@ function countWaiting(
         return;
     } // waiting, pending and macOS jobs wait on something other than GitHub's runners
     const created = Date.parse(j.created_at);
-    if (created < newestRunning - 2 * MIN || created <= newestSibling) {
+    if (created < newestRunning - 2 * MIN || created <= newestSibling + 2 * MIN) {
         if (waitsForRunner(j, nowMs)) {
             use.heldByRun++;
         }

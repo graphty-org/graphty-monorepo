@@ -368,8 +368,9 @@ const SHARED_FILES = [
  * this enforces them: issues no longer in the queue drop out, and jobs that share a family label merge, up to four
  * issues, each job led by its issue earliest in the queue, in the queue's order. Jobs that only share a (non-shared)
  * file stay apart: that is a collision, not a group (#11475), so the later one waits on the earlier (`after`, marked
- * by markOverlaps). A scan job of more than four splits into consecutive jobs in queue order. A top-10 issue the scan put nowhere becomes its own job marked
- * `unscanned`, and `rescan` names those issues so the round starts the scan again without waiting for it.
+ * by markOverlaps). A scan job of more than four splits into consecutive jobs in queue order. A top-10 issue the scan put nowhere becomes a job marked
+ * `unscanned`, merged by family only with other unscanned ones, and `rescan` names those issues so the round starts the
+ * scan again without waiting for it.
  * @param cache the parsed free-queue.json, or null when missing
  * @param q the queue, from queue()
  * @param now ms
@@ -404,11 +405,17 @@ export function jobs(cache, q, now) {
     // Nothing scanned is left but work is: offer the first free issue rather than an empty round.
     if (!rescan.length && !cleaned.length && free.length) rescan = [free[0]];
     const families = (j) => j.issues.map((n) => byNumber.get(n).family).filter(Boolean);
+    const unscanned = rescan.map((n) => ({ issues: [n], files: [], why: [], unscanned: true }));
     const merged = [];
-    for (const j of cleaned) {
+    // Unscanned issues merge by family too, but only with each other: a scanned job's files would not cover them.
+    // Issues filed together under one family arrive unscanned, and started one by one they all ship singly (#12077).
+    for (const j of [...cleaned, ...unscanned].sort((a, b) => pos.get(a.issues[0]) - pos.get(b.issues[0]))) {
         const fam = families(j);
         const into = merged.find(
-            (m) => m.issues.length + j.issues.length <= MAX_JOB && families(m).some((f) => fam.includes(f)),
+            (m) =>
+                Boolean(m.unscanned) === Boolean(j.unscanned) &&
+                m.issues.length + j.issues.length <= MAX_JOB &&
+                families(m).some((f) => fam.includes(f)),
         );
         if (!into) {
             merged.push(j);
@@ -424,10 +431,8 @@ export function jobs(cache, q, now) {
         issues: m.issues,
         files: m.files,
         why: m.why.filter(Boolean).join("; "),
+        ...(m.unscanned && { unscanned: true }),
     }));
-    for (const n of rescan) {
-        out.push({ lead: n, priority: byNumber.get(n).priority, issues: [n], files: [], why: "", unscanned: true });
-    }
     return { jobs: markOverlaps(out.sort((a, b) => pos.get(a.lead) - pos.get(b.lead))), rescan };
 }
 

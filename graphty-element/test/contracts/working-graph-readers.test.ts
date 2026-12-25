@@ -524,6 +524,7 @@ const MEMBERS: Readonly<Record<string, ViewReader | BothReader | NotAReader | { 
     "runs.answered()": "state",
     "runs.batch()": "writes",
     "runs.bindings()": "state",
+    "runs.earlier()": "state",
     "runs.get()": "state",
     "runs.layers()": "state",
     "runs.list()": "state",

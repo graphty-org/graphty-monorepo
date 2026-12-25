@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="type" for="node" attr.name="type" attr.type="string"/>
+  <key id="label" for="node" attr.name="label" attr.type="string"/>
+  <key id="sourceUrl" for="node" attr.name="sourceUrl" attr.type="string"/>
+  <key id="etype" for="edge" attr.name="type" attr.type="string"/>
+  <key id="share" for="edge" attr.name="share" attr.type="double"/>
+  <graph id="maltego" edgedefault="directed">
+    <node id="e1"><data key="type">Person</data><data key="label">Ana Lima</data><data key="sourceUrl">https://registry.example/e1</data></node>
+    <node id="e2"><data key="type">Person</data><data key="label">Boris Ivanov</data><data key="sourceUrl">https://registry.example/e2</data></node>
+    <node id="e3"><data key="type">Person</data><data key="label">Chen Wei</data><data key="sourceUrl">https://registry.example/e3</data></node>
+    <node id="e4"><data key="type">Person</data><data key="label">Dara Okafor</data><data key="sourceUrl">https://registry.example/e4</data></node>
+    <node id="e5"><data key="type">Person</data><data key="label">Eli Novak</data><data key="sourceUrl">https://registry.example/e5</data></node>
+    <node id="e6"><data key="type">Company</data><data key="label">Northwind Holdings</data><data key="sourceUrl">https://registry.example/e6</data></node>
+    <node id="e7"><data key="type">Company</data><data key="label">Blue Harbor Ltd</data><data key="sourceUrl">https://registry.example/e7</data></node>
+    <node id="e8"><data key="type">Company</data><data key="label">Granite Trust</data><data key="sourceUrl">https://registry.example/e8</data></node>
+    <node id="e9"><data key="type">Company</data><data key="label">Kestrel Imports</data><data key="sourceUrl">https://registry.example/e9</data></node>
+    <node id="e10"><data key="type">Company</data><data key="label">Lumen Partners</data><data key="sourceUrl">https://registry.example/e10</data></node>
+    <node id="e11"><data key="type">Address</data><data key="label">1 Quay Street</data></node>
+    <node id="e12"><data key="type">Address</data><data key="label">22 Hill Road</data></node>
+    <node id="e13"><data key="type">Address</data><data key="label">5 Market Lane</data></node>
+    <node id="e14"><data key="type">Address</data><data key="label">9 Dock Way</data></node>
+    <node id="e15"><data key="type">Address</data><data key="label">40 Bay Avenue</data></node>
+    <edge id="l1" source="e1" target="e6"><data key="etype">Ownership</data><data key="share">0.5</data></edge>
+    <edge id="l2" source="e2" target="e6"><data key="etype">Ownership</data><data key="share">0.5</data></edge>
+    <edge id="l3" source="e3" target="e7"><data key="etype">Ownership</data><data key="share">1.0</data></edge>
+    <edge id="l4" source="e4" target="e8"><data key="etype">Ownership</data><data key="share">0.6</data></edge>
+    <edge id="l5" source="e5" target="e9"><data key="etype">Ownership</data><data key="share">0.4</data></edge>
+    <edge id="l6" source="e6" target="e10"><data key="etype">Ownership</data><data key="share">0.75</data></edge>
+    <edge id="l7" source="e7" target="e8"><data key="etype">Ownership</data><data key="share">0.3</data></edge>
+    <edge id="l8" source="e8" target="e9"><data key="etype">Ownership</data><data key="share">0.2</data></edge>
+    <edge id="l9" source="e1" target="e7"><data key="etype">Directorship</data></edge>
+    <edge id="l10" source="e2" target="e8"><data key="etype">Directorship</data></edge>
+    <edge id="l11" source="e3" target="e9"><data key="etype">Directorship</data></edge>
+    <edge id="l12" source="e4" target="e10"><data key="etype">Directorship</data></edge>
+    <edge id="l13" source="e5" target="e6"><data key="etype">Directorship</data></edge>
+    <edge id="l14" source="e6" target="e11"><data key="etype">Directorship</data></edge>
+    <edge id="l15" source="e7" target="e12"><data key="etype">Directorship</data></edge>
+    <edge id="l16" source="e8" target="e13"><data key="etype">Directorship</data></edge>
+    <edge id="l17" source="e9" target="e99"><data key="etype">Ownership</data><data key="share">0.1</data></edge>
+    <edge id="l18" source="e98" target="e10"><data key="etype">Directorship</data></edge>
+  </graph>
+</graphml>

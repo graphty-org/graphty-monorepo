@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gexf xmlns="http://gexf.net/1.3" xmlns:viz="http://gexf.net/1.3/viz" version="1.3">
+  <graph defaultedgetype="undirected">
+    <nodes>
+      <node id="c01" label="Category 01"><viz:position x="-200" y="-120.0" z="0.0"/></node>
+      <node id="c02" label="Category 02"><viz:position x="-100" y="-120.0" z="0.0"/></node>
+      <node id="c03" label="Category 03"><viz:position x="0" y="-120.0" z="0.0"/></node>
+      <node id="c04" label="Category 04"><viz:position x="100" y="-120.0" z="0.0"/></node>
+      <node id="c05" label="Category 05"><viz:position x="200" y="-120.0" z="0.0"/></node>
+      <node id="c06" label="Category 06"><viz:position x="-200" y="-40.0" z="0.0"/></node>
+      <node id="c07" label="Category 07"><viz:position x="-100" y="-40.0" z="0.0"/></node>
+      <node id="c08" label="Category 08"><viz:position x="0" y="-40.0" z="0.0"/></node>
+      <node id="c09" label="Category 09"><viz:position x="100" y="-40.0" z="0.0"/></node>
+      <node id="c10" label="Category 10"><viz:position x="200" y="-40.0" z="0.0"/></node>
+      <node id="c11" label="Category 11"><viz:position x="-200" y="40.0" z="0.0"/></node>
+      <node id="c12" label="Category 12"><viz:position x="-100" y="40.0" z="0.0"/></node>
+      <node id="c13" label="Category 13"><viz:position x="0" y="40.0" z="0.0"/></node>
+      <node id="c14" label="Category 14"><viz:position x="100" y="40.0" z="0.0"/></node>
+      <node id="c15" label="Category 15"><viz:position x="200" y="40.0" z="0.0"/></node>
+      <node id="c16" label="Category 16"><viz:position x="-200" y="120.0" z="0.0"/></node>
+      <node id="c17" label="Category 17"><viz:position x="-100" y="120.0" z="0.0"/></node>
+      <node id="c18" label="Category 18"><viz:position x="0" y="120.0" z="0.0"/></node>
+      <node id="c19" label="Category 19"><viz:position x="100" y="120.0" z="0.0"/></node>
+      <node id="c20" label="Category 20"><viz:position x="200" y="120.0" z="0.0"/></node>
+    </nodes>
+    <edges>
+      <edge id="s01" source="c01" target="c09"/>
+      <edge id="s02" source="c01" target="c10"/>
+      <edge id="s03" source="c01" target="c13"/>
+      <edge id="s04" source="c01" target="c15"/>
+      <edge id="s05" source="c01" target="c16"/>
+      <edge id="s06" source="c01" target="c19"/>
+      <edge id="s07" source="c02" target="c11"/>
+      <edge id="s08" source="c02" target="c12"/>
+      <edge id="s09" source="c02" target="c14"/>
+      <edge id="s10" source="c02" target="c15"/>
+      <edge id="s11" source="c04" target="c19"/>
+      <edge id="s12" source="c05" target="c06"/>
+      <edge id="s13" source="c05" target="c09"/>
+      <edge id="s14" source="c05" target="c13"/>
+      <edge id="s15" source="c05" target="c18"/>
+      <edge id="s16" source="c05" target="c19"/>
+      <edge id="s17" source="c06" target="c09"/>
+      <edge id="s18" source="c06" target="c17"/>
+      <edge id="s19" source="c07" target="c14"/>
+      <edge id="s20" source="c08" target="c14"/>
+      <edge id="s21" source="c08" target="c17"/>
+      <edge id="s22" source="c08" target="c20"/>
+      <edge id="s23" source="c09" target="c12"/>
+      <edge id="s24" source="c09" target="c13"/>
+      <edge id="s25" source="c10" target="c14"/>
+      <edge id="s26" source="c11" target="c16"/>
+      <edge id="s27" source="c12" target="c19"/>
+      <edge id="s28" source="c12" target="c20"/>
+      <edge id="s29" source="c13" target="c20"/>
+      <edge id="s30" source="c14" target="c19"/>
+      <edge id="s31" source="c15" target="c17"/>
+      <edge id="s32" source="c15" target="c20"/>
+      <edge id="s33" source="c16" target="c18"/>
+      <edge id="s34" source="c17" target="c20"/>
+      <edge id="s35" source="c18" target="c19"/>
+    </edges>
+  </graph>
+</gexf>

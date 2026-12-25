@@ -1,0 +1,2917 @@
+{
+    "workflows": [
+        {
+            "id": "W2037",
+            "name": "Find and Group the Case Law on One Provision",
+            "scope": "in scope",
+            "deliverable": "Grouped decision list with community ids and the weighting used, plus a figure",
+            "data": "Fixture to create: design/ui/studio/tool/files/case-law-decisions.csv (60 rows: id D01-D60, date 1990-01-01 to 2020-12-31, title 'Decision Dnn'), design/ui/studio/tool/files/case-law-topics.csv (60 rows: id, topic_1, topic_2, topic_3, numbers in [0,1]) and design/ui/studio/tool/files/case-law-citations.csv (citing, cited, count 1-3): three citation clusters D01-D18, D19-D36, D37-D54 with 40 citations inside each and 3 citations between clusters (123 rows); D55-D60 cite nothing (6 isolated decisions, so the largest component has 54). Seed decision: D07. Built once into design/ui/studio/tool/files/case-law.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "case-law-decisions.csv (Key id)",
+                            "case-law-citations.csv (From citing, To cited, Weight count)"
+                        ],
+                        "directed": true,
+                        "via": "project fixture case-law.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "table": "case-law-topics.csv",
+                        "key": "id onto node id",
+                        "columns": ["topic_1", "topic_2", "topic_3"],
+                        "via": "baked into the fixture by the builder: s.data.import(topics, { join: <JoinChoices on id>, mode: 'merge' })"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "{ kind: 'member', of: 'largest-component' }",
+                        "name": "Largest component",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {
+                            "weight": "count"
+                        },
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api",
+                        "seed": 1,
+                        "seedNote": "seed is passed as the start option (s.runs.start('leiden', params, { seed: 1, style })), not as a parameter: Leiden declares no 'seed' parameter and checkParams refuses it with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {
+                            "weight": null
+                        },
+                        "note": "the unweighted run: weight null means none (absent would mean the loaded weight 'count', the same as the weighted run)",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api",
+                        "seed": 1,
+                        "seedNote": "seed is passed as the start option (s.runs.start('leiden', params, { seed: 1, style })), not as a parameter: Leiden declares no 'seed' parameter and checkParams refuses it with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "D07",
+                        "then": "s.selection.apply({ nodes: [<hit id>] }, 'replace', { cause: 'user' })",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "rename-a-style-layer",
+                    "params": {
+                        "row": "the weighted Leiden group layer that holds D07",
+                        "name": "Privacy cases",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "the weighted Leiden result column",
+                        "layer": "node Everything layer",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "find-a-node",
+                "rename-a-style-layer",
+                "bind-a-node-style-to-a-column",
+                "read-the-graph-overview",
+                "copy-a-methods-record",
+                "export-data",
+                "export-an-image",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Weight each citation by the cosine similarity of the two decisions' topic vectors",
+                    "uiPath": "none",
+                    "check": "when it lands: every edge has a 'similarity' value in [0,1] and the weighted Leiden run names it as its weight",
+                    "status": "pending",
+                    "pendingReason": "missing capability vector-similarity-edge-weights"
+                },
+                {
+                    "n": 2,
+                    "action": "List the members of D07's community with date and title and read the unfamiliar ones (profiling is this workflow's deliverable, so the read is walked)",
+                    "uiPath": "Data place > 'Calculated' tab > the weighted Leiden result row (opens it in the inspector) > Values tab 'Sizes' > the 'Group N' row, N being the rank of D07's group read from s.runs.get(id).result.summary().groups > Summary 'Size' row (selects every member) > Table dock (Shift+T)",
+                    "check": "The group's Members section shows 'First 10', each a member of D07's group (s.results of the weighted run); after clicking 'Size', s.selection.nodes equals the group's members and includes D07, and the Table dock's selected rows are exactly those members, each with its date and title",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Show the legend for the figure (app state, so the walk presses it; shared step show-the-legend)",
+                    "uiPath": "Canvas toolbar 'Legend' button (key L)",
+                    "check": "The key card is visible and lists one entry per weighted Leiden group, one of them named 'Privacy cases'",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the element: s.data.nodes({ scope: 'visible' }).length is 54 (largest component kept); s.runs lists two finished leiden runs and their group counts differ or match as computed (both counts are read and reported); every visible node has a group value in both runs (what Export > Data would write); D07 is selected and its group's layer is named 'Privacy cases'; the node Everything layer's encode binds node.color to the weighted run; the weighted run's record (s.runs.get(id).record) names leiden, its resolution, seed 1 and weight column 'count'.",
+            "notes": "Joins in the app are partial (join workspace pull requests 10393 and 10427 are open), so the join is baked into the fixture through the element. The filter is prepared before the runs on purpose: runs read the filtered graph."
+        },
+        {
+            "id": "W2038",
+            "name": "Court-by-Time Citation Map of a Case Search Result",
+            "scope": "in scope",
+            "deliverable": "A court-by-time citation map image for a research memo, and the selected case handed back to the host result list",
+            "data": "Fixture to create: design/ui/studio/tool/files/court-decisions.csv (40 rows: id C01-C40, year 2000-2023, court one of 4 names, level 1-3 where 1 is the top court, citations 0-200) and design/ui/studio/tool/files/court-citations.csv (70 rows: from, to, treatment: 50 'followed', 12 'distinguished', 8 'overruled', sentence: a short citing sentence). Built once into design/ui/studio/tool/files/court-map.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["court-decisions.csv (Key id)", "court-citations.csv (From from, To to)"],
+                        "directed": true,
+                        "via": "project fixture court-map.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "roles": {
+                            "X": "year",
+                            "Y": "level"
+                        },
+                        "via": "element-api (s.data.declare as Fields '+' does)"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "fixed",
+                        "note": "Keep Positions, reading the X / Y roles",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "citations",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "treatment",
+                        "palette": "categorical default",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "side": "edges",
+                        "rule": "treatment is 'overruled' or 'distinguished'",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": ["C12"],
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "add-a-filter-card",
+                "select-nodes-on-the-canvas",
+                "export-an-image",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Open the map from a host page's result list",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "element-only: follow-a-host-active-item (the app takes no result list from a host page)"
+                },
+                {
+                    "n": 2,
+                    "action": "Hover a citation line to read the citing sentence",
+                    "uiPath": "none",
+                    "check": "when it lands: resting on an edge shows its 'sentence' value",
+                    "status": "pending",
+                    "pendingReason": "edge tooltips exist only behind the file-styles experiment (add-a-tooltip, edge variant) and the app shows no hovered-edge readout"
+                },
+                {
+                    "n": 3,
+                    "action": "Hand the clicked case back to the top of the host's result list",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "element-only: follow-a-host-active-item (no host output)"
+                },
+                {
+                    "n": 4,
+                    "action": "Show the legend for the figure (app state, so the walk presses it; shared step show-the-legend)",
+                    "uiPath": "Canvas toolbar 'Legend' button (key L)",
+                    "check": "The key card is visible and lists the three treatments (followed, distinguished, overruled) and the citation size scale",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the element: node x positions increase with year and nodes of one level share one y; the edge Everything layer binds edge.color to treatment with three colors; s.data.edges({ scope: 'visible' }).length is 20 (12 + 8 negative treatments); C12 is in s.selection.",
+            "notes": "The date-across and court-band placement uses the X / Y roles with Keep Positions; 'Columns by Group' cannot also order by date."
+        },
+        {
+            "id": "W2066",
+            "name": "Spatial Neighbor Graph and Cell-Type Neighborhoods over a Tissue Image",
+            "scope": "in scope",
+            "deliverable": "A neighborhood column per cell, cell-type pair statistics, a tissue figure with legend and the recorded graph rule",
+            "data": "Fixture to create: design/ui/studio/tool/files/tissue-cells.csv (600 rows: id c001-c600, x and y in micrometers 0-1000, cell_type one of 5 types, section 'S1' for c001-c300 and 'S2' for the rest, marker_cd3 number). No edges. Built once into design/ui/studio/tool/files/tissue-cells.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["tissue-cells.csv (Key id; node table only)"],
+                        "via": "project fixture tissue-cells.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "roles": {
+                            "X": "x",
+                            "Y": "y"
+                        },
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "fixed",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "cell_type",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "zoom-pan-and-fit",
+                "export-an-image",
+                "export-data",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Put the section's tissue image underneath in the same coordinate frame",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability raster-image-underlay"
+                },
+                {
+                    "n": 2,
+                    "action": "Build the spatial neighbor graph per section (Delaunay with a maximum length, kNN or radius)",
+                    "uiPath": "none",
+                    "check": "when it lands: about k edges per cell and no edge between S1 and S2",
+                    "status": "pending",
+                    "pendingReason": "missing capability spatial-neighbor-graph"
+                },
+                {
+                    "n": 3,
+                    "action": "Count edges for every cell-type pair against seeded label permutations and read a z-score heat map",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability label-pair-enrichment"
+                },
+                {
+                    "n": 4,
+                    "action": "Compute each cell's neighborhood composition and cluster the profiles into cellular neighborhoods",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability neighborhood-composition-clustering"
+                },
+                {
+                    "n": 5,
+                    "action": "Select the cells in one region of the tissue",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "element-only: select-a-map-area (box and lasso selection are never turned on in the app)"
+                },
+                {
+                    "n": 6,
+                    "action": "Show the legend for the figure (app state, so the walk presses it; shared step show-the-legend)",
+                    "uiPath": "Canvas toolbar 'Legend' button (key L)",
+                    "check": "The key card is visible and lists the five cell types",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the element: s.data.nodes().length is 600, each node's position equals its x, y (up to the layout's scale, compared by ratio); the node Everything layer binds node.color to cell_type. The neighborhood column and the graph rule stay unchecked until the pending steps land.",
+            "notes": "Real sizes are 100,000 to 1,000,000 cells; the test uses 600. Parquet input would need open-an-unsupported-format."
+        },
+        {
+            "id": "W2072",
+            "name": "Screening Public Tenders for Bid-Rigging Groups",
+            "scope": "in scope",
+            "deliverable": "A ranked list of suspicious firm groups with screen values, and a figure of each group's co-bidding and ownership",
+            "data": "Fixture to create: design/ui/studio/tool/files/tender-firms.csv (40 rows: id F01-F40, name, prosecuted 'yes' for F03, F04, F11, F12 else 'no'), design/ui/studio/tool/files/tender-bids.csv (300 rows: tender T001-T080, buyer, product_code one of 3, reserve_price, date 2019-2022, bidder, bid_price, winner yes/no; 5 rows have bid_price 'n/a' and 3 rows name bidders F97-F99 that are not firms) and design/ui/studio/tool/files/tender-ownership.csv (10 rows: firm, owner O1-O4). Firms F01-F10 and F11-F20 bid together often (two rings); F20 is the only firm bidding with both rings, and its shared tenders with both rings fall in 2021. Each owner O1-O4 owns firms in one ring only, so no owner joins the rings without F20. Built once into design/ui/studio/tool/files/tenders.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["tender-firms.csv (Key id)"],
+                        "via": "project fixture tenders.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "project-shared-value-edges",
+                    "params": {
+                        "table": "tender-bids.csv",
+                        "item": "bidder",
+                        "sharing": "tender",
+                        "weight": "shared tender count",
+                        "via": "baked into the fixture: s.data.editJoin(<staged bids>, <JoinChoices 'Edge between firms sharing tender'>)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "tender-ownership.csv (From firm, To owner; adds owner nodes O1-O4)",
+                        "via": "baked into the fixture"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "column": "date on the projected edges",
+                        "via": "element-api (s.time.setField)"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": "2021-01-01 to 2021-12-31",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {
+                            "weight": "shared count"
+                        },
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api",
+                        "seed": 1,
+                        "seedNote": "seed is passed as the start option (s.runs.start('leiden', params, { seed: 1, style })), not as a parameter: Leiden declares no 'seed' parameter and checkParams refuses it with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "articulation-points",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "selector": "prosecuted is 'yes'",
+                        "set": {
+                            "node.color": "#D62728"
+                        },
+                        "name": "Prosecuted",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "project-shared-value-edges",
+                "add-a-second-source",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "add-a-style-layer-with-a-condition",
+                "fix-a-data-issue",
+                "read-the-import-report",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read OCDS releases and flatten them to one row per bid",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability procurement-data-import (open-an-unsupported-format)"
+                },
+                {
+                    "n": 2,
+                    "action": "Flag tenders where only the winning bid was submitted",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no per-tender bid count; the data issues list covers the 'n/a' prices (not-a-number) and unknown bidders (unknown-end) only"
+                },
+                {
+                    "n": 3,
+                    "action": "Score groups against seeded shuffles of bids within product codes and find overlapping groups",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability co-bidding-group-screen"
+                },
+                {
+                    "n": 4,
+                    "action": "Read a suspicious group's members and over-represented values beside it",
+                    "uiPath": "Data place > 'Calculated' tab > the Leiden result row > a group row > 'Size', 'Members', 'Over-represented'",
+                    "check": "The group holding F03 lists Size equal to its member count in s.results, and Members includes F03 and F04",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Read per-group price screens (bid relative to reserve, bid spread, single bidding)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no per-group aggregate of edge or row values"
+                },
+                {
+                    "n": 6,
+                    "action": "Triage a sortable case list of suspicious groups",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability case-list-triage"
+                }
+            ],
+            "deliverableCheck": "Through the element: s.data.issues() lists a not-a-number issue on bid_price (count 5) and an unknown-end issue (count 3); every visible firm has a Leiden group value; F20 is in the articulation-points result; the 'Prosecuted' layer matches exactly F03, F04, F11, F12; F03 and F04 share a Leiden group.",
+            "notes": "common.json routes the projection to join-columns-onto-nodes; the prepared form is project-shared-value-edges. Verify that the projected edges carry the bid date; if they do not, the timeline window is pending and is dropped from the prepare."
+        },
+        {
+            "id": "W2096",
+            "name": "Unknown Parent from Shared-Match Clusters",
+            "scope": "in scope",
+            "deliverable": "Labeled clusters with the unknown side named, a candidate couple, and a de-identified figure",
+            "data": "Fixture to create: design/ui/studio/tool/files/dna-matches.csv (61 rows: id T00 the tester 'Tester', M01-M60 with name, surname, place, shared_cM; M01-M13 surname Kowal, M14-M26 Brennan, M27-M39 Duarte, M40-M52 Lind, M53 the mystery match, M54-M57 other, M58-M60 close relatives above 1300 cM; the rest 20-400 cM) and design/ui/studio/tool/files/dna-icw.csv (matchid, icwid: about 30 pairs inside each surname cluster, M53 paired with 4 Duarte and 4 Lind matches, T00 paired with everyone, 2 rows naming M99 which is not a match). Built once into design/ui/studio/tool/files/dna-matches.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "dna-matches.csv (Key id)",
+                            "dna-icw.csv (From matchid, To icwid; Unmatched ends: Leave out)"
+                        ],
+                        "directed": false,
+                        "via": "project fixture dna-matches.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "id is T00",
+                        "name": "Tester",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "shared_cM from 20 to 400",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {},
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api",
+                        "seed": 1,
+                        "seedNote": "seed is passed as the start option (s.runs.start('leiden', params, { seed: 1, style })), not as a parameter: Leiden declares no 'seed' parameter and checkParams refuses it with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "rename-a-style-layer",
+                    "params": {
+                        "row": "the Leiden group layer holding M01",
+                        "name": "Kowal (known father)",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "rename-a-style-layer",
+                    "params": {
+                        "row": "the Leiden group layer holding M27",
+                        "name": "Duarte (unknown side)",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-display-options",
+                    "params": {
+                        "part": "remove node.label from the node Everything layer's set (s.styles.update)",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "rename-a-style-layer",
+                "set-graph-display-options",
+                "inspect-a-node-or-edge",
+                "export-an-image",
+                "export-data",
+                "select-nodes-on-the-canvas"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read a cluster's members and over-represented surnames (the reading is this workflow's deliverable)",
+                    "uiPath": "Data place > 'Calculated' tab > the Leiden result row (opens it in the inspector) > Values tab 'Sizes' > the 'Group N' row, N being the rank of M27's group read from s.runs.get(id).result.summary().groups > 'Over-represented'",
+                    "check": "Over-represented lists surname 'Duarte' for that group",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Find matches joining two unknown clusters (overlapping membership, shared matrix cells)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability overlapping-cluster-membership; show-an-adjacency-matrix pending"
+                },
+                {
+                    "n": 3,
+                    "action": "Score candidate placements against shared centimorgans",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability probabilistic-inference"
+                },
+                {
+                    "n": 4,
+                    "action": "Export one file per cluster",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability export-by-cluster (meanwhile export Scope: Selection per group)"
+                }
+            ],
+            "deliverableCheck": "Through the element: T00 and M58-M60 are not visible; every visible node has shared_cM from 20 to 400 and a Leiden value; M53's neighbors (s.data.neighbors('M53')) fall in the Duarte and Lind groups, which places the mystery match between them; two group layers carry the typed names; no style layer sets node.label.",
+            "notes": "Placing M53 by its neighbors' groups is an inspector read (inspect-a-node-or-edge) and is checked through the element."
+        },
+        {
+            "id": "W2097",
+            "name": "Cross-Vendor DNA Match Clustering for a Client Report",
+            "scope": "in scope",
+            "deliverable": "A reconciled cluster picture across vendors, a cluster-to-couple table with evidence, a report figure and a record of thresholds",
+            "data": "Fixture to create: design/ui/studio/tool/files/dna-matches.csv (61 rows: id T00 the tester 'Tester', M01-M60 with name, surname, place, shared_cM; M01-M13 surname Kowal, M14-M26 Brennan, M27-M39 Duarte, M40-M52 Lind, M53 the mystery match, M54-M57 other, M58-M60 close relatives above 1300 cM; the rest 20-400 cM) and design/ui/studio/tool/files/dna-icw.csv (matchid, icwid: about 30 pairs inside each surname cluster, M53 paired with 4 Duarte and 4 Lind matches, T00 paired with everyone, 2 rows naming M99 which is not a match). Built once into design/ui/studio/tool/files/dna-matches.graphty.json. Also design/ui/studio/tool/files/dna-matches-vendor-b.csv (30 rows, 10 of them with the same name as a vendor A match) and design/ui/studio/tool/files/dna-matches-v2.csv (vendor A's next download: M01-M60 less M57, plus M61-M63).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "dna-matches.csv (Key id)",
+                            "dna-icw.csv (From matchid, To icwid; Unmatched ends: Leave out)"
+                        ],
+                        "directed": false,
+                        "via": "project fixture dna-matches.graphty.json",
+                        "afterOpen": "save s.data.lastImport().unmatched right after opening, before the merge and the replace (each of which is a load of its own)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "shared_cM from 20 to 400",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "id is T00",
+                        "name": "Tester",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {
+                            "resolution": 1.0
+                        },
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api",
+                        "seed": 1,
+                        "seedNote": "seed is passed as the start option (s.runs.start('leiden', params, { seed: 1, style })), not as a parameter: Leiden declares no 'seed' parameter and checkParams refuses it with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "source": "dna-matches-vendor-b.csv",
+                        "key": "name",
+                        "via": "element-api (s.data.merge with SourceMergeOptions)"
+                    }
+                },
+                {
+                    "sharedStep": "replace-a-source-with-a-file",
+                    "params": {
+                        "source": "dna-matches.csv",
+                        "file": "dna-matches-v2.csv",
+                        "via": "element-api (the source replacement Replace with file... drives)"
+                    }
+                },
+                {
+                    "sharedStep": "rename-a-style-layer",
+                    "params": {
+                        "row": "the Leiden group layer holding M01",
+                        "name": "Kowal x Nowak",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-display-options",
+                    "params": {
+                        "part": "remove node.label from the node Everything layer's set (s.styles.update)",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "merge-matching-nodes",
+                "replace-a-source-with-a-file",
+                "rename-a-style-layer",
+                "set-graph-display-options",
+                "read-the-import-report",
+                "copy-a-methods-record",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Sweep resolution to see the group count and stability per value",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step check-result-stability (element-only)"
+                },
+                {
+                    "n": 2,
+                    "action": "Show the clusters as a seriated matrix",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step show-an-adjacency-matrix (missing)"
+                },
+                {
+                    "n": 3,
+                    "action": "Record the filter thresholds with the cluster table",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: the methods record names the run's settings, not the filter cards it ran under (analysis-provenance partial)"
+                }
+            ],
+            "deliverableCheck": "Through the element: the unmatched ends saved right after opening report 2 rows left out (the M99 rows); the 10 shared names are one node each after the merge (node count 61 + 20 new from vendor B = 81); after the replace M57 and T00 are gone (dna-matches-v2.csv holds neither; their ICW edges are left out as unmatched ends) and M61-M63 exist, with other node ids kept, so the count is 82; the renamed group layer still exists; the Leiden record names resolution 1.0 and seed 1.",
+            "notes": "Joins and merges in the app need the source-steps experiment and the open join pull requests; the prepare uses the element directly."
+        },
+        {
+            "id": "W2098",
+            "name": "Endogamy Check and Adapted Match Clustering",
+            "scope": "in scope",
+            "deliverable": "The few separable clusters with members, a ranked similarity list per cluster, or a recorded verdict that clustering does not apply",
+            "data": "Fixture to create: design/ui/studio/tool/files/dna-endogamy-matches.csv (81 rows: T00 the tester and E01-E80 with shared_cM 20-200) and design/ui/studio/tool/files/dna-endogamy-icw.csv (about 1,580 pairs, density near 0.5, with pair_cM 5-60, plus T00 paired with everyone). Built once into design/ui/studio/tool/files/dna-endogamy.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["dna-endogamy-matches.csv (Key id)", "dna-endogamy-icw.csv (From matchid, To icwid)"],
+                        "via": "project fixture dna-endogamy.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "side": "nodes",
+                        "rule": "shared_cM at least 30",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "side": "edges",
+                        "rule": "pair_cM at least 20",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "id is T00",
+                        "name": "Tester",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {},
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api",
+                        "seed": 1,
+                        "seedNote": "seed is passed as the start option (s.runs.start('leiden', params, { seed: 1, style })), not as a parameter: Leiden declares no 'seed' parameter and checkParams refuses it with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "clustering-coefficient",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": "the members of the largest Leiden group",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Clustering separates nothing at shared_cM >= 30 and pair_cM >= 20",
+                        "targets": "the graph",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "select-nodes-on-the-canvas",
+                "add-a-note",
+                "read-the-selection-summary",
+                "copy-a-methods-record"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Test for endogamy: read density, components and transitivity (the verdict comes from this read)",
+                    "uiPath": "Click empty canvas > inspector Values tab > 'Overview' (Density, Components) and the 'Degree' section below it ('Degree showing' while a filter is on; its last row is Transitivity)",
+                    "check": "Density, Components and Transitivity equal s.data.statistics({ scope: 'visible' }), formatted as the app formats numbers; Density is above 0.3",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Cluster with a minimum cluster size",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: Leiden has no minimum cluster size setting"
+                },
+                {
+                    "n": 3,
+                    "action": "Sweep thresholds and resolution",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step check-result-stability (element-only)"
+                },
+                {
+                    "n": 4,
+                    "action": "Read the speckled matrix for small groups",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step show-an-adjacency-matrix (missing)"
+                },
+                {
+                    "n": 5,
+                    "action": "For one cluster, rank other matches by similarity to its members",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability similarity-graph-construction"
+                }
+            ],
+            "deliverableCheck": "Through the element: a finished Leiden run and a Clustering coefficient run exist; s.selection.statistics() counts the selected group's nodes and the edges among them; s.notes lists the verdict note.",
+            "notes": ""
+        },
+        {
+            "id": "W2099",
+            "name": "Clustered Match Matrix from a Vendor Autocluster Report",
+            "scope": "in scope",
+            "deliverable": "Labeled clusters assigned to family lines, placements for new matches, and labels that survive the next run",
+            "data": "Fixture to create: design/ui/studio/tool/files/autocluster-members.csv (40 rows: id A01-A40, name, cluster 1-5, shared_cM), design/ui/studio/tool/files/autocluster-pairs.csv (long form of the grid: source, target, weight; about 150 non-blank cells) and design/ui/studio/tool/files/autocluster-members-run2.csv (the next run: the same clusters 1-4, cluster 5 gone, plus A41 linked to cluster 2). Built once into design/ui/studio/tool/files/autocluster.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "autocluster-members.csv (Key id)",
+                            "autocluster-pairs.csv (From source, To target, Weight weight)"
+                        ],
+                        "via": "project fixture autocluster.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "cluster",
+                        "palette": "categorical default",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        },
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "rename-a-style-layer",
+                    "params": {
+                        "row": "the color binding's row for cluster 2",
+                        "name": "Maternal grandmother's line",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "replace-a-source-with-a-file",
+                    "params": {
+                        "source": "autocluster-members.csv",
+                        "file": "autocluster-members-run2.csv",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "A41 sits in the maternal grandmother's line",
+                        "targets": "node A41",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "rename-a-style-layer",
+                "replace-a-source-with-a-file",
+                "add-a-note",
+                "use-the-table-dock",
+                "inspect-a-node-or-edge",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read the thresholds the vendor report used",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: nothing reads report thresholds (analysis-provenance partial)"
+                },
+                {
+                    "n": 2,
+                    "action": "Open the report's square matrix directly",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step import-an-adjacency-matrix (missing); the long-form pairs stand in"
+                },
+                {
+                    "n": 3,
+                    "action": "Read the clustered matrix",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step show-an-adjacency-matrix (missing)"
+                },
+                {
+                    "n": 4,
+                    "action": "Read each cluster's members with shared centimorgans (the reading is this workflow's deliverable)",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > table dock > click the 'cluster' header to sort",
+                    "check": "The dock lists one row per match with cluster and shared_cM, sorted by cluster",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Carry user cluster labels into the exported member list",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability user-cluster-labels (labels live on style rows, not in data)"
+                }
+            ],
+            "deliverableCheck": "Through the element: after the replace the 'Maternal grandmother's line' row still exists, A41 exists and its neighbors all have cluster 2, and s.notes lists the note on A41.",
+            "notes": ""
+        },
+        {
+            "id": "W3006",
+            "name": "Asset Correlation Trees Over Rolling Windows",
+            "scope": "in scope",
+            "deliverable": "Sector-colored trees per window, a time series of tree measures, an asset ranking, and exported tables and figures",
+            "data": "Fixture to create: design/ui/studio/tool/files/asset-tree-edges.csv (33 rows: from, to, distance, window_start; 12 assets A01-A12, three windows 2020-01-01, 2020-07-01, 2021-01-01, each a spanning tree of 11 edges; A01 is the hub of the first window, A05 a star center in the third) and design/ui/studio/tool/files/asset-sectors.csv (asset, sector one of 3, industry). Built once into design/ui/studio/tool/files/asset-trees.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["asset-tree-edges.csv (From from, To to, Weight distance)"],
+                        "via": "project fixture asset-trees.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "table": "asset-sectors.csv",
+                        "key": "asset",
+                        "columns": ["sector", "industry"],
+                        "via": "baked into the fixture"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "column": "window_start (edges)",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": "2020-01-01 to 2020-06-30",
+                        "via": "element-api",
+                        "step": "quarter",
+                        "stepNote": "Step forward moves the window by its step (s.time.window({ from, to, step })), not by its width; without a step it is the automatic bin step"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        },
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "sector",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "export-data",
+                "export-an-image",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Load daily prices and compute log returns",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability correlation-filtered-graphs"
+                },
+                {
+                    "n": 2,
+                    "action": "Correlate per rolling window and build the minimum spanning tree per window",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step build-a-network-from-a-matrix (missing)"
+                },
+                {
+                    "n": 3,
+                    "action": "Open the Timeline and set results to rerun as the window moves (rerunning per window is this workflow's deliverable)",
+                    "uiPath": "Toolbar 'Timeline' (T) > Timeline dock 'Timeline settings' > 'When window moves' > 'Rerun' (tooltip 'Rerun automatically')",
+                    "check": "s.time settings report results 'rerun'",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Step to the crisis window and read the ranking again",
+                    "uiPath": "Timeline dock > 'Step forward' four times (one quarter each)",
+                    "check": "s.time.current runs from 2021-01-01 (the third window); 11 edges are visible (a tree) and the Degree result's top node is A05 (it was A01 before stepping)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Compare a calm window with a crisis window side by side",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step compare-networks-side-by-side (missing)"
+                },
+                {
+                    "n": 6,
+                    "action": "Export the measures of every window as one table",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step export-per-window-metrics"
+                },
+                {
+                    "n": 7,
+                    "action": "Show the legend for the figure (app state, so the walk presses it; shared step show-the-legend)",
+                    "uiPath": "Canvas toolbar 'Legend' button (key L)",
+                    "check": "The key card is visible and lists the three sectors",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the element: 12 nodes, 11 visible edges in the current window, node.color bound to sector, and the Degree result's top node changes between the first and third windows.",
+            "notes": ""
+        },
+        {
+            "id": "W3024",
+            "name": "Search-First Exploration of a Stored Graph Too Large to Draw",
+            "scope": "in scope",
+            "deliverable": "A saved working subgraph and the record of how it was built",
+            "data": "A mocked Neo4j Cypher endpoint: page.route() answers the query with a canned result of 25 nodes (Person and Company, each with a name) and 30 relationships, marked capped at Limit 25; the node 'Acme Holdings' has 40 neighbors on the server, and an Expand request for it answers 10 of them. Canned responses live in design/ui/studio/tool/files/neo4j-acme/ (to create).",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "kind": "Cypher (Neo4j)",
+                        "endpoint": "the mocked address",
+                        "query": "MATCH (n)-[r]-(m) RETURN n, r, m",
+                        "limit": 25,
+                        "expandOnDoubleClick": true,
+                        "via": "element-api with page.route() in prepare"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "Acme Holdings",
+                        "then": "select it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "expand-a-node-from-a-network-source",
+                    "params": {
+                        "node": "Acme Holdings",
+                        "depth": 1,
+                        "direction": "both",
+                        "limit": 10,
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "isolated nodes (degree 0)",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "Working subgraph",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "find-a-node",
+                "expand-a-node-from-a-network-source",
+                "add-a-filter-card",
+                "save-and-open-a-camera-view",
+                "inspect-a-node-or-edge",
+                "save-and-reopen-a-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Look at a meta-graph of node and relationship types",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability schema-meta-graph"
+                },
+                {
+                    "n": 2,
+                    "action": "Be warned before expanding a hub",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no hub threshold warning (supernode-safeguards partial; the Limit only caps)"
+                },
+                {
+                    "n": 3,
+                    "action": "Reveal relationships among nodes already drawn",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability reveal-relationships"
+                },
+                {
+                    "n": 4,
+                    "action": "Show each node's count of undrawn relationships as a badge",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: hidden-degree badge on the node (the '+N on the server' line is in Expand... only)"
+                },
+                {
+                    "n": 5,
+                    "action": "Keep a record of the searches and expansions that built the subgraph",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no build record (analysis-provenance partial)"
+                }
+            ],
+            "deliverableCheck": "Through the element: the node count is 25 plus the expanded neighbors (at most 35); no visible node has degree 0; s.views lists 'Working subgraph'; s.project.save({ format: 1 }) text holds the loaded subgraph and the view.",
+            "notes": "No real database in CI: every network call is answered by page.route() in the prepare phase."
+        },
+        {
+            "id": "W3048",
+            "name": "Describing a Livestock Movement Network, Static and Over Time",
+            "scope": "deferred",
+            "deliverable": "Per-snapshot measure tables, degree distributions, a static versus temporal comparison and maps of central holdings",
+            "data": "Fixture to create: design/ui/studio/tool/files/movements.csv (120 rows: from_holding, to_holding, date 2022-01-01 to 2023-12-31, animals 1-50; 30 holdings H01-H30; H01 a market with the most in- and out-movements; repeated pairs) and design/ui/studio/tool/files/holdings.csv (30 rows: id, region, lat, lon; H29 and H30 have blank lat and lon). Built once into design/ui/studio/tool/files/livestock.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "holdings.csv (Key id; Latitude lat, Longitude lon)",
+                            "movements.csv (From from_holding, To to_holding, Weight animals)"
+                        ],
+                        "directed": true,
+                        "via": "project fixture livestock.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "column": "date (edges)",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": "2022-01-01 to 2022-12-31",
+                        "via": "element-api",
+                        "step": "year",
+                        "stepNote": "Step forward moves the window by its step (s.time.window({ from, to, step })), not by its width; without a step it is the automatic bin step"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {
+                            "direction": "in"
+                        },
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {
+                            "direction": "out"
+                        },
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "closeness",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "params": {
+                            "connected": "either direction"
+                        },
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "params": {
+                            "connected": "both directions"
+                        },
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "location-map",
+                        "options": {
+                            "seed": 1,
+                            "mapScale": 6,
+                            "flatNodeScale": 2
+                        },
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "read-the-import-report",
+                "read-a-result-in-the-inspector",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Fold repeated movements between the same pair per window",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: folding parallel edges (join-an-edge-table) merges across all dates, losing the date a per-window snapshot needs"
+                },
+                {
+                    "n": 2,
+                    "action": "Set results to rerun and step to the next yearly snapshot (per-snapshot measures are the deliverable)",
+                    "uiPath": "Toolbar 'Timeline' (T) > Timeline dock 'Timeline settings' > 'When window moves' > 'Rerun' (tooltip 'Rerun automatically'); then 'Step forward' once",
+                    "check": "s.time.current runs from 2023-01-01 after the step, and the in-degree result's values change between the 2022 and 2023 windows",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Compute reach along time-respecting paths and compare with static reach",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step find-a-time-respecting-path (assistant only)"
+                },
+                {
+                    "n": 4,
+                    "action": "Export one measure table per snapshot",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step export-per-window-metrics"
+                }
+            ],
+            "deliverableCheck": "Through the element: s.data.lastImport() node and edge counts equal the files; both Degree runs have values on every visible holding with H01 top; two components results exist; H29 and H30 are unplaced on the map layout.",
+            "notes": "Deferred: the plan is kept but not run until the population is in scope."
+        },
+        {
+            "id": "W3049",
+            "name": "Choosing Holdings for Targeted Surveillance and Control by Network Position",
+            "scope": "deferred",
+            "deliverable": "Ranked holding lists, removal curves per measure, and an export for the sampling or control plan",
+            "data": "Fixture to create: design/ui/studio/tool/files/movements.csv (120 rows: from_holding, to_holding, date 2022-01-01 to 2023-12-31, animals 1-50; 30 holdings H01-H30; H01 a market with the most in- and out-movements; repeated pairs) and design/ui/studio/tool/files/holdings.csv (30 rows: id, region, lat, lon; H29 and H30 have blank lat and lon). Built once into design/ui/studio/tool/files/livestock.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "holdings.csv (Key id; Latitude lat, Longitude lon)",
+                            "movements.csv (From from_holding, To to_holding, Weight animals)"
+                        ],
+                        "directed": true,
+                        "via": "project fixture livestock.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "column": "date (edges)",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": "2022-01-01 to 2022-12-31",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {
+                            "direction": "in"
+                        },
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {
+                            "direction": "out"
+                        },
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "closeness",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": "the top 5 holdings of the betweenness result",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "nodes": "the selection",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "select-nodes-on-the-canvas",
+                "simulate-removing-nodes",
+                "read-a-result-in-the-inspector",
+                "export-data",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Rank holdings by ingoing and outgoing contact chains that respect movement order",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step find-a-time-respecting-path (assistant only)"
+                },
+                {
+                    "n": 2,
+                    "action": "Read the largest component before and after removing the top holdings",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: Removal impact reports what is cut off, not before and after component sizes"
+                },
+                {
+                    "n": 3,
+                    "action": "Plot removal curves per measure against random removal",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step run-a-removal-sweep (missing)"
+                },
+                {
+                    "n": 4,
+                    "action": "Check whether the same holdings stay on top in each period",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step compare-networks-side-by-side (missing)"
+                }
+            ],
+            "deliverableCheck": "Through the element: four ranking runs exist with H01 in each top 5; the selection holds the 5 top betweenness holdings; the removal-impact run reports the nodes cut off.",
+            "notes": "Deferred: the plan is kept but not run until the population is in scope."
+        },
+        {
+            "id": "W3050",
+            "name": "Simulating a Livestock Contact Network Where Movement Data Is Partial",
+            "scope": "deferred",
+            "deliverable": "An ensemble of generated networks, validation tables, scenario results and exports for R",
+            "data": "Fixture to create: design/ui/studio/tool/files/movements.csv (120 rows: from_holding, to_holding, date 2022-01-01 to 2023-12-31, animals 1-50; 30 holdings H01-H30; H01 a market with the most in- and out-movements; repeated pairs) and design/ui/studio/tool/files/holdings.csv (30 rows: id, region, lat, lon; H29 and H30 have blank lat and lon). Built once into design/ui/studio/tool/files/livestock.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "holdings.csv (Key id; Latitude lat, Longitude lon)",
+                            "movements.csv (From from_holding, To to_holding, Weight animals)"
+                        ],
+                        "directed": true,
+                        "via": "project fixture livestock.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "location-map",
+                        "options": {
+                            "seed": 1,
+                            "mapScale": 6,
+                            "flatNodeScale": 2
+                        },
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "open-a-generated-graph",
+                    "params": {
+                        "generator": "Erdos-Renyi",
+                        "params": {
+                            "nodes": 30,
+                            "probability": 0.13,
+                            "seed": 1
+                        },
+                        "mode": "replace",
+                        "via": "element-api; the prepare first returns s.data.statistics() of the observed network so the check can compare"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "apply-a-layout",
+                "open-a-generated-graph",
+                "read-the-graph-overview",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Fit a generator to the observed network and generate an ensemble",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step generate-a-null-ensemble (missing)"
+                },
+                {
+                    "n": 2,
+                    "action": "Spread a disease across generated networks and compare scenarios",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability spreading-simulation"
+                }
+            ],
+            "deliverableCheck": "Through the element: the observed statistics returned by the prepare and s.data.statistics() of the generated graph both report node count 30, and their density and component counts are compared; generating again with seed 1 gives the same edge list.",
+            "notes": "Deferred: the plan is kept but not run until the population is in scope."
+        },
+        {
+            "id": "W3054",
+            "name": "Draw and Describe the Evidence Network for a Network Meta-Analysis Report",
+            "scope": "in scope",
+            "deliverable": "A journal network figure with a legend naming each measure, and the geometry numbers for the text",
+            "data": "Fixture to create: design/ui/studio/tool/files/nma-treatments.csv (8 rows: id P, A-G, name, participants) and design/ui/studio/tool/files/nma-arms.csv (30 rows: study S01-S14, treatment, n; S03 and S09 have three arms). Built once into design/ui/studio/tool/files/nma-arms.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["nma-treatments.csv (Key id)"],
+                        "via": "project fixture nma-arms.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "project-shared-value-edges",
+                    "params": {
+                        "table": "nma-arms.csv",
+                        "item": "treatment",
+                        "sharing": "study",
+                        "weight": "studies (shared count)",
+                        "via": "baked into the fixture"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "kamada-kawai",
+                        "dimension": "2d",
+                        "options": {
+                            "seed": 1
+                        },
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "participants",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "studies",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "project-shared-value-edges",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "export-an-image",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read the geometry numbers for the text (the numbers are this workflow's deliverable)",
+                    "uiPath": "Click empty canvas > inspector Values tab > 'Overview' (Nodes, Edges, Density, Components)",
+                    "check": "Nodes reads 8, Components reads 1, and Edges and Density equal s.data.statistics()",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Sum participants per comparison edge when arm rows fold",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: the projection counts shared studies but sums no other column (comparison-grade-aggregation partial)"
+                },
+                {
+                    "n": 3,
+                    "action": "Place treatments on a circle in a chosen order before untangling",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no chosen circle order seeding the stress layout"
+                },
+                {
+                    "n": 4,
+                    "action": "Draw multi-arm studies as shaded polygons",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability multi-arm-study-polygons"
+                },
+                {
+                    "n": 5,
+                    "action": "Report studies per edge and the number of loops",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: evidence-network-geometry-metrics beyond the Overview"
+                },
+                {
+                    "n": 6,
+                    "action": "Show the legend for the figure (app state, so the walk presses it; shared step show-the-legend)",
+                    "uiPath": "Canvas toolbar 'Legend' button (key L)",
+                    "check": "The key card is visible and lists node size as participants and edge width as studies",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the element: 8 nodes; an edge for every treatment pair sharing a study with its study count; node.size bound to participants and edge.width to studies; one component.",
+            "notes": "common.json routes the build to join-columns-onto-nodes; the prepared form is project-shared-value-edges ('Edge between items sharing study')."
+        },
+        {
+            "id": "W3055",
+            "name": "Locate Closed Loops for Inconsistency Checks",
+            "scope": "in scope",
+            "deliverable": "A list of checkable loops and a figure highlighting the loops that disagree",
+            "data": "Fixture to create: design/ui/studio/tool/files/nma-comparisons.csv (10 rows: from, to, studies 1-4, inconsistency_p 0.01-0.9; 6 treatments P, A-E, three closed triangles P-A-B, P-B-C, A-C-D). Opened directly (an edge list whose ends are guessed).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "nma-comparisons.csv"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "inconsistency_p",
+                        "palette": "sequential default",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "bind-an-edge-style-to-a-column",
+                "export-an-image",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "List triangles, quadrilaterals and independent loops",
+                    "uiPath": "none",
+                    "check": "when it lands: three triangles listed (P-A-B, P-B-C, A-C-D)",
+                    "status": "pending",
+                    "pendingReason": "pending shared step search-for-a-pattern (missing)"
+                },
+                {
+                    "n": 2,
+                    "action": "Mark loops formed only inside one multi-arm study",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability multi-arm-study-polygons"
+                },
+                {
+                    "n": 3,
+                    "action": "Show the legend for the figure (app state, so the walk presses it; shared step show-the-legend)",
+                    "uiPath": "Canvas toolbar 'Legend' button (key L)",
+                    "check": "The key card is visible and lists the inconsistency_p scale",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the element: 6 nodes and 10 edges; the edge Everything layer binds edge.color to inconsistency_p.",
+            "notes": ""
+        },
+        {
+            "id": "W3056",
+            "name": "Rate Confidence with a Risk-of-Bias Colored Network",
+            "scope": "in scope",
+            "deliverable": "A risk-of-bias colored network figure and a rating per estimate with the rule recorded",
+            "data": "Fixture to create: design/ui/studio/tool/files/nma-comparisons.csv (10 rows: from, to, studies 1-4, inconsistency_p 0.01-0.9; 6 treatments P, A-E, three closed triangles P-A-B, P-B-C, A-C-D) and design/ui/studio/tool/files/nma-rob.csv (20 rows: study, from, to, grade low / some / high, grade_rank 1 = low, 2 = some, 3 = high; two studies per comparison, disagreeing on 4 comparisons). Built once into design/ui/studio/tool/files/nma-rob.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["nma-comparisons.csv (From from, To to)"],
+                        "via": "project fixture nma-rob.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "join-an-edge-table",
+                    "params": {
+                        "table": "nma-rob.csv",
+                        "ends": "from, to",
+                        "aggregate": "grade_rank by highest (Max); the text grade cannot be folded by Max, which orders only numbers or dates",
+                        "via": "baked into the fixture (s.data.import with JoinChoices, mode 'merge')"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "grade_rank",
+                        "palette": "three fixed colors: 1 green, 2 yellow, 3 red",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Grade per comparison: highest risk of its studies",
+                        "targets": "the graph",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-an-edge-table",
+                "bind-an-edge-style-to-a-column",
+                "add-a-note",
+                "export-an-image",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Show the share of each grade on nodes as pies",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step draw-node-pie-charts (experiment and open pull request)"
+                },
+                {
+                    "n": 2,
+                    "action": "Highlight the paths feeding one estimate with their shares",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability evidence-flow-paths"
+                },
+                {
+                    "n": 3,
+                    "action": "Show the legend for the figure (app state, so the walk presses it; shared step show-the-legend)",
+                    "uiPath": "Canvas toolbar 'Legend' button (key L)",
+                    "check": "The key card is visible and lists the three grades",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the element: each of the 10 edges has one grade_rank, and on the 4 disagreeing comparisons it is the higher of its two studies' ranks; edge.color is bound to grade_rank; s.notes lists the rule note.",
+            "notes": ""
+        },
+        {
+            "id": "W3057",
+            "name": "Compare Evidence Networks Across Outcomes Side by Side",
+            "scope": "in scope",
+            "deliverable": "A multi-panel figure of one network per outcome with shared positions and one legend",
+            "data": "Fixture to create: design/ui/studio/tool/files/nma-positions.csv (6 rows: id P, A-E, x, y, participants), design/ui/studio/tool/files/nma-outcome-a.csv and design/ui/studio/tool/files/nma-outcome-b.csv (from, to, studies; outcome B lacks the A-D comparison). Built once into design/ui/studio/tool/files/nma-outcome-a.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["nma-positions.csv (Key id; X x, Y y)", "nma-outcome-a.csv (From from, To to)"],
+                        "via": "project fixture nma-outcome-a.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "roles": {
+                            "X": "x",
+                            "Y": "y"
+                        },
+                        "via": "baked into the fixture"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "fixed",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "participants",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "studies",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "replace-a-source-with-a-file",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Show the outcome networks as small multiples with one scale",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step compare-networks-side-by-side (missing)"
+                },
+                {
+                    "n": 2,
+                    "action": "Export one multi-panel figure with one legend",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: export is one image of one network"
+                }
+            ],
+            "deliverableCheck": "Through the element: node positions equal x, y; node.size and edge.width are bound. One panel per outcome is possible today by replacing outcome A with outcome B (replace-a-source-with-a-file keeps node ids and the fixed positions) and exporting each.",
+            "notes": ""
+        },
+        {
+            "id": "W3058",
+            "name": "Check Network Connectivity Per Decision Question and Under Exclusions",
+            "scope": "in scope",
+            "deliverable": "A connectivity verdict per decision question and an exclusion log",
+            "data": "Fixture to create: design/ui/studio/tool/files/nma-trials.csv (12 rows: trial T01-T12, from, to, population adults / children, included yes; 7 treatments; among the adult trials, T09 is the only trial reaching treatment G; every one of the 7 treatments appears in at least one adult trial and the adult network is connected). Opened through the Data page roles into design/ui/studio/tool/files/nma-trials.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["nma-trials.csv (From from, To to)"],
+                        "via": "project fixture nma-trials.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "side": "edges",
+                        "rule": "population is 'adults'",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "bridges",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "side": "edges",
+                        "rule": "trial is 'T09'",
+                        "name": "Exclude T09",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "note": "the after-exclusion run",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Excluding T09 disconnects G",
+                        "targets": "the graph",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "add-a-note",
+                "copy-a-methods-record"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read the connectivity verdict after the exclusion (the verdict is this workflow's deliverable)",
+                    "uiPath": "Data place > 'Calculated' tab > the second Connected components result row > 'Summary'",
+                    "check": "The summary reads 2 groups, where the first components result reads 1",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "See connectivity before and after an exclusion side by side",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step compare-networks-side-by-side (missing)"
+                }
+            ],
+            "deliverableCheck": "Through the element: the first components run has 1 group, the second has 2 with G alone; the bridges result marks the T09 edge; s.notes lists the exclusion note.",
+            "notes": ""
+        },
+        {
+            "id": "W3066",
+            "name": "Kinase Activity Inference and Kinase-Substrate Network from Phosphoproteomics",
+            "scope": "in scope",
+            "deliverable": "A kinase-substrate network figure with legend, a kinase score table, the links table and a methods line",
+            "data": "Fixture to create: design/ui/studio/tool/files/ks-links.csv (55 rows: kinase, site; 6 kinases K1-K6, 40 sites; site S07 has two kinases, K1 and K2), design/ui/studio/tool/files/ks-sites.csv (45 rows: site, protein, log2fc -3 to 3, p; 5 sites are in no link) and design/ui/studio/tool/files/ks-scores.csv (6 rows: kinase, z, fdr; K1, K2, K3 have fdr below 0.05). Built once into design/ui/studio/tool/files/kinase.graphty.json with a 'kind' column (kinase / site).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "ks-sites.csv (Key site)",
+                            "ks-links.csv (From kinase, To site; Unmatched ends: Add)"
+                        ],
+                        "kind": "kind (kinase / site)",
+                        "directed": true,
+                        "via": "project fixture kinase.graphty.json",
+                        "afterOpen": "save s.data.statistics({ scope: 'all' }).components.isolatedCount before the filters"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "table": "ks-scores.csv",
+                        "key": "kinase",
+                        "columns": ["z", "fdr"],
+                        "via": "baked into the fixture"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "kind is site, or fdr below 0.05",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "isolated nodes",
+                        "note": "drops the substrates of the hidden kinases",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "selector": "kind is kinase",
+                        "encode": {
+                            "node.color": "z, diverging around 0",
+                            "node.size": "degree"
+                        },
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "selector": "kind is site",
+                        "encode": {
+                            "node.color": "log2fc, diverging around 0"
+                        },
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "label": "Hierarchy > Layered (Graphviz, optional package)",
+                        "options": {
+                            "rankdir": "TB"
+                        },
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "add-a-filter-card",
+                "add-a-style-layer-with-a-condition",
+                "apply-a-layout",
+                "read-the-import-report",
+                "inspect-a-node-or-edge",
+                "export-an-image",
+                "export-data",
+                "copy-a-methods-record",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Record the kinase-substrate source release",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step record-a-dataset-version (missing)"
+                },
+                {
+                    "n": 2,
+                    "action": "Score kinase activity in the app",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability target-set-activity-scoring (scores are joined from outside)"
+                },
+                {
+                    "n": 3,
+                    "action": "Flag kinases resting on few measured substrates",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability annotation-coverage-flags"
+                },
+                {
+                    "n": 4,
+                    "action": "Show the legend for the figure (app state, so the walk presses it; shared step show-the-legend)",
+                    "uiPath": "Canvas toolbar 'Legend' button (key L)",
+                    "check": "The key card is visible and lists the z scale and the log2fc scale",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the element: the isolated count saved before the filters is 5 (the 5 sites with no link; the load report has no such count); the visible kinases are K1-K3 and every visible site links to one of them; kinase y positions differ from site y positions; S07 has in-degree 2 (from K1 and K2).",
+            "notes": "The kinase and site colors are two conditioned layers because two columns share the color channel; verify the filter rule shape (or-of-two-leaves) against the RuleTree type when writing the prepare."
+        },
+        {
+            "id": "W3078",
+            "name": "Find Code Only One Person Knows Before They Leave",
+            "scope": "in scope",
+            "deliverable": "A knowledge map, a list of at-risk files and owners, and a truck factor",
+            "data": "Fixture to create: design/ui/studio/tool/files/git-changes.csv (60 rows: developer d1-d8, file f01-f20, changes 1-30, date 2023-2024; files f15-f18 are changed only by d5), design/ui/studio/tool/files/git-developers.csv (6 rows: id d1-d6, name, email, team one of 2, left yes for d5) and design/ui/studio/tool/files/git-aliases.csv (2 rows: email of an old identity, id it belongs to; d7 and d8 are d1 and d2 under old emails). Built once into design/ui/studio/tool/files/git-knowledge.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "git-developers.csv (Key id)",
+                            "git-changes.csv (From developer, To file, Weight changes; Unmatched ends: Add)"
+                        ],
+                        "via": "project fixture git-knowledge.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "rule": "d7 into d1 and d8 into d2 by email",
+                        "via": "element-api (s.data.mergeNodes per pair)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "files of degree 1 within 1 hop of a developer whose left is 'yes', and those developers",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "team",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "merge-matching-nodes",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "inspect-a-node-or-edge",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Import git history (log with per-file change counts)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability version-control-history-import"
+                },
+                {
+                    "n": 2,
+                    "action": "Compute per-file ownership, knowledge islands and the truck factor",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability knowledge-distribution-metrics"
+                },
+                {
+                    "n": 3,
+                    "action": "Roll files up to components",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability containment-hierarchy-rollup"
+                }
+            ],
+            "deliverableCheck": "Through the element: d7 and d8 no longer exist and their edges moved to d1 and d2; the visible files are exactly f15-f18 with d5 their only neighbor; node.color is bound to team.",
+            "notes": ""
+        },
+        {
+            "id": "W3079",
+            "name": "Find Files and Teams That Keep Changing Together",
+            "scope": "in scope",
+            "deliverable": "A change coupling graph and matrix, a team coordination map and a list of hidden dependencies",
+            "data": "Fixture to create: design/ui/studio/tool/files/git-commits.csv (40 rows: commit c01-c15, file f01-f10, date 2024, ticket) and design/ui/studio/tool/files/git-files.csv (10 rows: file, component one of 3). f02 and f07 change together in 6 commits across components. Built once into design/ui/studio/tool/files/git-coupling.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["git-files.csv (Key file)"],
+                        "via": "project fixture git-coupling.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "project-shared-value-edges",
+                    "params": {
+                        "table": "git-commits.csv",
+                        "item": "file",
+                        "sharing": "commit",
+                        "weight": "shared commit count",
+                        "via": "baked into the fixture"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "column": "date on the projected edges",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": "2024-01-01 to 2024-06-30",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "side": "edges",
+                        "rule": "shared count at least 3",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "shared count",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "label": "Hierarchy > Layered (Graphviz, optional package)",
+                        "options": {
+                            "rankdir": "TB"
+                        },
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "project-shared-value-edges",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "add-a-filter-card",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Import git history (log with per-file change counts)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability version-control-history-import"
+                },
+                {
+                    "n": 2,
+                    "action": "Roll files up to components and teams",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability containment-hierarchy-rollup"
+                },
+                {
+                    "n": 3,
+                    "action": "Compare coupling with the static import graph",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step diff-two-graph-versions (element-only)"
+                },
+                {
+                    "n": 4,
+                    "action": "Compare team communication with coordination needs",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability socio-technical-congruence"
+                },
+                {
+                    "n": 5,
+                    "action": "Show a coupling matrix",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step show-an-adjacency-matrix (missing)"
+                }
+            ],
+            "deliverableCheck": "Through the element: every visible edge has a shared count of at least 3, the f02-f07 edge is visible with count 6 and joins files of different components (a hidden dependency); edge.width is bound to the shared count.",
+            "notes": "common.json routes the coupling build to join-columns-onto-nodes; the prepared form is project-shared-value-edges. Verify that projected edges carry a date; if not, the timeline window is pending."
+        },
+        {
+            "id": "W3080",
+            "name": "Map Who Collaborates with Whom in a Project's History",
+            "scope": "in scope",
+            "deliverable": "A collaboration network per window, a metrics table and report figures",
+            "data": "Fixture to create: design/ui/studio/tool/files/git-changes.csv and the developer files of W3078 (design/ui/studio/tool/files/git-developers.csv (6 rows: id d1-d6, name, email, team one of 2, left yes for d5) and design/ui/studio/tool/files/git-aliases.csv (2 rows: email of an old identity, id it belongs to; d7 and d8 are d1 and d2 under old emails)), with an 'organization' column on git-developers.csv (two values). Built once into design/ui/studio/tool/files/git-collab.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["git-developers.csv (Key id)"],
+                        "via": "project fixture git-collab.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "project-shared-value-edges",
+                    "params": {
+                        "table": "git-changes.csv",
+                        "item": "developer",
+                        "sharing": "file",
+                        "via": "baked into the fixture"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "rule": "d7 into d1 and d8 into d2 by email",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "column": "date on the projected edges",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "window": "2023-01-01 to 2023-12-31",
+                        "via": "element-api",
+                        "step": "year",
+                        "stepNote": "Step forward moves the window by its step (s.time.window({ from, to, step })), not by its width; without a step it is the automatic bin step"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {},
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api",
+                        "seed": 1,
+                        "seedNote": "seed is passed as the start option (s.runs.start('leiden', params, { seed: 1, style })), not as a parameter: Leiden declares no 'seed' parameter and checkParams refuses it with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        },
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "organization",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "project-shared-value-edges",
+                "merge-matching-nodes",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "inspect-a-node-or-edge",
+                "read-a-result-in-the-inspector",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Import git history (log with per-file change counts)",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability version-control-history-import"
+                },
+                {
+                    "n": 2,
+                    "action": "Set results to rerun and step to the next window (a network per window is this workflow's deliverable)",
+                    "uiPath": "Toolbar 'Timeline' (T) > Timeline dock 'Timeline settings' > 'When window moves' > 'Rerun' (tooltip 'Rerun automatically'); then 'Step forward' once",
+                    "check": "s.time.current runs from 2024-01-01 after the step; the visible edges change and the Degree result is recomputed (its values differ between the 2023 and 2024 windows)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Compute core-periphery and knowledge spread",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability knowledge-distribution-metrics"
+                }
+            ],
+            "deliverableCheck": "Through the element: six developers after the merge; developer-developer edges for shared files; a Leiden and a Degree result over the current window; node.color bound to organization.",
+            "notes": "Verify that projected edges carry a date; if not, the per-window steps are pending."
+        },
+        {
+            "id": "W3096",
+            "name": "Debug a Robot's Node-and-Topic Wiring on the Live ROS Graph",
+            "scope": "in scope",
+            "deliverable": "A diagnosis of the missing or incompatible wire, a fixed setting, and a saved picture of the graph",
+            "data": "Fixture to create: design/ui/studio/tool/files/rosgraph.dot (as rqt_graph saves it: 8 ROS nodes /camera, /detector, /planner, /controller, /rosout, /nav/amcl, /nav/map_server, /param_server and 10 topics, each node with attributes type='node' or 'topic' and namespace; edges publisher -> topic -> subscriber; topic /scan has /detector as its only subscriber and no publisher; /cmd_vel_raw has a publisher and no subscriber). Also the DOT variant fixture open-a-graph-file needs.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "rosgraph.dot"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "name matches regex /rosout|param/",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "label": "Hierarchy > Layered (Graphviz, optional package)",
+                        "options": {
+                            "rankdir": "LR"
+                        },
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "selector": "type is 'topic' and in-degree (graphty.inDegree) is 0",
+                        "set": {
+                            "node.color": "#D62728"
+                        },
+                        "name": "No publisher",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "/detector",
+                        "hops": 1,
+                        "follow": "in and out",
+                        "via": "element-api: s.visibility.addCondition keeping nodes within 1 hop of /detector; never the G (Neighborhood) command, which replaces the selection"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "/scan",
+                        "then": "select it, after the neighborhood filter is in place",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "add-a-style-layer-with-a-condition",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Refresh from the running system",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no live ROS bridge (refresh-a-network-source is proven on a web-address source)"
+                },
+                {
+                    "n": 2,
+                    "action": "Diagnose the selected /scan topic (the diagnosis is this workflow's deliverable)",
+                    "uiPath": "Inspector Values tab for the selected /scan node > 'Degree'",
+                    "check": "/scan is visible and selected; the inspector shows /scan's incoming degree 0 and /detector as its only neighbor, matching s.data.neighbors",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Check QoS and message type compatibility on each wire",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: pubsub-connection-diagnostics covers only the degree test"
+                },
+                {
+                    "n": 4,
+                    "action": "Collapse a namespace into one node",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step collapse-a-group (assistant only)"
+                },
+                {
+                    "n": 5,
+                    "action": "Change the setting that fixes the wire",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: the app cannot write back to the robot"
+                }
+            ],
+            "deliverableCheck": "Through the element: /rosout and /param_server are not visible; publisher x < topic x < subscriber x for every visible chain; the 'No publisher' layer matches exactly /scan; the visible nodes are /detector and its neighbors.",
+            "notes": "The style layer is prepared before the neighborhood filter so its match count covers the whole graph."
+        },
+        {
+            "id": "W3102",
+            "name": "Metabolite List to a Knowledge-Driven Metabolite, Gene and Disease Network",
+            "scope": "in scope",
+            "deliverable": "A network image, GraphML or SIF subnetworks for Cytoscape, a hub list and enriched pathways",
+            "data": "Fixture to create: design/ui/studio/tool/files/metab-nodes.csv (60 rows: id, name, kind metabolite / gene / disease, fold_change, seed yes for 6 metabolites, pathway one of 4) and design/ui/studio/tool/files/metab-edges.csv (90 rows: from, to; two separate subnetworks of 3 or more nodes around the seeds, one of them rich in pathway 'TCA cycle'). Built once into design/ui/studio/tool/files/metabolites.graphty.json with Kind declared.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["metab-nodes.csv (Key id; Kind kind)", "metab-edges.csv (From from, To to)"],
+                        "via": "project fixture metabolites.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "= seed is yes",
+                        "then": "select the matches",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "the selected seeds",
+                        "hops": 1,
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "kind",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "the Degree result",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "the Betweenness result",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "the first seed",
+                        "target": "a disease node in its subnetwork",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "find-a-path",
+                "select-nodes-on-the-canvas",
+                "add-a-filter-card",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Paste a metabolite list and map names to HMDB or KEGG ids",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step map-identifiers (missing)"
+                },
+                {
+                    "n": 2,
+                    "action": "Open the subnetwork rich in the TCA cycle (browsing subnetworks is this workflow's deliverable)",
+                    "uiPath": "Data place > 'Calculated' tab > the Connected components result row (opens it in the inspector) > Values tab 'Sizes' > the 'Group N' row holding the TCA seeds > Summary 'Size' row",
+                    "check": "Clicking the group's Summary 'Size' row selects exactly its members (s.selection.nodes equals the group's members); clicking the group row itself only opens the group in the inspector",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Read the enriched pathways of that subnetwork",
+                    "uiPath": "The same group in the inspector > 'Over-represented'",
+                    "check": "Over-represented lists pathway 'TCA cycle'",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Enrich against GMT gene sets with adjusted p-values",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: Over-represented reads node columns only (gene-set-enrichment partial)"
+                },
+                {
+                    "n": 5,
+                    "action": "Open a node's database page",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing capability item-link-out"
+                },
+                {
+                    "n": 6,
+                    "action": "Export subnetworks as SIF",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no SIF writer (GraphML export is covered by export-data)"
+                }
+            ],
+            "deliverableCheck": "Through the element: the visible nodes are the 6 seeds and their neighbors; node.shape follows kind, node.size the Degree result, node.color the Betweenness result; the shortest-path run lists its nodes in order; selecting a pasted name list then keeping 'Is in Selected' (select-nodes-on-the-canvas, add-a-filter-card) shows exactly those nodes, which Export Scope: Shown would write as the module.",
+            "notes": ""
+        },
+        {
+            "id": "W3103",
+            "name": "Metabolite Concentration Table to a DSPC Partial Correlation Network",
+            "scope": "in scope",
+            "deliverable": "A signed weighted network image, SIF subnetworks and a PDF report",
+            "data": "Fixture to create: design/ui/studio/tool/files/dspc-nodes.csv (20 rows: id, name, class one of 3) and design/ui/studio/tool/files/dspc-edges.csv (40 rows: from, to, coef -0.8 to 0.8, p 0.001-0.5; 25 edges have p below 0.05; after the p and |coef| filters the largest component has at least 10 nodes, all but one of class 'amino acid'). Built once into design/ui/studio/tool/files/dspc.graphty.json.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["dspc-nodes.csv (Key id)", "dspc-edges.csv (From from, To to)"],
+                        "via": "project fixture dspc.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "side": "edges",
+                        "rule": "p below 0.05",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "side": "edges",
+                        "rule": "coef outside -0.2 to 0.2",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "coef",
+                        "palette": "diverging, midpoint 0",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "bind-an-edge-style-to-a-column",
+                "export-an-image",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Upload the samples-by-metabolites table and check missing values",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no reader treats columns as features (open-an-unsupported-format)"
+                },
+                {
+                    "n": 2,
+                    "action": "Map compound names to ids",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step map-identifiers (missing)"
+                },
+                {
+                    "n": 3,
+                    "action": "Compute DSPC partial correlations and p-values",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step build-a-network-from-a-matrix (missing)"
+                },
+                {
+                    "n": 4,
+                    "action": "Set edge width by the absolute coefficient",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no absolute-value mapping for a signed column"
+                },
+                {
+                    "n": 5,
+                    "action": "Enrich the largest subnetwork's metabolite classes (the reading is this workflow's deliverable)",
+                    "uiPath": "Data place > 'Calculated' tab > the Connected components result row (opens it in the inspector) > Values tab 'Sizes' > the 'Group 1' row (the largest) > 'Over-represented'",
+                    "check": "Over-represented lists class 'amino acid' for that group",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Export a PDF report and SIF subnetworks",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: report is Markdown and there is no SIF writer"
+                }
+            ],
+            "deliverableCheck": "Through the element: every visible edge has p below 0.05 and |coef| at least 0.2; edge.color is bound to coef with a diverging palette centered on 0 (negative and positive edges differ in color); a components result exists.",
+            "notes": ""
+        },
+        {
+            "id": "W3114",
+            "name": "Cohesive Subgroups and Positions -- Cliques, k-cores, Equivalence and Blockmodels",
+            "scope": "in scope",
+            "deliverable": "Memberships and positions exported as attributes, the blocked matrix and image, and method parameters",
+            "data": "Fixture to create: design/ui/studio/tool/files/florentine-weighted.gml (a copy of design/ui/studio/tool/files/florentine.gml with an edge 'weight': 3 on the 6 Medici edges, 2 on the Strozzi edges, 1 on the rest; 15 nodes, 20 edges).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "florentine-weighted.gml"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "side": "edges",
+                        "rule": "weight at least 2",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "k-core",
+                        "style": "the app's Run style (name after the algorithm, groups: 'layers', 'Group N' names, categorical group palettes), as graphty/src/workspace/analyze/run.ts passes it",
+                        "via": "element-api"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "the Core number result",
+                        "via": "element-api"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "copy-a-methods-record",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Find maximal cliques, n-cliques, k-plexes and factions",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no clique, n-clique, k-plex or faction algorithm (positional-subgroup-analysis partial)"
+                },
+                {
+                    "n": 2,
+                    "action": "Run the triad census",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no triad census (statistics-panel partial); the graph is also undirected"
+                },
+                {
+                    "n": 3,
+                    "action": "Find structural and regular equivalence positions",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "missing: no equivalence clustering"
+                },
+                {
+                    "n": 4,
+                    "action": "Permute the matrix into a blockmodel and draw the image",
+                    "uiPath": "none",
+                    "check": "none until the capability exists",
+                    "status": "pending",
+                    "pendingReason": "pending shared step show-an-adjacency-matrix (missing)"
+                }
+            ],
+            "deliverableCheck": "Through the element: every visible edge has weight at least 2; every visible node has a Core number value (what Export > Data writes as a membership attribute); node.color is bound to it; the run record names k-core.",
+            "notes": "The directed roster survey of the workflow is replaced by the undirected Florentine families; directed-only steps stay pending."
+        }
+    ]
+}

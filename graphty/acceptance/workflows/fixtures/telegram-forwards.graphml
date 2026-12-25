@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="forwards" for="edge" attr.name="forwards" attr.type="int"/>
+  <graph id="forwards" edgedefault="directed">
+    <node id="c01"/>
+    <node id="c02"/>
+    <node id="c03"/>
+    <node id="c04"/>
+    <node id="c05"/>
+    <node id="c06"/>
+    <node id="c07"/>
+    <node id="c08"/>
+    <node id="c09"/>
+    <edge id="e1" source="c02" target="c01"><data key="forwards">40</data></edge>
+    <edge id="e2" source="c03" target="c01"><data key="forwards">12</data></edge>
+    <edge id="e3" source="c03" target="c02"><data key="forwards">25</data></edge>
+    <edge id="e4" source="c05" target="c04"><data key="forwards">55</data></edge>
+    <edge id="e5" source="c06" target="c04"><data key="forwards">18</data></edge>
+    <edge id="e6" source="c06" target="c05"><data key="forwards">30</data></edge>
+    <edge id="e7" source="c08" target="c07"><data key="forwards">22</data></edge>
+    <edge id="e8" source="c04" target="c01"><data key="forwards">9</data></edge>
+    <edge id="e9" source="c01" target="c04"><data key="forwards">3</data></edge>
+    <edge id="e10" source="c09" target="c06"><data key="forwards">5</data></edge>
+  </graph>
+</graphml>

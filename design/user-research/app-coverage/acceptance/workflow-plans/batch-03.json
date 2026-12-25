@@ -1,0 +1,2948 @@
+{
+    "workflows": [
+        {
+            "id": "W61",
+            "name": "Monthly HIV Molecular Cluster Detection",
+            "scope": "in scope",
+            "deliverable": "A prioritized list of molecular clusters at the 0.5% and 1.5% thresholds with each cluster's members and a de-identified line list, kept in a project that can be reopened next month.",
+            "data": "Two fixtures to add to design/ui/studio/tool/files/. hiv-pairs.csv: columns source,target,distance; 40 sequence ids seq01..seq40, undirected, distances 0.001 to 0.015. Planted so that at distance <= 0.005 the edges form exactly 4 clusters of 6, 5, 4 and 3 sequences (the other 22 sequences sit in no cluster at that distance), and at <= 0.015 they form 2 clusters of 14 and 9 sequences, the 14 holding the 6-member cluster. After the prepared merge of P07 and P19 (40 -> 38 nodes) the 0.5% clusters have 4, 5, 4 and 3 nodes and the 1.5% clusters 12 and 9. hiv-persons.csv: columns sequence_id,person_id,diagnosis_date,county,transmission_category,viral_suppression; one row per sequence for seq01..seq39 (seq40 deliberately absent); persons P07 and P19 each own two sequences, both inside the 6-member 0.5% cluster; diagnosis_date ISO dates over 2022-2026, one date per person (both rows of P07 carry the same date, likewise P19); of the 4 post-merge nodes of that cluster exactly 3 were diagnosed on or after 2025-12-01.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "hiv-pairs.csv",
+                        "experiments": "?features=source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "hiv-persons.csv",
+                        "note": "source-steps experiment: s.data.stage then s.data.add"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "key": "node id = sequence_id",
+                        "fields": "person_id, diagnosis_date, county, transmission_category, viral_suppression"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "rule": "s.data.mergeNodes for each person's sequences (P07, P19)",
+                        "expect": "node count 40 -> 38"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "issue": "seq40 has no person row",
+                        "fix": "ignore the issue (s.data.ignoreIssue)"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "nodes",
+                        "column": "diagnosis_date"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "distance <= 0.015",
+                        "name": "Threshold"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "except",
+                        "rule": "Isolated",
+                        "name": "Singletons"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "style": "Analyze's run style (Group N layers)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "set-graph-direction",
+                "add-a-second-source",
+                "join-columns-onto-nodes",
+                "merge-matching-nodes",
+                "fix-a-data-issue",
+                "declare-a-field-role",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "move-the-timeline-window",
+                "read-the-selection-summary",
+                "export-data",
+                "save-and-reopen-a-project",
+                "read-the-privacy-chip"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Compute TN93 distances from aligned FASTA inside the app",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "distance-threshold-network (no FASTA reader or in-app pairwise distance)"
+                },
+                {
+                    "n": 2,
+                    "action": "Tighten the threshold from 1.5% to 0.5% on the prepared Threshold card and read the cluster count",
+                    "uiPath": "Data place > Filters > the 'Threshold' card > the distance step > type 0.005 in Max > Done; click empty canvas > inspector Values > Overview ('Nodes showing', 'Edges showing')",
+                    "check": "s.data.statistics({ scope: 'visible' }) reports 4 components (it reported 2 at 0.015); every visible edge has distance <= 0.005; the Overview's 'Nodes showing' row reads '16 of 38'. While a filter is on the Overview shows only 'Nodes showing' and 'Edges showing' and moves Components under 'Full graph' (whole-graph counts), so the visible component count is read through the API only; the missing visible-components row is an app gap to file",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Rerun Connected components on the 0.5% network",
+                    "uiPath": "Data place > Calculated > the Connected components row is marked out of date > Rerun",
+                    "check": "The run's result holds 4 groups of node sizes 4, 5, 4 and 3 (after the merge) (session.results.get(run)); the Graph place shows 4 'Group N' layers",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Count a cluster's members diagnosed in the last 12 months",
+                    "uiPath": "Data place > Filters > Add filter > Nodes > Keep diagnosis_date >= 2025-12-01 > Done; Graph place > the merged cluster's 4-node group layer > '...' > 'Select what it paints'; inspector Values > Summary",
+                    "check": "Summary 'Nodes' reads 3 (a filter drops the nodes it hides from the selection); s.selection holds the 3 planted in-window nodes. The timeline window is not used for the count: it changes only the drawing, and 'Select what it paints' keeps nodes the time window alone hides",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Flag priority clusters automatically (5 or more diagnoses in 12 months)",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "cluster-identity-across-runs (no new-members-per-cluster count, no rule-based flag)"
+                },
+                {
+                    "n": 6,
+                    "action": "Write the de-identified line list of the priority cluster",
+                    "uiPath": "With the cluster selected: Main menu > 'Export...' (Mod+E) > Data > Scope 'Selection' > Columns 'n of m' > untick person_id and county > Export",
+                    "check": "The downloaded CSV has 3 rows (the in-window members selected in step 4, one per person after the merge), no person_id or county column, and keeps diagnosis_date and viral_suppression",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Write one node file and one edge file per cluster in one action",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "export-by-cluster (missing)"
+                },
+                {
+                    "n": 8,
+                    "action": "Hide identifiers on screen for the review meeting without changing the project",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "de-identified-display (no display-only de-identified mode)"
+                }
+            ],
+            "deliverableCheck": "After the walk: s.data.statistics({ scope: 'visible' }) reports 4 components at the 0.5% threshold; the merged cluster's selection after the date filter counts 3 nodes; the exported line list has the planted 3 rows and no identifying columns; s.project.save({ format: 1 }) succeeds and the saved text names the Threshold filter and the components run.",
+            "notes": "The person merge uses the source-steps experiment and the join workspace (open pull requests 10393 and 10427 change its UI, not the element call). Coloring by cluster and the legend are proven by their shared steps and not re-walked; the run's Group N layers already color each cluster."
+        },
+        {
+            "id": "W62",
+            "name": "Choosing a Genetic Distance Threshold",
+            "scope": "in scope",
+            "deliverable": "A chosen distance threshold with its evidence (cluster count and largest cluster at each candidate), the thresholded network, and a named record of the rule.",
+            "data": "Fixture threshold-pairs.csv to add: columns source,target,distance; 60 sequence ids s01..s60, undirected, distances 0.001 to 0.03, node column subtype in a companion node table threshold-nodes.csv (id,subtype with B for s01..s40 and C for s41..s60). Planted component counts: 0.005 -> 9 components with largest 7; 0.01 -> 6 with largest 12; 0.015 -> 4 with largest 20; 0.03 -> 1 with largest 60.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["threshold-nodes.csv", "threshold-pairs.csv"],
+                        "roles": "Key id; From source; To target; Weight distance"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "set-edge-weight-meaning",
+                    "params": {
+                        "meaning": "farther"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "distance <= 0.03",
+                        "name": "Threshold"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "subtype is B",
+                        "name": "Subtype B",
+                        "on": false
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "set-graph-direction",
+                "set-edge-weight-meaning",
+                "add-a-filter-card",
+                "read-the-graph-overview",
+                "run-an-algorithm",
+                "cancel-a-running-analysis",
+                "copy-a-methods-record",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Compute pairwise distances from aligned sequences with a generous maximum",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "distance-threshold-network (no FASTA reader or in-app distance)"
+                },
+                {
+                    "n": 2,
+                    "action": "Profile candidate thresholds by stepping the Threshold card's Max through 0.005, 0.01 and 0.015 and reading the overview at each",
+                    "uiPath": "Data place > Filters > 'Threshold' > distance step > type Max > Done; click empty canvas > inspector Values > Overview ('Nodes showing', 'Edges showing')",
+                    "check": "At each value s.data.statistics({ scope: 'visible' }) reports the planted pair (components/largest 9/7, 6/12, 4/20) and every visible edge is within Max; the Overview's 'Edges showing' count drops as Max tightens. The Overview shows no visible component count while a filter is on (Components and Largest component sit under 'Full graph' as whole-graph counts), so the pair is read through the API; the missing visible-components row is an app gap to file",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Record a per-threshold statistics table and score candidates (largest-to-second ratio, flattening cluster count)",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "distance-threshold-network (no per-threshold table or scorer); component-analysis (second-largest component not shown)"
+                },
+                {
+                    "n": 4,
+                    "action": "Stress the choice by subtype: turn on the prepared Subtype B card at 0.015",
+                    "uiPath": "Data place > Filters > tick 'Use Subtype B'",
+                    "check": "The Overview's 'Nodes showing' reads '40 of 60'; s.data.statistics({ scope: 'visible' }) counts 40 nodes and its component count drops to the planted subtype-B value",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Prune each node to its nearest neighbor and remove transitive triangle edges",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "nearest-neighbor-pruning (no per-node strongest-link pruning)"
+                },
+                {
+                    "n": 6,
+                    "action": "Record the chosen threshold by naming the filter card",
+                    "uiPath": "Data place > Filters > the 'Threshold' card > More > Rename > 'Threshold 1.5%'",
+                    "check": "s.visibility conditions include one named 'Threshold 1.5%' whose rule keeps distance <= 0.015",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "The visible graph has exactly the planted 4 components with largest 20 (s.data.statistics({ scope: 'visible' })), every visible edge has distance <= 0.015, and the filter card carrying the rule is named 'Threshold 1.5%'.",
+            "notes": "Reading the overview at each threshold is the workflow's own judgment, so it stays walked even though read-the-graph-overview is proven elsewhere."
+        },
+        {
+            "id": "W63",
+            "name": "Overlaying Genetic and Contact Networks",
+            "scope": "in scope",
+            "deliverable": "One network holding genetic links and named contact links over the same cases, styled so the two layers separate, with components where both agree and contacts with no genetic support identified.",
+            "data": "Fixture overlay-edges.csv to add: columns source,target,layer,distance,contact_type; 30 cases c01..c30; 20 genetic edges (layer=genetic, distance 0.001-0.015) and 15 contact edges (layer=contact, contact_type household/work/partner); 8 case pairs carry both a genetic and a contact edge; 4 contact edges join cases in different genetic clusters. Companion overlay-cases.csv: id,onset_date,county,age_group. Plus overlay-places.csv for the place-type variant: id,kind=place, and 6 case-to-place edges in overlay-edges.csv with layer=venue.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["overlay-cases.csv", "overlay-edges.csv"],
+                        "roles": "Key id; From source; To target"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind (edges)",
+                        "column": "layer"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "nodes",
+                        "column": "onset_date"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "layer"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "distance"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "edges": "genetic edges only",
+                        "note": "run while an 'Except layer is contact or venue' edge filter is on (or with a Links restriction to layer is genetic), then turn that filter off, so each component is a genetic cluster"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "set-graph-direction",
+                "declare-a-field-role",
+                "bind-an-edge-style-to-a-column",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "read-the-graph-overview",
+                "show-the-legend",
+                "bind-a-node-style-to-a-column",
+                "add-a-tooltip",
+                "hover-a-node",
+                "move-the-timeline-window",
+                "use-the-table-dock",
+                "select-nodes-on-the-canvas",
+                "save-and-reopen-a-project",
+                "export-data",
+                "export-an-image",
+                "apply-a-layout"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Build genetic links from FASTA, PHYLIP or a Newick tree inside the app",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "distance-threshold-network and tree-import-and-axes (no FASTA, PHYLIP or Newick reader)"
+                },
+                {
+                    "n": 2,
+                    "action": "Hide the genetic layer to read contacts alone",
+                    "uiPath": "Data place > Filters > Add filter > Edges > Except layer is genetic > Done",
+                    "check": "s.data.edges({ scope: 'visible' }) counts 21 (15 contact and 6 venue edges); the card reads '20 of 41'. Hiding 'genetic' in the Line Color binding's group list would not do this: it only stops that layer painting those edges, which stay drawn and visible",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Find named contacts with no genetic support: select contact edges between different genetic clusters",
+                    "uiPath": "Turn step 2's card off; with an empty selection, Shift-click the 4 planted cross-cluster contact edges; inspector Values > Summary",
+                    "check": "Summary 'Edges' reads 4; s.selection holds exactly the 4 planted edge ids, and the two ends of each carry different results of the genetic-only components run (s.results.get(components run))",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Prune each node to its nearest genetic neighbor",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "nearest-neighbor-pruning (missing per-node strongest-link pruning)"
+                },
+                {
+                    "n": 5,
+                    "action": "Hide clusters below a minimum size",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "nearest-neighbor-pruning (no minimum component size filter)"
+                },
+                {
+                    "n": 6,
+                    "action": "Warn on topologies that signal a data error (starburst hub, long chain)",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "topology-warnings (no structure-based warning)"
+                },
+                {
+                    "n": 7,
+                    "action": "Switch to a linked map, epi curve or tree on the same selection",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "linked-views-selection (only canvas, Table and Timeline are linked); tree-import-and-axes"
+                },
+                {
+                    "n": 8,
+                    "action": "Group cases into polygons by an attribute",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "the hull shader is proven by add-a-shader; grouping by an attribute value with one hull per value is not offered (visual-encoding-nodes partial)"
+                },
+                {
+                    "n": 9,
+                    "action": "Write per-cluster node and edge files",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "export-by-cluster (missing)"
+                }
+            ],
+            "deliverableCheck": "Edges are colored by layer with two distinct colors (edgeLook 'edge.color' gives one color per layer value), the contact-only view (Except layer is genetic) counts 21 visible edges, and the walked selection holds exactly the 4 planted unsupported contact edges.",
+            "notes": "Place nodes come in through the case node table's kind; drawing them as a second column (Layout > Two columns) is apply-a-layout's variant, not re-walked."
+        },
+        {
+            "id": "W64",
+            "name": "Ranking Likely Source Cases in a TB Cluster",
+            "scope": "in scope",
+            "deliverable": "For each case a ranked list of candidate sources with a score, and a directed source-to-case drawing with the score on each edge.",
+            "data": "Fixture tb-candidates.csv to add (a precomputed candidate edge list, since the app does not score): columns source,target,snp,epi_link,infectious_overlap_days,score; 15 cases t01..t15, 28 directed candidate edges, score 0-13 (lower is likelier). Companion tb-cases.csv: id,site,smear,cavitation,onset_date,infectious_start,infectious_end. Case t09 has three candidates with scores 2, 5 and 9 and is the source of no candidate edge, so every edge touching t09 points into it.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["tb-cases.csv", "tb-candidates.csv"],
+                        "roles": "Key id; From source; To target; Weight score",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "set-edge-weight-meaning",
+                    "params": {
+                        "meaning": "farther"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time with End",
+                        "side": "nodes",
+                        "column": "infectious_start",
+                        "end": "infectious_end"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "score",
+                        "note": "reversed range so low scores draw wide"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "set-edge-weight-meaning",
+                "declare-a-field-role",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "inspect-a-node-or-edge",
+                "show-the-legend",
+                "add-a-filter-card",
+                "export-data",
+                "export-an-image",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Filter candidates and compute the four-part score inside the app",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "computed-attributes (no formula editor; Combine into a score sums only result columns, not data columns) and interval-overlap-edges"
+                },
+                {
+                    "n": 2,
+                    "action": "Read one case's candidate sources ranked by score",
+                    "uiPath": "Click node t09 > inspector Values > neighbor list, Follow In; Data place > Filters > Add filter > Edges > Relative to > 'Edges touching' > Selected > Done; toolbar 'Table' (Shift+T) > Edges > sort by score",
+                    "check": "The inspector lists 3 incoming neighbors; the Table lists 3 edge rows, all into t09, with scores 2, 5, 9 in that order (the Table lists the visible rows, never the selection alone, so the edge card narrows it first)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Keep only the best candidate per case by a score cut and read what is left",
+                    "uiPath": "Data place > Filters > turn off step 2's 'Edges touching' card; Add filter > Edges > Keep score <= 4 > Done",
+                    "check": "Every visible edge has score <= 4; the card reads the planted 'N of 28'",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Draw the inferred network top to bottom",
+                    "uiPath": "Canvas toolbar Layout > Hierarchy section > 'Layered' (Graphviz) > Apply",
+                    "check": "s.layout reports the layered layout settled; for every visible edge the source's y is above the target's",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Re-run with alternative infectious-period lengths and see whether the top source changes",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "computed-attributes (score is precomputed; no in-app rescoring)"
+                },
+                {
+                    "n": 6,
+                    "action": "Rank venues by stay overlap with infectious periods",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "interval-overlap-edges (no edges from overlapping intervals)"
+                },
+                {
+                    "n": 7,
+                    "action": "Show score confidence as an uncertainty mark",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "uncertainty-encoding (no ready three-state or confidence mark)"
+                }
+            ],
+            "deliverableCheck": "t09's ranked candidates read 2, 5, 9 through the Table; after the score cut each case keeps at most its planted best candidate (s.data.edges({ scope: 'visible' })), and the layered layout places every source above its case.",
+            "notes": "The scoring itself happens outside the app; the test proves the app can read, rank and draw a scored candidate list."
+        },
+        {
+            "id": "W65",
+            "name": "Monitoring Cluster Growth Over Time",
+            "scope": "in scope",
+            "deliverable": "A ranked list of clusters by recent growth, with clusters keeping their identity between monthly runs, and a grown-since-last-report view.",
+            "data": "Fixture growth-pairs.csv to add: columns source,target,distance; 50 sequence ids with node table growth-nodes.csv (id,diagnosis_date); 4 of the 50 ids (n47..n50) appear in no edge of growth-pairs.csv and have diagnosis dates in the last 6 months. Planted: 3 clusters A (8 members, 4 diagnosed in the last 6 months), B (6 members, 0 recent), C (5 members, 2 recent). A second file growth-pairs-v2.csv adds edges joining those 4 sequences (n47..n50) to A and one bridge edge merging B and C.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["growth-nodes.csv", "growth-pairs.csv"],
+                        "roles": "Key id; From source; To target"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "nodes",
+                        "column": "diagnosis_date"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "note": "community run whose group numbers carry across reruns"
+                    }
+                },
+                {
+                    "sharedStep": "rename-a-style-layer",
+                    "params": {
+                        "layers": {
+                            "Group 1": "Cluster A",
+                            "Group 2": "Cluster B",
+                            "Group 3": "Cluster C"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "set-graph-direction",
+                "declare-a-field-role",
+                "run-an-algorithm",
+                "rename-a-style-layer",
+                "replace-a-source-with-a-file",
+                "rerun-a-stale-result",
+                "move-the-timeline-window",
+                "read-the-selection-summary",
+                "save-and-open-a-camera-view",
+                "save-and-reopen-a-project",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Replace this month's data with next month's file and rerun the community run",
+                    "uiPath": "Data place > Sources > the source > Replace with file... > growth-pairs-v2.csv; Data place > Calculated > the run > Rerun",
+                    "check": "After the rerun the layer named 'Cluster A' paints the old 8 members plus the 4 new ones (12); its name and color are unchanged",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Load the previous run's cluster assignment from another file by a key",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "cluster-identity-across-runs (no import of a previous assignment)"
+                },
+                {
+                    "n": 3,
+                    "action": "Show which clusters merged, split, appeared or dissolved",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "cluster-identity-across-runs (the element records merges and splits; the app does not show them)"
+                },
+                {
+                    "n": 4,
+                    "action": "Count a cluster's new members in the last 6 months with the timeline",
+                    "uiPath": "Data place > Filters > Add filter > Nodes > Keep diagnosis_date within the last 6 months > Done; Graph place > 'Cluster A' > '...' > 'Select what it paints'; inspector Values > Summary",
+                    "check": "Summary 'Nodes' reads 8 (4 planted plus the 4 new). A timeline window is not used for the count: it changes only the drawing, and 'Select what it paints' keeps nodes the window alone hides",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Rank clusters by growth relative to size and flag those over a program threshold",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "cluster-identity-across-runs (no new-members count or growth ranking)"
+                },
+                {
+                    "n": 6,
+                    "action": "Run the county-level space-time detector alongside",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "temporal-analysis (no mean and standard deviation alert per area)"
+                }
+            ],
+            "deliverableCheck": "The 'Cluster A' layer keeps its name and color across the replace-and-rerun and paints 12 nodes (s.styles.list() and the run's groups via s.results.get), and the date-filtered selection summary counts 8.",
+            "notes": "Replacing a source is proven by replace-a-source-with-a-file; here it is walked because carrying identities across a new month IS the workflow."
+        },
+        {
+            "id": "W66",
+            "name": "Prioritizing Contacts and Places by Network Position",
+            "scope": "in scope",
+            "deliverable": "A ranked list of people and places with degree, betweenness and community, for the response briefing.",
+            "data": "Fixture contacts-places.csv to add: columns source,target,contact_type,exposure_date; 40 people p01..p40 and 6 places (ids V1..V6) in node table contacts-nodes.csv (id,kind person|place,test_status,interview_status). Planted: venue V3 bridges two groups of people that share no direct contact, so V3 has the highest betweenness; p12 has the highest degree.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["contacts-nodes.csv", "contacts-places.csv"],
+                        "roles": "Key id; From source; To target"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "set-graph-direction",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "combine-results-into-a-score",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "select-a-neighborhood",
+                "filter-to-a-neighborhood",
+                "use-the-table-dock",
+                "export-data",
+                "export-an-image",
+                "add-a-filter-card"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read the top places by betweenness",
+                    "uiPath": "Data place > Calculated > Betweenness > inspector Top 10",
+                    "check": "V3 is first in Top 10 (and first in session.results.get(betweenness run) ordering)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Rank people and places in one table with their measures and status",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > Columns > tick Degree, Betweenness, the community result, test_status > click Betweenness header to sort descending",
+                    "check": "The first row is V3; p12's row shows the highest Degree; each row shows its community group",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Derive person-to-person edges from overlapping critical periods",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "interval-overlap-edges (missing)"
+                },
+                {
+                    "n": 4,
+                    "action": "Split one apparent outbreak into concurrent lineages using sequence data",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "multiplex-relations (no combine rule across relation types)"
+                },
+                {
+                    "n": 5,
+                    "action": "Hide names on screen when sharing the briefing",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "de-identified-display (missing display mode)"
+                }
+            ],
+            "deliverableCheck": "The Table sorted by Betweenness starts with V3; the result columns for degree, betweenness and community exist for every node (s.results.get for each run), and p12 carries the highest degree.",
+            "notes": "The ranked hand-off list is the Table read; exporting it is export-data's proven step."
+        },
+        {
+            "id": "W67",
+            "name": "Building and Reading a Time-Scaled Phylogeny",
+            "scope": "in scope",
+            "deliverable": "A dated, annotated tree with a time axis, colored by metadata and linked to a map and timeline.",
+            "data": "Fixture phylo-edges.csv to add (a tree as an edge list, since no tree format reads): columns parent,child,branch_length; 31 nodes (15 internal n01..n15, 16 tips tip01..tip16) rooted at n01; node table phylo-nodes.csv: id,date,country,clade.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["phylo-nodes.csv", "phylo-edges.csv"],
+                        "roles": "Key id; From parent; To child; Weight branch_length",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "nodes",
+                        "column": "date"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "clade"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "select-nodes-on-the-canvas",
+                "add-a-filter-card",
+                "move-the-timeline-window",
+                "use-the-table-dock",
+                "save-and-open-a-camera-view",
+                "export-an-image",
+                "save-and-reopen-a-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read the tree from Newick, Nexus or Auspice JSON",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "tree-import-and-axes (missing); shared step import-a-tree-file is pending"
+                },
+                {
+                    "n": 2,
+                    "action": "Infer, date and annotate the tree inside the app",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "tree-import-and-axes (missing; no tree inference or molecular clock)"
+                },
+                {
+                    "n": 3,
+                    "action": "Draw the rooted tree from its root",
+                    "uiPath": "Click n01 > canvas toolbar Layout > Tree > Use selected node > Apply",
+                    "check": "Layout settles; every child's depth from the root is greater than its parent's (positions from s.layout)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Switch the x axis between divergence and time",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "tree-import-and-axes (no branch-length or time axis)"
+                },
+                {
+                    "n": 5,
+                    "action": "Select a clade and see it in the Table and the Timeline",
+                    "uiPath": "Click n04 > Data place > Filters > Add filter > Relative to > Downstream of > Selected > Done; toolbar 'Table' (Shift+T); toolbar 'Timeline' (T)",
+                    "check": "Visible nodes are n04's subtree (planted size); the Table lists only those rows",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Show a map beside the tree with transmission lines",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "linked-views-selection (no map view beside the network)"
+                }
+            ],
+            "deliverableCheck": "The tree layout places the root above all tips and the clade filter shows exactly the planted subtree (s.data.nodes({ scope: 'visible' })).",
+            "notes": "Most of this workflow is pending on tree reading and axes; what runs proves a tree loaded as an edge list can be drawn rooted and drilled into."
+        },
+        {
+            "id": "W68",
+            "name": "Sharing a Tree with Epidemiologists",
+            "scope": "in scope",
+            "deliverable": "A linked tree, map, timeline and table view shared with a colleague without the data leaving the jurisdiction.",
+            "data": "Fixture phylo-edges.csv and phylo-nodes.csv as in W67, with phylo-nodes.csv extended by lat,lon for the 16 tips.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["phylo-nodes.csv", "phylo-edges.csv"],
+                        "roles": "Key id; From parent; To child",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Latitude and Longitude",
+                        "columns": ["lat", "lon"]
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "nodes",
+                        "column": "date"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "hierarchical",
+                        "note": "Tree from n01, app starting values"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "find-a-node",
+                "select-nodes-on-the-canvas",
+                "use-the-table-dock",
+                "move-the-timeline-window",
+                "save-and-open-a-camera-view",
+                "read-the-privacy-chip",
+                "save-and-reopen-a-project",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Add the tree as Newick matched to the metadata by leaf label",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "tree-import-and-axes (missing)"
+                },
+                {
+                    "n": 2,
+                    "action": "Select tips in the Table and see them on the tree",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > click tip03's row, Shift-click tip07's row",
+                    "check": "s.selection reports the rows' nodes selected; the canvas selection layer paints them",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Switch the same nodes to their map positions and back",
+                    "uiPath": "Canvas toolbar Layout > Map > Apply; then Layout > Tree > Apply",
+                    "check": "On Map the tips sit at their lat/lon; the selection survives both layout changes",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Confirm the data stays local before sharing",
+                    "uiPath": "Status bar privacy chip 'Local only' > click",
+                    "check": "Chip reads 'Local only' and Settings > Privacy opens",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Share a permanent link with a visibility setting",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "share-a-link (missing): shared step share-a-link is pending"
+                },
+                {
+                    "n": 6,
+                    "action": "Lasso select on the map or tree",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "linked-views-selection (no lasso in the app)"
+                }
+            ],
+            "deliverableCheck": "A selection made in the Table persists across the Tree and Map layouts (s.selection ids unchanged), the map places tips at their coordinates, and the privacy chip reads 'Local only'.",
+            "notes": "Saving a camera for the opening view is proven by save-and-open-a-camera-view; URL parameters for an opening view do not exist (share-a-link pending)."
+        },
+        {
+            "id": "W69",
+            "name": "Placing Local Genomes in a National Tree",
+            "scope": "in scope",
+            "deliverable": "A navigable national-scale tree with local tips marked, and a reading of whether the local genomes form one group.",
+            "data": "Generated tree: open-a-generated-graph with the graph-samples 'balanced-tree' generator (branching 3, height 9: 29,524 nodes, ids numbered breadth first) (the size the app draws; the workflow's millions of tips are out of reach), then a node column local=true on 12 planted leaves added through a joined table local-tips.csv (id,local): 6 leaves under one depth-7 node and 6 under another (the fixture names both ancestors' ids), so they form two groups; no edge joins two leaves.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-generated-graph",
+                    "params": {
+                        "generator": "balanced-tree",
+                        "params": "branching 3, height 9 (29,524 nodes)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "local-tips.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "key": "id",
+                        "fields": "local"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "hierarchical"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Local",
+                        "selector": "local is true",
+                        "set": {
+                            "node.color": "#d62728",
+                            "node.size": 3
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-generated-graph",
+                "add-a-second-source",
+                "join-columns-onto-nodes",
+                "apply-a-layout",
+                "add-a-style-layer-with-a-condition",
+                "zoom-pan-and-fit",
+                "find-a-node",
+                "inspect-a-node-or-edge",
+                "show-the-legend",
+                "export-an-image",
+                "read-the-privacy-chip"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Place local genomes onto a mutation-annotated tree",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "tree-import-and-axes (missing)"
+                },
+                {
+                    "n": 2,
+                    "action": "Find the local tips and frame them",
+                    "uiPath": "Press / > type '= local is true' > Enter (a '=' rule selects every match); canvas toolbar 'Fit selection'",
+                    "check": "s.selection counts 12 nodes; the camera frames them (all 12 project inside the canvas)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Read whether the local tips fall under two recent common ancestors",
+                    "uiPath": "Press / > type the first planted ancestor's id > Enter; Data place > Filters > Add filter > Relative to > Within hops of > Selected, max 2 > Done; then select the second ancestor and read again",
+                    "check": "For each ancestor the visible nodes include exactly 6 local tips (s.data.nodes({ scope: 'visible' }) filtered by local), 12 over the two. The selection Summary has no components row and the 12 leaves share no edge, so no selection reading shows 'two groups'; a common-ancestor reading stays a tree-import-and-axes gap",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Search by mutation with AND, OR, NOT and descendant counts",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "pattern-search (missing): shared step search-for-a-pattern is pending"
+                },
+                {
+                    "n": 5,
+                    "action": "Overview minimap and per-axis zoom",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "overview-minimap (element-only)"
+                }
+            ],
+            "deliverableCheck": "The Local layer paints exactly 12 nodes, the selection made through the find box is those 12, and each planted ancestor's 2-hop neighborhood holds 6 of them.",
+            "notes": "Large-graph drawing is proven by open-a-sample's Large variant; this test uses a generated tree to stay fast."
+        },
+        {
+            "id": "W70",
+            "name": "Enteric Cluster Detection from Allele Profiles",
+            "scope": "in scope",
+            "deliverable": "A candidate cluster of isolates within the allele cutoff and time window, drawn as a minimum spanning tree, with a short list for traceback.",
+            "data": "Fixture allele-pairs.csv to add (pairwise allele differences computed outside): columns source,target,allele_diff; 30 isolates i01..i30; node table isolates.csv: id,source_type,state,collection_date. Planted: 6 isolates i20..i25, all collected within one 60-day window, joined by edges of allele_diff <= 10 for every pair except i20-i22; the chain i20-i21-i22 has i20-i21 = 5, i21-i22 = 6 and i20-i22 = 14. Every edge touching the other 24 isolates has allele_diff > 10.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["isolates.csv", "allele-pairs.csv"],
+                        "roles": "Key id; From source; To target; Weight allele_diff"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "set-edge-weight-meaning",
+                    "params": {
+                        "meaning": "farther"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "nodes",
+                        "column": "collection_date"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "set-graph-direction",
+                "set-edge-weight-meaning",
+                "declare-a-field-role",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "read-the-graph-overview",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "move-the-timeline-window",
+                "select-nodes-on-the-canvas",
+                "read-the-selection-summary",
+                "use-the-table-dock",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Call alleles and count pairwise differences inside the app",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "minimum-spanning-tree-layout (no allele profile import) and distance-threshold-network"
+                },
+                {
+                    "n": 2,
+                    "action": "Run Minimum spanning tree over the allele differences",
+                    "uiPath": "Toolbar 'Analyze' (Shift+A) > 'Minimum spanning tree' > Enter > 'Run Minimum spanning tree'",
+                    "check": "The result marks 29 edges (a tree over 30 nodes); its result layer paints them",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Apply the organism's cutoff and time window",
+                    "uiPath": "Data place > Filters > Add filter > Edges > Keep allele_diff <= 10 > Done; Add filter > Nodes > Except Isolated > Done; Timeline (T) > From/To the planted 60-day window > Set (drawing only)",
+                    "check": "s.data.statistics({ scope: 'visible' }) reports 6 nodes in 1 component (i20..i25); the Overview's 'Nodes showing' reads '6 of 30'. The edge card alone hides edges, not nodes, and the time window changes only the drawing, so the node card is what narrows the visible scope",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Check for chaining in the candidate",
+                    "uiPath": "Click i20 > press P > To i22 > 'Find path'",
+                    "check": "The path runs i20-i21-i22 (two hops) while the direct allele_diff between i20 and i22 is 14, above the cutoff, and the two hops cost 5 + 6 = 11 < 14",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Lay the graph out along the spanning tree and collapse identical profiles into sized nodes",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "minimum-spanning-tree-layout (no layout along the tree, no identical-profile collapse)"
+                },
+                {
+                    "n": 6,
+                    "action": "Compare the SNP tree with the allele dendrogram side by side",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "comparison-view: shared step compare-networks-side-by-side is pending"
+                },
+                {
+                    "n": 7,
+                    "action": "Export one file set per cluster",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "export-by-cluster (missing)"
+                }
+            ],
+            "deliverableCheck": "The spanning tree result has 29 edges; with the cutoff and the Except Isolated card applied the visible graph is the planted 6-isolate cluster (s.data.statistics({ scope: 'visible' })); the chaining path is i20-i21-i22.",
+            "notes": "Minimum spanning tree is a run-an-algorithm variant (key kruskal); it is walked here because drawing it is the workflow's picture."
+        },
+        {
+            "id": "W71",
+            "name": "Healthcare Cluster Investigation from Patient Movements",
+            "scope": "in scope",
+            "deliverable": "Groups of patients linked by shared ward time, compared against plasmid lineage, with the wards to sample.",
+            "data": "Fixture ward-contacts.csv to add (overlap edges computed outside, since the app cannot derive them): columns source,target,days_shared,ward; 30 patients pt01..pt30; node table ward-patients.csv: id,species,strain,plasmid_lineage,hospital. Planted: 3 contact communities; community 1 holds 8 of the 10 carriers of plasmid lineage pA; the 5 highest-degree patients are all at hospital H2.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["ward-patients.csv", "ward-contacts.csv"],
+                        "roles": "Key id; From source; To target; Weight days_shared"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "set-edge-weight-meaning",
+                    "params": {
+                        "meaning": "closer"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "set-graph-direction",
+                "set-edge-weight-meaning",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "read-the-selection-summary",
+                "export-a-report",
+                "read-the-privacy-chip"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Derive contact edges from ward stay intervals",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "interval-overlap-edges (missing)"
+                },
+                {
+                    "n": 2,
+                    "action": "Run Walktrap as in the reference study",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "community-detection: Walktrap is missing from run-an-algorithm"
+                },
+                {
+                    "n": 3,
+                    "action": "Compare a contact community with plasmid lineage",
+                    "uiPath": "Graph place > community 'Group 1' layer > '...' > 'Select what it paints'; inspector Values > Summary > plasmid_lineage distribution",
+                    "check": "Summary shows 8 of the selected nodes carry pA",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Find which hospital concentrates the weighted contacts",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > Nodes > Columns hospital, Degree > sort by Degree descending",
+                    "check": "The top 5 rows have hospital H2",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Project patients to facilities sharing patients in a window",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "bipartite-projection (no projection of a loaded two-mode graph or time windowing)"
+                }
+            ],
+            "deliverableCheck": "Community result exists for every patient; the Group 1 selection contains 8 pA carriers; the 5 highest-degree patients sit in hospital H2.",
+            "notes": "Coloring by community is already the Analyze run's group layers; no extra style is prepared."
+        },
+        {
+            "id": "W72",
+            "name": "Chains of Transmission in an Emergency Response",
+            "scope": "in scope",
+            "deliverable": "A chain graph of cases, contacts and events filtered by date and status, with edges colored by exposure context and implausible links flagged.",
+            "data": "Fixture chains-edges.csv to add: columns source,target,context,exposure_date; node table chains-nodes.csv: id,kind (case|contact|event),onset_date,status (followed|lost|completed),likely_source. 25 cases, 40 contacts, 4 events; 8 contacts have status lost; event E2 links to 9 cases, and E2's downstream closure is those 9 cases and their 14 contacts (24 nodes with E2); 3 cases have a likely_source whose onset is after theirs (implausible).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["chains-nodes.csv", "chains-edges.csv"],
+                        "roles": "Key id; From source; To target",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind (nodes)",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "side": "nodes",
+                        "column": "onset_date"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "context"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "kind"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "bind-an-edge-style-to-a-column",
+                "bind-a-node-style-to-a-column",
+                "add-a-filter-card",
+                "move-the-timeline-window",
+                "show-the-legend",
+                "apply-a-layout",
+                "find-a-path",
+                "add-a-note",
+                "export-data",
+                "export-an-image",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read which setting drives spread: select event E2's chain",
+                    "uiPath": "Click E2 > Data place > Filters > Add filter > Relative to > Downstream of > Selected > Done",
+                    "check": "Visible graph is E2 plus its 9 cases and their 14 contacts (24 nodes, s.data.nodes({ scope: 'visible' })). 'Filter to neighbors' is not used: it appears only with Follow All and writes an undirected neighborhood",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Filter the morning view by status",
+                    "uiPath": "Data place > Filters > turn off step 1's card; Add filter > Nodes > Except status is lost > Done",
+                    "check": "The card reads '8 of 69'; s.visibility.summary.visibleNodes is 61",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Collapse and expand events",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "group-collapse: shared step collapse-a-group is assistant-only"
+                },
+                {
+                    "n": 4,
+                    "action": "Test each recorded likely source against an exposure window from an editable incubation period",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "computed-attributes (no formula over two nodes' dates) and time-respecting-paths"
+                },
+                {
+                    "n": 5,
+                    "action": "Note an implausible link for the morning meeting",
+                    "uiPath": "Click case c07 > press N > text 'likely source onset after case' > 'Save note'",
+                    "check": "s.notes lists one note targeting c07 with that text",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Overlay genetic distances on epidemiologic links",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "multiplex-relations (no combine rule); distance-threshold-network"
+                }
+            ],
+            "deliverableCheck": "The E2 neighborhood filter shows the planted chain, the status filter hides lost contacts, and the note is attached to c07 (s.notes).",
+            "notes": "Daily follow-up lists and mobile data entry are outside a graph tool's scope."
+        },
+        {
+            "id": "W73",
+            "name": "Probabilistic Who-Infected-Whom Reconstruction",
+            "scope": "in scope",
+            "deliverable": "A weighted directed transmission network where each edge carries its posterior probability and alternatives remain visible.",
+            "data": "Fixture who-infected.csv to add (posterior from an outside sampler): columns source,target,probability; 20 cases w01..w20 plus w00 as the index; each case has 1-3 candidate infectors whose probabilities sum to 1, and no case has two candidates at >= 0.5; case w11 has candidates 0.6, 0.3, 0.1.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["who-infected.csv"],
+                        "roles": "From source; To target; Weight probability",
+                        "directed": true,
+                        "higherMeans": "closer"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "probability"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.opacity",
+                        "column": "probability"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "set-graph-direction",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "inspect-a-node-or-edge",
+                "add-a-filter-card",
+                "show-the-legend",
+                "export-an-image",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Run the transmission-tree sampler and check convergence",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "computed-attributes (out of the app's analysis catalog)"
+                },
+                {
+                    "n": 2,
+                    "action": "Dash edges below 0.5 probability with a conditional layer",
+                    "uiPath": "'Add a layer or a folder' > Layer > 'Style Edges...' > Value > probability < 0.5 > Line '+' > Pattern = dash",
+                    "check": "edgeLook 'edge.style' reports 'dash' for exactly the edges with probability < 0.5, and another value for the rest (the Pattern control writes edge.style)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Read one case's alternative infectors",
+                    "uiPath": "Click w11 > inspector Values > neighbor list, Follow In",
+                    "check": "Three incoming neighbors with tie values 0.6, 0.3, 0.1 beside them (probability is the loaded weight)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Keep only the consensus parent by a probability cut",
+                    "uiPath": "Data place > Filters > Add filter > Edges > Keep probability >= 0.5 > Done",
+                    "check": "Each case keeps at most one incoming edge",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Show infection-time uncertainty ranges",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "uncertainty-encoding (no uncertain date ranges)"
+                }
+            ],
+            "deliverableCheck": "Edge width tracks probability (edgeLook 'edge.width' is monotone in probability), the dashed layer (edge.style 'dash') paints exactly the edges under 0.5, and w11 lists its three planted alternatives.",
+            "notes": "The dashed layer is the workflow's own encoding, walked although add-a-style-layer-with-a-condition is proven elsewhere, because the three-way reading of probability is the deliverable."
+        },
+        {
+            "id": "W74",
+            "name": "Livestock Movement Tracing and Risk-Based Surveillance",
+            "scope": "deferred",
+            "deliverable": "Ingoing and outgoing contact chains per root holding within a time window.",
+            "data": "none (deferred)",
+            "prepared": [],
+            "coveredByShared": [],
+            "steps": [],
+            "deliverableCheck": "none (deferred)",
+            "notes": "Deferred in the coverage map; it depends on time-respecting reachability (find-a-time-respecting-path is pending)."
+        },
+        {
+            "id": "W75",
+            "name": "Provider Patient-Sharing Networks from Insurance Claims",
+            "scope": "in scope",
+            "deliverable": "A provider network projected from shared patients, cut to its strong ties, with communities and their characteristics, publishable under the small-cell rule.",
+            "data": "Fixtures to add: claims-providers.csv (id,specialty,region) with 30 providers dr01..dr30; claims-visits.csv (patient_id,provider_id) with 120 patients; planted so the projection with Minimum shared 3 gives 2 communities of 15.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "claims-providers.csv",
+                        "experiments": "?features=source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "claims-visits.csv"
+                    }
+                },
+                {
+                    "sharedStep": "project-shared-value-edges",
+                    "params": {
+                        "join": "Edge between providers sharing patient_id",
+                        "minimumShared": 1
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "add-a-second-source",
+                "project-shared-value-edges",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-data",
+                "export-a-report",
+                "save-and-reopen-a-project"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Raise the tie rule to 3 or more shared patients and record it",
+                    "uiPath": "Data place > the join step > Minimum shared > 3 > Done",
+                    "check": "Edge count drops to the planted value; each edge's shared count >= 3 (s.data.edges())",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Apply a relative backbone (each provider's strongest 20% of ties, mutual only)",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "backbone-extraction (no per-node strongest-k rule)"
+                },
+                {
+                    "n": 3,
+                    "action": "Run communities and read their sizes and specialty mix",
+                    "uiPath": "Toolbar 'Analyze' > 'Louvain' > Run; Data place > Calculated > the run > inspector Sizes; select a group > Summary",
+                    "check": "Two groups of 15; each group's summary shows its specialty distribution",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Read density and clustering on the cut graph",
+                    "uiPath": "Click empty canvas > inspector Values > Overview",
+                    "check": "Overview density equals s.data.statistics({ scope: 'visible' }).density",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Suppress any displayed or exported cell from 1 to 10",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "small-count-suppression (missing)"
+                }
+            ],
+            "deliverableCheck": "With Minimum shared 3 the edges all carry 3 or more shared patients; the community run returns two groups of 15 (s.results.get).",
+            "notes": "Runs with ?features=source-steps. Encounter definition and patient attribution happen before the data reaches the app."
+        },
+        {
+            "id": "W76",
+            "name": "Incident Triage on a Service Map",
+            "scope": "in scope",
+            "deliverable": "A root-cause candidate, the list of affected customer-facing services and a map image for the postmortem.",
+            "data": "Fixture service-calls.csv to add: columns source,target,rate,error_rate,latency_ms,edge_type (call|host); node table services.csv: id,kind (service|host),customer_facing,team,last_deploy,error_5xx. 40 services s01..s40 on 6 hosts; planted fault: db-07 has error_5xx high; 5 unhealthy callers chain up to 3 customer-facing services (gw-01, web-02, api-03).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["services.csv", "service-calls.csv"],
+                        "roles": "Key id; From source; To target",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind (edges)",
+                        "column": "edge_type"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Unhealthy",
+                        "selector": "error_5xx > 0.05",
+                        "set": {
+                            "node.color": "#d62728"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "rate"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "add-a-style-layer-with-a-condition",
+                "bind-a-node-style-to-a-column",
+                "find-a-node",
+                "select-a-neighborhood",
+                "filter-to-a-neighborhood",
+                "apply-a-layout",
+                "add-a-filter-card",
+                "show-the-legend",
+                "hover-a-node",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Open on the alerting service and see callers and callees",
+                    "uiPath": "Press / > type 'web-02' > Enter; key G > Hops 1 > Follow All > 'Filter to neighbors'; Layout > 'Layered' (Graphviz) > Apply",
+                    "check": "Visible nodes are web-02 and its planted neighbors; callers sit above it and callees below",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Step toward the cause through unhealthy callees",
+                    "uiPath": "Data place > Filters > turn off step 1's neighbor card; inspector neighbor list, Follow Out > click the unhealthy callee; repeat until db-07",
+                    "check": "After the planted number of steps the focus is db-07 and its callees are healthy",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Walk the blast radius upstream over call edges only",
+                    "uiPath": "Select db-07 > Data place > Filters > Add filter > Relative to > Upstream of > Selected > Advanced > Links > Edges where edge_type is call > Done",
+                    "check": "Visible nodes include exactly the planted callers up to gw-01, web-02, api-03",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "List the affected customer-facing services",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > Columns customer_facing > sort",
+                    "check": "Visible customer-facing rows are gw-01, web-02, api-03",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "A focus view with callers on one side and callees on the other that re-centers on each step",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "focus-caller-callee-view (partial: no dedicated focus view)"
+                },
+                {
+                    "n": 6,
+                    "action": "Show the topology at an earlier time beside the current one",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "graph-diff (element-only): shared step diff-two-graph-versions is pending"
+                },
+                {
+                    "n": 7,
+                    "action": "Collapse a host's services into one node",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "group-collapse: collapse-a-group is assistant-only"
+                },
+                {
+                    "n": 8,
+                    "action": "Mark edges with no traffic data as unknown",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "unknown-edge-marking (partial)"
+                }
+            ],
+            "deliverableCheck": "The upstream-of-db-07 filter over call edges leaves exactly the planted callers, and among them the customer-facing ones are gw-01, web-02 and api-03 (s.data.nodes({ scope: 'visible' })).",
+            "notes": "Jumping to traces, logs and paging an owner are outside the app."
+        },
+        {
+            "id": "W77",
+            "name": "What Breaks If X Fails or Changes in a Graph CMDB",
+            "scope": "in scope",
+            "deliverable": "The impacted business services and customers for a change, and a single-point-of-failure ranking.",
+            "data": "Fixture cmdb-rels.csv to add: columns source,target,rel_type (DEPENDS_ON|INSTALLED_ON|USED_BY|DELIVERS|MONITORS), every edge written dependency -> dependent; node table cmdb-items.csv: id,type (server|app|service|business_service|customer),severity. 60 items; server srv-12 supports 3 apps that deliver 2 business services used by 5 customers; business service bs-2 has a redundant path through srv-13; monitoring host mon-1 has a MONITORS edge from srv-12 and its own dependents, which only that edge would reach.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["cmdb-items.csv", "cmdb-rels.csv"],
+                        "roles": "Key id; From source; To target",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind (edges)",
+                        "column": "rel_type"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "note": "Layered (Graphviz dot), rank direction LR, app starting values"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "find-a-node",
+                "add-a-filter-card",
+                "simulate-removing-nodes",
+                "run-an-algorithm",
+                "show-the-legend",
+                "export-data",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Find the server going offline",
+                    "uiPath": "Press / > type 'srv-12' > Enter",
+                    "check": "srv-12 is selected (s.selection)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Simulate removing it and read what is cut off",
+                    "uiPath": "Inspector header '...' > 'Simulate removing'",
+                    "check": "The inspector names the planted number of nodes cut off; a new layer paints them; bs-2 is not cut off because of its redundant path",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Follow dependencies in reverse through dependency edge types only",
+                    "uiPath": "Data place > Filters > Add filter > Relative to > Downstream of > Selected > Advanced > Links > Edges where rel_type is DEPENDS_ON or INSTALLED_ON or DELIVERS or USED_BY (not MONITORS) > Done",
+                    "check": "Visible items are srv-12's dependents up to the 5 customers; mon-1 and its dependents are absent",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Propagate severity up the tree and lower it for redundant components",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "computed-attributes (no neighbor-aggregation formula)"
+                },
+                {
+                    "n": 5,
+                    "action": "Rank single points of failure by distinct dependents",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "removal-impact-analysis (no one-at-a-time ranking): shared step run-a-removal-sweep is pending"
+                },
+                {
+                    "n": 6,
+                    "action": "Collapse clusters in the impact map",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "group-collapse: collapse-a-group is assistant-only"
+                }
+            ],
+            "deliverableCheck": "Simulate removing srv-12 reports the planted cut-off count with bs-2 excluded (s.results.get(removal run)); the dependents filter shows the 5 customers.",
+            "notes": "Direction of dependency edges in the fixture points from the dependency to its dependent, so Downstream of is the impact."
+        },
+        {
+            "id": "W78",
+            "name": "Transitive Vulnerability Triage Across a Portfolio",
+            "scope": "in scope",
+            "deliverable": "The affected applications with their dependency paths to the vulnerable component and the direct dependency to bump.",
+            "data": "Fixture sbom-deps.csv to add (an SBOM flattened to an edge list, since no SBOM format reads): columns source,target,scope; node table sbom-packages.csv: id,name,version,kind (application|package),cvss. Three applications; log4j-core@2.14.1 reached from app-a by 2 paths (5 and 7 levels) and from app-c by one path; app-b does not include it.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["sbom-packages.csv", "sbom-deps.csv"],
+                        "roles": "Key id; From source; To target",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "cvss"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "bind-a-node-style-to-a-column",
+                "find-a-node",
+                "find-every-route",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "show-the-legend",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Open a CycloneDX or SPDX SBOM directly",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "dependency-format-import (no SBOM reader)"
+                },
+                {
+                    "n": 2,
+                    "action": "Find which applications reach the vulnerable component",
+                    "uiPath": "Press / > type 'log4j-core@2.14.1' > Enter; Data place > Filters > Add filter > Relative to > Upstream of > Selected > Done",
+                    "check": "Visible applications are app-a and app-c; app-b is hidden",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Explain each path from app-a to the component",
+                    "uiPath": "Select app-a and log4j-core@2.14.1 > Analyze (Shift+A) > 'Every route' > Settings > Follow Edges > Out > 'Run Every route'",
+                    "check": "s.results.get(run) reports found == 2 routes, shortest 5 and longest 7 hops; the direct dependency on each is the planted fix point (with the default Follow Edges 'All' routes walking against edge direction would add to the count)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Search the portfolio by coordinates and version range",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "pattern-search (missing)"
+                },
+                {
+                    "n": 5,
+                    "action": "Mark missing edges as unknown rather than absent",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "unknown-edge-marking (partial)"
+                },
+                {
+                    "n": 6,
+                    "action": "Ring-per-level sunburst view",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "layout-radial (rings around a node exist; no sunburst)"
+                }
+            ],
+            "deliverableCheck": "The Upstream-of filter leaves app-a and app-c; Every route returns the planted 2 routes from app-a (s.results.get(all-paths run)).",
+            "notes": "Hop-count coloring is a layout reading; Rings around a node from app-a is apply-a-layout's variant."
+        },
+        {
+            "id": "W79",
+            "name": "Pre-Merge Impact on a Lineage Graph",
+            "scope": "in scope",
+            "deliverable": "The downstream closure of a changed model with its exposures and owners, as a list for the pull request.",
+            "data": "Fixture lineage-edges.csv to add (dbt manifest flattened, since manifest.json does not read): columns parent,child; node table lineage-models.csv: id,resource_type (source|staging|intermediate|mart|exposure),materialization,owner,test_status. 50 models; stg_orders has 9 descendants including 2 exposures owned by team-bi.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["lineage-models.csv", "lineage-edges.csv"],
+                        "roles": "Key id; From parent; To child",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "note": "Layered (Graphviz dot), rank direction LR, app starting values"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "resource_type"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "find-a-node",
+                "add-a-filter-card",
+                "select-a-neighborhood",
+                "show-the-legend",
+                "use-the-table-dock",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Open dbt manifest.json or OpenLineage events",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "dependency-format-import (missing readers)"
+                },
+                {
+                    "n": 2,
+                    "action": "Select the downstream closure of the changed model",
+                    "uiPath": "Press / > 'stg_orders' > Enter; Data place > Filters > Add filter > Relative to > Downstream of > Selected > Done",
+                    "check": "Visible nodes are stg_orders and its 9 descendants",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Read the closure bounded to one degree",
+                    "uiPath": "Click stg_orders > inspector Values > neighbor list, Hops 1, Follow Out",
+                    "check": "The neighbor list names stg_orders' direct children only (planted count). A one-hop directed filter is not offered: 'Filter to neighbors' needs Follow All and writes an undirected neighborhood, and Downstream of has no depth limit (directed-closure)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Bounded closure both ways in one rule (3+model+4)",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "directed-closure (no depth limit on Upstream/Downstream steps)"
+                },
+                {
+                    "n": 5,
+                    "action": "List exposures and their owners",
+                    "uiPath": "With the full closure: toolbar 'Table' (Shift+T) > Columns owner, resource_type > sort by resource_type",
+                    "check": "The 2 exposure rows show owner team-bi",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Expand a table into its columns and keep the changed column's downstream columns",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "group-collapse and dependency-format-import (no nested table-to-column expansion)"
+                },
+                {
+                    "n": 7,
+                    "action": "Diff values between the base and the pull request",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "graph-diff (element-only)"
+                }
+            ],
+            "deliverableCheck": "The Downstream-of filter shows exactly stg_orders plus 9 descendants and the two exposures carry owner team-bi (s.data.nodes({ scope: 'visible' })).",
+            "notes": "Saving the closure filter for reuse is add-a-filter-card's rename variant."
+        },
+        {
+            "id": "W80",
+            "name": "Root Cause After a Data Break",
+            "scope": "in scope",
+            "deliverable": "The upstream root cause of a failing column, and the downstream rebuild list.",
+            "data": "Fixture as W79 (lineage-models.csv, lineage-edges.csv) with a run_state column added to lineage-models.csv and test_status planted: fct_revenue fails, its upstream int_payments fails, and raw_payments' last run_state is FAIL.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["lineage-models.csv", "lineage-edges.csv"],
+                        "roles": "Key id; From parent; To child",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "note": "Layered (Graphviz dot), app starting values"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Failing",
+                        "selector": "test_status is fail or run_state is FAIL",
+                        "set": {
+                            "node.color": "#d62728"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "apply-a-layout",
+                "add-a-style-layer-with-a-condition",
+                "find-a-node",
+                "add-a-filter-card",
+                "find-a-path",
+                "add-a-tooltip",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Trace upstream of the failing model",
+                    "uiPath": "Press / > 'fct_revenue' > Enter; Data place > Filters > Add filter > Relative to > Upstream of > Selected > Done",
+                    "check": "Visible nodes are fct_revenue's ancestors; the Failing layer paints int_payments and raw_payments among them",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Highlight the path back to the root",
+                    "uiPath": "Press P > From raw_payments > To fct_revenue > 'Find path'",
+                    "check": "The path layer paints raw_payments, int_payments, fct_revenue",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "List the downstream rebuild set from the root cause",
+                    "uiPath": "Select raw_payments > Filters > change the step to Downstream of > Done; toolbar 'Table'",
+                    "check": "Table rows equal raw_payments' planted descendants",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Read the SQL and run history on an edge",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "dependency-format-import (no process or run facets)"
+                },
+                {
+                    "n": 5,
+                    "action": "Follow lineage at column level",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "group-collapse (no table-to-column expansion)"
+                }
+            ],
+            "deliverableCheck": "The path from raw_payments to fct_revenue is found and painted (s.results.get(path run)), the upstream filter contains both failing ancestors, and the rebuild list matches the planted descendants.",
+            "notes": ""
+        },
+        {
+            "id": "W81",
+            "name": "Why Is This Package Installed and Which Version Wins",
+            "scope": "in scope",
+            "deliverable": "Every chain from the root to each installed copy of a package, and a check after the override.",
+            "data": "Fixtures npm-tree.csv and npm-tree-after.csv to add (npm ls flattened): columns source,target; node table npm-packages.csv: id (name@version),name,version. Before: lodash@4.17.15 reached by 3 paths, lodash@4.17.21 by 1; after: every path ends at lodash@4.17.21.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["npm-packages.csv", "npm-tree.csv"],
+                        "roles": "Key id; From source; To target",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "note": "Layered (Graphviz dot), app starting values"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "apply-a-layout",
+                "find-a-node",
+                "find-every-route",
+                "add-a-filter-card",
+                "replace-a-source-with-a-file",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Open npm ls --json or a lockfile",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "dependency-format-import (missing)"
+                },
+                {
+                    "n": 2,
+                    "action": "List every chain from the root to the old copy",
+                    "uiPath": "Select root and lodash@4.17.15 > Analyze > 'Every route' > Settings > Follow Edges > Out > Run",
+                    "check": "s.results.get(run) reports found == 3 routes (Follow Edges Out, so no route walks against an edge)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "See all versions of the package together",
+                    "uiPath": "Press / > type \"= name == 'lodash'\" > Enter (a '=' rule selects every match)",
+                    "check": "s.selection holds both ids, lodash@4.17.15 and lodash@4.17.21",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Verify after the override by replacing the tree",
+                    "uiPath": "Data place > Sources > the source > Replace with file... > npm-tree-after.csv; Analyze > 'Every route' > Settings > Follow Edges > Out from root to lodash@4.17.15 > Run",
+                    "check": "No route; lodash@4.17.15 has no incoming edges",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Compare the before and after path sets side by side",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "path-set-diff (missing)"
+                },
+                {
+                    "n": 6,
+                    "action": "Collapse repeated subtrees",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "group-collapse (assistant only)"
+                }
+            ],
+            "deliverableCheck": "Before the override Every route finds 3 routes to lodash@4.17.15; after the replace it finds none and lodash@4.17.21 is reached on every former route.",
+            "notes": "Replacing the source is the workflow's verify step, so it is walked."
+        },
+        {
+            "id": "W82",
+            "name": "Discover Dependencies and Form Migration Move Groups",
+            "scope": "in scope",
+            "deliverable": "Move groups of servers, shared services set aside, and a wave plan.",
+            "data": "Fixture migrate-conns.csv to add: columns source,target,port,process,connections; node table migrate-servers.csv: id,os,owner,appliance. 60 servers; 3 shared-service hubs (ad-01, dns-01, mon-01) connect to nearly everything; without them the rest splits into 4 planted groups.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["migrate-servers.csv", "migrate-conns.csv"],
+                        "roles": "Key id; From source; To target; Weight connections",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "connections"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "run-an-algorithm",
+                "bind-an-edge-style-to-a-column",
+                "add-a-filter-card",
+                "select-nodes-on-the-canvas",
+                "read-the-selection-summary",
+                "hover-a-node",
+                "export-data",
+                "apply-a-layout"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Set aside the shared-service hubs",
+                    "uiPath": "Data place > Filters > Add filter > Nodes > Except Degree in the top 3 (By position) > Done",
+                    "check": "ad-01, dns-01, mon-01 are hidden",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Propose move groups with community detection on the remainder",
+                    "uiPath": "Analyze > 'Louvain' > Run",
+                    "check": "4 groups matching the planted ones",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Tag a cluster as an application by turning the selection into a named layer",
+                    "uiPath": "Shift-click the servers of group 2 > right-click > 'New layer from selection' > rename 'Wave 1 - billing'",
+                    "check": "A layer named 'Wave 1 - billing' paints those servers",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Write the group into an editable tag attribute on the servers",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "manual-grouping (no write of a selection into a node column)"
+                },
+                {
+                    "n": 5,
+                    "action": "Box or lasso select servers",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "manual-grouping (no lasso in the app)"
+                },
+                {
+                    "n": 6,
+                    "action": "Cap community size",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "manual-grouping (no size cap on proposed groups)"
+                },
+                {
+                    "n": 7,
+                    "action": "Drill a server connection into process-to-process connections",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "group-collapse (no nested expansion)"
+                }
+            ],
+            "deliverableCheck": "With hubs hidden Louvain returns the 4 planted groups (s.results.get), and the named layer 'Wave 1 - billing' paints group 2's servers (s.styles.list()).",
+            "notes": "Export to CSV for owners is export-data's proven step."
+        },
+        {
+            "id": "W83",
+            "name": "Network Troubleshooting and Site Documentation",
+            "scope": "in scope",
+            "deliverable": "Per-site, per-layer diagrams and the failing hop on a path.",
+            "data": "Fixture netinv-links.csv to add: columns source,target,layer (L1|L2|L3),status (up|down),local_port,remote_port; node table netinv-devices.csv: id,role (core|distribution|access|host),site. 30 devices on 2 sites; link dist-02 -- acc-05 is on L2 with status=down, and hosts h-11 and h-12 sit behind acc-05; hosts host-a and host-b are on site A, joined by the L2 path host-a - acc-01 - dist-01 - acc-02 - host-b.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["netinv-devices.csv", "netinv-links.csv"],
+                        "roles": "Key id; From source; To target"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind (edges)",
+                        "column": "layer"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "role"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "layer is L2",
+                        "name": "Layer 2"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "site is A",
+                        "name": "Site A"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "bind-a-node-style-to-a-column",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "pin-a-node",
+                "save-and-open-a-camera-view",
+                "find-a-path",
+                "simulate-removing-nodes",
+                "add-a-tooltip",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Find the hosts behind a down link",
+                    "uiPath": "Click edge dist-02 -- acc-05 > inspector '...' > 'Simulate removing'",
+                    "check": "The planted hosts behind acc-05 (h-11 and h-12) are named as cut off (run before the L3 switch, while the down L2 link is drawn)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Switch between physical, Layer 2 and Layer 3 views",
+                    "uiPath": "Data place > Filters > the 'Layer 2' card > change the value to L3 > Done",
+                    "check": "Only L3 edges are visible",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Trace the path between two hosts",
+                    "uiPath": "Data place > Filters > set the 'Layer 2' card back to L2; Press P > From host-a > To host-b > 'Find path'",
+                    "check": "The path layer paints host-a, acc-01, dist-01, acc-02, host-b",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Emulate forwarding through routing tables and ACLs",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "shortest-path (no forwarding emulation)"
+                },
+                {
+                    "n": 5,
+                    "action": "Compare the live path with a cached baseline",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "graph-diff (element-only)"
+                },
+                {
+                    "n": 6,
+                    "action": "Orthogonal routing with ports",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "orthogonal-port-layout (no orthogonal routing in the UI)"
+                },
+                {
+                    "n": 7,
+                    "action": "Export draw.io XML",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "export-image (raster only; vector element-only)"
+                }
+            ],
+            "deliverableCheck": "The layer filter switch leaves only L3 edges; removing the down link reports the planted cut-off hosts (s.results.get(removal run)).",
+            "notes": ""
+        },
+        {
+            "id": "W84",
+            "name": "What Does This Change Affect in the Build Graph",
+            "scope": "in scope",
+            "deliverable": "The affected targets for CI and the paths explaining why.",
+            "data": "Fixture build-graph.dot to add (a Bazel or terraform DOT): 40 targets, //lib:core changed; 12 targets depend on it transitively; one cycle between //svc:a and //svc:b.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "build-graph.dot",
+                        "variant": "DOT"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "find-a-node",
+                "add-a-filter-card",
+                "find-every-route",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Select the changed target and its reverse closure",
+                    "uiPath": "Press / > '//lib:core' > Enter; Filters > Add filter > Relative to > Upstream of > Selected > Done",
+                    "check": "12 targets plus //lib:core visible (dependency edges point from dependent to dependency)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Explain why one target is affected",
+                    "uiPath": "Select //app:web and //lib:core > Analyze > 'Every route' > Settings > Follow Edges > Out > Run",
+                    "check": "s.results.get(run) reports found == the planted route count with the planted shortest and longest hop counts (Follow Edges Out: edges point dependent -> dependency, //app:web -> ... -> //lib:core)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Mark cycles",
+                    "uiPath": "Analyze > 'Connected components' > Settings > Connected: Both directions > Run",
+                    "check": "One group of 2 (//svc:a, //svc:b)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Limit the closure to a depth",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "directed-closure (no depth limit)"
+                }
+            ],
+            "deliverableCheck": "The Upstream-of filter shows exactly the 12 planted dependents, and the strong components run finds the planted 2-node cycle.",
+            "notes": "DOT fixtures must be added for open-a-graph-file's DOT variant; the same file serves here."
+        },
+        {
+            "id": "W85",
+            "name": "Find and Remove Dependency Cycles and Layer Violations",
+            "scope": "in scope",
+            "deliverable": "The list of cycles and violations, and the edge to cut.",
+            "data": "Fixture module-deps.dot to add (dependency-cruiser DOT): 30 modules in folders ui/, domain/, data/; one cycle domain/a -> domain/b -> domain/c -> domain/a with import counts 5, 1, 4 in a DOT edge attribute named count; every other edge has count >= 2; 2 edges from data/ to ui/ (layer violations).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "module-deps.dot",
+                        "variant": "DOT"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind (nodes)",
+                        "column": "folder"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "declare-a-field-role",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "find-every-route",
+                "apply-a-layout",
+                "bind-an-edge-style-to-a-column"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Find the strongly connected components",
+                    "uiPath": "Analyze > 'Connected components' > Settings > Connected: Both directions > Run",
+                    "check": "One group of 3",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Choose the lightest edge in the cycle",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > Edges > sort by count",
+                    "check": "The first row is domain/b -> domain/c with count 1: the Table sorts every visible edge, and the fixture makes this cycle edge the lightest in the whole graph",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Find layer violations: edges between the data and ui folders",
+                    "uiPath": "Data place > Filters > Add filter > Edges > Keep step on folder is data with Edge ends 'Edges leaving'; add a Keep step on folder is ui with 'Edges touching' > Done",
+                    "check": "2 edges visible (the fixture has no ui -> data edge, so both are violations)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Express a one-way layer rule (from data to ui only)",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "filtering (an edge step reads node values at both ends, either end or one end, but not a named source end and target end)"
+                },
+                {
+                    "n": 5,
+                    "action": "Collapse folders into one node",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "group-collapse (assistant only)"
+                },
+                {
+                    "n": 6,
+                    "action": "Dependency structure matrix view",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "matrix-view (missing): shared step show-an-adjacency-matrix is pending"
+                }
+            ],
+            "deliverableCheck": "The strong components run returns one group of 3, the lightest edge in it is domain/b -> domain/c, and the violation filter shows 2 edges.",
+            "notes": "The folder column comes from the DOT cluster subgraphs (container nodes); if the DOT reader exposes the cluster as a parent rather than a column, the fixture adds a folder attribute per node."
+        },
+        {
+            "id": "W86",
+            "name": "Internal-Link Audit and Migration Simulation",
+            "scope": "in scope",
+            "deliverable": "Pages with high traffic but low internal PageRank, a proposed set of links to add, and the effect of adding them.",
+            "data": "Fixtures to add: crawl-pages.csv (id,section,depth,sessions) with 80 URLs; crawl-links.csv (source,target,link_type,position,follow) with nav and footer links on every page plus body links; /pricing has the 2nd highest sessions but body inlinks from only 1 page. crawl-links-v2.csv is crawl-links.csv plus 3 body links into /pricing from the 3 highest-PageRank pages.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["crawl-pages.csv", "crawl-links.csv"],
+                        "roles": "Key id; From source; To target",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "except",
+                        "rule": "position is footer or follow is false",
+                        "name": "Clean links"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "pagerank"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "fix-a-data-issue",
+                "join-an-edge-table",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "export-data",
+                "export-an-image",
+                "rerun-a-stale-result"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "List high-traffic pages with low internal PageRank",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > Columns > tick PageRank and sessions > click the sessions header to sort descending",
+                    "check": "/pricing is row 2 by sessions and its PageRank is below the median (s.results.get(pagerank run))",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Compare communities with site sections",
+                    "uiPath": "Data place > Calculated > Louvain > inspector Sizes; select a group > Summary > section",
+                    "check": "Each group's summary is dominated by one section (planted 4 sections)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Simulate the migration's new links by loading the proposed crawl and rerunning PageRank",
+                    "uiPath": "Data place > Sources > the links source > 'Replace with file...' > crawl-links-v2.csv; Data place > Calculated > PageRank > Rerun",
+                    "check": "/pricing's PageRank rises above the median",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Show the per-page PageRank difference between the two crawls",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "graph-diff (element-only): shared step diff-two-graph-versions is pending"
+                },
+                {
+                    "n": 5,
+                    "action": "Put the before and after graphs side by side as images",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "comparison-view: shared step compare-networks-side-by-side is pending"
+                }
+            ],
+            "deliverableCheck": "Before the replace /pricing's PageRank is below the median; after it, above (s.results.get on the rerun); the Clean links filter hides every footer and nofollow edge.",
+            "notes": "Down-weighting sitewide links (0.4) instead of dropping them needs a computed edge weight, which the app does not offer (computed-attributes); dropping them is used instead."
+        },
+        {
+            "id": "W87",
+            "name": "Requirement Traceability and Automatic Diagram Layout",
+            "scope": "in scope",
+            "deliverable": "A relation map around a changed requirement and the requirements with no satisfying design element (coverage gaps).",
+            "data": "Fixtures to add: sysml-elements.csv (id,type requirement|block|test,name) with 40 elements; sysml-rels.csv (source,target,rel derive|satisfy|verify|contain). R-12 derives R-20 and R-21; blocks satisfy every requirement except R-21; tests verify every requirement except R-20.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["sysml-elements.csv", "sysml-rels.csv"],
+                        "roles": "Key id; From source; To target",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind (edges)",
+                        "column": "rel"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "rel"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "apply-a-layout",
+                "add-a-filter-card",
+                "show-the-legend",
+                "export-an-image",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Build the relation map from the changed requirement",
+                    "uiPath": "Press / > 'R-12' > Enter; key G > Hops 2 > Follow All > 'Filter to neighbors'; canvas toolbar Layout > 'Rings around a node' > Use selected node > Apply",
+                    "check": "Visible elements are R-12's planted 2-hop neighborhood, with R-12 at the center",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Find requirements with no satisfy edge",
+                    "uiPath": "Data place > Filters > Add filter > Nodes > Keep type is requirement; add a Keep step > Structure > 'Incoming edges at a node' range 0 to 0 > Advanced > Links > Edges where rel is satisfy > Done",
+                    "check": "Only R-21 remains visible",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "A traceability matrix with gaps as empty rows",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "matrix-view (missing): shared step show-an-adjacency-matrix is pending"
+                },
+                {
+                    "n": 4,
+                    "action": "Nested block layout with ports on borders and orthogonal connectors",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "orthogonal-port-layout (no orthogonal routing or compound nodes with ports)"
+                },
+                {
+                    "n": 5,
+                    "action": "Open a SysML v2 model from the Systems Modeling API",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "dependency-format-import (missing reader)"
+                }
+            ],
+            "deliverableCheck": "The relation map holds R-12's planted neighborhood and the coverage filter leaves exactly R-21 (s.data.nodes({ scope: 'visible' })).",
+            "notes": "Whether the Links restriction applies inside a Structure step (incoming edges of one kind) must be confirmed when writing the test; if it does not, the coverage step becomes pending under directed-closure."
+        },
+        {
+            "id": "W88",
+            "name": "Seed-and-Pivot Expansion from One Selector",
+            "scope": "in scope",
+            "deliverable": "A pivot chain from one seed with pruned results, gatekeeper measures, notes on each pivot, and a graph file for hand-off.",
+            "data": "Fixture osint-pivots.csv to add standing in for lookups already done outside: columns source,target,lookup (whois|dns|alias-search|breach); node table osint-entities.csv: id,kind (domain|email|alias|ip|phone),disposable (true|false). 30 entities grown from seed example-seed.org; 4 disposable emails; alias al-3 is the only link between the domain branch and the phone branch.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["osint-entities.csv", "osint-pivots.csv"],
+                        "roles": "Key id; From source; To target",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "kind"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "bind-a-node-style-to-a-column",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "add-a-note",
+                "use-the-table-dock",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Run lookups from the seed against outside services (WHOIS, DNS, breach data)",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "external-lookup-expansion (missing; it blocks this workflow)"
+                },
+                {
+                    "n": 2,
+                    "action": "Set a per-lookup result limit",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "external-lookup-expansion (missing)"
+                },
+                {
+                    "n": 3,
+                    "action": "Prune disposable emails",
+                    "uiPath": "Data place > Filters > Add filter > Nodes > Except disposable is true > Done",
+                    "check": "The card reads '4 of 30' (an Except card counts the nodes its rule matches); s.visibility.summary.visibleNodes is 26",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Fold same-type leaves that share parents into one group",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "leaf-grouping (assistant only): shared step collapse-a-group is pending"
+                },
+                {
+                    "n": 5,
+                    "action": "Find the gatekeeper between branches",
+                    "uiPath": "Toolbar 'Analyze' (Shift+A) > 'Betweenness' > Run; Data place > Calculated > Betweenness > inspector Top 10",
+                    "check": "al-3 is first in Top 10",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Record which lookup added the gatekeeper",
+                    "uiPath": "Click al-3 > press N > text 'found by alias-search from example-seed.org' > 'Save note'",
+                    "check": "s.notes lists one note on al-3 with that text",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Record the pivot chain (which lookup added which nodes) automatically",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "provenance-tracking (no per-node source row) and external-lookup-expansion"
+                }
+            ],
+            "deliverableCheck": "After pruning 26 entities are visible, Betweenness ranks al-3 first (s.results.get), and al-3 carries the pivot note (s.notes).",
+            "notes": "The coverage map marks this workflow 'cannot start' because lookups are missing; the runnable steps prove the rest of the chain on a graph that stands in for finished lookups."
+        },
+        {
+            "id": "W89",
+            "name": "Search, Expand and Path-Find in a Consortium Leak Graph",
+            "scope": "in scope",
+            "deliverable": "Hits for a name and a list of names, their one- and two-hop neighborhoods, and the shortest path between two names, with notes for the fact-check.",
+            "data": "Fixtures to add: leak-nodes.csv (id,name,type officer|entity|intermediary|address,inactivation_date) with 60 nodes; leak-edges.csv (source,target,rel officer_of|intermediary_of|registered_address); names-to-check.csv (name) with 5 names, 3 present in the graph (one only as 'Joaquin Guzman Loera'), 2 absent. Planted path: 'Head of State A' -> entity E5 -> intermediary I2 -> company C9 (3 steps).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["leak-nodes.csv", "leak-edges.csv"],
+                        "roles": "Key id; Label name; From source; To target",
+                        "experiments": "?features=source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind (edges)",
+                        "column": "rel"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "find-a-node",
+                "select-a-neighborhood",
+                "filter-to-a-neighborhood",
+                "add-a-second-source",
+                "join-columns-onto-nodes",
+                "find-a-path",
+                "add-a-note",
+                "save-and-open-a-camera-view",
+                "read-the-privacy-chip",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Search one name",
+                    "uiPath": "Press / > type 'Loera' > read the rows",
+                    "check": "'Joaquin Guzman Loera' is a row (s.find('Loera') returns it)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 2,
+                    "action": "Fuzzy and transliteration matching ('Joaquin Loera' surfaces 'Joaquin Guzman Loera')",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "search (partial: no fuzzy or variant matching); batch-name-matching"
+                },
+                {
+                    "n": 3,
+                    "action": "Batch-check a list of names against the graph",
+                    "uiPath": "Data place > Sources '+' > File... > names-to-check.csv (staged) > Join (Shift+J) > match name to the nodes' name, tick Ignore case > read the card counts",
+                    "check": "The card reads 2 matched and 3 not in the graph (exact matching misses the variant)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Expand a hit to its second degree",
+                    "uiPath": "Click 'Head of State A' > key G > Hops 2 > 'Filter to neighbors'",
+                    "check": "Visible nodes are the planted 2-hop set",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Find the path between two names",
+                    "uiPath": "Press P > From 'Head of State A' > To 'C9' > 'Find path'",
+                    "check": "The path layer paints 4 nodes (3 steps): Head of State A, E5, I2, C9",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Restrict the path to relationship types with a hop limit",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "shortest-path (partial: the Path form has no edge-type restriction or hop limit)"
+                },
+                {
+                    "n": 7,
+                    "action": "Note the reporting behind a hop",
+                    "uiPath": "Click I2 > press N > text 'nominee service; confirmed by registry extract' > 'Save note'",
+                    "check": "s.notes lists the note on I2",
+                    "status": "runnable"
+                },
+                {
+                    "n": 8,
+                    "action": "Judge whether a link is current from its inactivation date",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "temporal-validity (no as-of reading of edge validity beyond a time window on nodes)"
+                }
+            ],
+            "deliverableCheck": "The path result is the planted 4-node chain (s.results.get(path run)), the batch join reports 2 matched and 3 unmatched names, and the note is attached to I2.",
+            "notes": "Runs with ?features=source-steps for the staged names table. Graph size is small: the large-graph behavior is proven by open-a-sample's Large variant."
+        },
+        {
+            "id": "W90",
+            "name": "Documents and Registries to an Entity Graph",
+            "scope": "in scope",
+            "deliverable": "An entity graph built from extracted email senders and recipients and a registry, with duplicates merged, the people who centralize information found, and the result exported for another tool.",
+            "data": "Fixtures to add: email-edges.csv (sender,recipient,messages) with 25 people extracted from a mailbox, including 'john smith' and 'John Smith' as two spellings of one person (differing only in case); registry-officers.csv (person,company,role) with 6 rows matching 4 of the people. Planted: after merging the Smith rows, 'John Smith' has the highest degree.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["email-edges.csv"],
+                        "roles": "From sender; To recipient; Weight messages",
+                        "directed": true,
+                        "experiments": "?features=source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "registry-officers.csv"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-second-source",
+                "read-the-import-report",
+                "join-columns-onto-nodes",
+                "merge-matching-nodes",
+                "run-an-algorithm",
+                "select-by-source",
+                "add-a-note",
+                "export-data",
+                "export-an-image",
+                "read-the-privacy-chip"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Index documents with OCR and extract named entities",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "investigation-format-import (no document ingestion or entity extraction)"
+                },
+                {
+                    "n": 2,
+                    "action": "Open FollowTheMoney JSON lines or a Maltego .mtgx",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "investigation-format-import (missing readers)"
+                },
+                {
+                    "n": 3,
+                    "action": "Merge the two spellings of one person",
+                    "uiPath": "Toolbar 'Table' (Shift+T) > the sender column header warning (data issues) > the case-variant issue > 'Merge case'",
+                    "check": "Node count drops by 1; 'John Smith' carries both rows' edges",
+                    "status": "runnable"
+                },
+                {
+                    "n": 4,
+                    "action": "Link the registry's officers onto the people",
+                    "uiPath": "Data place > the staged registry source > Join (Shift+J) > match person to the nodes' id > Done",
+                    "check": "4 people carry company and role (s.data.nodes())",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Find who centralizes information",
+                    "uiPath": "Toolbar 'Analyze' > 'Degree' > Run; Data place > Calculated > Degree > inspector Top 10",
+                    "check": "'John Smith' is first",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Keep provenance per property value (dataset, first seen, last seen)",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "provenance-tracking (only per-load source, not per value)"
+                },
+                {
+                    "n": 7,
+                    "action": "Suggest likely duplicates for review",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "entity-resolution-review (no fuzzy duplicate detection)"
+                },
+                {
+                    "n": 8,
+                    "action": "Cross-reference against sanctions datasets",
+                    "uiPath": "none (the app has no control for it)",
+                    "check": "none until the capability lands",
+                    "status": "pending",
+                    "pendingReason": "batch-name-matching (no dedicated lookup)"
+                }
+            ],
+            "deliverableCheck": "After the merge 'John Smith' is one node and ranks first by degree (s.results.get), and 4 people carry registry fields; the privacy chip reads 'Local only'.",
+            "notes": "Merging two rows in one source is merge-matching-nodes' 'spelling variants' variant; it is walked here because entity resolution is the investigator's own judgment. The Table's 'Merge case' fix (graphty/src/workspace/table/columns.ts) covers case variants only; a spelling variant such as 'J. Smith' needs fuzzy matching, which is pending under entity-resolution-review."
+        }
+    ]
+}

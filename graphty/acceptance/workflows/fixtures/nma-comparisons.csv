@@ -1,0 +1,11 @@
+from,to,studies,inconsistency_p
+P,A,4,0.62
+P,B,3,0.45
+A,B,2,0.03
+P,C,2,0.71
+B,C,1,0.08
+A,C,2,0.01
+A,D,1,0.33
+C,D,3,0.9
+D,E,1,0.27
+P,E,2,0.55

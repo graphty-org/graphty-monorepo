@@ -1,0 +1,10 @@
+from,to,link
+Training,Skills,causal
+Mentoring,Skills,causal
+Skills,Confidence,causal
+Skills,Job offers,assumption
+Confidence,Job offers,causal
+Job offers,Employment,causal
+Employment,Income,causal
+Income,Wellbeing,causal
+Housing aid,Wellbeing,assumption

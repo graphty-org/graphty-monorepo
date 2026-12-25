@@ -1,0 +1,9 @@
+id,item,response,side
+abort_yes,abortion,agree,left
+abort_no,abortion,disagree,right
+guns_yes,gun control,agree,left
+guns_no,gun control,disagree,right
+tax_yes,raise taxes,agree,left
+tax_no,raise taxes,disagree,right
+imm_yes,more immigration,agree,left
+imm_no,more immigration,disagree,right

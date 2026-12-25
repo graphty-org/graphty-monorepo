@@ -1,0 +1,13 @@
+id,name,team,email
+p01,Alma Reyes,Programs,alma.reyes@org.example
+p02,Ben Okafor,Programs,ben.okafor@org.example
+p03,Carla Diaz,Programs,carla.diaz@org.example
+p04,Dmitri Volkov,Finance,dmitri.volkov@org.example
+p05,Esther Lin,Finance,esther.lin@org.example
+p06,Femi Adeyemi,Outreach,femi.adeyemi@org.example
+p07,Gita Rao,Outreach,gita.rao@org.example
+p08,Hugo Martin,Outreach,hugo.martin@press.example
+p09,Ines Castro,Operations,ines.castro@org.example
+p10,Jonah Weiss,Operations,jonah.weiss@org.example
+p11,Kemi Bello,Operations,kemi.bello@org.example
+p12,Lars Nilsen,Director,lars.nilsen@org.example

@@ -887,3 +887,25 @@ export const routes = [
     },
     reloadSweep,
 ];
+
+/**
+ * The steps above that other suites walk too (the workflow tests in workflows/): steps, never
+ * checks, so they stay free to re-record.
+ */
+export const steps = {
+    opened,
+    openSample,
+    graphValues,
+    openFile,
+    newLayer,
+    openWhich,
+    addCondition,
+    yesOrNo,
+    fill,
+    match,
+    everything,
+    byAttribute,
+    analyze,
+    edgeCondition,
+    line,
+};

@@ -1,0 +1,12 @@
+a,b,relation,grade
+g1,g2,kin,A1
+g1,g3,kin,A1
+g2,g3,business,B2
+g3,g4,business,A1
+g4,g5,business,A2
+g5,g6,kin,A1
+g5,g7,business,B2
+g6,g7,kin,C3
+g7,g8,business,A1
+g8,g9,business,E5
+g9,g10,kin,A2

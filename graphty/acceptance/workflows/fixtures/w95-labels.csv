@@ -1,0 +1,4 @@
+address,label,kind,source,valid_from,valid_to
+ex1,ExchangeOne deposit,exchange,vendor-A,2025-01-01,2027-01-01
+ex2,ExchangeTwo deposit,exchange,vendor-A,2025-01-01,2027-01-01
+svc1,Mixer service,service,vendor-B,2025-06-01,2026-12-31

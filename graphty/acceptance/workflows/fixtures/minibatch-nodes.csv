@@ -1,0 +1,14 @@
+id,hop,is_seed,split
+s0,0,true,train
+n1,1,false,train
+n2,1,false,train
+n3,1,false,train
+n4,1,false,train
+n5,2,false,train
+n6,2,false,train
+n7,2,false,val
+n8,2,false,train
+n9,2,false,train
+n10,2,false,train
+n11,2,false,test
+n12,2,false,train

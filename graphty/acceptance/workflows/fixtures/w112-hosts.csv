@@ -1,0 +1,6 @@
+id,role,privilege
+wks1,workstation,standard
+wks2,workstation,standard
+jump1,server,elevated
+db1,server,elevated
+dc1,domain-controller,tier0

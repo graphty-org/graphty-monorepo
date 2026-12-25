@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="kind" for="node" attr.name="kind" attr.type="string"/>
+  <graph id="seed" edgedefault="directed">
+    <node id="seed1"><data key="kind">seed</data></node>
+  </graph>
+</graphml>

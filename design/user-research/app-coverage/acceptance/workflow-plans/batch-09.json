@@ -1,0 +1,3394 @@
+{
+    "about": "Workflow test plans for W241-W271: prepared state (shared steps set up without the UI, in order), the workflow-specific steps walked through the real UI, and pending steps with their reasons. Shared step ids are those of ../common.json; 'alsoProvenBy' on a walked step names the shared step that proves the same control on its own, when the workflow walks it anyway because its deliverable depends on doing it there.",
+    "workflows": [
+        {
+            "id": "W241",
+            "name": "AP-MS Hit List to an Interactor Figure",
+            "scope": "in scope",
+            "deliverable": "A publication figure (PNG with legend) of bait-prey interactors with known STRING edges shown apart from new AP-MS edges, complexes outlined, plus a network file (CX2/GraphML/XGMML) and session for collaborators",
+            "data": "Three new fixture files in design/ui/studio/tool/files/: (1) apms-hits.csv, columns bait,prey,score,source: baits BAIT1, BAIT2, BAIT3, preys P01-P24, 30 bait-prey rows (BAIT1 -> P01-P10, BAIT2 -> P06-P15, BAIT3 -> P16-P24 plus P01), score 0.50-0.99, source 'AP-MS' on every row, plus one repeated row (BAIT1,P01) and one row with a blank prey; (2) string-ppi.csv, columns protein1,protein2,combined_score,source: 12 prey-prey rows among P01-P24 (P01-P02, P02-P03, P03-P04, P04-P01, P09-P10, P10-P11, P11-P12, P12-P09, P17-P18, P18-P19, P19-P20, P20-P17), combined_score 0.999, source 'STRING'; (3) apms-proteins.csv, columns id,is_bait,go_term: 27 rows, is_bait true for the 3 baits, go_term 'proteasome' for P01-P08, 'spliceosome' for P09-P16, 'ribosome' for P17-P24 and blank for baits. Expected after the fixes and merge: 27 nodes, 42 edges (30 AP-MS, 12 STRING).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "apms-hits.csv",
+                        "mapping": "each row an edge; From = bait, To = prey; score and source kept on edges",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "fixes": [
+                            {
+                                "issue": "repeated-edge (repeated row BAIT1,P01)",
+                                "fix": "merge"
+                            },
+                            {
+                                "issue": "blank-id (the row with a blank prey)",
+                                "ignore": true,
+                                "how": "s.data.ignoreIssue(issue): a blank id offers no fix and its row is already left out"
+                            }
+                        ],
+                        "note": "pick each fix code from issue.fixes by issue.code (session.data.fix(issue, code)), not by a button's word"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "string-ppi.csv",
+                        "mapping": "protein1 -> protein2, combined_score and source kept"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "key": "protein id",
+                        "into": "the apms-hits.csv nodes",
+                        "experiment": "source-steps"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "apms-proteins.csv",
+                        "key": "id",
+                        "columns": ["is_bait", "go_term"]
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "source",
+                        "palette": {
+                            "AP-MS": "#2E7D32",
+                            "STRING": "#9E9E9E"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "score"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Baits",
+                        "target": "node",
+                        "condition": "is_bait = true",
+                        "set": {
+                            "node.color": "#D32F2F"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "fix-a-data-issue",
+                "merge-matching-nodes",
+                "bind-an-edge-style-to-a-column",
+                "add-a-style-layer-with-a-condition",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "show-the-legend",
+                "export-an-image",
+                "export-data",
+                "save-and-reopen-a-project",
+                "add-a-second-source",
+                "join-columns-onto-nodes"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Map UniProt accessions to STRING ids before merging",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "map-identifiers (pending: missing): Missing."
+                },
+                {
+                    "n": 10,
+                    "action": "Outline each complex as a hull",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "element-only: capability community-detection: hulls around groups are not drawn by the app (no hull style control); verify against graphty-element group styles before enabling"
+                },
+                {
+                    "n": 12,
+                    "action": "Draw a pie on each node for membership in the top terms",
+                    "uiPath": "(experiment file-styles) Style tab > Node tab > Fill '+' > Pie (or Chart) > Pie sizes > link glyph > a column of space-separated numbers",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "draw-node-pie-charts (pending: experiment and open PR): Needs the file-styles experiment and open PR 10588 (a node chart replaces the node's shape), not on master."
+                },
+                {
+                    "n": 13,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists an entry for each edge color value ('AP-MS', 'STRING'), the edge width by score and the 'Baits' layer; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "show-the-legend"
+                },
+                {
+                    "n": 15,
+                    "action": "Export SVG for the paper",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "export-a-vector-image (pending: element-only): graphty-element can write SVG and PDF; the app's Export offers PNG, JPEG and WebP only (graphty/src/workspace/export/choices.ts)."
+                },
+                {
+                    "n": 17,
+                    "action": "Read PSI-MITAB or BioGRID TAB exports directly",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability biological-network-formats: no PSI-MITAB reader"
+                }
+            ],
+            "deliverableCheck": "counts() is 27 nodes and 42 edges; edgeLook('edge.color') gives one color for every AP-MS edge and a different one for every STRING edge; edgeLook('edge.width') rises with score across AP-MS edges; nodeLook('node.color') of BAIT1-BAIT3 is the Baits layer color and differs from the other nodes; session.layout.id is 'force' with options.seed 1 after settle(); every node has a Louvain group in session.results and at least one group holds P01-P04; the Legend region is visible; session.project.save({ format: 1 }) returns text whose node count is 27 and whose layers include 'Baits' (what Save and the CX2 / GraphML export would carry).",
+            "notes": "Step 11 (Over-represented values of a complex) is read through session.results in the shared step read-a-result-in-the-inspector's grouping variant; go_term gives it a value to find. The merge uses the source-steps experiment (?features=source-steps) and is partial until the join workspace pull requests 10393 and 10427 land; a builder script may bake steps 1-5 into a project fixture (apms-merged.graphty.json) instead."
+        },
+        {
+            "id": "W242",
+            "name": "Several Sites or Time Points per Protein on a STRING Network",
+            "scope": "in scope",
+            "deliverable": "A STRING network figure with one donut ring per protein (one slice per site or time point, colored by log ratio) and a legend for both encodings",
+            "data": "design/ui/studio/tool/files/yeast-galactose.graphml (331 yeast genes, 361 interactions, node columns name, gal1RGexp, gal4RGexp, gal80Rexp) stands in for the STRING network, plus a new fixture yeast-sites.csv, columns id,site_log_ratios,adj_p,first_seen: one row per protein for 40 node ids of the GraphML (ids copied from the file, e.g. YKR026C), site_log_ratios a space-separated list of 3 numbers in -2..2, adj_p with exactly 25 rows <= 0.01, first_seen 1, 2 or 3 (10, 8 and 7 of the 25 significant rows), plus 3 rows whose id is not in the network (NOTAGENE1-3).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "yeast-galactose.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "yeast-sites.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "yeast-sites.csv",
+                        "key": "id",
+                        "columns": ["site_log_ratios", "adj_p", "first_seen"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "adj_p <= 0.01",
+                        "name": "Significant sites"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)",
+                        "note": "runs on the 25 shown proteins"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "field": "first_seen (nodes)",
+                        "window": {
+                            "from": 1,
+                            "to": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "join-columns-onto-nodes",
+                "add-a-filter-card",
+                "fix-a-data-issue",
+                "move-the-timeline-window",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "inspect-a-node-or-edge",
+                "show-the-legend",
+                "export-an-image",
+                "add-a-second-source"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Keep several site rows per protein from a long table (one row per site)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: a join keeps one row per key; per-site values arrive only pre-packed into one cell",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 5,
+                    "action": "Draw a donut ring per node, one slice per site or time point",
+                    "uiPath": "(experiment file-styles) Style tab > Node tab > Fill '+' > Pie (or Chart) > Pie sizes > link glyph > a column of space-separated numbers",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "draw-node-pie-charts (pending: experiment and open PR): Needs the file-styles experiment and open PR 10588 (a node chart replaces the node's shape), not on master."
+                },
+                {
+                    "n": 10,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists the Louvain group colors; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "show-the-legend"
+                }
+            ],
+            "deliverableCheck": "The join report counts 40 matched rows and 3 unmatched keys (NOTAGENE1-3); the filter card shows 25 of the 331 nodes before the time window and session.data.nodes({ scope: 'visible' }) holds exactly the 10 significant proteins with first_seen 1 after it; each shown node carries site_log_ratios; every one of the 25 has a Louvain group; session.layout.id is 'force' with seed 1; the Legend region lists the group colors.",
+            "notes": "The donut per protein (step 5) is the workflow's main encoding and stays pending until the file-styles experiment and pull request 10588 land; until then the figure check covers the community colors only."
+        },
+        {
+            "id": "W243",
+            "name": "Overlay Data on a Curated Directed Pathway Map",
+            "scope": "in scope",
+            "deliverable": "An image of the curated pathway map with measured values painted on its boxes, keeping the curated layout, plus the colored map as a data file",
+            "data": "New fixture design/ui/studio/tool/files/pathway-map.gexf (GEXF so positions open on Keep positions, the proven variant of open-a-graph-file): a directed map of 14 genes TLR4, MYD88, IRAK4, IRAK1, TRAF6, MAP3K7, IKBKA, IKBKB, NFKBIA, NFKB1, RELA, MAPK8, JUN, FOS with viz:position x,y on every node and node attribute 'gene'; 15 edges with attribute 'interaction': 12 'activation' and 3 'inhibition' (NFKBIA -> NFKB1, NFKBIA -> RELA and MAPK8 -> FOS); plus pathway-expression.csv, columns id,log2fc,p: 12 of the 14 genes with log2fc in -3..3 (both signs) and 2 ids not on the map (GENEX, GENEY).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "pathway-map.gexf",
+                        "expect": "opens on Keep positions"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "pathway-expression.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "pathway-expression.csv",
+                        "key": "id",
+                        "columns": ["log2fc", "p"]
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "log2fc",
+                        "palette": "diverging, midpoint 0"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Inhibition",
+                        "target": "edge",
+                        "condition": "interaction = 'inhibition'",
+                        "set": {
+                            "edge.arrowHead": "tee"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "open-a-graph-file",
+                "join-columns-onto-nodes",
+                "bind-a-node-style-to-a-column",
+                "add-a-style-layer-with-a-condition",
+                "apply-a-layout",
+                "find-a-node",
+                "inspect-a-node-or-edge",
+                "export-an-image",
+                "export-data",
+                "add-a-second-source"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Load a KGML or GPML pathway file",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability biological-network-formats: no KGML, GPML, SBGN or Reactome reader"
+                },
+                {
+                    "n": 5,
+                    "action": "Map Entrez/Ensembl/KEGG ids to map nodes",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "map-identifiers (pending: missing): Missing."
+                },
+                {
+                    "n": 9,
+                    "action": "Search a gene on the curated map",
+                    "uiPath": "Find combobox (/) > type 'IRAK4' > Enter",
+                    "check": "session.selection.nodes is exactly IRAK4 and its position is still the file's x,y (the search did not move the map)",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-a-node"
+                }
+            ],
+            "deliverableCheck": "session.layout.id is the fixed (Keep positions) layout and every node's position equals its viz:position (step 8's layered layout is not applied because positions exist); the 12 joined genes carry log2fc and nodeLook('node.color') differs between a negative and a positive log2fc gene, with the 2 unmatched genes left at the default; edgeLook('edge.arrowHead') is 'tee' for the 3 inhibition edges and not for the 12 activations; session.data.nodes() records carry log2fc (what the network-file export writes).",
+            "notes": "Opening the WikiPathways sample (step 1) is the shared step open-a-sample; the test uses a GEXF fixture because the sample carries no edge interaction column for step 7. Step 8 (layered layout) is the else-branch of the workflow and is covered by apply-a-layout's Tree / Layered variant. The search is walked because the deliverable depends on the curated positions surviving it."
+        },
+        {
+            "id": "W244",
+            "name": "Causal Signed Network from Phosphoproteomics or Expression",
+            "scope": "in scope",
+            "deliverable": "A figure of the signed causal network (arrows for activation, T-bars for inhibition, nodes colored by measured change) with consistent paths highlighted, plus an edge table for the supplement",
+            "data": "New fixture design/ui/studio/tool/files/causal-edges.csv, columns source,target,relation,sign,p: genes EGFR, SRC, AKT1, MTOR, RPS6KB1, MAPK1, MAPK3, RAF1, PTEN, GSK3B; 14 directed rows (EGFR->SRC, EGFR->RAF1, SRC->AKT1, RAF1->MAPK1, RAF1->MAPK3, AKT1->MTOR, MTOR->RPS6KB1, AKT1->GSK3B, PTEN->AKT1, MAPK1->RPS6KB1, MAPK3->GSK3B, EGFR->AKT1, SRC->MAPK1, PTEN->MTOR) with relation phosphorylates / dephosphorylates / upregulates-expression / downregulates-expression, sign -1 on exactly 4 rows (PTEN->AKT1, AKT1->GSK3B, PTEN->MTOR, MAPK3->GSK3B), p <= 0.05 on 10 rows; plus causal-changes.csv, columns gene,change: 9 of the 10 genes (not GSK3B) with change in -2..2 and one gene not in the network (FAKE1).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "causal-edges.csv",
+                        "mapping": "From = source, To = target; relation, sign, p kept",
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "causal-changes.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "causal-changes.csv",
+                        "key": "gene",
+                        "columns": ["change"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Inhibition",
+                        "target": "edge",
+                        "condition": "sign = -1",
+                        "set": {
+                            "edge.arrowHead": "tee",
+                            "edge.color": "#1565C0"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "change",
+                        "palette": "diverging, midpoint 0"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "hierarchical",
+                        "engine": "Layered (Graphviz)",
+                        "options": {
+                            "rankdir": "TB"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "join-columns-onto-nodes",
+                "fix-a-data-issue",
+                "add-a-style-layer-with-a-condition",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "find-a-path",
+                "find-every-route",
+                "add-a-filter-card",
+                "copy-a-methods-record",
+                "export-an-image",
+                "export-data",
+                "load-tables-with-column-roles",
+                "add-a-second-source"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Find the shortest directed path from EGFR to RPS6KB1",
+                    "uiPath": "'Path between...' (P) > From 'EGFR' > To 'RPS6KB1' > Follow: out > 'Find path'",
+                    "check": "A 'Shortest path' layer is added; the inspector lists EGFR, then SRC or RAF1 or AKT1, ..., ending at RPS6KB1 in order, and every listed step follows an edge's direction (session.runs result)",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-a-path"
+                },
+                {
+                    "n": 9,
+                    "action": "Show every route between EGFR and RPS6KB1 up to length 4",
+                    "uiPath": "Select EGFR and RPS6KB1 > Analyze (Shift+A) > 'Every route' > longest route 4 > Run",
+                    "check": "The Every route result lists the same routes as graphty-element's all-paths result for those ends and cap; the shortest path found in step 8 is one of them",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-every-route"
+                },
+                {
+                    "n": 10,
+                    "action": "Check whether path signs agree with the data",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability signed-edges: no sign-consistency check along a path"
+                },
+                {
+                    "n": 11,
+                    "action": "Keep only significant edges, then check the routes again",
+                    "uiPath": "Data place > Filters 'Add filter' > Edges > Keep > p at most 0.05 > Done",
+                    "check": "The card reads '10 of 14' edges; the Every route result is marked out of date (its stale note) and the inspector state bar's 'Rerun' lists only routes made of shown edges",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                }
+            ],
+            "deliverableCheck": "counts() is 10 nodes, 14 edges; edgeLook('edge.arrowHead') is 'tee' on exactly the 4 sign -1 edges and edgeLook('edge.color') is the Inhibition color there; nodeLook('node.color') follows change (GSK3B, unmatched, keeps the default); session.layout.id is 'hierarchical' with rank direction TB and every edge's source sits above its target; a Degree result exists on every node; the routes after the filter use only p <= 0.05 edges; session.runs.get(<path run>).record names the algorithm and its ends (what Copy methods text writes); session.data.edges() holds source, target, sign for the edge table export.",
+            "notes": "The path and route steps are walked because the deliverable is the consistent paths on this signed graph and how a significance filter changes them; each control is also proven on its own by find-a-path, find-every-route and rerun-a-stale-result."
+        },
+        {
+            "id": "W245",
+            "name": "Robustness Check Across Cutoffs, Databases and Resolutions",
+            "scope": "in scope",
+            "deliverable": "A comparison of hub lists and clusters across cutoffs, databases or resolutions, with the settings tried recorded for the methods",
+            "data": "New fixture design/ui/studio/tool/files/confidence-edges.csv, columns source,target,confidence: 30 proteins Q01-Q30, 80 rows with confidence in 0.40-0.99 such that exactly 50 rows are >= 0.7 and 20 rows are >= 0.9; Q01 has 10 edges at >= 0.7 but only 2 at >= 0.9, while Q02 has 7 at >= 0.7 and 6 at >= 0.9, and no other protein has more than 6 at >= 0.7 or 5 at >= 0.9 (so the top hub changes with the cutoff).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "confidence-edges.csv"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "confidence >= 0.7",
+                        "name": "Cutoff"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)",
+                        "note": "on the 50 shown edges"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {
+                            "resolution": 1.0
+                        },
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {
+                            "resolution": 2.0
+                        },
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "read-a-result-in-the-inspector",
+                "combine-results-into-a-score",
+                "compare-before-and-after",
+                "copy-a-methods-record",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Raise the cutoff from 0.7 to 0.9 on the existing 'Cutoff' card",
+                    "uiPath": "Data place > Filters > 'Cutoff' card > edit the confidence condition to at least 0.9 > Done",
+                    "check": "Before editing, Data place > Calculated > Degree > Top 10 reads Q01 first (10); after, the card reads '20 of 80' edges and the Degree result shows its stale words ('Ran on ... nodes; ... shown now'; session.runs.get(id).stale is not null)",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 3,
+                    "action": "Rerun degree at the stricter cutoff and read the new top hub",
+                    "uiPath": "Data place > Calculated > Degree (opens in the inspector) > the state bar's 'Rerun'; then Top 10",
+                    "check": "The stale note clears; Top 10's first row is now Q02 (6), where it was Q01 at 0.7",
+                    "status": "runnable",
+                    "alsoProvenBy": "run-an-algorithm"
+                },
+                {
+                    "n": 9,
+                    "action": "See all versions as small multiples",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability network-collection-small-multiples: no small-multiples view"
+                },
+                {
+                    "n": 10,
+                    "action": "Run a robustness sweep (subsampling, threshold sweep) with rank correlation",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "check-result-stability (pending: element-only): graphty-element has runs.stability and runs.sweep; no app control reaches them."
+                }
+            ],
+            "deliverableCheck": "The Degree Top 10 read at 0.7 (Q01 first) and after the rerun at 0.9 (Q02 first) differ; session.runs.list() holds two Leiden runs whose records carry resolution 1.0 and 2.0; session.data.statistics({ scope: 'visible' }) gives 20 edges after the walk; each run's record names its algorithm and settings (what Copy methods text writes for the methods); the result columns are readable on every node (the result table export).",
+            "notes": "Step 7 (combine into a score) and step 8 (Before / After of two network versions) are covered by their shared steps and add nothing this deliverable needs to re-walk. The cutoff change and rerun are walked because comparing hubs across cutoffs is the deliverable."
+        },
+        {
+            "id": "W246",
+            "name": "Scripted Reproducible Network Build and Publication",
+            "scope": "in scope",
+            "deliverable": "A reproducible network with saved style, analyses, an exported figure and session, and a methods paragraph naming every parameter",
+            "data": "design/ui/studio/tool/files/people.csv (node table: id, name, team) and a new fixture people-links.csv, columns source,target,weight: 15 rows among the people.csv ids; plus a new style fixture team.style.json exported once from the app (Export... > Styles) holding one layer 'By team' (node color by team).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "people.csv (Key = id)",
+                            "people-links.csv (From = source, To = target, Weight = weight)"
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "export-and-reuse-styles",
+                    "params": {
+                        "file": "team.style.json",
+                        "call": "s.styles.applyTemplate(<StyleDocument>)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "markov-clustering",
+                        "params": {
+                            "inflation": 2.0
+                        },
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)",
+                        "note": "the app labels inflation 'Sharpness'"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "export-and-reuse-styles",
+                "run-an-algorithm",
+                "copy-a-methods-record",
+                "export-a-report",
+                "export-an-image",
+                "save-and-reopen-a-project"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Drive the build from a script (RCy3-style commands)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability analysis-history: no scripting interface to the app; the element API can be scripted but the app has no command entry"
+                },
+                {
+                    "n": 9,
+                    "action": "Publish to NDEx with a reviewer link",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability data-export: no NDEx upload"
+                }
+            ],
+            "deliverableCheck": "session.styles.list() includes 'By team' and nodeLook('node.color') gives one color per team; a Markov clustering run exists and session.runs.get(id).record carries inflation 2 (what Copy methods text and Copy as command write); session.project.save({ format: 1 }) text, opened again in a fresh page with Open a file, gives the same counts, the 'By team' layer and the Markov run (the reproducible session).",
+            "notes": "Every runnable step is a shared step, so the test is the prepared state plus the reproducibility check; reopening the saved text uses the open-a-saved-project base open in a second page."
+        },
+        {
+            "id": "W247",
+            "name": "WGCNA and Other Matrix-Derived Networks",
+            "scope": "in scope",
+            "deliverable": "A readable network of one co-expression module (top hubs at a chosen threshold) with module colors, plus edge and node tables",
+            "data": "New fixture design/ui/studio/tool/files/tom-pairs.csv, columns gene1,gene2,weight,module: 30 genes M01-M30 in three modules (module 'turquoise' M01-M10, 'blue' M11-M20, 'brown' M21-M30), 120 pairs with weight in 0.01-0.60 where exactly 40 pairs have weight >= 0.2, all within a module; plus tom-genes.csv, columns id,module,kME: the 30 genes with kME 0.3-0.95.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "tom-pairs.csv (From = gene1, To = gene2, Weight = weight)",
+                            "tom-genes.csv (Key = id)"
+                        ],
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "weight >= 0.2",
+                        "name": "TOM threshold"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)",
+                        "note": "intramodular: runs on the 40 shown edges"
+                    }
+                },
+                {
+                    "sharedStep": "combine-results-into-a-score",
+                    "params": {
+                        "name": "Hub score",
+                        "parts": "Degree result, weight 1 (data columns such as kME cannot be combined yet)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "module"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "Hub score"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "weight"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "read-the-graph-overview",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "combine-results-into-a-score",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Combine kME (a data column) with connectivity into the hub score",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: Combine into a score takes result columns only, not data columns such as kME",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 10,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists one color per module (turquoise, blue, brown) and the size by hub score; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "export-an-image"
+                }
+            ],
+            "deliverableCheck": "The filter shows 40 of 120 edges; a Degree result and a 'Hub score' column exist on every node; nodeLook('node.color') has exactly 3 values, one per module; nodeLook('node.size') rises with Hub score; edgeLook('edge.width') rises with weight; session.layout.id is 'force' with seed 1; session.data.nodes() carry module and Hub score and session.data.edges({ scope: 'visible' }) the 40 weights (the node and edge table export); the Legend region lists the three modules.",
+            "notes": "Step 2 (read the weight distribution before choosing the threshold) is read in the shared step read-the-graph-overview; the threshold 0.2 is fixed by the fixture."
+        },
+        {
+            "id": "W248",
+            "name": "Cell-Cell Communication Networks (CellChat, LIANA)",
+            "scope": "in scope",
+            "deliverable": "Circle plots of cell-cell communication with edge widths on a shared scale, per-pathway views, and a difference network between conditions",
+            "data": "New fixtures design/ui/studio/tool/files/cellchat-a.csv and cellchat-b.csv, columns sender,receiver,pathway,count,weight: 8 cell groups (Tcell, Bcell, NK, Mono, DC, Fib, Endo, Epi), 30 rows each including 2 self-loops (Mono->Mono, Fib->Fib), pathway one of 'MIF', 'CXCL', 'TGFb' (12, 10, 8 rows); condition b drops 3 rows and adds 2 new pairs; plus cell-groups.csv, columns id,n_cells (8 rows, 120-2,400).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "cellchat-a.csv (From = sender, To = receiver, keep pathway, count, weight)",
+                            "cell-groups.csv (Key = id)"
+                        ],
+                        "directed": true,
+                        "selfLoops": "kept"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "circular"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "weight"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "n_cells"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "apply-a-layout",
+                "bind-an-edge-style-to-a-column",
+                "bind-a-node-style-to-a-column",
+                "add-a-filter-card",
+                "compare-before-and-after",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Show one pathway at a time: keep only 'CXCL' edges",
+                    "uiPath": "Data place > Filters 'Add filter' > Edges > Keep > pathway is 'CXCL' > Done",
+                    "check": "The card reads '10 of 30' edges; the edge width scale is unchanged (edgeLook('edge.width') of a CXCL edge is the same before and after: one shared scale)",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 7,
+                    "action": "Compare the two conditions with Before / After",
+                    "uiPath": "(?features=source-steps) Data place > Sources > cellchat-a.csv's '...' > 'Replace with file...' > cellchat-b.csv > receipt; Before / After switch (key B)",
+                    "check": "The receipt and the Before / After switch show the 2 new and 3 removed sender-receiver pairs, and counts() is 29 edges; no weight-difference coloring (partial)",
+                    "status": "runnable",
+                    "alsoProvenBy": "replace-a-source-with-a-file"
+                },
+                {
+                    "n": 7,
+                    "action": "Color the difference network by weight change (increased red, decreased blue)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: Before / After marks new, removed and changed keys only, with no weight-difference coloring",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 8,
+                    "action": "Draw a chord diagram",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability layout-circular-chord: no chord layout"
+                },
+                {
+                    "n": 9,
+                    "action": "Per-sender panels as small multiples",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability network-collection-small-multiples: no small multiples"
+                }
+            ],
+            "deliverableCheck": "counts() is 8 nodes and 30 edges with the 2 self-loops kept; session.layout.id is 'circular' and all 8 nodes are the same distance from the center; edgeLook('edge.width') follows weight on one scale shared by every pathway view; nodeLook('node.size') follows n_cells; after the filter only CXCL edges are visible; the Before / After state reports 2 added and 3 removed pairs.",
+            "notes": "Step 6 (rings around one sender) is covered by apply-a-layout's Rings around a node variant. The pathway filter and the condition comparison (a replace of cellchat-a.csv by cellchat-b.csv, since a join never removes rows) are walked: per-pathway views on a shared scale and the difference network are the deliverable. The Before / After step runs with ?features=source-steps."
+        },
+        {
+            "id": "W249",
+            "name": "Single-Cell Gene Regulatory Networks (pySCENIC, SCENIC+, CellOracle, Pando, Dictys, FigR)",
+            "scope": "in scope",
+            "deliverable": "Per-cluster regulator rankings and a styled GRN figure (activating vs inhibitory edges, TFs marked), with score comparisons across clusters",
+            "data": "New fixture design/ui/studio/tool/files/grn-edges.csv, columns tf,target,importance,coef: 4 TFs (TF_A, TF_B, TF_C, TF_D) and 26 target genes G01-G26, 60 directed rows, importance 0.5-20 with exactly 35 rows >= 5, coef in -1..1 with 20 negative; plus grn-nodes.csv, columns id,is_tf,x,y (30 rows; is_tf true for the 4 TFs; x,y the SCENIC+ concentric positions).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["grn-edges.csv (From = tf, To = target)", "grn-nodes.csv (Key = id, X = x, Y = y)"],
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "importance >= 5",
+                        "name": "Strong links"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "eigenvector",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Activating",
+                        "target": "edge",
+                        "condition": "coef > 0",
+                        "set": {
+                            "edge.color": "#F57C00"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Inhibitory",
+                        "target": "edge",
+                        "condition": "coef < 0",
+                        "set": {
+                            "edge.color": "#9E9E9E"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "TFs",
+                        "target": "node",
+                        "condition": "is_tf = true",
+                        "set": {
+                            "node.shape": "box"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "add-a-style-layer-with-a-condition",
+                "filter-to-a-neighborhood",
+                "open-a-graph-file",
+                "export-an-image",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 9,
+                    "action": "Select TF_A's direct targets",
+                    "uiPath": "Click TF_A > 'Neighborhood' (G) > Hops 1, Follow out",
+                    "check": "session.selection.nodes equals TF_A plus its shown targets (s.selection.members({ neighborsOf: ['TF_A'], depth: 1 }) following out-edges, restricted to edges with importance >= 5); no filter is made",
+                    "status": "runnable",
+                    "alsoProvenBy": "filter-to-a-neighborhood"
+                },
+                {
+                    "n": 9,
+                    "action": "Filter to TF_A's directed one-hop neighborhood",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "The inspector draws 'Filter to neighbors' only when Follow is All (graphty/src/workspace/inspector/NodeValues.tsx), and the filter's 'Downstream of' step has no hop limit; a directed neighborhood filter of a set depth is missing",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 11,
+                    "action": "Compare a gene score across cluster networks",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "compare-networks-side-by-side (pending: missing): Missing in the app and graphty-element."
+                },
+                {
+                    "n": 12,
+                    "action": "Cluster networks as small multiples",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability network-collection-small-multiples: no small multiples"
+                },
+                {
+                    "n": 13,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists the Activating and Inhibitory edge colors and the TFs shape; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "export-an-image"
+                }
+            ],
+            "deliverableCheck": "35 of 60 edges shown; Degree, Betweenness and Eigenvector results exist on every node and the top Betweenness node is a TF; edgeLook('edge.color') is orange exactly on shown edges with coef > 0 and gray on coef < 0; nodeLook('node.shape') is 'box' on the 4 TFs only; after the walk the selection is TF_A and its targets; positions equal grn-nodes.csv x,y (Keep positions).",
+            "notes": "The per-TF neighborhood is walked because the deliverable is a readable figure of one regulator's targets in this styled graph."
+        },
+        {
+            "id": "W250",
+            "name": "Metabolic Flux Overlay on a Curated Pathway Map",
+            "scope": "in scope",
+            "deliverable": "An SVG/PNG of the metabolic map with reaction width and color by flux, arrows by sign, currency metabolites hidden or duplicated, comparing two flux solutions",
+            "data": "New fixture design/ui/studio/tool/files/flux-map.gexf: a bipartite directed map with 10 metabolite nodes (glc, g6p, f6p, fbp, pyr, atp, adp, h2o, nadh, nad) and 6 reaction nodes (HEX, PGI, PFK, PYK, R_ATPM, R_NADH), node attribute 'kind' ('metabolite' / 'reaction') and viz:position on every node, 20 edges metabolite -> reaction or reaction -> metabolite; plus flux-a.csv and flux-b.csv, columns id,flux: the 6 reactions with flux in -10..10 (b changes the sign of PFK); plus metabolite-change.csv, columns id,change for the 10 metabolites. Currency metabolites are atp, adp, h2o, nadh, nad.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "flux-map.gexf",
+                        "expect": "opens on Keep positions"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "flux-a.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "flux-a.csv",
+                        "key": "id",
+                        "columns": ["flux"]
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "metabolite-change.csv",
+                        "key": "id",
+                        "columns": ["change"]
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "flux",
+                        "note": "the app binds flux on reaction nodes; edge-level flux needs an edge column the join cannot add (see notes)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "change",
+                        "palette": "diverging, midpoint 0"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "except",
+                        "rule": "id is one of atp, adp, h2o, nadh, nad",
+                        "name": "Currency metabolites"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "join-columns-onto-nodes",
+                "bind-an-edge-style-to-a-column",
+                "bind-a-node-style-to-a-column",
+                "add-a-filter-card",
+                "merge-matching-nodes",
+                "compare-before-and-after",
+                "find-a-node",
+                "export-an-image",
+                "add-a-second-source"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Load an Escher map or COBRA JSON / SBML model",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability biological-network-formats: no COBRA JSON, Escher JSON or SBML reader"
+                },
+                {
+                    "n": 5,
+                    "action": "Width and color of reaction edges by flux (flux joined onto edges)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: a join after load puts values on nodes; joining flux onto existing edges is limited (join-an-edge-table partial)",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 8,
+                    "action": "Duplicate a currency node per reaction",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability currency-node-handling: no split-node control"
+                },
+                {
+                    "n": 10,
+                    "action": "Compare the two flux solutions",
+                    "uiPath": "(?features=source-steps) Data place > Sources > flux-a.csv's '...' > 'Replace with file...' > flux-b.csv > receipt; Before / After switch (key B)",
+                    "check": "The receipt and Before / After mark PFK as the only changed node and no reaction as new or removed",
+                    "status": "runnable",
+                    "alsoProvenBy": "replace-a-source-with-a-file"
+                },
+                {
+                    "n": 11,
+                    "action": "Search a reaction on the map",
+                    "uiPath": "Find combobox (/) > 'PFK' > Enter",
+                    "check": "session.selection.nodes is PFK; its position is unchanged from the file",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-a-node"
+                }
+            ],
+            "deliverableCheck": "Positions equal the GEXF positions (Keep positions); 11 of 16 nodes shown (the 5 currency metabolites hidden); reaction nodeLook('node.size') never shrinks as signed flux grows (the size binding keeps the sign) and metabolite nodeLook('node.color') follows change; Before / After reports PFK changed.",
+            "notes": "Step 9 (merge duplicate metabolite nodes) is covered by merge-matching-nodes and is not needed on this fixture. Duplicating a currency node per reaction (step 8) and the Escher / SBML readers (step 1) are pending."
+        },
+        {
+            "id": "W251",
+            "name": "ceRNA and miRNA-Target Networks",
+            "scope": "in scope",
+            "deliverable": "A ceRNA network figure (lncRNA, miRNA, mRNA by shape/color) whose edges keep their test statistics, plus edge and node tables",
+            "data": "New fixture design/ui/studio/tool/files/cerna-edges.csv, columns from,to,hyper_p,cor_p,reg_sim: 24 RNAs (lnc1-lnc4 lncRNAs, mir1-mir6 miRNAs, m01-m14 mRNAs), 40 rows where exactly 15 have hyper_p <= 0.01 and cor_p <= 0.05 together; plus cerna-nodes.csv, columns id,rna_class,symbol,fold_change,interactions (24 rows; rna_class 'lncRNA' / 'miRNA' / 'mRNA').",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "cerna-edges.csv"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "cerna-nodes.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "cerna-nodes.csv",
+                        "key": "id",
+                        "columns": ["rna_class", "symbol", "fold_change", "interactions"]
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "rna_class"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "rna_class"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "interactions"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "reg_sim"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "join-columns-onto-nodes",
+                "fix-a-data-issue",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "run-an-algorithm",
+                "inspect-a-node-or-edge",
+                "export-an-image",
+                "export-data",
+                "add-a-second-source",
+                "apply-a-layout"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Filter on two statistics at once",
+                    "uiPath": "Data place > Filters 'Add filter' > Edges > Keep hyper_p at most 0.01 > Keep cor_p at most 0.05 (a second Keep step: both must hold) > Done",
+                    "check": "The card reads '15 of 40' edges; every visible edge meets both conditions",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 6,
+                    "action": "Switch the saved filter off and on",
+                    "uiPath": "The card's 'Use <name>' checkbox off, then on",
+                    "check": "Off: 40 of 40 edges visible; on again: the same 15 edges (session.visibility conditions keep the rule)",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 7,
+                    "action": "Check sign agreement across each triplet",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability triplet-sign-consistency: no triplet sign check"
+                },
+                {
+                    "n": 8,
+                    "action": "Map gene symbols across namespaces",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "map-identifiers (pending: missing): Missing."
+                }
+            ],
+            "deliverableCheck": "nodeLook('node.shape') and nodeLook('node.color') give one value per rna_class (3 values); nodeLook('node.size') follows interactions; edgeLook('edge.width') follows reg_sim; every edge record keeps hyper_p, cor_p and reg_sim (the edge table export); a Degree result exists on every node; the two-condition filter shows exactly the 15 qualifying edges.",
+            "notes": "The two-statistic filter and its reuse are walked: filtering on several test statistics together is this workflow's own step; a one-condition filter card is what add-a-filter-card proves."
+        },
+        {
+            "id": "W252",
+            "name": "Genetic Interaction Networks and Spatial Functional Enrichment (SAFE)",
+            "scope": "in scope",
+            "deliverable": "A functional map of the genetic interaction network: seeded layout, attribute-enriched regions colored and labeled as domains, and the location of a gene of interest",
+            "data": "New fixture design/ui/studio/tool/files/gi-similarity.csv, columns source,target,pcc: 60 yeast-like genes Y01-Y60 in 3 dense blocks of 20, 300 rows with pcc 0.05-0.8 where exactly 180 rows have pcc >= 0.2; plus gi-annotations.csv, columns id,go_ribosome,go_dna_repair,go_term,screen_score (0/1 GO columns: Y01-Y20 ribosome 1, Y21-Y40 dna_repair 1; go_term text 'ribosome' for Y01-Y20, 'dna_repair' for Y21-Y40, blank otherwise, because over-representation reads only categorical columns and number columns load as amounts). Large-graph drawing (step 4) is not re-proven here.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "gi-similarity.csv"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "pcc >= 0.2",
+                        "name": "PCC 0.2"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "gi-annotations.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "gi-annotations.csv",
+                        "key": "id",
+                        "columns": ["go_ribosome", "go_dna_repair", "go_term", "screen_score"]
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "go_ribosome"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "open-a-sample",
+                "join-columns-onto-nodes",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "add-a-note",
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "copy-a-methods-record",
+                "export-an-image",
+                "add-a-second-source"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Neighborhood enrichment on the layout (SAFE)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability layout-neighborhood-enrichment: no layout-based enrichment"
+                },
+                {
+                    "n": 7,
+                    "action": "Profile the domains: read which annotation is over-represented in each group",
+                    "uiPath": "Data place > Calculated > Louvain > the group row holding Y01 > 'Over-represented'",
+                    "check": "The Over-represented section of Y01's group names go_term = ribosome; another group's names go_term = dna_repair (session.results group profile)",
+                    "status": "runnable",
+                    "alsoProvenBy": "run-an-algorithm"
+                },
+                {
+                    "n": 9,
+                    "action": "Label the ribosome domain with a note",
+                    "uiPath": "Select Y01 > 'Add note' (N) > text 'Ribosome domain', tag 'domain' > save",
+                    "check": "session.notes.list() holds the note on Y01 with tag 'domain' and the Notes place lists it",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-note"
+                },
+                {
+                    "n": 9,
+                    "action": "Draw domain labels as text on the canvas",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: a note is saved on the node but no label text is drawn over a region",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 10,
+                    "action": "Find the gene of interest and show where it sits",
+                    "uiPath": "Find combobox (/) > 'Y42' > Enter > 'Neighborhood' (G) > Hops 1 > 'Filter to neighbors'",
+                    "check": "Y42 is selected; only Y42 and its pcc >= 0.2 neighbors are shown, all in the dna_repair group",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-a-node"
+                }
+            ],
+            "deliverableCheck": "180 of 300 edges shown; session.layout.id is 'force' with seed 1 and a second settle with the same seed gives the same positions; the Louvain groups split Y01-Y20 from Y21-Y40; the over-represented values match the GO blocks; the note sits on Y01; the neighborhood of Y42 is inside its domain; each run and the layout carry seed and settings in their records (what Copy methods text writes).",
+            "notes": "The functional map (domain profiles, a domain label and locating a gene) is the deliverable, so those reads are walked. Layout-based enrichment (SAFE, step 6) is pending; grouping by Louvain plus Over-represented is the closest the app offers."
+        },
+        {
+            "id": "W253",
+            "name": "GNPS Molecular Networking, Job to Annotated Figure",
+            "scope": "in scope",
+            "deliverable": "An annotated molecular network figure of the families that differ between groups: pies per group, library hits named, edges by cosine, with data tables",
+            "data": "New fixture design/ui/studio/tool/files/gnps-network.graphml: 40 features (scan ids S01-S40) in 4 molecular families (components of 15, 10, 6, 4 nodes) and 5 singletons, node columns precursor_mz, summed_intensity, chemical_class, ppm_error, compound_name (blank for unannotated), edge columns cosine (0.7-0.99) and mass_diff (14.016 on exactly 6 edges); plus gnps-library-hits.csv, columns scan_id,library_name for 10 scans plus 1 unknown scan S99; plus gnps.style.json exported once from the app holding a layer 'GNPS default'.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "gnps-network.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "gnps-library-hits.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "gnps-library-hits.csv",
+                        "key": "scan_id",
+                        "columns": ["library_name"]
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Methylation (14.016)",
+                        "target": "edge",
+                        "condition": "mass_diff = 14.016",
+                        "set": {
+                            "edge.color": "#C62828"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "summed_intensity"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "chemical_class"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "cosine"
+                    }
+                },
+                {
+                    "sharedStep": "export-and-reuse-styles",
+                    "params": {
+                        "file": "gnps.style.json"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "join-columns-onto-nodes",
+                "fix-a-data-issue",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "add-a-style-layer-with-a-condition",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "export-and-reuse-styles",
+                "filter-to-a-neighborhood",
+                "add-a-filter-card",
+                "find-a-node",
+                "select-nodes-on-the-canvas",
+                "compare-before-and-after",
+                "read-a-result-in-the-inspector",
+                "inspect-a-node-or-edge",
+                "apply-a-layout",
+                "export-an-image",
+                "export-data",
+                "add-a-second-source"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "List every molecular family, not only the largest 10",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: the components result shows a sizes histogram and the largest 10 only",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 7,
+                    "action": "Pies per sample group",
+                    "uiPath": "(experiment file-styles) Style tab > Node tab > Fill '+' > Pie (or Chart) > Pie sizes > link glyph > a column of space-separated numbers",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "draw-node-pie-charts (pending: experiment and open PR): Needs the file-styles experiment and open PR 10588 (a node chart replaces the node's shape), not on master."
+                },
+                {
+                    "n": 11,
+                    "action": "Draw structures from SMILES on nodes",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability molecule-structure-glyphs: no SMILES rendering"
+                },
+                {
+                    "n": 13,
+                    "action": "Keep annotated features with a small ppm error",
+                    "uiPath": "Data place > Filters 'Add filter' > Nodes > Keep > ppm_error at most 5 > Done",
+                    "check": "The card reads '<n> of 40' with n equal to the fixture's count of ppm_error <= 5; every visible node meets it",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 14,
+                    "action": "Search a compound by name and select its family",
+                    "uiPath": "Find combobox (/) > the compound name on S03 > Enter, then Shift-click the other nodes of S03's family",
+                    "check": "session.selection.nodes holds S03 and the clicked family members; the inspector Summary counts them",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-a-node"
+                },
+                {
+                    "n": 16,
+                    "action": "Link out to the spectrum page",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability item-link-out: no URL template link-out"
+                },
+                {
+                    "n": 17,
+                    "action": "Build the network from spectra (similarity graph)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability similarity-graph-construction: no similarity graph builder"
+                }
+            ],
+            "deliverableCheck": "A Components result gives 9 components (4 families + 5 singletons); the library_name column is on the 10 matched scans and the join reports 1 unmatched (S99); edgeLook('edge.color') is the methylation color on exactly the 6 mass_diff 14.016 edges; node size and color follow summed_intensity and chemical_class; edge width follows cosine; 'GNPS default' is in session.styles.list(); session.data.nodes() keep library_name and ppm_error (the data tables export).",
+            "notes": "Pies per sample group (step 7), SMILES structure drawing (step 11), link-out to the spectrum page (16) and building the network from spectra (17) are pending. Comparing two GNPS jobs (18) and tracking families across them (19) are covered by compare-before-and-after and read-a-result-in-the-inspector."
+        },
+        {
+            "id": "W254",
+            "name": "Single-Cell kNN Graph, Leiden Clusters and PAGA",
+            "scope": "in scope",
+            "deliverable": "Named cell-type clusters on the kNN graph with batch-mixing judged, clusters compared across resolutions, and a PAGA-like coarse graph",
+            "data": "New fixtures design/ui/studio/tool/files/knn-edges.csv, columns cell_i,cell_j,weight: 300 cells C001-C300 in 4 dense blocks (T 100, B 80, Mono 70, NK 50), each cell linked to its 8 nearest (2,400 rows), and knn-cells.csv, columns id,sample,batch,umap_x,umap_y: 2 samples, 2 batches mixed evenly within every block. Drawing 10^4+ cells (step 3) is proven by open-a-sample's Large variant (BioPlex 3), not here.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "knn-edges.csv (From = cell_i, To = cell_j, Weight = weight)",
+                            "knn-cells.csv (Key = id, X = umap_x, Y = umap_y)"
+                        ],
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {
+                            "resolution": 0.5
+                        },
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {
+                            "resolution": 1.5
+                        },
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "batch"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "open-a-sample",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "select-nodes-on-the-canvas",
+                "add-a-filter-card",
+                "open-a-graph-file",
+                "inspect-a-node-or-edge",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Build the kNN graph from an embedding",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability similarity-graph-construction: no kNN builder"
+                },
+                {
+                    "n": 7,
+                    "action": "Graph iLISI/cLISI and kBET",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability homophily-mixing: no mixing metrics"
+                },
+                {
+                    "n": 8,
+                    "action": "Marker dot plot per cluster",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability cluster-marker-panel: no dot plot; marker column coloring only"
+                },
+                {
+                    "n": 9,
+                    "action": "Compare clusterings across resolutions",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "compare-networks-side-by-side (pending: missing): Missing in the app and graphty-element."
+                },
+                {
+                    "n": 10,
+                    "action": "Clustering stability",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "check-result-stability (pending: element-only): graphty-element has runs.stability and runs.sweep; no app control reaches them."
+                },
+                {
+                    "n": 11,
+                    "action": "Collapse clusters into a coarse graph",
+                    "uiPath": "AI Assistant panel (needs a cloud provider key) > type the request 'collapse group 3 of the communities'",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "collapse-a-group (pending: assistant only): Only the AI Assistant reaches group collapse (graphty-element's collapse); no form or menu does. The node menu's Collapse undoes a server Expand, not a grouping."
+                },
+                {
+                    "n": 12,
+                    "action": "Select one Leiden cluster and see its cells in the table",
+                    "uiPath": "Find combobox (/) > '= <the Leiden resolution 0.5 result column> = 1' > Enter (selects every match); then Table (Shift+T)",
+                    "check": "session.selection.nodes equals the group's members; the Table dock's node tab shows those rows with their batch values from both batches",
+                    "status": "runnable",
+                    "alsoProvenBy": "select-nodes-on-the-canvas"
+                },
+                {
+                    "n": 13,
+                    "action": "Filter to one sample",
+                    "uiPath": "Data place > Filters 'Add filter' > Nodes > Keep > sample is 's1' > Done",
+                    "check": "The card reads '150 of 300'; every visible node has sample s1",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                }
+            ],
+            "deliverableCheck": "counts() is 300 nodes, 2,400 edges; positions equal umap_x, umap_y; two Leiden runs exist with resolutions 0.5 and 1.5 in their records, the 0.5 run giving 4 groups that match the blocks; nodeLook('node.color') has 2 values (batch) and each Leiden group holds both (mixing judged by eye from that coloring); session.data.lineage / the source records name both files (step 15's provenance).",
+            "notes": "Batch mixing metrics (7), marker dot plots (8), comparing clusterings across resolutions (9), stability (10) and the PAGA-like coarse graph (11) are pending. Selecting a cluster through its group layer and the Table dock is walked because naming clusters from their cells is the deliverable."
+        },
+        {
+            "id": "W255",
+            "name": "Residue Interaction Networks from Structures and Simulations",
+            "scope": "in scope",
+            "deliverable": "Critical residues, residue communities and suboptimal allosteric paths, exported as images and tables",
+            "data": "New fixture design/ui/studio/tool/files/residue-contacts.csv, columns res_a,res_b,type,frequency,weight: 40 residues A1-A25 (chain A) and B1-B15 (chain B), 90 contact rows with type 'hbond' / 'vdw' / 'saltbridge' (40 / 40 / 10) and frequency 0.1-1.0 (exactly 60 rows >= 0.5); plus residues.csv, columns id,chain,x,y,z (the residue coordinates).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "residue-contacts.csv (From = res_a, To = res_b, Weight = weight)",
+                            "residues.csv (Key = id, X = x, Y = y, Z = z)"
+                        ],
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "frequency >= 0.5",
+                        "name": "Persistent contacts"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "chain"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "girvan-newman",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "open-a-graph-file",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "run-an-algorithm",
+                "find-a-path",
+                "find-every-route",
+                "select-nodes-on-the-canvas",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Upload a PDB or mmCIF and compute contacts",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability data-import: no structure reader or contact builder; load a precomputed contact table instead"
+                },
+                {
+                    "n": 8,
+                    "action": "Weighted betweenness on contact weight",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: the Betweenness run is unweighted",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 9,
+                    "action": "Find the shortest path between A3 and B12",
+                    "uiPath": "'Path between...' (P) > From 'A3' > To 'B12' > 'Find path'",
+                    "check": "A 'Shortest path' layer is added; the inspector lists the residues from A3 to B12 in order, every step a persistent contact",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-a-path"
+                },
+                {
+                    "n": 10,
+                    "action": "List every route from A3 to B12 up to one residue longer than the shortest",
+                    "uiPath": "Select A3 and B12 > Analyze > 'Every route' > longest route = shortest length + 1 > Run",
+                    "check": "The routes equal graphty-element's all-paths result for those ends and that cap and include the shortest path",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-every-route"
+                },
+                {
+                    "n": 10,
+                    "action": "Suboptimal paths within an offset of the optimal path length (within-N option)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: Every route takes a longest length, not an offset from the shortest",
+                    "part": "missing part of a shared step"
+                }
+            ],
+            "deliverableCheck": "Positions equal x,y,z (Keep positions, 3D); 60 of 90 edges shown; node color has 2 values (chains) and edge color 3 (types); Girvan-Newman and Betweenness results exist on every node; the shortest path and the routes run only over shown edges; the result columns and route members are readable for the image and table exports.",
+            "notes": "Steps 11 (highlight the path) and 12 (select residues) are the path layer and selection already checked in the walk. Uploading a structure (step 1) is pending."
+        },
+        {
+            "id": "W256",
+            "name": "Drug-Disease Network Proximity Screen and Hand-off to a Figure",
+            "scope": "in scope",
+            "deliverable": "A figure of the drug targets, disease module and shortest paths between them on the interactome, with node roles distinguished, plus tables",
+            "data": "Sample 'Human protein interaction network (Stelzl 2005)' (1,691 proteins, 3,128 interactions, HUGO labels) opened with the start page's Samples; plus new fixtures disease-genes.csv (id,is_disease: 12 Entrez ids from the sample, is_disease true, plus 2 ids not in it), drug-targets.csv (id,is_target: 6 ids from the sample) and proximity.csv (drug,target_id,z: 6 rows).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Human protein interaction network (Stelzl 2005)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "Largest component (the components result, Top 1 by size)",
+                        "name": "Largest component"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "disease-genes.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "disease-genes.csv",
+                        "key": "id",
+                        "columns": ["is_disease"]
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "drug-targets.csv",
+                        "key": "id",
+                        "columns": ["is_target"]
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "proximity.csv",
+                        "key": "target_id",
+                        "columns": ["drug", "z"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Disease module",
+                        "target": "node",
+                        "condition": "is_disease = true",
+                        "set": {
+                            "node.color": "#6A1B9A"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Drug targets",
+                        "target": "node",
+                        "condition": "is_target = true",
+                        "set": {
+                            "node.shape": "box",
+                            "node.color": "#00897B"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "run-an-algorithm",
+                "join-columns-onto-nodes",
+                "fix-a-data-issue",
+                "find-a-path",
+                "add-a-filter-card",
+                "add-a-style-layer-with-a-condition",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "inspect-a-node-or-edge",
+                "copy-a-methods-record",
+                "export-an-image",
+                "export-data",
+                "open-a-sample",
+                "add-a-second-source"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Compute proximity z-scores with a degree-matched null",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability network-proximity-statistics: no proximity statistics"
+                },
+                {
+                    "n": 7,
+                    "action": "Find the shortest path from one drug target to one disease gene",
+                    "uiPath": "'Path between...' (P) > From <the first drug target's label> > To <the first disease gene's label> > 'Find path'",
+                    "check": "A 'Shortest path' layer is added and the inspector lists the proteins in order; the middle proteins are the connectors",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-a-path"
+                },
+                {
+                    "n": 9,
+                    "action": "Show only the module, the targets and the connectors",
+                    "uiPath": "Data place > Filters 'Add filter' > Nodes > Keep is_disease is true > Add is_target is true > Add (member of the Shortest path result) > Done (Add is the union step)",
+                    "check": "Visible nodes are exactly the 12 disease genes in the component, the 6 targets and the path's connectors",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                }
+            ],
+            "deliverableCheck": "The largest-component filter leaves the size the Components result reports; the joins report 12 / 6 / 6 matched and 2 unmatched disease ids; nodeLook('node.color') is the module color on disease genes and nodeLook('node.shape') 'box' on targets; the path layer exists; after the walk only module, targets and connectors are shown; each run's record carries its settings (what Copy methods text writes).",
+            "notes": "Proximity z-scores with a degree-matched null (step 5) are pending; the test joins precomputed z values instead (step 6). The path from targets into the module and the role filter around it are walked: that subgraph is the deliverable."
+        },
+        {
+            "id": "W257",
+            "name": "Disease Module Detection then Target Prioritization",
+            "scope": "in scope",
+            "deliverable": "A disease module figure (seeds and added proteins by shape) with nearby drugs, plus a ranked target list and parameters",
+            "data": "Sample 'Human protein interaction network (Stelzl 2005)'; plus new fixtures seed-genes.csv (id,is_seed: 15 Entrez ids from the sample, 10 of them in one connected patch, plus 1 id not in the sample) and drug-targets.csv as in W256 (id,is_target, drug).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Human protein interaction network (Stelzl 2005)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "seed-genes.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "seed-genes.csv",
+                        "key": "id",
+                        "columns": ["is_seed"]
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "drug-targets.csv",
+                        "key": "id",
+                        "columns": ["is_target", "drug"]
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)",
+                        "note": "first evidence for the score; prepared before the Seeds filter, so it covers every node"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "pagerank",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)",
+                        "note": "second evidence for the score; prepared before the Seeds filter, so it covers every node"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "is_seed = true",
+                        "name": "Seeds"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)",
+                        "note": "after the Seeds filter, so it runs on the 15 seeds: the largest seed component"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Seeds",
+                        "target": "node",
+                        "condition": "is_seed = true",
+                        "set": {
+                            "node.shape": "box"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "join-columns-onto-nodes",
+                "fix-a-data-issue",
+                "run-an-algorithm",
+                "filter-to-a-neighborhood",
+                "read-a-result-in-the-inspector",
+                "select-nodes-on-the-canvas",
+                "add-a-style-layer-with-a-condition",
+                "combine-results-into-a-score",
+                "add-a-filter-card",
+                "copy-a-methods-record",
+                "export-an-image",
+                "open-a-sample",
+                "add-a-second-source",
+                "apply-a-layout"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Test the seed component against random sets",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability network-proximity-statistics: no random-set test"
+                },
+                {
+                    "n": 6,
+                    "action": "Grow the module (DIAMOnD)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability neighborhood-expansion: no DIAMOnD; only one-hop neighborhood"
+                },
+                {
+                    "n": 7,
+                    "action": "Turn off the seeds-only filter and show the seeds' one-hop neighborhood",
+                    "uiPath": "Select the 10 patch seeds (Shift-click); Data place > Filters > 'Seeds' card 'Use Seeds' off; Filters 'Add filter' > Nodes > Keep > Neighbors of selection > Done",
+                    "check": "Visible nodes are the patch seeds plus their direct neighbors (s.selection.members({ neighborsOf: <seeds>, depth: 1 })); the added proteins are drawn without the Seeds shape",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 12,
+                    "action": "Combine evidence into a ranking score",
+                    "uiPath": "Data place > Calculated > 'More for Degree' > 'Combine into a score...' > Degree weight 1, PageRank weight 1 > name 'Target score' > Create",
+                    "check": "A 'Target score' column exists on every node and equals the weighted combination of the two results (session.data.deriveScore result)",
+                    "status": "runnable",
+                    "alsoProvenBy": "combine-results-into-a-score"
+                }
+            ],
+            "deliverableCheck": "The Components result on the seeds has a largest component of 10; after the walk the module (seeds plus one-hop neighbors) is shown with seeds drawn as boxes and added proteins not; 'Target score' ranks every node; drug and is_target are on the 6 targets; each run's record carries its settings (step 14's parameters).",
+            "notes": "Testing the seed component against random sets (5) and DIAMOnD growth (6) are pending. The score is walked because ranking targets is the deliverable; it combines the prepared Degree and PageRank results."
+        },
+        {
+            "id": "W258",
+            "name": "Hypothesis Ranking in an Internal Pharma Knowledge Graph",
+            "scope": "in scope",
+            "deliverable": "A ranked list of compound-gene-disease hypotheses, each with an evidence trail per edge, and the effect of removing one evidence type",
+            "data": "New fixture design/ui/studio/tool/files/pharma-kg.graphml: 40 typed nodes (node column type: 10 Compound, 18 Gene, 12 Disease; name), 70 directed edges with columns predicate (binds, regulates, associates), source ('curated' 50 / 'text-mined' 20), uncertainty 0.1-0.9 and evidence (a sentence); the compound 'CPD-7' reaches the disease 'Fibrosis' by a 3-edge path whose middle edge is text-mined and by a 4-edge all-curated path. The graph-server expansion (step 7) is proven by expand-a-node-from-a-network-source with a mock server; the fixture already holds the expanded neighbors. No lower-uncertainty route from CPD-7 to Fibrosis exists even when edge direction is ignored.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "pharma-kg.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "source"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "find-a-node",
+                "find-a-path",
+                "find-every-route",
+                "expand-a-node-from-a-network-source",
+                "inspect-a-node-or-edge",
+                "add-a-style-layer-with-a-condition",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "show-the-legend",
+                "add-a-note",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Triangle pattern search",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "search-for-a-pattern (pending: missing): Only Every route exists."
+                },
+                {
+                    "n": 4,
+                    "action": "Find the path from CPD-7 to Fibrosis weighted by uncertainty",
+                    "uiPath": "'Path between...' (P) > From 'CPD-7' > To 'Fibrosis' > Weight: uncertainty > Follow: Out > 'Find path'",
+                    "check": "The path found equals graphty-element's weighted shortest-path result with direction 'out' (the lowest summed uncertainty along the arrows)",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-a-path"
+                },
+                {
+                    "n": 4,
+                    "action": "Rank several paths by summed uncertainty (a ranked list)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: the path form finds one weighted path, not a ranked list",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 8,
+                    "action": "Read the evidence of the middle edge",
+                    "uiPath": "Click the path's middle edge > inspector 'Values'",
+                    "check": "The inspector shows its predicate, source and evidence sentence (session.data.edges() record)",
+                    "status": "runnable",
+                    "alsoProvenBy": "inspect-a-node-or-edge"
+                },
+                {
+                    "n": 10,
+                    "action": "Remove text-mined edges and see the connection change",
+                    "uiPath": "Data place > Filters 'Add filter' > Edges > Except > source is 'text-mined' > Done; Data place > Calculated > the path result (opens in the inspector) > the state bar's 'Rerun'",
+                    "check": "The card hides the 20 text-mined edges; the rerun path is the 4-edge curated path",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 12,
+                    "action": "Compare connection with and without",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "compare-networks-side-by-side (pending: missing): Missing in the app and graphty-element."
+                },
+                {
+                    "n": 15,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists the node type colors and the edge source colors; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "show-the-legend"
+                },
+                {
+                    "n": 16,
+                    "action": "Mark the reviewed hypothesis",
+                    "uiPath": "Select CPD-7 > 'Add note' (N) > text 'reviewed: supported by curated path', tag 'reviewed' > save",
+                    "check": "session.notes.list() holds the note on CPD-7 with tag 'reviewed'",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-note"
+                }
+            ],
+            "deliverableCheck": "With text-mined edges included the weighted path is the 3-edge one; with them excepted it is the 4-edge curated one; the middle edge's evidence is readable; the note marks CPD-7 reviewed; node color has 3 values and edge color 2; session.data.nodes() and the note are what the list export writes.",
+            "notes": "The evidence trail and the effect of removing one evidence type are this workflow's deliverable, so path, edge read, filter and rerun are walked. Triangle pattern search (3) and a side-by-side of rankings (12) are pending."
+        },
+        {
+            "id": "W259",
+            "name": "Omics Interpretation in a Curated Causal Network",
+            "scope": "in scope",
+            "deliverable": "A mechanism figure of upstream regulators connected to measured genes, colored by observed and predicted change, with drug targets overlaid",
+            "data": "New fixture design/ui/studio/tool/files/causal-kb.graphml: a directed signed knowledge base of 30 genes (K01-K30) with edge column sign (+1 / -1, 8 negative) and evidence, regulator K01 reaching 12 downstream genes, all within 3 hops (so 'Downstream of', which has no hop limit, reaches the same 12); plus case-control.csv, columns gene,fc,p (25 of the 30 genes, 12 with p <= 0.05, fc in -3..3, one repeated gene row and one blank row).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "causal-kb.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "case-control.csv"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "fixes": [
+                            {
+                                "issue": "repeated-id (the repeated gene row)",
+                                "fix": "none",
+                                "how": "keep-first is already the default; check issue.current === 'keep-first' (the only offered fix is merge-rows)"
+                            },
+                            {
+                                "issue": "blank-id (the blank row)",
+                                "ignore": true,
+                                "how": "s.data.ignoreIssue(issue): a blank id offers no fix and its row is already left out"
+                            }
+                        ],
+                        "note": "pick each fix code from issue.fixes by issue.code (session.data.fix(issue, code)), not by a button's word"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "case-control.csv",
+                        "key": "gene",
+                        "columns": ["fc", "p"]
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "fc",
+                        "palette": "diverging, midpoint 0 (red up, green down)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Inhibits",
+                        "target": "edge",
+                        "condition": "sign = -1",
+                        "set": {
+                            "edge.arrowHead": "tee"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "hierarchical",
+                        "engine": "Layered (Graphviz)",
+                        "options": {
+                            "rankdir": "TB"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "load-tables-with-column-roles",
+                "fix-a-data-issue",
+                "open-a-graph-file",
+                "filter-to-a-neighborhood",
+                "find-a-path",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "add-a-style-layer-with-a-condition",
+                "apply-a-layout",
+                "add-a-note",
+                "compare-before-and-after",
+                "save-and-open-a-camera-view",
+                "inspect-a-node-or-edge",
+                "export-an-image",
+                "add-a-second-source",
+                "join-columns-onto-nodes"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Upstream regulator inference (z-score)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability signed-edges: no activation z-score analysis"
+                },
+                {
+                    "n": 6,
+                    "action": "Select regulator K01 and its downstream targets",
+                    "uiPath": "Click K01 > 'Neighborhood' (G) > Hops 3, Follow out",
+                    "check": "session.selection.nodes equals K01 and the 12 genes downstream of it within 3 hops; no filter is made",
+                    "status": "runnable",
+                    "alsoProvenBy": "filter-to-a-neighborhood"
+                },
+                {
+                    "n": 9,
+                    "action": "Keep only significant genes among them",
+                    "uiPath": "Data place > Filters 'Add filter' > Nodes > Keep > Downstream of (Selected) > Keep > p at most 0.05 > Done",
+                    "check": "Visible nodes are the genes downstream of K01 with p <= 0.05 (and K01 if the rule keeps the reference node and it qualifies); session.visibility.nodes equals that set",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 13,
+                    "action": "Simulate inhibiting a node (MAP)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability signed-edges: no activity prediction"
+                },
+                {
+                    "n": 16,
+                    "action": "Save the mechanism view",
+                    "uiPath": "Toolbar 'Save camera' (V) > name 'K01 mechanism'",
+                    "check": "session.views lists 'K01 mechanism'",
+                    "status": "runnable",
+                    "alsoProvenBy": "save-and-open-a-camera-view"
+                }
+            ],
+            "deliverableCheck": "nodeLook('node.color') follows fc on the 25 joined genes and the other 5 keep the default; edgeLook('edge.arrowHead') is 'tee' on the 8 negative edges; session.layout.id is 'hierarchical'; after the walk the view shows K01's significant downstream genes; the 'K01 mechanism' camera exists.",
+            "notes": "Upstream regulator z-scores (5) and activity prediction (13) are pending. Steps 1-2 (upload and map the case-control table) are covered by open-a-csv-file and load-tables-with-column-roles; the test joins it onto the knowledge base instead, as step 4 asks."
+        },
+        {
+            "id": "W260",
+            "name": "Comorbidity and Disease Trajectory Networks",
+            "scope": "in scope",
+            "deliverable": "A thresholded comorbidity network colored by ICD chapter and sized by prevalence, plus trajectory clusters drawn left to right in time",
+            "data": "New fixture design/ui/studio/tool/files/comorbidity-pairs.csv, columns code_a,code_b,rr,phi,n,first_year_gap: 30 ICD-10 codes (four-character, e.g. E11.9, E11.6, I10.0) of 3 chapters, 70 pairs, exactly 25 with rr > 20 and phi > 0.06, one self-pair (not among the 25 that pass the threshold) and one repeated pair; plus icd-codes.csv, columns id,chapter,prevalence,three_char (the three-character parent, e.g. E11).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "comorbidity-pairs.csv"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "fixes": [
+                            {
+                                "issue": "repeated-edge (the repeated pair)",
+                                "fix": "merge"
+                            }
+                        ],
+                        "note": "pick each fix code from issue.fixes by issue.code (session.data.fix(issue, code)), not by a button's word; graphty-element raises no issue for a self-loop, so self-pairs are not a fix"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "except",
+                        "rule": "self-loops (the 'Except self-loops' variant)",
+                        "name": "No self-pairs"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "icd-codes.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "icd-codes.csv",
+                        "key": "id",
+                        "columns": ["chapter", "prevalence", "three_char"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "rr > 20 and phi > 0.06",
+                        "name": "Display threshold"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "markov-clustering",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "chapter"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "prevalence"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "n"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "fix-a-data-issue",
+                "add-a-filter-card",
+                "merge-matching-nodes",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "move-the-timeline-window",
+                "compare-before-and-after",
+                "export-an-image",
+                "add-a-second-source",
+                "join-columns-onto-nodes"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Suppress small counts",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability small-count-suppression: no minimum-count rule"
+                },
+                {
+                    "n": 11,
+                    "action": "Draw trajectories left to right",
+                    "uiPath": "Canvas toolbar 'Layout' > Tree (Layered) > rank direction left to right > Apply",
+                    "check": "session.layout.id is 'hierarchical' with rank direction LR and every directed pair's earlier code sits left of the later one",
+                    "status": "runnable",
+                    "alsoProvenBy": "apply-a-layout"
+                },
+                {
+                    "n": 13,
+                    "action": "Collapse a cluster",
+                    "uiPath": "AI Assistant panel (needs a cloud provider key) > type the request",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "collapse-a-group (pending: assistant only): Only the AI Assistant reaches group collapse (graphty-element's collapse); no form or menu does. The node menu's Collapse undoes a server Expand, not a grouping."
+                }
+            ],
+            "deliverableCheck": "25 of 69 pairs shown (69 = 70 rows less the merged repeat; the self-pair stays in the graph and the 'No self-pairs' card hides it); a Markov clustering result on every node; node color has 3 values (chapters), node size follows prevalence and edge width follows n; the force layout (seed 1) is replaced by the left-to-right layered layout in the walk.",
+            "notes": "Merging codes to three characters (step 5) is covered by merge-matching-nodes and changes node ids, so this test keeps four-character codes. The time window (12) is covered by move-the-timeline-window. Suppressing small counts (3) is pending; collapsing a cluster (13) is assistant only."
+        },
+        {
+            "id": "W261",
+            "name": "Pharmacovigilance Co-reporting Networks",
+            "scope": "deferred",
+            "deliverable": "An interactive co-reporting network of adverse events filterable by significant ROR, with communities, plus static figures",
+            "data": "none (no test while deferred)",
+            "prepared": [],
+            "coveredByShared": [],
+            "steps": [],
+            "deliverableCheck": "none (no test while deferred)",
+            "notes": "Deferred workflow: no test is planned until it is back in scope. Its steps (open an event-event table, merge Preferred Terms into High-Level Terms, ROR filters, Louvain, styling, collapse to a hierarchy) are all shared steps or the pending collapse-a-group."
+        },
+        {
+            "id": "W262",
+            "name": "Literature-Mined Knowledge Graphs and LLM Question Answering",
+            "scope": "in scope",
+            "deliverable": "Accepted drug-disease hypotheses with their supporting sentences, and for an LLM answer the subgraph and sources it used",
+            "data": "New fixture design/ui/studio/tool/files/predications.graphml: 30 typed nodes (type Drug 6 / Gene 14 / Disease 10, name), 50 directed edges with columns predicate (INHIBITS, CAUSES, TREATS, ASSOCIATED_WITH), sentence and pmid; drug 'DRUG-2' reaches 'Disease-5' by INHIBITS then CAUSES through 'GENE-9' and has no TREATS edge to it. Server expansion (step 6) is covered by expand-a-node-from-a-network-source; the fixture already holds the expanded nodes.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "predications.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "predicate"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "hierarchical",
+                        "engine": "Layered (Graphviz)",
+                        "options": {
+                            "rankdir": "LR"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "find-every-route",
+                "find-a-path",
+                "expand-a-node-from-a-network-source",
+                "add-a-filter-card",
+                "inspect-a-node-or-edge",
+                "add-a-note",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Discovery pattern (INHIBITS then CAUSES, not TREATS)",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "search-for-a-pattern (pending: missing): Only Every route exists."
+                },
+                {
+                    "n": 3,
+                    "action": "Show every route from DRUG-2 to Disease-5 up to length 3",
+                    "uiPath": "Select DRUG-2 and Disease-5 > Analyze > 'Every route' > longest route 3 > Run",
+                    "check": "The routes include DRUG-2 -> GENE-9 -> Disease-5 and equal graphty-element's all-paths result",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-every-route"
+                },
+                {
+                    "n": 7,
+                    "action": "Keep only INHIBITS and CAUSES edges",
+                    "uiPath": "Data place > Filters 'Add filter' > Edges > Keep > predicate is one of INHIBITS, CAUSES > Done",
+                    "check": "Visible edges are only those two predicates; the DRUG-2 -> GENE-9 -> Disease-5 route is still shown",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 8,
+                    "action": "Read the supporting sentence of DRUG-2 -> GENE-9",
+                    "uiPath": "Click that edge > inspector 'Values'",
+                    "check": "The inspector shows predicate INHIBITS, the sentence and the pmid of the fixture's edge",
+                    "status": "runnable",
+                    "alsoProvenBy": "inspect-a-node-or-edge"
+                },
+                {
+                    "n": 9,
+                    "action": "Accept or reject each predication",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability edge-evidence-review: no accept/reject marking; a note is the closest"
+                },
+                {
+                    "n": 10,
+                    "action": "Note the judgment on the hypothesis",
+                    "uiPath": "Select DRUG-2 > 'Add note' (N) > 'accepted: INHIBITS GENE-9, which CAUSES Disease-5' > tag 'accepted' > save",
+                    "check": "session.notes.list() holds the note with tag 'accepted' on DRUG-2",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-note"
+                },
+                {
+                    "n": 13,
+                    "action": "LLM answer subgraph",
+                    "uiPath": "Open the assistant > ask > Results chips > Show",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "ask-the-assistant (pending: assistant only): The Assistant needs a cloud provider key and sends data to that provider; acceptance tests run with no key. Testable only with a recorded or local provider."
+                }
+            ],
+            "deliverableCheck": "The accepted hypothesis route exists over INHIBITS and CAUSES edges only, its sentences and pmids are readable from the edge records, the note marks it accepted, and session.data.edges({ scope: 'visible' }) is what the network export writes.",
+            "notes": "The discovery pattern search (2), accept/reject marks (9) and the LLM answer subgraph (13) are pending; a route plus a predicate filter is the app's way to the same hypothesis today."
+        },
+        {
+            "id": "W263",
+            "name": "Metapath Exploration and Prediction Explanation",
+            "scope": "in scope",
+            "deliverable": "A sparse, readable explanation subgraph of typed paths between a drug and a disease, exported as JSON and image",
+            "data": "New fixture design/ui/studio/tool/files/hetio-extract.graphml: 36 typed nodes (Compound 6, Gene 18, Pathway 6, Disease 6; name), 60 directed edges with columns metaedge (binds, participates, associates, treats) and importance (0-1; exactly 20 edges >= 0.5), including duplicate leaf nodes 'GENE-3' and 'GENE-3 (copy)' sharing an entrez column; compound 'CPD-1' reaches disease 'DIS-4' by 3 paths of length 3. Server expansion (step 7) is covered by expand-a-node-from-a-network-source.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "hetio-extract.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "key": "entrez",
+                        "note": "folds GENE-3 (copy) into GENE-3 (data.mergeNodes)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.opacity",
+                        "column": "importance"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "target": "node",
+                        "column": "name"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "link-prediction",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "find-a-node",
+                "find-every-route",
+                "find-a-path",
+                "expand-a-node-from-a-network-source",
+                "join-columns-onto-nodes",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "merge-matching-nodes",
+                "add-a-tooltip",
+                "inspect-a-node-or-edge",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Metapath table with p-values",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "search-for-a-pattern (pending: missing): Only Every route exists."
+                },
+                {
+                    "n": 4,
+                    "action": "Open the paths between CPD-1 and DIS-4",
+                    "uiPath": "Select CPD-1 and DIS-4 > Analyze > 'Every route' > longest route 3 > Run",
+                    "check": "Three routes are listed, equal to graphty-element's all-paths result",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-every-route"
+                },
+                {
+                    "n": 8,
+                    "action": "Join model edge importance onto existing edges after load",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: joins onto edges after load are limited; the fixture carries importance on its edges instead",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 9,
+                    "action": "Keep important edges only",
+                    "uiPath": "Data place > Filters 'Add filter' > Edges > Keep > importance at least 0.5 > Done",
+                    "check": "The card reads '20 of <all>' edges; at least one CPD-1 to DIS-4 route survives",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 15,
+                    "action": "Point at a gene to read its provenance tooltip",
+                    "uiPath": "Move the pointer over GENE-3 on the canvas",
+                    "check": "A tooltip shows GENE-3's name (the tooltip is drawn only on the real pointer path, so this cannot be prepared)",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-tooltip"
+                },
+                {
+                    "n": 17,
+                    "action": "Answer subgraph provenance",
+                    "uiPath": "Assistant > Results chips",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "ask-the-assistant (pending: assistant only): The Assistant needs a cloud provider key and sends data to that provider; acceptance tests run with no key. Testable only with a recorded or local provider."
+                }
+            ],
+            "deliverableCheck": "After the merge there is one GENE-3 node; edge opacity follows importance; the sparse explanation subgraph (important edges plus the surviving CPD-1 to DIS-4 routes) is visible; a link prediction result exists; session.data.nodes()/edges({ scope: 'visible' }) is what the JSON export writes.",
+            "notes": "Metapath tables (3) and the assistant's answer provenance (17) are pending."
+        },
+        {
+            "id": "W265",
+            "name": "Chemical Space, Activity Cliff and Scaffold Networks for SAR",
+            "scope": "in scope",
+            "deliverable": "A chemical space or activity cliff network colored by potency with components tabled, and structures drawn for one component",
+            "data": "New fixture design/ui/studio/tool/files/similarity-pairs.csv, columns a,b,tanimoto,band: 40 compounds CP01-CP40 in 3 series, 120 pairs with tanimoto 0.3-0.95 (exactly 70 >= 0.6; band 'high' >= 0.8, 'mid' otherwise), one self-pair and one repeated pair; plus compounds.csv, columns id,pKi,pki_bin,smiles,series,scaffold.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "similarity-pairs.csv"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "fixes": [
+                            {
+                                "issue": "repeated-edge (the repeated pair)",
+                                "fix": "merge"
+                            }
+                        ],
+                        "note": "pick each fix code from issue.fixes by issue.code (session.data.fix(issue, code)), not by a button's word; graphty-element raises no issue for a self-loop, so self-pairs are not a fix"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "except",
+                        "rule": "self-loops (the 'Except self-loops' variant)",
+                        "name": "No self-pairs"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "compounds.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "compounds.csv",
+                        "key": "id",
+                        "columns": ["pKi", "pki_bin", "smiles", "series", "scaffold"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "edges",
+                        "effect": "keep",
+                        "rule": "tanimoto >= 0.6",
+                        "name": "Similarity 0.6"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "pki_bin"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.style",
+                        "column": "band"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "Spring",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "clustering-coefficient",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)",
+                        "note": "greedy modularity stand-in"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "fix-a-data-issue",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "merge-matching-nodes",
+                "select-nodes-on-the-canvas",
+                "inspect-a-node-or-edge",
+                "export-an-image",
+                "add-a-second-source",
+                "join-columns-onto-nodes"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Raise the similarity threshold while watching density",
+                    "uiPath": "Data place > Filters > 'Similarity 0.6' card > edit to at least 0.8 > Done; then click empty canvas > inspector 'Values' > Overview",
+                    "check": "The card's count falls; the Overview's edge count and density fall to the 0.8 values (session.data.statistics({ scope: 'visible' }))",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 13,
+                    "action": "Select one component to table it",
+                    "uiPath": "Find combobox (/) > '= <the Connected components result column> = <the largest component's id>' > Enter (selects every match)",
+                    "check": "session.selection.nodes equals the largest component's members and the inspector Summary counts them",
+                    "status": "runnable",
+                    "alsoProvenBy": "select-nodes-on-the-canvas"
+                },
+                {
+                    "n": 14,
+                    "action": "Draw 2D structures on nodes",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability molecule-structure-glyphs: no SMILES rendering"
+                }
+            ],
+            "deliverableCheck": "The threshold change moves density as the statistics report; node color follows pki_bin; edge style (dash pattern) follows band; Components, Clustering coefficient and Louvain results exist; the selected component's nodes carry smiles and scaffold for the R-group table.",
+            "notes": "Collapsing matched series (12) is covered by merge-matching-nodes and the scaffold tree and rings layouts (15, 16) by apply-a-layout. Drawing 2D structures from SMILES (14) is pending."
+        },
+        {
+            "id": "W266",
+            "name": "Table to Graph to Quick Look in a Notebook",
+            "scope": "in scope",
+            "deliverable": "A quick trustworthy look at the shape of an interaction table: counts, components, hubs, communities, and an image or HTML for a slide",
+            "data": "New fixture design/ui/studio/tool/files/interactions.csv, columns src,dst,weight: 1,000 rows over 400 ids with 3 components (380, 15, 5 nodes), 10 self-pairs and 20 repeated pairs, and one artifact hub 'test_user' linked to 150 ids. Tens of thousands of nodes (step 14) is proven by open-a-sample's Large variant (BioPlex 3).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "interactions.csv",
+                        "mapping": "From = src, To = dst, Weight = weight",
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "fixes": [
+                            {
+                                "issue": "repeated-edge (the repeated pair)",
+                                "fix": "merge"
+                            }
+                        ],
+                        "note": "pick each fix code from issue.fixes by issue.code (session.data.fix(issue, code)), not by a button's word; graphty-element raises no issue for a self-loop, so self-pairs are not a fix"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "components",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "pagerank",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "PageRank result"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "ForceAtlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "fix-a-data-issue",
+                "read-the-graph-overview",
+                "run-an-algorithm",
+                "combine-results-into-a-score",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "open-a-sample",
+                "add-a-filter-card",
+                "inspect-a-node-or-edge",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Load Parquet",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability columnar-table-import: no Parquet reader"
+                },
+                {
+                    "n": 5,
+                    "action": "Read counts, components and the degree histogram",
+                    "uiPath": "Click empty canvas > inspector 'Values' > Overview",
+                    "check": "The Overview reads 400 nodes, the edge count after merging the repeated pairs (the 10 self-pairs stay and the Overview's self-loop count reads 10) and 3 components, equal to session.data.statistics({ scope: 'all' }), and its degree histogram has one far-right bar (test_user)",
+                    "status": "runnable",
+                    "alsoProvenBy": "read-the-graph-overview"
+                },
+                {
+                    "n": 15,
+                    "action": "Check the top hub, then filter it out as an artifact and see the shape change",
+                    "uiPath": "Click test_user on the canvas > inspector 'Values'; then Data place > Filters 'Add filter' > Nodes > Except > id is 'test_user' > Done; Overview again",
+                    "check": "The inspector shows test_user with degree 150 and the top Degree and PageRank values; after the filter 399 nodes are shown, the Overview's component count rises and the Degree result shows its stale words",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 19,
+                    "action": "Show the graph inside a notebook cell",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability notebook-widget: no notebook widget"
+                }
+            ],
+            "deliverableCheck": "Counts, components and hubs read in the walk equal session.data.statistics and the results; Components, Degree, PageRank, Betweenness and Louvain results exist on every node; node size follows PageRank; the artifact hub is filtered out; the result columns are on every node record (the results table export).",
+            "notes": "This first-look workflow's deliverable is what the reader learns from the Overview and the hub, so those reads are walked (the exception common-functionality.md allows). Parquet (2) and the notebook view (19) are pending; step 11 (write results as attributes) is covered by combine-results-into-a-score."
+        },
+        {
+            "id": "W267",
+            "name": "Spot-Check One User's Recommendations",
+            "scope": "in scope",
+            "deliverable": "Star ratings of one user's recommendations exported as CSV with user and item ids",
+            "data": "New fixture design/ui/studio/tool/files/interactions-history.csv, columns user,item: 20 users U01-U20 and 40 items I01-I40, 150 rows; plus recommendations.csv, columns user,item,prob,rank: 10 recommended items for U07 (all 10 are items already in the history graph) plus history-nodes.csv, columns id,kind: U01-U20 'user' and I01-I40 'item', loaded beside the edge table so 'kind' exists to declare. Server expansion (step 6) is covered by expand-a-node-from-a-network-source.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "interactions-history.csv and history-nodes.csv",
+                        "mapping": "node table + edge table as two files: history-nodes.csv Key = id; interactions-history.csv From = user, To = item"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "recommendations.csv"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "file": "recommendations.csv",
+                        "key": "item",
+                        "columns": ["prob", "rank"],
+                        "note": "rows for U07 only"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "prob"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "kind"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "join-columns-onto-nodes",
+                "load-tables-with-column-roles",
+                "filter-to-a-neighborhood",
+                "expand-a-node-from-a-network-source",
+                "find-a-path",
+                "bind-a-node-style-to-a-column",
+                "bind-an-edge-style-to-a-column",
+                "show-the-legend",
+                "inspect-a-node-or-edge",
+                "add-a-note",
+                "export-data",
+                "declare-a-field-role",
+                "add-a-second-source"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Open U07's neighborhood",
+                    "uiPath": "Click U07 > 'Neighborhood' (G) > Hops 2 > 'Filter to neighbors'",
+                    "check": "Visible nodes are U07, the items U07 interacted with and the users who share them",
+                    "status": "runnable",
+                    "alsoProvenBy": "filter-to-a-neighborhood"
+                },
+                {
+                    "n": 7,
+                    "action": "Find the path from a history item to a recommended item",
+                    "uiPath": "'Path between...' (P) > From U07's first history item > To the rank-1 recommended item > 'Find path'",
+                    "check": "A 'Shortest path' layer is added and the inspector lists the path through another user",
+                    "status": "runnable",
+                    "alsoProvenBy": "find-a-path"
+                },
+                {
+                    "n": 11,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists the user / item shapes and the size by probability; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "show-the-legend"
+                },
+                {
+                    "n": 13,
+                    "action": "Star-rate a recommendation",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability annotation: no rating control; a note with a tag is the closest"
+                },
+                {
+                    "n": 14,
+                    "action": "Record the judgment on the rank-1 recommendation",
+                    "uiPath": "Select the rank-1 item > 'Add note' (N) > text 'plausible' > tags 'rating:4' > save",
+                    "check": "session.notes.list() holds the note with tag 'rating:4' on that item",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-note"
+                },
+                {
+                    "n": 16,
+                    "action": "Return ratings to Python through a notebook widget",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "missing: capability notebook-widget: PENDING"
+                }
+            ],
+            "deliverableCheck": "Node shape has 2 values (kind) and node size follows prob on the 10 recommended items; the path from history to the recommendation exists; each rated item has a note tag 'rating:<n>'; the notes and node records (user and item ids, prob, rank) are what the ratings CSV export writes.",
+            "notes": "Star ratings (13) are pending; a note with a 'rating:<n>' tag is the closest the app offers. Returning ratings to Python (16) is pending."
+        },
+        {
+            "id": "W268",
+            "name": "Diagnose Misclassified Nodes",
+            "scope": "in scope",
+            "deliverable": "A diagnosis of misclassified nodes (neighbor labels, training distance) with a note and a list of nodes to relabel",
+            "data": "New fixtures design/ui/studio/tool/files/cora-like-edges.csv (source,target: 120 papers, 300 citation edges) and cora-like-nodes.csv (id,label,pred,split,correct: 3 labels, 12 nodes with correct 'no'; 'correct' is precomputed because Combine into a score takes result columns only); plus predictions-b.csv (id,pred for a second model). Server expansion (step 7) is covered by expand-a-node-from-a-network-source.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["cora-like-edges.csv (From = source, To = target)", "cora-like-nodes.csv (Key = id)"]
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "label"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "target": "nodes",
+                        "effect": "keep",
+                        "rule": "correct = 'no'",
+                        "name": "Errors"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "combine-results-into-a-score",
+                "add-a-filter-card",
+                "filter-to-a-neighborhood",
+                "expand-a-node-from-a-network-source",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "select-nodes-on-the-canvas",
+                "compare-before-and-after",
+                "inspect-a-node-or-edge",
+                "add-a-note"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Derive correct / incorrect from label and prediction columns in the app",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: Combine into a score combines result columns, not data columns; the fixture carries correct",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 6,
+                    "action": "Show the two-hop neighborhood of one misclassified node",
+                    "uiPath": "Data place > Filters > 'Errors' card 'Use Errors' off; click the first error node > 'Neighborhood' (G) > Hops 2 > 'Filter to neighbors'",
+                    "check": "Visible nodes are that node and its neighbors within 2 hops",
+                    "status": "runnable",
+                    "alsoProvenBy": "filter-to-a-neighborhood"
+                },
+                {
+                    "n": 9,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists one color per label; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "show-the-legend"
+                },
+                {
+                    "n": 10,
+                    "action": "Select the neighbors and read their label counts",
+                    "uiPath": "Mod+A (select all shown) > inspector Summary",
+                    "check": "The Summary's per-label counts equal session.selection.statistics() and show the majority label differs from the node's own label",
+                    "status": "runnable",
+                    "alsoProvenBy": "select-nodes-on-the-canvas"
+                },
+                {
+                    "n": 14,
+                    "action": "Note the diagnosis and the relabel list",
+                    "uiPath": "Select the error node > 'Add note' (N) > 'neighbors are mostly <label>; relabel' > tag 'relabel' > save",
+                    "check": "session.notes.list() holds the note with tag 'relabel'",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-note"
+                }
+            ],
+            "deliverableCheck": "The Errors filter keeps 12 nodes; for the diagnosed node the selection statistics show a majority neighbor label different from its own; the note tagged 'relabel' exists; node color has 3 values.",
+            "notes": "Comparing two models (12) is covered by compare-before-and-after and the join of predictions (2) by join-columns-onto-nodes. The neighbor-label diagnosis is the deliverable and is walked."
+        },
+        {
+            "id": "W269",
+            "name": "View an Explainer Subgraph",
+            "scope": "in scope",
+            "deliverable": "A static image of a 10-50 edge explanation subgraph with importance encoded, at a chosen threshold",
+            "data": "New fixtures design/ui/studio/tool/files/explainer-edges.csv (src,dst,mask,type: 40 edges among 25 nodes around predicted node 'N0', mask 0-1 with exactly 15 edges >= 0.5) and explainer-nodes.csv (id,mask,type).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["explainer-edges.csv (From = src, To = dst)", "explainer-nodes.csv (Key = id)"]
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "N0",
+                        "hops": 2
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "mask"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "mask"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-csv-file",
+                "join-columns-onto-nodes",
+                "load-tables-with-column-roles",
+                "filter-to-a-neighborhood",
+                "bind-an-edge-style-to-a-column",
+                "bind-a-node-style-to-a-column",
+                "add-a-filter-card",
+                "read-the-graph-overview",
+                "find-a-path",
+                "inspect-a-node-or-edge",
+                "show-the-legend",
+                "export-an-image",
+                "declare-a-field-role"
+            ],
+            "steps": [
+                {
+                    "n": 7,
+                    "action": "Keep edges above an importance threshold",
+                    "uiPath": "Data place > Filters 'Add filter' > Edges > Keep > mask at least 0.5 > Done",
+                    "check": "The card reads '15 of <n>' edges shown within N0's neighborhood",
+                    "status": "runnable",
+                    "alsoProvenBy": "add-a-filter-card"
+                },
+                {
+                    "n": 8,
+                    "action": "Keep the top-k edges by cumulative mask weight",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "partial: Top N by a result exists, but not top-k by a data column or by cumulative weight",
+                    "part": "missing part of a shared step"
+                },
+                {
+                    "n": 12,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists the mask color scale and the edge width by mask; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "show-the-legend"
+                }
+            ],
+            "deliverableCheck": "Edge width and node color follow mask; 15 edges with mask >= 0.5 are visible in N0's neighborhood; the legend shows both encodings (the static image export's content).",
+            "notes": "The mask histogram (9) is the shared read-the-graph-overview / data-column histogram read; highlighting a path (10) is find-a-path."
+        },
+        {
+            "id": "W270",
+            "name": "Embeddings Against Communities and Labels",
+            "scope": "in scope",
+            "deliverable": "A judgment of whether embeddings separate classes and communities, moving between the embedding view and the graph",
+            "data": "New fixtures design/ui/studio/tool/files/embed-edges.csv (source,target: 200 nodes, 600 edges in 4 communities) and embed-nodes.csv (id,umap_x,umap_y,label: 4 labels, 3 of 4 communities aligned with a label and one community mixing two labels). The 1,000-20,000 node draw (step 11) is open-a-sample's Large variant.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": [
+                            "embed-edges.csv (From = source, To = target)",
+                            "embed-nodes.csv (Key = id, X = umap_x, Y = umap_y)"
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "label"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "open-a-graph-file",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "select-nodes-on-the-canvas",
+                "hover-a-node",
+                "inspect-a-node-or-edge",
+                "open-a-sample"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists the 4 label colors; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "show-the-legend"
+                },
+                {
+                    "n": 6,
+                    "action": "Select one Louvain group and read its label mix",
+                    "uiPath": "Find combobox (/) > '= <the Louvain result column> = <the mixed community's group>' > Enter (selects every match) > inspector Summary",
+                    "check": "The Summary's label counts (session.selection.statistics()) show two labels in this group and one label in each other group",
+                    "status": "runnable",
+                    "alsoProvenBy": "select-nodes-on-the-canvas"
+                },
+                {
+                    "n": 8,
+                    "action": "Compare graph layout and embedding",
+                    "uiPath": "none",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "compare-networks-side-by-side (pending: missing): Missing in the app and graphty-element."
+                }
+            ],
+            "deliverableCheck": "Positions equal umap_x, umap_y (the embedding view); node color has 4 label values; Louvain finds 4 groups and the selection statistics show which group mixes two labels: the judgment the workflow asks for.",
+            "notes": "Linking a second view of the graph layout beside the embedding (8) is pending. Selection statistics on a group are the deliverable, so they are walked."
+        },
+        {
+            "id": "W271",
+            "name": "Port a Graph Algorithm to Another Engine",
+            "scope": "in scope",
+            "deliverable": "A ported metric checked against known answers on small test graphs",
+            "data": "Sample 'Zachary's karate club' (34 nodes, 78 edges, weight and club columns), opened with the start page's Samples. The reference graph CSV of steps 2-3 is the same karate graph and adds nothing the sample lacks.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Zachary's karate club"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "pagerank",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "style": "the app's Run style (layer named after the algorithm, 'Group N' layers in a folder for a grouping, the categorical group palettes; run.ts)"
+                    }
+                },
+                {
+                    "sharedStep": "combine-results-into-a-score",
+                    "params": {
+                        "name": "Comparison",
+                        "parts": "PageRank weight 1, Degree weight -1"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "PageRank result"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "open-a-csv-file",
+                "load-tables-with-column-roles",
+                "run-an-algorithm",
+                "combine-results-into-a-score",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 7,
+                    "action": "Show the legend (app-only state: the legend card cannot be prepared, so the walk presses its key)",
+                    "uiPath": "Canvas toolbar 'Legend' (key L)",
+                    "check": "The region named 'Legend' is visible and lists the PageRank color scale; the same entries are in the element's style layers (session.styles.list()) that the prepared bindings wrote",
+                    "status": "runnable",
+                    "alsoProvenBy": "show-the-legend"
+                }
+            ],
+            "deliverableCheck": "The PageRank result on karate matches the known answer within 1e-4 per node (networkx 3.1 pagerank, alpha 0.85, on the same weighted graph, stored beside the test; nodes 33 and 0 are the two highest); 'Comparison' exists on all 34 nodes; node color follows PageRank; session.data.nodes() carry the result columns the results CSV export writes.",
+            "notes": "The ported metric is the workflow's own engine, so the test checks graphty's PageRank against published known answers instead; the reference values are stored beside the test, not computed in the app."
+        }
+    ]
+}

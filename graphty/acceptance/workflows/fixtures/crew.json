@@ -1,0 +1,17 @@
+{
+    "nodes": [
+        { "id": "ana", "team": "red" },
+        { "id": "ben", "team": "red" },
+        { "id": "cara", "team": "blue" },
+        { "id": "dev", "team": "blue" },
+        { "id": "eli", "team": "green" }
+    ],
+    "links": [
+        { "source": "ana", "target": "ben" },
+        { "source": "ana", "target": "cara" },
+        { "source": "ben", "target": "cara" },
+        { "source": "cara", "target": "dev" },
+        { "source": "dev", "target": "eli" },
+        { "source": "eli", "target": "ana" }
+    ]
+}

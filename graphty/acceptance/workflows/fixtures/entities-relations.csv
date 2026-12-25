@@ -1,0 +1,91 @@
+subject,object,relation,confidence,source_note,method
+AI,transformers,uses,0.86,notes/ai.md,llm
+AI,attention,part_of,1.0,notes/ai.md,manual
+embeddings,AI,cites,1.0,notes/embeddings.md,manual
+AI,tokenizers,contradicts,0.48,notes/ai.md,llm
+artificial intelligence,fine-tuning,uses,0.32,notes/artificial-intelligence.md,llm
+pretraining,artificial intelligence,part_of,1.0,notes/pretraining.md,manual
+artificial intelligence,RLHF,cites,0.67,notes/artificial-intelligence.md,llm
+prompting,convolution,contradicts,0.43,notes/prompting.md,llm
+retrieval,GPUs,uses,0.37,notes/retrieval.md,llm
+vector search,scaling laws,part_of,0.62,notes/vector-search.md,llm
+knowledge graphs,scaling laws,cites,0.76,notes/knowledge-graphs.md,llm
+ontologies,benchmarks,contradicts,0.97,notes/ontologies.md,llm
+reasoning,evaluation,uses,1.0,notes/reasoning.md,manual
+planning,clustering,part_of,0.48,notes/planning.md,llm
+agents,summarization,cites,1.0,notes/agents.md,manual
+tool use,hallucination,contradicts,0.59,notes/tool-use.md,llm
+evaluation,message passing,uses,0.67,notes/evaluation.md,llm
+benchmarks,clustering,part_of,0.49,notes/benchmarks.md,llm
+hallucination,SGD,cites,0.92,notes/hallucination.md,llm
+alignment,diffusion,contradicts,0.43,notes/alignment.md,llm
+interpretability,LSTMs,uses,0.89,notes/interpretability.md,llm
+sparse autoencoders,GANs,part_of,0.36,notes/sparse-autoencoders.md,llm
+scaling laws,recurrent nets,cites,0.93,notes/scaling-laws.md,llm
+compute,ontologies,contradicts,0.66,notes/compute.md,llm
+GPUs,node classification,uses,0.77,notes/gpus.md,llm
+datasets,convolution,part_of,0.86,notes/datasets.md,llm
+data cleaning,convolution,cites,0.86,notes/data-cleaning.md,llm
+deduplication,convolution,contradicts,0.75,notes/deduplication.md,llm
+summarization,vector search,uses,0.97,notes/summarization.md,llm
+translation,retrieval,part_of,1.0,notes/translation.md,manual
+speech,planning,cites,0.93,notes/speech.md,llm
+vision,reinforcement learning,contradicts,0.65,notes/vision.md,llm
+diffusion,Adam,uses,0.68,notes/diffusion.md,llm
+GANs,convolution,part_of,0.82,notes/gans.md,llm
+reinforcement learning,convolution,cites,0.70,notes/reinforcement-learning.md,llm
+bandits,translation,contradicts,0.50,notes/bandits.md,llm
+optimization,message passing,uses,0.34,notes/optimization.md,llm
+SGD,spaced repetition,part_of,0.55,notes/sgd.md,llm
+Adam,reinforcement learning,cites,1.0,notes/adam.md,manual
+regularization,tokenizers,contradicts,1.0,notes/regularization.md,manual
+dropout,vision,uses,1.0,notes/dropout.md,manual
+batch norm,GANs,part_of,0.90,notes/batch-norm.md,llm
+convolution,Adam,cites,1.0,notes/convolution.md,manual
+recurrent nets,peer review,contradicts,0.73,notes/recurrent-nets.md,llm
+LSTMs,RLHF,uses,1.0,notes/lstms.md,manual
+graph neural nets,convolution,part_of,0.50,notes/graph-neural-nets.md,llm
+message passing,PageRank,cites,0.82,notes/message-passing.md,llm
+node classification,vector search,contradicts,0.41,notes/node-classification.md,llm
+link prediction,vision,uses,0.54,notes/link-prediction.md,llm
+clustering,reasoning,part_of,0.47,notes/clustering.md,llm
+PageRank,retrieval,cites,0.81,notes/pagerank.md,llm
+community detection,regularization,contradicts,0.48,notes/community-detection.md,llm
+note taking,clustering,uses,1.0,notes/note-taking.md,manual
+zettelkasten,GPUs,part_of,0.87,notes/zettelkasten.md,llm
+spaced repetition,tokenizers,cites,0.68,notes/spaced-repetition.md,llm
+citation managers,datasets,contradicts,0.57,notes/citation-managers.md,llm
+literature review,diffusion,uses,0.86,notes/literature-review.md,llm
+peer review,deduplication,part_of,1.0,notes/peer-review.md,manual
+reasoning,optimization,cites,0.45,notes/reasoning.md,llm
+Adam,speech,contradicts,0.50,notes/adam.md,llm
+note taking,ontologies,uses,0.74,notes/note-taking.md,llm
+dropout,GANs,part_of,0.62,notes/dropout.md,llm
+tokenizers,tool use,cites,0.91,notes/tokenizers.md,llm
+vision,RLHF,contradicts,0.65,notes/vision.md,llm
+prompting,SGD,uses,0.33,notes/prompting.md,llm
+spaced repetition,embeddings,part_of,0.81,notes/spaced-repetition.md,llm
+transformers,fine-tuning,cites,1.0,notes/transformers.md,manual
+PageRank,tokenizers,contradicts,0.47,notes/pagerank.md,llm
+SGD,embeddings,uses,0.59,notes/sgd.md,llm
+diffusion,optimization,part_of,0.41,notes/diffusion.md,llm
+Adam,fine-tuning,cites,0.47,notes/adam.md,llm
+link prediction,diffusion,contradicts,1.0,notes/link-prediction.md,manual
+batch norm,message passing,uses,0.90,notes/batch-norm.md,llm
+data cleaning,dropout,part_of,0.86,notes/data-cleaning.md,llm
+ontologies,datasets,cites,1.0,notes/ontologies.md,manual
+translation,compute,contradicts,0.41,notes/translation.md,llm
+attention,vector search,uses,1.0,notes/attention.md,manual
+vector search,GANs,part_of,1.0,notes/vector-search.md,manual
+interpretability,Adam,cites,0.59,notes/interpretability.md,llm
+bandits,convolution,contradicts,0.72,notes/bandits.md,llm
+scaling laws,pretraining,uses,0.50,notes/scaling-laws.md,llm
+datasets,note taking,part_of,0.61,notes/datasets.md,llm
+link prediction,agents,cites,0.73,notes/link-prediction.md,llm
+spaced repetition,citation managers,contradicts,1.0,notes/spaced-repetition.md,manual
+convolution,clustering,uses,0.96,notes/convolution.md,llm
+planning,compute,part_of,0.50,notes/planning.md,llm
+pretraining,hallucination,cites,0.62,notes/pretraining.md,llm
+datasets,recurrent nets,contradicts,1.0,notes/datasets.md,manual
+retrieval,hallucination,uses,0.64,notes/retrieval.md,llm
+recurrent nets,GPUs,part_of,0.92,notes/recurrent-nets.md,llm

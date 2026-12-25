@@ -1,0 +1,13 @@
+id,body_mass,abundance,group
+S01,1,1000,plant
+S02,2,500,plant
+S03,4,333,plant
+S04,8,250,herbivore
+S05,16,200,herbivore
+S06,32,166,herbivore
+S07,64,142,herbivore
+S08,128,125,herbivore
+S09,256,111,predator
+S10,512,100,predator
+S11,1024,90,predator
+S12,2048,83,predator

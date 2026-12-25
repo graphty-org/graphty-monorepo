@@ -1,0 +1,3319 @@
+{
+    "about": "Workflow test plans for W01 to W30 with the shared steps taken out (shared steps: common.json and common-functionality.md beside this folder). 'prepared' is the state set up without the UI, in order, after one base open (the first entry); each entry names a shared step and the values its prepared call takes. 'steps' holds only what the test walks through the real UI or keeps as pending; n is the step's number in the workflow's full step list. Showing the legend and opening the Timeline are app-only state, so a test that needs them presses the key in its walk. Export steps are shared last steps: a test ends on the state the export would write. Every prepared element call addresses graphty-element[aria-label=\"Graph drawing\"].",
+    "workflows": [
+        {
+            "id": "W01",
+            "name": "First Exploration - Quick Data Assessment",
+            "scope": "in scope",
+            "deliverable": "A decision to proceed, clean or abandon the dataset, backed by counts, structure checks, component and degree facts and a readable first drawing",
+            "data": "design/ui/studio/tool/files/yeast-galactose.graphml (GraphML, 331 nodes, 361 edges, node columns name, gal1RGexp, gal4RGexp, gal80Rexp)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/yeast-galactose.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {
+                            "direction": "total"
+                        },
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.size",
+                        "column": "the Degree result"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Largest component",
+                        "name": "Largest component"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Degree range, 2 or more",
+                        "name": "Degree 2 or more"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "read-the-graph-overview",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "add-a-filter-card",
+                "use-the-table-dock"
+            ],
+            "steps": [
+                {
+                    "n": 2,
+                    "action": "Read the graph overview: counts, direction, self-loops, repeated edges",
+                    "uiPath": "Graph place > 'Graph <name>' button > inspector 'Values' tab > Overview",
+                    "check": "The Overview's node count, edge count, direction, self-loops and repeated edges equal session.data.statistics({ scope: 'all' }) (331 nodes, 361 edges)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 3,
+                    "action": "Read density, components and the largest component's share",
+                    "uiPath": "Same inspector 'Values' tab > Overview",
+                    "check": "Density, component count and largest-component size equal session.data.statistics({ scope: 'all' }); the largest component is smaller than 331 (the file has several components)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Open the Degree result and read Top 10 and the degree histogram",
+                    "uiPath": "Data place > 'Calculated' > Degree (or the Degree layer row in the style tree) > inspector",
+                    "check": "The Top 10 names are the ten nodes with the highest Degree in session.results.get(<degree run>); the Distribution section shows a histogram",
+                    "status": "runnable"
+                },
+                {
+                    "n": 11,
+                    "action": "Fit the degree distribution (CCDF, alpha, k_min, likelihood ratio)",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability degree-distribution-fit is missing in the app: no package fits a degree distribution"
+                }
+            ],
+            "deliverableCheck": "Through the public API: session.data.statistics({ scope: 'all' }) gives 331 nodes and 361 edges; the Degree run is finished with a value on every node; session.layout.id is 'force' with engine 'forceatlas2'; node size on the Everything node layer is bound to the Degree result (two nodes of different degree have different computed sizes); session.data.statistics({ scope: 'visible' }).nodeCount is below 331 and equals the nodes of the largest component with degree 2 or more, and the Data place header chip reads '<K> of 331 nodes'.",
+            "notes": "The first-look reads (Overview, Degree Top 10) stay walked: what the reader learns from them is this workflow's deliverable. The prepare puts the two filter cards after the Degree run and the layout, as the workflow orders them, so Degree is computed on the whole graph."
+        },
+        {
+            "id": "W02",
+            "name": "Visual Exploration - Overview to Detail",
+            "scope": "in scope",
+            "deliverable": "An understanding of the graph's overall shape and the detail of chosen nodes and their neighbors",
+            "data": "Sample 'Les Miserables' (77 nodes, 254 edges) from the start page's Samples",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Les Miserables"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.size",
+                        "column": "the Degree result"
+                    }
+                },
+                {
+                    "sharedStep": "switch-2d-and-3d",
+                    "params": {
+                        "dimension": "3d"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Degree range, 2 or more",
+                        "name": "Degree 2 or more"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "column": "name"
+                    }
+                },
+                {
+                    "sharedStep": "select-a-neighborhood",
+                    "params": {
+                        "neighborsOf": ["Valjean"],
+                        "depth": 1
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "Valjean close-up"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "zoom-pan-and-fit",
+                "switch-2d-and-3d",
+                "add-a-filter-card",
+                "hover-a-node",
+                "select-nodes-on-the-canvas",
+                "select-a-neighborhood",
+                "inspect-a-node-or-edge",
+                "use-the-table-dock",
+                "find-a-node",
+                "add-a-tooltip",
+                "save-and-open-a-camera-view"
+            ],
+            "steps": [
+                {
+                    "n": 16,
+                    "action": "Show an overview minimap with the viewport rectangle",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability overview-minimap is element-only in the app: graphty-element has a minimap property, but no app control switches it on (no 'minimap' in graphty/src)"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the Valjean neighborhood is selected (session.selection.nodes equals Valjean and his 1-hop neighbors that the Degree 2 or more filter shows); session.find('Javert') returns Javert's id; node size follows Degree; the camera view 'Valjean close-up' is in session.views and opening it (session.views.open) moves the camera; the tooltip channel on the Everything node layer reads 'name'; session.layout.dimension is '3d'.",
+            "notes": "Every walkable step is a shared step proven elsewhere (zoom, hover, select, inspect, table, find, tooltip, camera view); the deliverable check reads the combined state. Only the overview minimap remains, pending."
+        },
+        {
+            "id": "W03",
+            "name": "Iterative Analysis Cycle",
+            "scope": "in scope",
+            "deliverable": "Conclusions that hold against a stated null model and robustness checks, with recorded parameters and seeds",
+            "data": "Sample \"Zachary's karate club\" (34 nodes, 78 edges); then a generated Erdos-Renyi G(n, m) graph with n 34, m 78, seed 1 (generator 'erdos-renyi-gnm')",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Zachary's karate club"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "set-edge-weight-meaning",
+                    "params": {
+                        "edgeWeightMeaning": "closer"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {},
+                        "style": {
+                            "name": "Leiden",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "the Leiden group"
+                    }
+                },
+                {
+                    "sharedStep": "open-a-generated-graph",
+                    "params": {
+                        "generator": "erdos-renyi-gnm",
+                        "params": {
+                            "n": 34,
+                            "m": 78,
+                            "seed": 1
+                        },
+                        "mode": "replace",
+                        "when": "after the deliverable check has read the karate facts (see deliverableCheck)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "set-graph-direction",
+                "set-edge-weight-meaning",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "read-a-result-in-the-inspector",
+                "open-a-generated-graph",
+                "read-the-graph-overview",
+                "copy-a-methods-record",
+                "save-and-reopen-a-project"
+            ],
+            "steps": [
+                {
+                    "n": 10,
+                    "action": "Run a degree-preserving rewiring ensemble and read observed value, null mean, sd and z",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step generate-a-null-ensemble: missing; only a single Erdos-Renyi generator exists; no ensemble, rewiring or z-score"
+                },
+                {
+                    "n": 11,
+                    "action": "Rerun with several seeds and subsample to check robustness",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step check-result-stability: element-only; no subsampling, rerun spread or sweep in any package's app surface"
+                }
+            ],
+            "deliverableCheck": "In two reads. Before the generate: session.config data.directed is false and knownFields.edgeWeightMeaning is 'closer'; the Leiden run is finished with seed 1 as its run seed (the start option, not a parameter) and a modularity in session.results.get(run).graph; session.runs.get(id).record (what Copy methods writes) names Leiden, its resolution and seed 1; session.project.save({ format: 1 }).text contains the Leiden run with seed 1 (what Save keeps). After the generate: session.data.statistics({ scope: 'all' }) gives 34 nodes and 78 edges for the random graph, so the observed and random overviews can be compared.",
+            "notes": "The generate replaces the karate graph, so the prepare is split around the first read. The null-model ensemble and the robustness reruns, which are this workflow's real deliverable, are pending."
+        },
+        {
+            "id": "W04",
+            "name": "Community Analysis",
+            "scope": "in scope",
+            "deliverable": "A seeded, characterized community partition with sizes, profiles and connector nodes, shown in a figure with a legend",
+            "data": "Sample 'Les Miserables' (77 nodes, 254 edges)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Les Miserables"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Largest component",
+                        "name": "Largest component"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "leiden",
+                        "params": {},
+                        "style": {
+                            "name": "Leiden",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "the Leiden group"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "params": {},
+                        "style": {
+                            "name": "Betweenness",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.size",
+                        "column": "the Betweenness result"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "read-a-result-in-the-inspector",
+                "show-the-legend",
+                "copy-a-methods-record",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Open the Leiden result and read group count, modularity and the sizes histogram",
+                    "uiPath": "Graph place > style tree > the 'Leiden' folder row > inspector",
+                    "check": "The group count and the Modularity value equal session.results.get(<leiden run>) (group count and graph.modularity); the sizes histogram shows",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Open one group and read its size, members and over-represented values",
+                    "uiPath": "Style tree > 'Leiden' folder > 'Group 1' row > inspector Summary, Members and Over-represented groups",
+                    "check": "The Summary size and the Members list equal the nodes whose Leiden group is the group's value in session.results.get(<leiden run>); 'Valjean' is listed in the group that holds him",
+                    "status": "runnable"
+                },
+                {
+                    "n": 9,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the Leiden group colors and the Betweenness size entry",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Rerun across seeds and report adjusted Rand / mutual information",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability partition-stability is element-only in the app: graphty-element computes seed stability; no app control reaches it"
+                },
+                {
+                    "n": 11,
+                    "action": "Sweep the resolution and compare partitions",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step check-result-stability: element-only; graphty-element has session.runs.sweep; the app offers one Resolution value per run"
+                },
+                {
+                    "n": 12,
+                    "action": "Compute within-module degree z-score and participation coefficient",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability hub-role-analysis is missing in the app: no package computes module roles"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the Leiden run is finished with seed 1 as its run seed (the start option), on the largest component (its scope); every visible node has a Leiden group and a Betweenness value; node color follows the Leiden group and node size follows Betweenness on the Everything node layer; the run record (session.runs.get(id).record) names Leiden and seed 1; the Legend region is visible.",
+            "notes": "Group profiling is walked because what the reader learns there is this workflow's deliverable. The export is the shared export-an-image step; the test ends on the state it would export."
+        },
+        {
+            "id": "W05",
+            "name": "Path Investigation",
+            "scope": "in scope",
+            "deliverable": "The path or paths between two entities, with their lengths and intermediates shown in context",
+            "data": "design/ui/studio/tool/files/bus-stops.csv (edge table from,to,minutes; 10 stops, 17 edges); minutes is the Weight and means Farther (travel cost)",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/bus-stops.csv",
+                        "mapping": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "minutes"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "set-edge-weight-meaning",
+                    "params": {
+                        "edgeWeightMeaning": "farther"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "Depot",
+                        "target": "Harbor",
+                        "weighted": true
+                    }
+                },
+                {
+                    "sharedStep": "find-every-route",
+                    "params": {
+                        "nodes": ["Depot", "Harbor"],
+                        "maxLength": 4
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "params": {},
+                        "style": {
+                            "name": "Betweenness",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "find-a-node",
+                "set-edge-weight-meaning",
+                "find-a-path",
+                "find-every-route",
+                "run-an-algorithm",
+                "inspect-a-node-or-edge"
+            ],
+            "steps": [
+                {
+                    "n": 9,
+                    "action": "Find the k shortest loopless paths with type, hop and direction limits",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability constrained-k-shortest-paths is partial in the app: the Path form returns one path; no k, edge-type restriction or hop cap"
+                },
+                {
+                    "n": 10,
+                    "action": "Find a time-respecting path",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step find-a-time-respecting-path: assistant only; graphty-element supports timeOrder but PathForm.tsx lists it in NOT_YET_SHOWN; only the assistant reaches it"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the 'Shortest path' run's result lists Depot, Market, Park, Clinic, Harbor in order (14 minutes, shorter than the 2-hop routes through School or Station at 21 and 29 minutes); the 'Every route' run lists every Depot-to-Harbor route of at most 4 edges and includes Depot-School-Harbor and Depot-Station-Harbor; Betweenness gives Market a higher value than Museum.",
+            "notes": "Path facts above were worked out from the file by hand and should be confirmed when the test is written."
+        },
+        {
+            "id": "W06",
+            "name": "Fraud Ring Investigation",
+            "scope": "in scope",
+            "deliverable": "A case decision with the specific links and transactions that decided it, an annotated image and a table of links for the case file",
+            "data": "design/ui/studio/tool/files/sources-dated.graphml: a new fixture copied from sources.graphml (24 nodes, 59 edges, node columns name, kind, donations, on_record, email) with one edge column 'date' (yyyy-mm-dd, spread over 2026-01-01 to 2026-03-31); and design/ui/studio/tool/files/watchlist.csv: a new fixture with columns id,listed and three rows s01,yes / s05,yes / s09,yes",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/sources-dated.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "Harlan Development"
+                    }
+                },
+                {
+                    "sharedStep": "select-a-neighborhood",
+                    "params": {
+                        "neighborsOf": ["s01"],
+                        "depth": 2
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Companies on record",
+                        "target": "node",
+                        "condition": "kind is company and on_record is true",
+                        "set": {
+                            "node.color": "#FFA500"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "Degree above 6 (shared identifiers)",
+                        "name": "Shared identifiers"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Largest component",
+                        "name": "Largest component"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "edges": "date",
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "from": "2026-02-01",
+                        "to": "2026-02-28"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/watchlist.csv",
+                        "key": "id",
+                        "columns": ["listed"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Decided: ring around Harlan Development",
+                        "targets": [
+                            {
+                                "node": "s01"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "find-a-node",
+                "select-a-neighborhood",
+                "add-a-style-layer-with-a-condition",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "inspect-a-node-or-edge",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "join-columns-onto-nodes",
+                "add-a-note",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 15,
+                    "action": "Open the alert from a ranked case list",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability case-list-triage is missing in the app: no case list exists"
+                },
+                {
+                    "n": 16,
+                    "action": "Search for a saved fraud pattern (shared identifiers, cycles)",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step search-for-a-pattern: missing; no pattern search"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the selection holds s01 and its 2-hop neighborhood; the 'Companies on record' layer exists with its condition; the two filter cards are on, s18 and s23 (degree 7, the only nodes above 6) are absent from session.data.nodes({ scope: 'visible' }), and session.data.edges({ scope: 'visible' }) lists only edges dated in February 2026 that both filters keep (what the edge CSV export of the selection would write); nodes s01, s05 and s09 carry listed = yes; the note is attached to s01 (session.notes).",
+            "notes": "The workflow names an 'account' kind; sources.graphml's kinds are agency, company and person, so the layer uses company. The case list and the pattern search are pending."
+        },
+        {
+            "id": "W07",
+            "name": "Threat Hunting",
+            "scope": "in scope",
+            "deliverable": "A documented hunt: the entities, edges and times found (or a documented negative result) handed to incident response",
+            "data": "design/ui/studio/tool/files/logons.csv: a new fixture, an event table with columns from,to,logon_type,time; 20 rows among hosts h01 to h08; logon_type one of interactive, network, remote; time ISO dates from 2026-03-01 to 2026-03-10; on 2026-03-07 h01 logs on to five other hosts (the fan-out the hunt looks for)",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/logons.csv",
+                        "mapping": {
+                            "From": "from",
+                            "To": "to",
+                            "Kind": "logon_type",
+                            "Time": "time"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "edges": "time",
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "from": "2026-03-06",
+                        "to": "2026-03-08"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Edges > logon_type is remote",
+                        "name": "Remote logons"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {
+                            "direction": "out"
+                        },
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Top 3 by Degree (out)",
+                        "name": "Top talkers"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "h01",
+                        "target": "h08"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "Hunt 2026-03-07"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "read-the-data-page-preview",
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "find-a-path",
+                "inspect-a-node-or-edge",
+                "save-and-open-a-camera-view",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 13,
+                    "action": "Search for a fan-out or first-seen pattern",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step search-for-a-pattern: missing; no pattern search"
+                },
+                {
+                    "n": 14,
+                    "action": "Score anomalies (rare edges, outliers)",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability anomaly-detection is missing in the app: no anomaly scoring"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the time window is 2026-03-06 to 2026-03-08; session.data.edges({ scope: 'visible' }) lists only remote logons in that window, each with its time (what the CSV export would write); h01 has the highest out-degree in the window; with the 'Top talkers' card (Top 3 by out-degree) on, session.data.nodes({ scope: 'visible' }) holds at most 3 of the 8 hosts (ties at the cutoff may add more; assert against the out-degree ranking); the 'Remote logons' card is kept as a named condition (session.visibility) that can be switched off and on; the camera view 'Hunt 2026-03-07' exists.",
+            "notes": "The fan-out pattern search and anomaly scoring are pending; the test proves the documented-hunt state they would start from."
+        },
+        {
+            "id": "W08",
+            "name": "Network Proximity Drug Repurposing and Target Discovery",
+            "scope": "in scope",
+            "deliverable": "Ranked drug and target tables, a module figure and the parameters behind them",
+            "data": "design/ui/studio/tool/files/yeast-galactose.graphml; and design/ui/studio/tool/files/yeast-sets.csv: a new fixture with columns name,disease,target; 12 rows naming genes of yeast-galactose.graphml's largest component, 6 with disease = true and 6 with target = true",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/yeast-galactose.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Largest component",
+                        "name": "Largest component"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/yeast-sets.csv",
+                        "key": "name",
+                        "columns": ["disease", "target"]
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "<first target gene>",
+                        "target": "<first disease gene>"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Disease set",
+                        "target": "node",
+                        "condition": "disease is true",
+                        "set": {
+                            "node.color": "#D55E00"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "hierarchical",
+                        "options": {
+                            "start": {
+                                "id": "<the first target gene>"
+                            }
+                        },
+                        "note": "hierarchical is the bfs engine; it takes start (the tree root), not a seed"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "read-the-import-report",
+                "add-a-filter-card",
+                "join-columns-onto-nodes",
+                "find-a-path",
+                "add-a-style-layer-with-a-condition",
+                "apply-a-layout",
+                "show-the-legend",
+                "copy-a-methods-record",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Compute set-to-set proximity with a degree-matched null and z-score",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability network-proximity-statistics is missing in the app: no package computes proximity, separation or DIAMOnD"
+                },
+                {
+                    "n": 8,
+                    "action": "Style nodes: Fill color by the z-score column (diverging) column",
+                    "uiPath": "Graph place > Style layers > a layer > Style tab > Node tab > Fill color '+' > link glyph > choose z-score column (diverging) > binding pop-over (palette or range)",
+                    "check": "graphty-element's computed fill color for each node follows the z-score column (diverging) value (two nodes with different values get different fill colors)",
+                    "status": "pending",
+                    "pendingReason": "needs the z-score column that pending step 5 would make (network-proximity-statistics is missing); the binding itself is the shared step bind-a-node-style-to-a-column"
+                },
+                {
+                    "n": 10,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the 'Disease set' layer",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the 12 genes carry disease or target values; the Shortest path run between the target and the disease gene is finished with its nodes in order; the 'Disease set' layer colors exactly the 6 disease genes; session.layout.id is 'hierarchical' and, through session.positions, the first target gene is alone in the first row of the tree; session.data.nodes({ scope: 'visible' }) is the largest component with the joined columns (what the ranked CSV would write).",
+            "notes": "Step 8 (fill color by a z-score column) consumes the output of the pending proximity step, so it is pending with it. The proximity z-score ranking, which is the core of this workflow's deliverable, is pending."
+        },
+        {
+            "id": "W09",
+            "name": "Criminal Network Analysis",
+            "scope": "in scope",
+            "deliverable": "An intelligence product: ranked actors, vulnerability assessment, timeline and dated, annotated exports",
+            "data": "design/ui/studio/tool/files/messages-graded.csv: a new fixture copied from messages.csv (from,to,emails; 13 people p01 to p13, 23 rows) with two added columns grade (A, B or C) and sent (ISO date in 2026-01), plus three repeated p01,p02 rows; and design/ui/studio/tool/files/people.csv (id,name,team; p01 to p12) as the second record source",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/messages-graded.csv",
+                        "mapping": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "emails",
+                            "Kind": "grade",
+                            "Time": "sent"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/people.csv",
+                        "key": "id",
+                        "columns": ["name", "team"]
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": ["p01", "p05"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "all of [neighborhood of p01, depth 1; neighborhood of p05, depth 1]",
+                        "name": "Common contacts",
+                        "call": "s.visibility.addCondition({ effect: 'keep', rule: { kind: 'all', of: [{ kind: 'neighborhood', seeds: [<p01>], depth: 1 }, { kind: 'neighborhood', seeds: [<p05>], depth: 1 }] }, name: 'Common contacts' })",
+                        "note": "the filter picker has no 'common neighbors' entry; this is the intersection of two 1-hop neighborhoods. If the Data place cannot draw an all-of rule as a card, the card is not shown and this prepared state is still checked through the API."
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "params": {},
+                        "style": {
+                            "name": "Betweenness",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "eigenvector",
+                        "params": {},
+                        "style": {
+                            "name": "Eigenvector",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "params": {},
+                        "style": {
+                            "name": "Louvain",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "nodes": ["<the top Betweenness node>"]
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (edge)",
+                        "channel": "edge.style",
+                        "column": "grade"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "edges": "sent",
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Key actor",
+                        "targets": [
+                            {
+                                "node": "<the top Betweenness node>"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "join-columns-onto-nodes",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "simulate-removing-nodes",
+                "bind-a-node-style-to-a-column",
+                "declare-a-field-role",
+                "add-a-note",
+                "export-an-image",
+                "load-tables-with-column-roles",
+                "select-nodes-on-the-canvas",
+                "bind-an-edge-style-to-a-column"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Keep parallel typed links and count them per pair",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability parallel-edge-aggregation is in development: counting repeated rows of the loaded table per pair runs only through the source-steps experiment's join workspace, and join-an-edge-table's prepared call imports a second table, which this workflow does not have. The parallel p01-p02 rows stay as separate edges (statistics().repeatedEdgeCount counts them)"
+                },
+                {
+                    "n": 14,
+                    "action": "Find time-ordered paths",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step find-a-time-respecting-path: assistant only; PathForm.tsx hides timeOrder"
+                },
+                {
+                    "n": 15,
+                    "action": "Search for a structural pattern",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step search-for-a-pattern: missing; no pattern search"
+                }
+            ],
+            "deliverableCheck": "Through the public API: nodes p01 to p12 carry name and team (p13 is unmatched); with the 'Common contacts' card on, the visible nodes are exactly p01, p05 and the nodes adjacent to both; the three added p01-p02 rows stay parallel edges (session.data.statistics().repeatedEdgeCount counts them; the per-pair count is pending); Degree, Betweenness, Eigenvector and Louvain are finished on every node (the ranked actors); the removal-impact run reports how many nodes lose their connection when the top broker is removed (the vulnerability assessment); edge line pattern follows grade; the time field is 'sent'; the key actor's note exists.",
+            "notes": "Step 10 says 'Style edges' but routes to the node binding step; it is prepared with bind-an-edge-style-to-a-column (pattern by category). Parallel-edge counting (step 3) is pending: it needs the source-steps experiment and a second edge table. Time-ordered paths and pattern search are pending."
+        },
+        {
+            "id": "W10",
+            "name": "Influencer Identification",
+            "scope": "in scope",
+            "deliverable": "A ranked list of creators with type, community and metrics, plus a network image for the deck",
+            "data": "design/ui/studio/tool/files/friends.csv (source,target,weight; 20 people, 41 edges) as the follower network; and design/ui/studio/tool/files/creators.csv: a new fixture with columns account,type,followers,fake_score; one row per person in friends.csv, fake_score 0 to 1 with two people above 0.8",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/friends.csv",
+                        "mapping": {
+                            "From": "source",
+                            "To": "target",
+                            "Weight": "weight"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/creators.csv",
+                        "key": "account",
+                        "columns": ["type", "followers", "fake_score"]
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "params": {},
+                        "style": {
+                            "name": "Betweenness",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "pagerank",
+                        "params": {},
+                        "style": {
+                            "name": "PageRank",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "params": {},
+                        "style": {
+                            "name": "Louvain",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "combine-results-into-a-score",
+                    "params": {
+                        "name": "Influence",
+                        "parts": [
+                            {
+                                "result": "PageRank",
+                                "weight": 1
+                            },
+                            {
+                                "result": "Betweenness",
+                                "weight": 1
+                            }
+                        ],
+                        "kind": "node"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "fake_score above 0.8",
+                        "name": "Likely fake"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.size",
+                        "column": "the PageRank result"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "the Louvain group"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "run-an-algorithm",
+                "combine-results-into-a-score",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 11,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the Louvain group colors and the PageRank size entry",
+                    "status": "runnable"
+                },
+                {
+                    "n": 12,
+                    "action": "Compare audience overlap among shortlisted creators",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability audience-overlap-matrix is missing in the app: no follower-set comparison"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the 'Influence' column exists on every node; session.data.nodes({ scope: 'visible' }) leaves out the two people with fake_score above 0.8 and carries type, Louvain group, Degree, Betweenness, PageRank and Influence (the ranked table the CSV export would write); node size follows PageRank and color follows the Louvain group.",
+            "notes": "Audience overlap among shortlisted creators is pending."
+        },
+        {
+            "id": "W11",
+            "name": "Supply Chain Risk Assessment",
+            "scope": "in scope",
+            "deliverable": "Exposure per site and part, scenario results compared with the base, and a mitigation shortlist",
+            "data": "design/ui/studio/tool/files/deliveries.csv (from,to,trips; 13 sites P01 to P13, 19 directed edges) and design/ui/studio/tool/files/pantries.csv (id,site,zip,opened,lat,lon,families,volunteer_run; P01 to P12, so P13 is unmatched) joined by id; zip stands in for region",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/deliveries.csv",
+                        "mapping": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "trips"
+                        },
+                        "setting": "data.knownFields.repeatedEdges = 'sum' in the load's config: deliveries.csv holds the row P03,P10,6 twice, so without folding P10's in-degree is 2 although P03 is its only supplier"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/pantries.csv",
+                        "key": "id",
+                        "columns": ["site", "zip", "lat", "lon", "families"],
+                        "roles": {
+                            "lat": "Latitude",
+                            "lon": "Longitude"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {
+                            "direction": "in"
+                        },
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "in-degree is 1 (single-sourced)",
+                        "name": "Single-sourced"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Shared upstream",
+                        "target": "node",
+                        "condition": "upstream of P05 and upstream of P09",
+                        "set": {
+                            "node.color": "#CC79A7"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "location-map",
+                        "options": {
+                            "seed": 1,
+                            "mapScale": 6,
+                            "flatNodeScale": 2
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "nodes": ["P01"]
+                    }
+                },
+                {
+                    "sharedStep": "combine-results-into-a-score",
+                    "params": {
+                        "name": "Exposure",
+                        "parts": [
+                            {
+                                "result": "Degree",
+                                "weight": 1
+                            },
+                            {
+                                "result": "Simulate removing",
+                                "weight": 1
+                            }
+                        ],
+                        "kind": "node"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "Exposure"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "set-graph-direction",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "add-a-style-layer-with-a-condition",
+                "apply-a-layout",
+                "simulate-removing-nodes",
+                "combine-results-into-a-score",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-data",
+                "join-columns-onto-nodes"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Propagate failure with AND across required inputs and OR across alternates",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability dependency-propagation is missing in the app: only structural removal impact exists"
+                },
+                {
+                    "n": 9,
+                    "action": "Run a removal scenario for every region in one batch",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability scenario-sweep is missing in the app: removal runs one selection at a time"
+                },
+                {
+                    "n": 10,
+                    "action": "Collapse a region's sites into one node",
+                    "uiPath": "Assistant panel > type 'collapse the nodes where region is X'",
+                    "check": "graphty-element replaces the nodes with one node whose edges sum theirs; Undo restores",
+                    "status": "pending",
+                    "pendingReason": "pending shared step collapse-a-group: assistant only; only through the AI assistant (needs a cloud provider key)"
+                },
+                {
+                    "n": 13,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the Exposure",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the public API: session.config data.directed is true; P01 to P12 carry lat and lon and P13 is reported unmatched; the 'Single-sourced' card keeps exactly P02, P03, P04, P05, P10 and P13 (the sites with one distinct supplier; P10's repeated P03 row is folded at load); the 'Shared upstream' layer holds the nodes upstream of both P05 and P09; session.layout.id is 'location-map'; the removal-impact run for P01 reports the sites cut off; the 'Exposure' column exists on every node and drives node color (what the node CSV export would write); the Legend region is visible.",
+            "notes": "P01 is the central warehouse in pantries.csv, so removing it is the base scenario; confirm the upstream pair from the file when writing the test. AND/OR dependency propagation, the per-region scenario batch and group collapse are pending."
+        },
+        {
+            "id": "W12",
+            "name": "Anomaly Detection (retired)",
+            "scope": "retired",
+            "deliverable": "None: retired; see W336 and the cybersecurity triage workflows",
+            "data": null,
+            "prepared": [],
+            "coveredByShared": [],
+            "steps": [],
+            "deliverableCheck": null,
+            "notes": "retired: no steps"
+        },
+        {
+            "id": "W13",
+            "name": "Knowledge Graph Construction",
+            "scope": "in scope",
+            "deliverable": "A loaded, deduplicated knowledge graph checked against its intended model, exported for query tools",
+            "data": "A SPARQL endpoint answered by page.route() with a canned result of 20 triples (10 entities, 2 relationship types); then design/ui/studio/tool/files/sources.graphml (24 nodes, 59 edges); and design/ui/studio/tool/files/sources-duplicates.csv: a new fixture with columns id,name,kind; 6 rows, 3 of which repeat names of sources.graphml nodes under new ids",
+            "prepared": [
+                {
+                    "sharedStep": "load-from-a-network-source",
+                    "params": {
+                        "source": "sparql",
+                        "mockedBy": "page.route",
+                        "triples": 20,
+                        "entities": "the canned result names 10 entities (kg-e01 to kg-e10 with names that match no sources.graphml or sources-duplicates.csv name)"
+                    }
+                },
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/sources.graphml",
+                        "mode": "merge as a second source"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/sources-duplicates.csv"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "on": "name",
+                        "clash": "keep first"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "query": "Harlan Development"
+                    }
+                },
+                {
+                    "sharedStep": "select-a-neighborhood",
+                    "params": {
+                        "neighborsOf": ["<Harlan Development id>"],
+                        "depth": 1
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-from-a-network-source",
+                "open-a-graph-file",
+                "read-the-import-report",
+                "read-the-graph-overview",
+                "join-columns-onto-nodes",
+                "find-a-node",
+                "select-a-neighborhood",
+                "export-data",
+                "add-a-second-source",
+                "merge-matching-nodes"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Show the schema meta-graph (types joined by relationship types with counts)",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability schema-meta-graph is missing in the app: no schema summary view"
+                },
+                {
+                    "n": 10,
+                    "action": "Compare two versions of the graph",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step diff-two-graph-versions: element-only; graphty-element's compare join is not reached from the app"
+                },
+                {
+                    "n": 12,
+                    "action": "Export RDF (Turtle or N-Triples)",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability rdf-export is partial in the app: no RDF writer"
+                }
+            ],
+            "deliverableCheck": "Through the public API: session.data.sources() lists the SPARQL source, the GraphML file and the duplicates table; after the merge the three repeated names are one node each (session.data.nodes() count is exactly 37 = 10 + 24 + 6 - 3, and each of the 3 repeated names appears on exactly one node) and session.data.lastImport() reports the merge; session.data.statistics({ scope: 'all' }) gives the deduplicated counts the GraphML export would write.",
+            "notes": "Step 7 (merge matching nodes) routes to join-columns-onto-nodes but is prepared with merge-matching-nodes, the shared step for that work. The SPARQL load needs a canned response through page.route() in the prepare phase. The schema meta-graph, the graph diff and RDF export are pending, so the 'checked against its intended model' part of the deliverable is not testable yet."
+        },
+        {
+            "id": "W14",
+            "name": "First-Time User Onboarding",
+            "scope": "in scope",
+            "deliverable": "A first readable graph, a first analysis (who is central, what groups) understood, and an exported picture",
+            "data": "Sample \"Zachary's karate club\" (34 nodes, 78 edges)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Zachary's karate club"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.size",
+                        "column": "the Degree result"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "params": {},
+                        "style": {
+                            "name": "Louvain",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "the Louvain group"
+                    }
+                },
+                {
+                    "sharedStep": "undo-and-redo",
+                    "params": {
+                        "call": "session.history.clear({ pending: 'keep' })",
+                        "why": "the walk uses no Undo, but the onboarding state must look like a fresh project"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "read-the-data-page-preview",
+                "read-the-import-report",
+                "apply-a-layout",
+                "read-the-graph-overview",
+                "zoom-pan-and-fit",
+                "select-nodes-on-the-canvas",
+                "undo-and-redo",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Arrive on the start page and see what to do",
+                    "uiPath": "Open the app (before the base open) > start page",
+                    "check": "The start page shows the 'Open a file' and 'Samples' buttons and the hero graph's 'Communities', 'Key players' and 'Shortest path' buttons; no workspace graphty-element (aria-label 'Graph drawing') exists yet",
+                    "status": "runnable"
+                },
+                {
+                    "n": 14,
+                    "action": "Read the plain description of what an analysis measures",
+                    "uiPath": "Toolbar 'Analyze' > the Betweenness row",
+                    "check": "The Betweenness row's accessible description reads 'Which nodes sit on the most shortest paths between others.' (graphty/src/workspace/analyze/words.ts)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 15,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the Louvain group colors and the Degree size entry",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the karate graph has 34 nodes and 78 edges; the layout is force with ForceAtlas2; node size follows Degree; node color follows the Louvain group and the Louvain run is finished with at least 2 groups (who is central, what groups); the Legend region is visible (what the exported picture would carry).",
+            "notes": "Step 1 is walked before the base open; the base open then follows. The start page hero chips act on the demo graph only, so they are checked for presence, not used."
+        },
+        {
+            "id": "W15",
+            "name": "Findings Communication",
+            "scope": "in scope",
+            "deliverable": "A deliverable (image, report, table or tour) that carries one message with labels, legend, annotations and provenance",
+            "data": "design/ui/studio/tool/files/lesmis-poster.graphty.json (a saved project of Les Miserables, 77 nodes, with a 'Poster' layer coloring names containing 'Mlle'), opened as the base open",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-saved-project",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/lesmis-poster.graphty.json"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Valjean and his 1-hop neighbors (the evidenced subset)",
+                        "name": "Evidence"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "pin-a-node",
+                    "params": {
+                        "nodes": ["Valjean"],
+                        "position": "the center"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.label",
+                        "column": "name"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-display-options",
+                    "params": {
+                        "mechanism": "app-storage",
+                        "allLabelsShown": false,
+                        "labelsAvoid": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Finding",
+                        "target": "node",
+                        "condition": "name is Valjean or Javert",
+                        "set": {
+                            "node.color": "#D55E00"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Valjean and Javert meet through these characters",
+                        "targets": [
+                            {
+                                "graph": true
+                            }
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "Finding"
+                    }
+                },
+                {
+                    "sharedStep": "build-and-play-a-tour",
+                    "params": {
+                        "name": "Finding tour",
+                        "stops": ["Finding"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "pin-a-node",
+                "bind-a-node-style-to-a-column",
+                "set-graph-display-options",
+                "add-a-style-layer-with-a-condition",
+                "show-the-legend",
+                "add-a-note",
+                "copy-a-methods-record",
+                "export-and-reuse-styles",
+                "export-an-image",
+                "export-a-report",
+                "build-and-play-a-tour",
+                "open-a-saved-project",
+                "run-an-algorithm",
+                "save-and-open-a-camera-view"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the 'Poster' and 'Finding' layers",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the 'Evidence' card shows only Valjean's neighborhood; Valjean is pinned; node labels read the name column; the 'Finding' layer colors Valjean and Javert; the graph note exists in session.notes; the Degree run record exists for the methods text; session.tours lists 'Finding tour' with its stop; the app's label settings show 'Hide overlapping labels' on (Graph settings switches read the seeded store). The image, report and style-file exports are shared last steps; the test ends on this state.",
+            "notes": "The project fixture is checked first (77 nodes, the Poster layer present) so a stale file fails loudly."
+        },
+        {
+            "id": "W16",
+            "name": "Qualitative Review of a Graph Recommender's Output",
+            "scope": "in scope",
+            "deliverable": "Ratings and notes on questionable recommendations, exported as CSV with original ids",
+            "data": "design/ui/studio/tool/files/ratings.csv: a new fixture, a two-mode edge table with columns user,item; users u01 to u08, items i01 to i10, 24 rows; and design/ui/studio/tool/files/predictions.csv: a new fixture with columns id,kind,score; one row per user and item, kind user or item, score 0 to 1",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/ratings.csv",
+                        "mapping": {
+                            "From": "user",
+                            "To": "item"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/predictions.csv",
+                        "key": "id",
+                        "columns": ["kind", "score"]
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Kind",
+                        "nodes": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "score at or above 0.5",
+                        "name": "Confident"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "score"
+                    }
+                },
+                {
+                    "sharedStep": "select-a-neighborhood",
+                    "params": {
+                        "neighborsOf": ["u01"],
+                        "depth": 2
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "source": "u01",
+                        "target": "i10"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "link-prediction",
+                        "params": {},
+                        "style": {
+                            "name": "Link prediction",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Questionable: recommended item has no shared neighbors",
+                        "targets": [
+                            {
+                                "node": "i10"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "declare-a-field-role",
+                "join-columns-onto-nodes",
+                "read-a-result-in-the-inspector",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "select-nodes-on-the-canvas",
+                "select-a-neighborhood",
+                "find-a-path",
+                "run-an-algorithm",
+                "add-a-note",
+                "export-data"
+            ],
+            "steps": [],
+            "deliverableCheck": "Through the public API: every node has kind and score; the Link prediction run is finished; the note on i10 exists; session.data.nodes({ scope: 'visible' }) carries the original ids, score and the note's target (what the CSV export would write).",
+            "notes": "All steps are shared; the check reads the combined state."
+        },
+        {
+            "id": "W17",
+            "name": "Hub Investigation",
+            "scope": "in scope",
+            "deliverable": "A role classification for each hub: provincial or connector; genuine, infrastructure or artifact",
+            "data": "Sample 'Les Miserables' (77 nodes, 254 edges)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Les Miserables"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "params": {},
+                        "style": {
+                            "name": "Betweenness",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "pagerank",
+                        "params": {},
+                        "style": {
+                            "name": "PageRank",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "params": {},
+                        "style": {
+                            "name": "Louvain",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Top 10 by Betweenness",
+                        "name": "Top hubs"
+                    }
+                },
+                {
+                    "sharedStep": "select-a-neighborhood",
+                    "params": {
+                        "neighborsOf": ["Valjean"],
+                        "depth": 1
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "radial",
+                        "options": {
+                            "root": "<the id of the node named Valjean>"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "select-nodes-on-the-canvas",
+                "select-a-neighborhood",
+                "apply-a-layout",
+                "read-the-selection-summary",
+                "inspect-a-node-or-edge"
+            ],
+            "steps": [
+                {
+                    "n": 10,
+                    "action": "Read the selection summary",
+                    "uiPath": "Inspector (with the selection) > selection summary",
+                    "check": "The node count, degree range and attribute shares equal await session.selection.statistics()",
+                    "status": "runnable"
+                },
+                {
+                    "n": 11,
+                    "action": "Read the top hub's values in the inspector",
+                    "uiPath": "Click Valjean on the canvas > inspector 'Values'",
+                    "check": "Valjean's Degree, Betweenness, PageRank and Louvain group in the inspector equal session.results for each run; his Louvain group differs from at least one neighbor's (a connector, not a provincial hub)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 12,
+                    "action": "Compute within-module z-score and participation coefficient",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability hub-role-analysis is missing in the app: no module role measures"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the 'Top hubs' card keeps the 10 highest-Betweenness nodes and Valjean is first; Valjean's neighbors span more than one Louvain group (session.results), the fact a connector classification rests on; session.layout.id is 'radial' and, through session.positions.get, Valjean sits at the layout center and every other node sits on a ring whose radius grows with its hop distance from Valjean (the default root is the highest-degree node, which is also Valjean, so the option alone proves nothing).",
+            "notes": "The reads are walked because the role classification is what the reader concludes from them. The within-module z-score and participation coefficient that would make the classification formal are pending."
+        },
+        {
+            "id": "W18",
+            "name": "Data Import and Validation",
+            "scope": "in scope",
+            "deliverable": "A loaded graph whose counts, types, direction and duplicate handling are known, with every data issue found and resolved",
+            "data": "design/ui/studio/tool/files/friends-dirty.csv: a new fixture, friends.csv (source,target,weight; 41 data rows) with two rows edited in place so one id has a trailing space ('Ava ' and 'Ben ' in two existing rows) and two rows added at the end: a repeat of an existing Ava,Ben row (Ava,Ben,3) and a row Ava,Zed,1 whose target Zed appears nowhere else; 43 data rows in all. Then design/ui/studio/tool/files/friends-v2.csv (next month's file, same columns)",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/friends-dirty.csv",
+                        "mapping": {
+                            "From": "source",
+                            "To": "target",
+                            "Weight": "weight"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "setting": "data.knownFields.repeatedEdges = 'sum' (weight column 'weight'), set in the load's config so the repeated Ava,Ben rows fold into one edge whose weight is their sum",
+                        "note": "the app reaches repeated-edge handling only through the join workspace's per-pair choice (join-an-edge-table, which joins a second table); graphty-element's load policy data.knownFields.repeatedEdges (keep, first, last, sum, min, max, error) produces the same folded state for the base table without the UI"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "fixes": ["Trim (whitespace)", "Merge rows (repeated ids)"]
+                    }
+                },
+                {
+                    "sharedStep": "replace-a-source-with-a-file",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/friends-v2.csv",
+                        "when": "after the first deliverable read"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "read-the-data-page-preview",
+                "load-tables-with-column-roles",
+                "set-graph-direction",
+                "join-an-edge-table",
+                "read-the-import-report",
+                "fix-a-data-issue",
+                "open-a-sample",
+                "join-columns-onto-nodes",
+                "replace-a-source-with-a-file",
+                "read-the-graph-overview"
+            ],
+            "steps": [],
+            "deliverableCheck": "Through the public API, in two reads. After the fixes: session.data.lastImport() reports as many rows read as friends-dirty.csv has data rows (43; the test counts the file's lines rather than hard-coding it); session.data.issues() is empty (the whitespace and repeated-row issues are fixed, 'Zed' is a node); 'Ava ' and 'Ava' are one node; the Ava-Ben pair is one edge whose weight is the sum of its rows (6 if the original Ava,Ben row has weight 3; derive it from the fixture). After the replace with friends-v2.csv: the source keeps its column mapping and session.data.statistics({ scope: 'all' }) gives friends-v2.csv's counts.",
+            "notes": "Step 8 (a large sample with progress) is the Large variant of open-a-sample, proven there; it is a different dataset, so this test does not repeat it. Step 9 (a second file appended by id) is covered by join-columns-onto-nodes and is not repeated before the replace."
+        },
+        {
+            "id": "W19",
+            "name": "Network Evolution Analysis",
+            "scope": "in scope",
+            "deliverable": "An account of how the network changed over time: per-window metrics, stable animated or stepped views and exported results",
+            "data": "design/ui/studio/tool/files/contacts-timed.csv: a new fixture, an edge table with columns source,target,start,end; 12 people, 40 rows; start and end ISO dates across 2026-01 to 2026-06, with one cluster of edges that exists only in March",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/contacts-timed.csv",
+                        "mapping": {
+                            "From": "source",
+                            "To": "target",
+                            "Time": "start"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "role": "Time",
+                        "edges": "start",
+                        "end": "end",
+                        "asDates": true
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "step": "month",
+                        "mode": "sliding",
+                        "from": "2026-01-01",
+                        "to": "2026-01-31",
+                        "call": "s.time.setSettings({ step: 'month', mode: 'sliding' }); s.time.window({ from: '2026-01-01', to: '2026-01-31' })"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "pagerank",
+                        "params": {},
+                        "style": {
+                            "name": "PageRank",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "params": {},
+                        "style": {
+                            "name": "Louvain",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "move-the-timeline-window",
+                    "params": {
+                        "results": "rerun"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "read-the-import-report",
+                "declare-a-field-role",
+                "move-the-timeline-window",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Step the window forward and see the analysis rerun for the new window",
+                    "uiPath": "Toolbar 'Timeline' (key T) > 'Step forward'",
+                    "check": "The window becomes February 2026 (session.time.window); the PageRank run reruns (a new result fingerprint) and its values differ from January's on at least one node; stepping again to March shows the March-only cluster's edges in session.data.edges({ scope: 'visible' })",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Match communities across windows (births, deaths, merges)",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability community-evolution-tracking is missing in the app: no cross-window matching"
+                },
+                {
+                    "n": 11,
+                    "action": "Show windows as small multiples",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability network-collection-small-multiples is missing in the app: one graph view at a time"
+                },
+                {
+                    "n": 12,
+                    "action": "Record timeline playback to video",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability playback-video-export is missing in the app: video only of camera tours"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the time field is start with end; each window step gives a rerun PageRank and Louvain on the working graph of that window; session.data.nodes({ scope: 'visible' }) carries the per-window values the node CSV export would write.",
+            "notes": "Rerun per window is partial in the app (move-the-timeline-window); the walked step is this workflow's deliverable, so it stays in the walk. Community matching across windows, small multiples and playback video are pending. The end time comes from declare-a-field-role (s.time.setField({ edges: { start, end } })); TableMapping has no end role."
+        },
+        {
+            "id": "W20",
+            "name": "Gene List to Interaction Network with Expression Overlay",
+            "scope": "in scope",
+            "deliverable": "A figure of the connected interaction network colored by logFC with a legend, plus the node table with joined columns",
+            "data": "design/ui/studio/tool/files/yeast-galactose.graphml; and design/ui/studio/tool/files/yeast-expression.csv: a new fixture with columns name,logFC; one row per gene name in the file's largest component, logFC between -3 and 3",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/yeast-galactose.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Largest component",
+                        "name": "Largest component"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/yeast-expression.csv",
+                        "key": "name",
+                        "columns": ["logFC"]
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "logFC (diverging, centered on 0)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.size",
+                        "column": "gal4RGexp"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.label",
+                        "column": "name"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "add-a-filter-card",
+                "join-columns-onto-nodes",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "find-a-node",
+                "inspect-a-node-or-edge",
+                "show-the-legend",
+                "export-an-image",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Map gene identifiers between namespaces",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step map-identifiers: missing; no identifier mapping"
+                },
+                {
+                    "n": 11,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region shows the diverging logFC scale centered on 0 and the gal4RGexp size entry",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the visible graph is the largest component; every visible gene carries logFC; node color follows the joined logFC column with a diverging scale whose midpoint is 0 (a negative-logFC gene and a positive-logFC gene get colors from opposite ends); node size follows gal4RGexp; labels read name; session.data.nodes({ scope: 'visible' }) carries the joined columns.",
+            "notes": "Identifier mapping is pending."
+        },
+        {
+            "id": "W21",
+            "name": "Cluster and Functionally Annotate a Molecular Network",
+            "scope": "in scope",
+            "deliverable": "Cluster membership and per-cluster annotation tables, and a figure with clusters labeled by their top term",
+            "data": "design/ui/studio/tool/files/yeast-galactose.graphml (331 nodes, 361 edges)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/yeast-galactose.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "markov-clustering",
+                        "params": {},
+                        "style": {
+                            "name": "Markov clustering",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "Markov clustering group smaller than 3 nodes",
+                        "name": "Small clusters"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "the Markov clustering group"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Top term: galactose metabolism",
+                        "targets": [
+                            {
+                                "group": "Group 1"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "add-a-filter-card",
+                "bind-a-node-style-to-a-column",
+                "add-a-note",
+                "show-the-legend",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Open the Markov clustering result and read group count and sizes",
+                    "uiPath": "Style tree > 'Markov clustering' folder row > inspector",
+                    "check": "The group count equals session.results.get(<run>) group count; the sizes histogram shows",
+                    "status": "runnable"
+                },
+                {
+                    "n": 5,
+                    "action": "Open one cluster and read its size and members",
+                    "uiPath": "Style tree > 'Markov clustering' folder > 'Group 1' > inspector Summary and Members",
+                    "check": "Size and Members equal the nodes in that group in session.results.get(<run>)",
+                    "status": "runnable"
+                },
+                {
+                    "n": 6,
+                    "action": "Read the cluster's over-represented attribute values",
+                    "uiPath": "Same inspector > 'Over-represented' group",
+                    "check": "The 'Over-represented' group lists values with an adjusted p; each listed value is held by a larger share of the group's members than of the whole graph",
+                    "status": "runnable"
+                },
+                {
+                    "n": 9,
+                    "action": "Draw a pie chart on each node from a list column",
+                    "uiPath": "Style tab > Node > Fill > '+' > Pie > Pie sizes field > link glyph > column",
+                    "check": "graphty-element draws a pie per node with slices from the list",
+                    "status": "pending",
+                    "pendingReason": "pending shared step draw-node-pie-charts: experiment file-styles and open pull request 10588 (a node chart replaces the node shape), not on master"
+                },
+                {
+                    "n": 10,
+                    "action": "Find MCODE-style dense regions",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability dense-region-detection is missing in the app: no seeded dense-region finder"
+                },
+                {
+                    "n": 11,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the Markov clustering group colors",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the public API: every node has a Markov clustering group; the 'Small clusters' card hides groups under 3 nodes; node color follows the group; the note on Group 1 exists (session.notes); session.data.nodes({ scope: 'visible' }) carries the group membership the CSV export would write.",
+            "notes": "The per-cluster reads are walked: the annotation table is what the reader builds there. Step 9 (pie charts from a list column) routes to the node binding step, but drawing node pies needs the file-styles experiment and open pull request 10588, so it is pending here (draw-node-pie-charts). MCODE-style dense regions are pending."
+        },
+        {
+            "id": "W22",
+            "name": "Enrichment Map - Pathway Similarity Network",
+            "scope": "in scope",
+            "deliverable": "A themed pathway-similarity map figure with a legend and the creation parameters recorded",
+            "data": "design/ui/studio/tool/files/pathways.csv: a new fixture, an edge table with columns source,target,similarity; 15 pathways, 30 edges, similarity 0.1 to 0.9; and design/ui/studio/tool/files/enrichment.csv: a new fixture with columns pathway,size,NES,FDR; one row per pathway, NES -2.5 to 2.5, FDR 0.001 to 0.2",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/pathways.csv",
+                        "mapping": {
+                            "From": "source",
+                            "To": "target",
+                            "Weight": "similarity"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/enrichment.csv",
+                        "key": "pathway",
+                        "columns": ["size", "NES", "FDR"]
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.size",
+                        "column": "size"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "NES (diverging, centered on 0)"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (edge)",
+                        "channel": "edge.width",
+                        "column": "similarity"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "edges with similarity at or above 0.375",
+                        "name": "Similar"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "nodes with FDR below 0.05",
+                        "name": "Significant"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "params": {},
+                        "style": {
+                            "name": "Louvain",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "Theme: immune signaling",
+                        "targets": [
+                            {
+                                "group": "Group 1"
+                            }
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "forceatlas2",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "bind-a-node-style-to-a-column",
+                "add-a-filter-card",
+                "find-a-node",
+                "run-an-algorithm",
+                "add-a-note",
+                "apply-a-layout",
+                "show-the-legend",
+                "export-an-image",
+                "export-a-report",
+                "bind-an-edge-style-to-a-column"
+            ],
+            "steps": [
+                {
+                    "n": 11,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the NES diverging scale, the size entry and the similarity width entry",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the visible graph holds only pathways with FDR below 0.05 and edges with similarity 0.375 or more; node size follows size, color follows NES (diverging, midpoint 0) and edge width follows similarity; the Louvain run (seed 1) is finished and its record holds the parameters for the report; the theme note exists.",
+            "notes": "Step 5 says Style edges but routes to the node binding step; it is prepared with bind-an-edge-style-to-a-column."
+        },
+        {
+            "id": "W23",
+            "name": "Hub Gene Identification and Ranking",
+            "scope": "in scope",
+            "deliverable": "A ranked hub table with every metric as a column and a figure with the top hubs labeled",
+            "data": "design/ui/studio/tool/files/yeast-galactose.graphml (331 nodes, 361 edges)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/yeast-galactose.graphml"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "betweenness",
+                        "params": {},
+                        "style": {
+                            "name": "Betweenness",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "closeness",
+                        "params": {},
+                        "style": {
+                            "name": "Closeness",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "eigenvector",
+                        "params": {},
+                        "style": {
+                            "name": "Eigenvector",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "clustering-coefficient",
+                        "params": {},
+                        "style": {
+                            "name": "Clustering coefficient",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "combine-results-into-a-score",
+                    "params": {
+                        "name": "Hub score",
+                        "parts": [
+                            {
+                                "result": "Degree",
+                                "weight": 1
+                            },
+                            {
+                                "result": "Betweenness",
+                                "weight": 1
+                            }
+                        ],
+                        "kind": "node"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Top 10 by Hub score",
+                        "name": "Top hubs"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.size",
+                        "column": "Hub score"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.label",
+                        "column": "name"
+                    }
+                },
+                {
+                    "sharedStep": "select-a-neighborhood",
+                    "params": {
+                        "neighborsOf": ["<the top Hub score node>"],
+                        "depth": 1
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "nodes": ["<the top Hub score node>"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-graph-file",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "combine-results-into-a-score",
+                "add-a-filter-card",
+                "select-a-neighborhood",
+                "simulate-removing-nodes",
+                "bind-a-node-style-to-a-column",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 16,
+                    "action": "Check ranking robustness under subsampling",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "pending shared step check-result-stability: element-only; no robustness tools"
+                }
+            ],
+            "deliverableCheck": "Through the public API: all five centrality runs are finished with a value on every node; 'Hub score' exists on every node and the 'Top hubs' card shows the 10 highest; node size follows Hub score and labels read name; session.data.nodes({ scope: 'visible' }) carries every metric as a column (the ranked table); the removal-impact run of the top hub is finished.",
+            "notes": "Ranking robustness under subsampling is pending."
+        },
+        {
+            "id": "W24",
+            "name": "Condition Comparison - Disease vs Control Networks",
+            "scope": "in scope",
+            "deliverable": "A merged edge list with an in-A / in-B / both membership column and a figure with a three-state edge legend",
+            "data": "design/ui/studio/tool/files/team.csv (source,target,weight; 12 people, 16 edges) as condition A and design/ui/studio/tool/files/team-v2.csv (14 people, 21 edges; 5 edges and 2 people added) as condition B",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/team.csv",
+                        "mapping": {
+                            "From": "source",
+                            "To": "target",
+                            "Weight": "weight"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree (team)",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-second-source",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/team-v2.csv",
+                        "staged": true,
+                        "note": "staged only (s.data.stage), not joined: the walk joins it"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Only in team-v2",
+                        "target": "edge",
+                        "condition": "Data source is team-v2 only",
+                        "set": {
+                            "edge.color": "#D55E00"
+                        },
+                        "after": "walked step 3 (the join)"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree (team-v2)",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "after": "walked step 3 (the join)"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-an-edge-table",
+                "compare-before-and-after",
+                "add-a-style-layer-with-a-condition",
+                "read-the-graph-overview",
+                "run-an-algorithm",
+                "combine-results-into-a-score",
+                "add-a-filter-card",
+                "show-the-legend",
+                "export-data",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Join the staged team-v2 network by id and flip Before / After in the join workspace before committing",
+                    "uiPath": "Data place > 'Join' + (Shift+J) > team-v2 onto team, union merged by id > join workspace header 'Before' / 'After' (key B) > 'Done' (with ?features=source-steps)",
+                    "check": "With 'Before' the workspace preview draws team.csv's 16 edges and with 'After' the merged 21 edges; after 'Done', session.data.statistics({ scope: 'all' }) gives 21 edges",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Combine 'Degree (team-v2)' minus 'Degree (team)' into a 'Degree difference' score and keep the Top 5 by it ('Biggest change')",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "needs the 'Degree (team)' run, made before the join, to stay readable after the join; the plan cannot show that graphty-element keeps a pre-merge result valid across a merge. When it does, prepare after the walked join: the 'Only in team-v2' layer, Degree again as 'Degree (team-v2)', combine-results-into-a-score (Degree (team-v2) weight 1, Degree (team) weight -1) and the 'Biggest change' Top 5 card"
+                },
+                {
+                    "n": 9,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the 'Only in team-v2' layer beside the base edge style",
+                    "status": "runnable"
+                },
+                {
+                    "n": 12,
+                    "action": "Show the two conditions side by side with synchronized positions",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability network-collection-small-multiples is missing in the app: one graph view at a time"
+                }
+            ],
+            "deliverableCheck": "Through the public API: the merged edge list has 21 edges, each carrying which source it came from; the 'Only in team-v2' layer colors exactly the 5 added edges (Kit-Nia, Mo-Abe, Mo-Di, Nia-Di, Nia-Mo); session.data.edges() carries the source membership the merged CSV export would write; 'Degree (team)' and 'Degree (team-v2)' both exist as named runs.",
+            "notes": "The prepare runs Degree on team.csv as 'Degree (team)' and stages team-v2.csv without joining it. The walk does the join so the join workspace's Before / After switch (a preview of the draft join, before Done commits it) can be flipped; the comparison is this workflow's deliverable. The 'Only in team-v2' layer, the second Degree run, the Degree difference score and its Top 5 card come after the join; they are prepared after the walked join (layer, then Degree as 'Degree (team-v2)'), and the score and card are pending until a pre-merge result is known to survive the merge. The test runs with ?features=source-steps. Side-by-side conditions are pending."
+        },
+        {
+            "id": "W25",
+            "name": "Reproducible Session and Network Publication",
+            "scope": "in scope",
+            "deliverable": "One saved session file with every network, style, result, filter and note, plus figure, tables and a graph file for collaborators",
+            "data": "Sample 'Florentine families' (15 nodes, 20 edges)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Florentine families"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "params": {},
+                        "style": {
+                            "name": "Louvain",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "name is Pazzi",
+                        "name": "Without Pazzi"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "text": "The Medici sit between the groups",
+                        "targets": [
+                            {
+                                "graph": true
+                            }
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "Overview"
+                    }
+                },
+                {
+                    "sharedStep": "save-and-reopen-a-project",
+                    "params": {
+                        "save": "session.project.save({ format: 1 })",
+                        "reopen": "the saved text uploaded with 'Open a file'"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "add-a-note",
+                "show-the-legend",
+                "save-and-open-a-camera-view",
+                "copy-a-methods-record",
+                "save-and-reopen-a-project",
+                "export-an-image",
+                "export-data",
+                "export-a-report"
+            ],
+            "steps": [
+                {
+                    "n": 13,
+                    "action": "Upload with title, license and DOI",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability data-export is missing in the app: no publishing or sharing service"
+                }
+            ],
+            "deliverableCheck": "After reopening the saved file: the graph has the family nodes; the Louvain run is present (rerun on open for format 1) with seed 1 as its run seed (the start option, kept with the run); the 'Without Pazzi' card exists and is on (14 families shown); the graph note is in session.notes; the 'Overview' camera view is in session.views; session.data.nodes() and edges() carry the Louvain column (what the CSV and GraphML exports would write).",
+            "notes": "The legend is app state that is not saved in the project, so this test does not walk it. Upload with title, license and DOI is pending."
+        },
+        {
+            "id": "W26",
+            "name": "From Roster Survey to an Analyzable Whole Network",
+            "scope": "in scope",
+            "deliverable": "A cleaned whole network with attributes, documented transforms, and tables ready for a statistics package",
+            "data": "design/ui/studio/tool/files/messages.csv (from,to,emails; p01 to p13, 23 rows) and design/ui/studio/tool/files/people.csv (id,name,team; p01 to p12, so p13 is unmatched)",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/messages.csv",
+                        "mapping": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "emails"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/people.csv",
+                        "key": "id",
+                        "columns": ["name", "team"]
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-direction",
+                    "params": {
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "edges with emails at or above 6 (dichotomize)",
+                        "name": "Ties of 6 or more"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "Structure > Isolated",
+                        "name": "No isolates"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Structure > Largest component",
+                        "name": "Largest component"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "k-core",
+                        "params": {},
+                        "style": {
+                            "name": "Core number",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "read-the-import-report",
+                "set-graph-direction",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "copy-a-methods-record",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Reshape a wide friend1..friendN survey export into edges",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability survey-network-import is missing in the app: no wide-to-long reader or roster matcher"
+                },
+                {
+                    "n": 10,
+                    "action": "Mark non-respondents and unknown ties",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability missing-tie-states is missing in the app: an absent edge is always no tie"
+                }
+            ],
+            "deliverableCheck": "Through the public API: session.data.lastImport() and the join report show 23 rows read and p13 unmatched; session.config data.directed is true; the visible graph keeps only edges with emails 6 or more and is the largest component, exactly the 6 nodes p01, p02, p03, p04, p05 and p12; Core number and Degree are finished; both run records (session.runs.get(id).record) document the settings; session.data.nodes({ scope: 'visible' }) and edges({ scope: 'visible' }) carry name, team, Core number and Degree (the tables for a statistics package).",
+            "notes": "Reshaping a wide roster survey and marking non-respondents are pending. On messages.csv every one of the 13 people keeps an edge of 6 or more emails, so the 'No isolates' card removes nothing on this data; it is kept because the workflow names it, and the test does not rely on it. A cutoff of 5 would leave one 13-node component, so the cutoff is 6 (components {p01-p05, p12}, {p06-p08}, {p09-p11, p13})."
+        },
+        {
+            "id": "W27",
+            "name": "Handling Non-Respondents and Partial Responses",
+            "scope": "in scope",
+            "deliverable": "Key measures reported under each missing-data treatment, with how much they move",
+            "data": "design/ui/studio/tool/files/messages.csv (from,to,emails; p01 to p13) and design/ui/studio/tool/files/respondents.csv: a new fixture with columns id,respondent; p01 to p13, respondent false for p04, p09 and p13",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/messages.csv",
+                        "mapping": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "emails"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "second": "design/ui/studio/tool/files/respondents.csv",
+                        "key": "id",
+                        "columns": ["respondent"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "name": "Non-respondents",
+                        "target": "node",
+                        "condition": "respondent is false",
+                        "set": {
+                            "node.color": "#999999"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "except",
+                        "rule": "respondent is false",
+                        "name": "Respondents only"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "add-a-style-layer-with-a-condition",
+                "read-the-graph-overview",
+                "add-a-filter-card",
+                "show-the-legend",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Compare the overview with and without the non-respondent filter",
+                    "uiPath": "Graph place > 'Graph <name>' > inspector 'Values' > Overview; then Data place > Filters > 'Use Respondents only' switch off; read the Overview again",
+                    "check": "With the card on the Overview equals session.data.statistics({ scope: 'visible' }) (10 nodes); with it off it equals the whole graph (13 nodes); density and components differ between the two reads",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Code unobserved dyads as missing and impute ties",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability missing-tie-states is missing in the app: no missing-tie state or imputation"
+                },
+                {
+                    "n": 8,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the 'Non-respondents' layer",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the public API: with the card on and off, session.data.statistics({ scope: 'visible' }) gives the two sets of measures (node count 10 vs 13, edge count, density); the 'Non-respondents' layer colors p04, p09 and p13; session.data.nodes() carries respondent; the Legend region is visible.",
+            "notes": "The with/without comparison is walked because the measures under each treatment are the deliverable. Coding unobserved dyads as missing and imputing ties is pending."
+        },
+        {
+            "id": "W28",
+            "name": "Two-Mode Affiliation Data -- Projection, Weighting and Bipartite Analysis",
+            "scope": "in scope",
+            "deliverable": "A bipartite view, a weighted one-mode projection, and measures compared between the two",
+            "data": "design/ui/studio/tool/files/memberships.csv: a new fixture, a two-mode table with columns person,event; 10 people, 5 events, 25 rows (the people-to-event attendance); node kinds come from the load mapping, not from columns",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "design/ui/studio/tool/files/memberships.csv",
+                        "mapping": {
+                            "source": "person",
+                            "target": "event",
+                            "sourceKind": "person",
+                            "targetKind": "event"
+                        },
+                        "mappingNote": "TableMapping sourceKind and targetKind: a bare string is a kind name every source (or target) node takes as its 'kind' attribute, so every person node gets kind 'person' and every event node kind 'event'. The kind_person and kind_event columns are not needed."
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "bipartite",
+                        "options": {
+                            "groupBy": "kind"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.shape",
+                        "column": "kind"
+                    }
+                },
+                {
+                    "sharedStep": "project-shared-value-edges",
+                    "params": {
+                        "onto": "person",
+                        "sharedValue": "event",
+                        "minimumShared": 1,
+                        "weight": "count of shared events"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "clustering-coefficient",
+                        "params": {},
+                        "style": {
+                            "name": "Clustering coefficient",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "louvain",
+                        "params": {},
+                        "style": {
+                            "name": "Louvain",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        },
+                        "seed": 1,
+                        "seedNote": "passed as the run's seed, the third argument: s.runs.start(key, {}, { seed: 1, style }); seed is not a parameter (Louvain declares none, Leiden names its own randomSeed) and session.runs refuses undeclared parameter names with E_UNKNOWN_OPTION"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "bind-a-node-style-to-a-column",
+                "join-an-edge-table",
+                "run-an-algorithm",
+                "read-the-graph-overview",
+                "show-the-legend",
+                "export-data",
+                "apply-a-layout",
+                "project-shared-value-edges"
+            ],
+            "steps": [
+                {
+                    "n": 9,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the node shape by kind (person, event)",
+                    "status": "runnable"
+                }
+            ],
+            "deliverableCheck": "Through the public API, in two reads. Before the projection: 15 nodes, 25 edges, every node's kind is 'person' or 'event', layout 'bipartite' with groupBy 'kind', and through session.positions every person node shares one coordinate on the partition axis and every event node another; node shape follows kind. After: session.data.statistics({ scope: 'all' }) gives a one-mode person graph whose edge weights count shared events; Degree, Clustering coefficient and Louvain are finished on it; session.data.nodes() carries them (the node CSV export); the Legend region is visible.",
+            "notes": "Step 4 routes to join-an-edge-table but is prepared with project-shared-value-edges, the shared step for projecting onto one mode; it needs ?features=source-steps. Without groupBy the bipartite layout splits nodes by even and odd index, so the layout check reads positions, not only the layout id."
+        },
+        {
+            "id": "W29",
+            "name": "Ego Networks -- Extraction and Per-Ego Statistics",
+            "scope": "in scope",
+            "deliverable": "One row per ego with its structural measures, and ego network drawings",
+            "data": "Sample 'Florentine families' (15 nodes, 20 edges; node column name)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Florentine families"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": ["Medici"]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "effect": "keep",
+                        "rule": "Relative to > Neighbors of selection",
+                        "name": "Medici ego network"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "radial",
+                        "options": {
+                            "root": "<the id of the node named Medici>"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "pin-a-node",
+                    "params": {
+                        "nodes": ["Albizzi", "Salviati"],
+                        "position": "hand-placed positions"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "name"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "select-nodes-on-the-canvas",
+                "add-a-filter-card",
+                "apply-a-layout",
+                "read-the-graph-overview",
+                "pin-a-node",
+                "bind-a-node-style-to-a-column",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Read the ego network's size and density",
+                    "uiPath": "Graph place > 'Graph <name>' > inspector 'Values' > Overview (with the ego filter on)",
+                    "check": "The Overview's visible node count is 7 (Medici and his 6 partners) and its density equals session.data.statistics({ scope: 'visible' })",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Compute effective size, efficiency, constraint and EI index",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability ego-measures is missing in the app: no per-ego measures"
+                },
+                {
+                    "n": 8,
+                    "action": "Import a personal-network survey (egos, alters, alter-alter ties)",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability survey-network-import is missing in the app: no egor-style reader"
+                }
+            ],
+            "deliverableCheck": "Through the public API: session.data.statistics({ scope: 'visible' }) gives the Medici ego network's size and density; session.layout.id is 'radial' and, through session.positions.get, Medici sits at the layout center with his 6 partners on the first ring; Albizzi and Salviati are pinned; session.data.nodes({ scope: 'visible' }) is the ego's row source the export would write.",
+            "notes": "The Florentine sample has no family attribute beyond name, so step 10's color binding uses name; a richer attribute needs a fixture. Medici's degree is 6 in the standard data; confirm on the sample. Per-ego measures and the personal-network survey import are pending. Only Medici is selected before the 'Neighbors of selection' card (hops max 1 of the selection), so the visible set is his 7-node ego network; growing the selection to his partners first would make the card keep his 2-hop neighborhood."
+        },
+        {
+            "id": "W30",
+            "name": "Statistical Inference on Networks -- QAP, ERGM and SAOM",
+            "scope": "in scope",
+            "deliverable": "Model estimates and permutation tests computed elsewhere, fed by exported data and checked against the network view",
+            "data": "Sample 'Florentine families' (15 nodes, 20 edges)",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-sample",
+                    "params": {
+                        "sample": "Florentine families"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "key": "degree",
+                        "params": {},
+                        "style": {
+                            "name": "Degree",
+                            "groups": "layers",
+                            "groupName": "'Group N' as run.ts groupLayerName",
+                            "groupPalettes": "categorical palettes with more than 2 colors"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "layer": "Everything (node)",
+                        "channel": "node.color",
+                        "column": "the Degree result"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "open-a-sample",
+                "read-the-graph-overview",
+                "run-an-algorithm",
+                "read-a-result-in-the-inspector",
+                "bind-a-node-style-to-a-column",
+                "show-the-legend",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Show the legend (app-only state: walked, not prepared)",
+                    "uiPath": "Toolbar 'Legend' (or key L)",
+                    "check": "The 'Legend' region lists the node color by the Degree result",
+                    "status": "runnable"
+                },
+                {
+                    "n": 7,
+                    "action": "Compute a mixing matrix, EI index or assortativity",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability homophily-mixing is missing in the app: no homophily measures"
+                },
+                {
+                    "n": 8,
+                    "action": "Run CUG, QAP or MRQAP permutation tests",
+                    "uiPath": null,
+                    "check": null,
+                    "status": "pending",
+                    "pendingReason": "capability permutation-tests is missing in the app: no permutation tests"
+                }
+            ],
+            "deliverableCheck": "Through the public API: session.data.statistics({ scope: 'all' }) gives 15 nodes and 20 edges, undirected; the Degree run is finished on every node and its distribution (session.results.get(run)) is what the inspector histogram draws; session.data.nodes() and edges() carry Degree (the tables for R / statnet); the Legend region is visible.",
+            "notes": "Mixing matrix, EI index, assortativity and the CUG / QAP permutation tests are pending; they are the core of this workflow, so the test proves only the handoff state."
+        }
+    ]
+}

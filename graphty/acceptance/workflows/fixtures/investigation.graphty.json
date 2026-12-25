@@ -1,0 +1,515 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    { "id": "P1", "name": "Ann", "type": "person", "phone": "555-0101", "_source.loads": ["s2", "s3"] },
+                    { "id": "P2", "name": "Bo", "type": "person", "phone": "555-0101", "_source.loads": ["s2", "s3"] },
+                    { "id": "P3", "name": "Cy", "type": "person", "phone": "555-0202", "_source.loads": ["s2", "s3"] },
+                    { "id": "P4", "name": "Di", "type": "person", "phone": "555-0202", "_source.loads": ["s2", "s3"] },
+                    { "id": "P5", "name": "Ed", "type": "person", "phone": "555-0303", "_source.loads": ["s2"] },
+                    { "id": "A1", "name": "A1", "type": "account", "_source.loads": ["s2"] },
+                    { "id": "A2", "name": "A2", "type": "account", "_source.loads": ["s2"] },
+                    { "id": "A3", "name": "A3", "type": "account", "_source.loads": ["s2"] },
+                    { "id": "A4", "name": "A4", "type": "account", "_source.loads": ["s2"] },
+                    { "id": "phone:555-0101", "kind": "phone", "phone": "555-0101", "_source.loads": ["s3"] },
+                    { "id": "phone:555-0202", "kind": "phone", "phone": "555-0202", "_source.loads": ["s3"] }
+                ],
+                "links": [
+                    {
+                        "from": "P1",
+                        "to": "A1",
+                        "kind": "owns",
+                        "date": "2023-12-01",
+                        "source": "P1",
+                        "target": "A1",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "from": "P2",
+                        "to": "A2",
+                        "kind": "owns",
+                        "date": "2023-12-01",
+                        "source": "P2",
+                        "target": "A2",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "from": "P3",
+                        "to": "A3",
+                        "kind": "owns",
+                        "date": "2023-12-01",
+                        "source": "P3",
+                        "target": "A3",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "from": "P4",
+                        "to": "A4",
+                        "kind": "owns",
+                        "date": "2023-12-01",
+                        "source": "P4",
+                        "target": "A4",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "from": "A1",
+                        "to": "A2",
+                        "kind": "transfer",
+                        "amount": 900,
+                        "date": "2024-01-05",
+                        "source": "A1",
+                        "target": "A2",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "from": "A2",
+                        "to": "A3",
+                        "kind": "transfer",
+                        "amount": 850,
+                        "date": "2024-01-20",
+                        "source": "A2",
+                        "target": "A3",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "from": "A3",
+                        "to": "A4",
+                        "kind": "transfer",
+                        "amount": 800,
+                        "date": "2024-02-10",
+                        "source": "A3",
+                        "target": "A4",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "from": "A4",
+                        "to": "A1",
+                        "kind": "transfer",
+                        "amount": 780,
+                        "date": "2024-03-01",
+                        "source": "A4",
+                        "target": "A1",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "from": "A1",
+                        "to": "A3",
+                        "kind": "transfer",
+                        "amount": 50,
+                        "date": "2024-06-15",
+                        "source": "A1",
+                        "target": "A3",
+                        "_source.loads": ["s2"]
+                    },
+                    { "source": "P1", "target": "phone:555-0101", "_source.loads": ["s3"] },
+                    { "source": "P2", "target": "phone:555-0101", "_source.loads": ["s3"] },
+                    { "source": "P3", "target": "phone:555-0202", "_source.loads": ["s3"] },
+                    { "source": "P4", "target": "phone:555-0202", "_source.loads": ["s3"] }
+                ]
+            },
+            "source": { "type": "csv", "name": "entities.csv + relations.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "entities.csv + relations.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "id" },
+                                "edges": { "rowsAre": "edges", "source": "from", "target": "to", "time": "date" }
+                            }
+                        },
+                        "directed": true
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "label": "name", "time": null },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "from" },
+                                "target": { "column": "to" },
+                                "weight": "amount",
+                                "time": "date",
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["entities.csv", "relations.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 9, "edges": 9 },
+                    "loadedAt": "2026-12-02T11:23:23.112Z",
+                    "counts": { "nodes": 9, "edges": 9 },
+                    "reloadable": true
+                },
+                {
+                    "type": "csv",
+                    "name": "entities.csv",
+                    "size": 190,
+                    "config": {},
+                    "key": "s3",
+                    "kind": "join",
+                    "joinedOnto": "s2",
+                    "join": {
+                        "source": "s3",
+                        "onto": "s2",
+                        "shape": "link",
+                        "choices": {
+                            "keys": [{ "file": "id", "graph": "id" }],
+                            "shape": "link",
+                            "link": { "columns": ["phone"], "as": "nodes" }
+                        },
+                        "rows": 9,
+                        "matched": 9,
+                        "columns": [],
+                        "table": {
+                            "name": "entities.csv",
+                            "columns": ["id", "name", "type", "phone"],
+                            "rows": [
+                                { "id": "P1", "name": "Ann", "type": "person", "phone": "555-0101" },
+                                { "id": "P2", "name": "Bo", "type": "person", "phone": "555-0101" },
+                                { "id": "P3", "name": "Cy", "type": "person", "phone": "555-0202" },
+                                { "id": "P4", "name": "Di", "type": "person", "phone": "555-0202" },
+                                { "id": "P5", "name": "Ed", "type": "person", "phone": "555-0303" },
+                                { "id": "A1", "name": "A1", "type": "account" },
+                                { "id": "A2", "name": "A2", "type": "account" },
+                                { "id": "A3", "name": "A3", "type": "account" },
+                                { "id": "A4", "name": "A4", "type": "account" }
+                            ]
+                        },
+                        "made": ["phone:555-0101", "phone:555-0202"]
+                    },
+                    "tables": ["entities.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 2, "edges": 4 },
+                    "loadedAt": "2026-12-02T11:23:23.219Z",
+                    "counts": { "nodes": 6, "edges": 4 }
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": ["P1", "P2", "P3", "P4", "P5", "A1", "A2", "A3", "A4"],
+                    "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8]
+                },
+                "s3": {
+                    "nodes": ["P1", "P2", "P3", "P4", "phone:555-0101", "phone:555-0202"],
+                    "edges": [9, 10, 11, 12]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "a4bb9cb31533290d1e0aa9825e666fd8",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": "name",
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "amount",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": "date",
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": true,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.8786032199859619, "y": 29.349564790725708, "z": -0.9511041641235352 },
+                        "target": { "x": -0.8786032199859619, "y": 1.2333223819732666, "z": -0.9511041641235352 },
+                        "cameraDistance": 28.11624240875244,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.8786032199859619, "y": -26.882920026779175, "z": -0.9511041641235352 },
+                        "target": { "x": -0.8786032199859619, "y": 1.2333223819732666, "z": -0.9511041641235352 },
+                        "cameraDistance": 28.11624240875244,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.8786032199859619, "y": 1.2333223819732666, "z": 27.165138244628906 },
+                        "target": { "x": -0.8786032199859619, "y": 1.2333223819732666, "z": -0.9511041641235352 },
+                        "cameraDistance": 28.11624240875244,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 27.23763918876648, "y": 1.2333223819732666, "z": -0.9511041641235352 },
+                        "target": { "x": -0.8786032199859619, "y": 1.2333223819732666, "z": -0.9511041641235352 },
+                        "cameraDistance": 28.11624240875244,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 28.11624240875244,
+                        "target": { "x": -0.8786032199859619, "y": 1.2333223819732666, "z": -0.9511041641235352 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["P1", "P2", "P3", "P4", "P5", "A1", "A2", "A3", "A4", "phone:555-0101", "phone:555-0202"],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAwMu1AcAAAACA8CYBQAAAAMCJW98/AAAAQCOHCUAAAADA7qEhwAAAAOB8ewlAAAAAoJpv8r8AAAAgxXEbwAAAAGB8PBxAAAAAwFvvEkAAAACA9WACwA=="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAQMtVA0AAAAAglN8BwAAAAKBajxLAAAAAgKe2GMAAAAAgWp79vwAAACCLHfU/AAAAYBCzG8AAAACAkeHAPwAAAAB8ZRjAAAAAQHTIIkAAAABAexULQA=="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAYGFP7L8AAABg2agYwAAAAKAw8Oi/AAAAgDXFH8AAAAAARN4WQAAAAOBYKR5AAAAA4D/LDsAAAACAFK8eQAAAAICn2LW/AAAAwCU5+L8AAACAeCUjwA=="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "3cfe52c65a6cd688", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "edge.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "node.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": [
+                "everything_1",
+                "everything_2",
+                "timeline-hidden_1",
+                "timeline-hidden_2",
+                "pinned_1",
+                "selected_1",
+                "selected_2",
+                "hovered_1"
+            ],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 3, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 6, "pin": "top" },
+                { "layer": 7, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "entities.csv + relations.csv",
+                    "loadedAt": "2026-12-02T11:23:23.112Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id" },
+                            "edges": { "rowsAre": "edges", "source": "from", "target": "to", "time": "date" }
+                        }
+                    },
+                    "tables": ["entities.csv", "relations.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 9, "edges": 9 }
+                },
+                {
+                    "id": "s3",
+                    "kind": "file",
+                    "name": "entities.csv",
+                    "loadedAt": "2026-12-02T11:23:23.219Z",
+                    "mode": "merge",
+                    "format": "csv",
+                    "file": { "size": 190 },
+                    "tables": ["entities.csv"],
+                    "tableRows": ["edges"],
+                    "joinedOnto": "s2",
+                    "join": {
+                        "shape": "link",
+                        "choices": {
+                            "keys": [{ "file": "id", "graph": "id" }],
+                            "shape": "link",
+                            "link": { "columns": ["phone"], "as": "nodes" }
+                        },
+                        "rows": 9,
+                        "matched": 9,
+                        "columns": [],
+                        "table": {
+                            "name": "entities.csv",
+                            "columns": ["id", "name", "type", "phone"],
+                            "rows": [
+                                { "id": "P1", "name": "Ann", "type": "person", "phone": "555-0101" },
+                                { "id": "P2", "name": "Bo", "type": "person", "phone": "555-0101" },
+                                { "id": "P3", "name": "Cy", "type": "person", "phone": "555-0202" },
+                                { "id": "P4", "name": "Di", "type": "person", "phone": "555-0202" },
+                                { "id": "P5", "name": "Ed", "type": "person", "phone": "555-0303" },
+                                { "id": "A1", "name": "A1", "type": "account" },
+                                { "id": "A2", "name": "A2", "type": "account" },
+                                { "id": "A3", "name": "A3", "type": "account" },
+                                { "id": "A4", "name": "A4", "type": "account" }
+                            ]
+                        },
+                        "made": ["phone:555-0101", "phone:555-0202"]
+                    },
+                    "added": { "nodes": 2, "edges": 4 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

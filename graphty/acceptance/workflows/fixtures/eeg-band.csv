@@ -1,0 +1,13 @@
+source,target,value
+Fz,Cz,0.9
+Cz,Pz,0.8
+Pz,Oz,0.7
+F3,Fz,0.6
+F4,Fz,0.5
+F3,F4,0.4
+Cz,F3,0.3
+Cz,F4,0.3
+Oz,Fz,0.2
+Pz,F3,0.2
+Pz,F4,0.1
+Oz,Cz,0.1

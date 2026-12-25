@@ -1,0 +1,12 @@
+source,target,technique
+internet,web01,exploit
+internet,web02,exploit
+internet,vpn01,credential
+web01,app01,lateral
+web02,app01,lateral
+web02,app02,lateral
+vpn01,app02,lateral
+app01,db01,credential
+app02,db01,credential
+app02,admin,credential
+admin,dc01,privilege

@@ -1,0 +1,11 @@
+parent,child,left,right,kind
+a1,s1,0,1000,coalescent
+a1,s2,0,1000,coalescent
+r1,s3,0,1000,recombination
+a2,r1,0,400,recombination
+a3,r1,400,1000,recombination
+a2,s4,0,1000,coalescent
+a3,a1,0,1000,coalescent
+root,a2,0,1000,coalescent
+root,a3,0,1000,coalescent
+a3,s5,0,1000,coalescent

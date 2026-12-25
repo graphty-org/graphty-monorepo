@@ -1,0 +1,23 @@
+from,to,count,mean_duration_h,object_type,segment
+Start,Register,600,0.5,order,web
+Register,Check credit,590,2,item,mobile
+Check credit,Approve,420,6,delivery,web
+Check credit,Reject,90,1,order,mobile
+Approve,Pick,400,4,item,web
+Pick,Pack,380,3,delivery,mobile
+Pack,Ship,370,48,order,web
+Ship,Invoice,365,5,item,mobile
+Invoice,Pay,350,30,delivery,web
+Pay,Close,340,2,order,mobile
+Close,End,520,0.2,item,web
+Reject,End,95,0.1,delivery,mobile
+Check credit,Pick,12,8,order,web
+Check credit,Pack,7,9,item,mobile
+Check credit,Ship,5,12,delivery,web
+Check credit,Invoice,18,10,order,mobile
+Check credit,Pay,3,20,item,web
+Check credit,Close,9,15,delivery,mobile
+Register,Approve,25,7,order,web
+Approve,Invoice,15,11,item,mobile
+Invoice,Close,160,26,delivery,web
+Start,Approve,40,3,order,mobile

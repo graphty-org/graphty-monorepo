@@ -6,6 +6,7 @@
  */
 import "../../src/graphty-element";
 
+import { readZipDirectory, readZipEntry, startsLikeZip, writeZip } from "../../../graph-io/src/common/zip";
 import samplePictures from "../../../graph-io/test/fidelity/pictures/pictures.json";
 import type { Scene } from "../../../graph-io/test/fidelity/scene";
 import type { Graphty } from "../../index.js";
@@ -52,11 +53,50 @@ export function samplePictureUrls(): Map<string, string> {
 }
 
 /**
+ * Text with every internet picture it names pointed at its committed copy.
+ * @param text - the text
+ * @returns the text, pointed at the copies
+ */
+function pointAtCopies(text: string): string {
+    let local = text;
+    for (const [url, copy] of samplePictureUrls()) {
+        local = local.replaceAll(url, copy);
+    }
+    return local;
+}
+
+/**
+ * A zip's entries (a .cys session) with every internet picture a text entry names pointed at its committed copy.
+ * @param zip - the archive's bytes
+ * @returns the rewritten archive (stored entries), or null when no entry named one
+ */
+async function pointZipAtCopies(zip: Uint8Array): Promise<Blob | null> {
+    const limits = { maxBytes: Infinity, maxRatio: Infinity };
+    const entries: { name: string; data: Uint8Array }[] = [];
+    let changed = false;
+    for (const entry of readZipDirectory(zip)) {
+        const data = entry.directory ? new Uint8Array(0) : await readZipEntry(zip, entry, limits);
+        let text: string;
+        try {
+            text = new TextDecoder("utf-8", { fatal: true }).decode(data);
+        } catch {
+            entries.push({ name: entry.name, data }); // a binary entry: nothing to point elsewhere
+            continue;
+        }
+        const local = pointAtCopies(text);
+        changed ||= local !== text;
+        entries.push({ name: entry.name, data: local === text ? data : new TextEncoder().encode(local) });
+    }
+    return changed ? new Blob(Array.from(writeZip(entries), (part) => new Uint8Array(part))) : null;
+}
+
+/**
  * A sample file's sha256 as stored, and its bytes as the element should see them: gunzipped when
  * stored compressed, since nothing in graphty-element unzips a `.gz`, and with every picture it names
- * on the internet pointed at its committed copy. A picture loaded from the internet made the drawing
- * depend on that host answering: raw.githubusercontent.com answering 503 once left the cytoscape.js
- * logo out of one of two captures of the same story (#9247).
+ * on the internet pointed at its committed copy, inside a .cys session's zip too. A picture loaded
+ * from the internet made the drawing depend on that host answering: raw.githubusercontent.com
+ * answering 503 once left the cytoscape.js logo out of one of two captures of the same story (#9247),
+ * and failing to load it left it off a .cys sample's nodes in one of two captures (#12079).
  * @param stored - the file's bytes as stored
  * @param gzipped - whether the file is stored compressed
  * @returns the stored file's hash and the bytes to load
@@ -68,16 +108,17 @@ export async function sampleData(
     const sha256 = hex(await crypto.subtle.digest("SHA-256", stored));
     const blob = new Blob([stored]);
     const data = gzipped ? await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).blob() : blob;
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    if (startsLikeZip(bytes)) {
+        return { sha256, data: (await pointZipAtCopies(bytes)) ?? data };
+    }
     let text: string;
     try {
-        text = new TextDecoder("utf-8", { fatal: true }).decode(await data.arrayBuffer());
+        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
-        return { sha256, data }; // not text (a .cys zip): nothing to point elsewhere
+        return { sha256, data }; // not text: nothing to point elsewhere
     }
-    let local = text;
-    for (const [url, copy] of samplePictureUrls()) {
-        local = local.replaceAll(url, copy);
-    }
+    const local = pointAtCopies(text);
     return { sha256, data: local === text ? data : new Blob([local]) };
 }
 

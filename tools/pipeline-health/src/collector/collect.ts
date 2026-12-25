@@ -820,7 +820,7 @@ async function runners(c: Cycle, xs: Collected[], elapsed: number): Promise<void
     const noJobs = open
         .filter((x) => !x.jobs?.length && !waitsOnConcurrency(x.run, unfinished(x.repo)))
         .map((x) => x.run);
-    const use = runnerUse(jobs, noJobs, c.now);
+    const use = runnerUse(jobs, noJobs, c.now, c.d.limits.linux_windows);
     const { saturated, unassigned } = runnerFlags(use, c.d.limits.linux_windows);
     const since = Number((await c.cursor("unassigned-since")) ?? 0);
     const start = unassigned ? since || c.now : 0;

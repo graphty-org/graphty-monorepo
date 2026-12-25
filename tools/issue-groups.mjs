@@ -60,6 +60,7 @@ import {
     blockHolds,
     claimsCommand,
     describe,
+    familyBatches,
     fetchOpen,
     gh,
     ghAllowed,
@@ -1167,13 +1168,13 @@ export function ledgerJobs(ledger, q, now, options = {}) {
     const top = new Set(q.slice(0, 10).map((i) => i.number));
     let rescan = free.filter((n) => top.has(n));
     if (!rescan.length && !out.length && free.length) rescan = [free[0]];
-    for (const n of rescan) {
+    for (const issues of familyBatches(rescan, byNumber)) {
         out.push({
             group: null,
-            lead: n,
-            priority: byNumber.get(n).priority,
-            issues: [n],
-            tests: ["lead"],
+            lead: issues[0],
+            priority: byNumber.get(issues[0]).priority,
+            issues,
+            tests: issues.map(() => "lead"),
             files: [],
             why: "",
             unscanned: true,

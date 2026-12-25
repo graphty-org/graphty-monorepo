@@ -405,17 +405,11 @@ export function jobs(cache, q, now) {
     // Nothing scanned is left but work is: offer the first free issue rather than an empty round.
     if (!rescan.length && !cleaned.length && free.length) rescan = [free[0]];
     const families = (j) => j.issues.map((n) => byNumber.get(n).family).filter(Boolean);
-    const unscanned = rescan.map((n) => ({ issues: [n], files: [], why: [], unscanned: true }));
     const merged = [];
-    // Unscanned issues merge by family too, but only with each other: a scanned job's files would not cover them.
-    // Issues filed together under one family arrive unscanned, and started one by one they all ship singly (#12077).
-    for (const j of [...cleaned, ...unscanned].sort((a, b) => pos.get(a.issues[0]) - pos.get(b.issues[0]))) {
+    for (const j of cleaned) {
         const fam = families(j);
         const into = merged.find(
-            (m) =>
-                Boolean(m.unscanned) === Boolean(j.unscanned) &&
-                m.issues.length + j.issues.length <= MAX_JOB &&
-                families(m).some((f) => fam.includes(f)),
+            (m) => m.issues.length + j.issues.length <= MAX_JOB && families(m).some((f) => fam.includes(f)),
         );
         if (!into) {
             merged.push(j);
@@ -431,9 +425,31 @@ export function jobs(cache, q, now) {
         issues: m.issues,
         files: m.files,
         why: m.why.filter(Boolean).join("; "),
-        ...(m.unscanned && { unscanned: true }),
     }));
+    for (const issues of familyBatches(rescan, byNumber)) {
+        const lead = issues[0];
+        out.push({ lead, priority: byNumber.get(lead).priority, issues, files: [], why: "", unscanned: true });
+    }
     return { jobs: markOverlaps(out.sort((a, b) => pos.get(a.lead) - pos.get(b.lead))), rescan };
+}
+
+/**
+ * Unscanned issues as jobs: those sharing a `family:` label go together, up to four, the rest alone. Issues filed
+ * together under one family arrive before any scan sees them, and started one by one they all shipped singly (#12077).
+ * They never join a scanned job, whose file list would not cover them.
+ * @param numbers issue numbers in queue order
+ * @param byNumber issue number to queue issue (`{ family }`)
+ * @returns lists of issue numbers, each led by its issue earliest in `numbers`
+ */
+export function familyBatches(numbers, byNumber) {
+    const out = [];
+    for (const n of numbers) {
+        const fam = byNumber.get(n)?.family;
+        const into = fam && out.find((b) => b.length < MAX_JOB && byNumber.get(b[0])?.family === fam);
+        if (into) into.push(n);
+        else out.push([n]);
+    }
+    return out;
 }
 
 /**

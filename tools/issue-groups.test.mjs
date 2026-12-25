@@ -1184,6 +1184,40 @@ describe("jobs", () => {
         assert.match(lines.at(-1), /^rescan: #10/);
     });
 
+    it("starts the unscanned issues of one family as one job, up to four (#12077)", () => {
+        const l = fresh();
+        l.scannedAt = new Date(NOW).toISOString();
+        make(l, 1);
+        const fam = (rows) => rows.map((i) => ({ ...i, family: i.number >= 2 && i.number <= 7 ? "family:x" : null }));
+        const result = ledgerJobs(
+            l,
+            fam(
+                q(
+                    [1, "high"],
+                    [2, "medium"],
+                    [3, "medium"],
+                    [4, "medium"],
+                    [5, "medium"],
+                    [6, "medium"],
+                    [7, "low"],
+                    [8, "low"],
+                ),
+            ),
+            NOW,
+            { everyMemberReviewed: true },
+        );
+        assert.deepEqual(
+            result.jobs.map((j) => [j.group, j.issues, Boolean(j.unscanned)]),
+            [
+                ["g1", [1], false],
+                [null, [2, 3, 4, 5], true],
+                [null, [6, 7], true],
+                [null, [8], true],
+            ],
+        );
+        assert.match(jobLines(result)[1], /^job #2 #3 #4 #5 medium unscanned -- in no group of the ledger$/);
+    });
+
     it("keeps only the lead and its T1 folds together until every member is reviewed", () => {
         const l = fresh();
         make(

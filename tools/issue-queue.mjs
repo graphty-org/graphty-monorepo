@@ -368,8 +368,9 @@ const SHARED_FILES = [
  * this enforces them: issues no longer in the queue drop out, and jobs that share a family label merge, up to four
  * issues, each job led by its issue earliest in the queue, in the queue's order. Jobs that only share a (non-shared)
  * file stay apart: that is a collision, not a group (#11475), so the later one waits on the earlier (`after`, marked
- * by markOverlaps). A scan job of more than four splits into consecutive jobs in queue order. A top-10 issue the scan put nowhere becomes its own job marked
- * `unscanned`, and `rescan` names those issues so the round starts the scan again without waiting for it.
+ * by markOverlaps). A scan job of more than four splits into consecutive jobs in queue order. A top-10 issue the scan put nowhere becomes a job marked
+ * `unscanned`, merged by family only with other unscanned ones, and `rescan` names those issues so the round starts the
+ * scan again without waiting for it.
  * @param cache the parsed free-queue.json, or null when missing
  * @param q the queue, from queue()
  * @param now ms
@@ -425,10 +426,30 @@ export function jobs(cache, q, now) {
         files: m.files,
         why: m.why.filter(Boolean).join("; "),
     }));
-    for (const n of rescan) {
-        out.push({ lead: n, priority: byNumber.get(n).priority, issues: [n], files: [], why: "", unscanned: true });
+    for (const issues of familyBatches(rescan, byNumber)) {
+        const lead = issues[0];
+        out.push({ lead, priority: byNumber.get(lead).priority, issues, files: [], why: "", unscanned: true });
     }
     return { jobs: markOverlaps(out.sort((a, b) => pos.get(a.lead) - pos.get(b.lead))), rescan };
+}
+
+/**
+ * Unscanned issues as jobs: those sharing a `family:` label go together, up to four, the rest alone. Issues filed
+ * together under one family arrive before any scan sees them, and started one by one they all shipped singly (#12077).
+ * They never join a scanned job, whose file list would not cover them.
+ * @param numbers issue numbers in queue order
+ * @param byNumber issue number to queue issue (`{ family }`)
+ * @returns lists of issue numbers, each led by its issue earliest in `numbers`
+ */
+export function familyBatches(numbers, byNumber) {
+    const out = [];
+    for (const n of numbers) {
+        const fam = byNumber.get(n)?.family;
+        const into = fam && out.find((b) => b.length < MAX_JOB && byNumber.get(b[0])?.family === fam);
+        if (into) into.push(n);
+        else out.push([n]);
+    }
+    return out;
 }
 
 /**

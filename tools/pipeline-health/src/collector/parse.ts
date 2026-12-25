@@ -365,6 +365,9 @@ export interface RunnerUse {
     /**
      * Linux and Windows jobs "queued" over 2 minutes that wait on their own workflow, not on GitHub: a job created
      * later already holds a runner, so a runner was free. A matrix job held back by its `max-parallel` reads "queued".
+     * So does a matrix job while a job of the same matrix in its run, created no earlier, holds a runner and the pool
+     * is below its limit: the full run creates its 134 Test legs in one second and runs 24 at once (max-parallel), so
+     * no later job ever runs and the rest read as a runner outage (release.yml run 51690408159, issue #12073).
      */
     heldByRun: number;
     /**
@@ -400,8 +403,17 @@ export function waitsForRunner(j: GhJob, nowMs: number): boolean {
  * @param p - the job's pool
  * @param nowMs - the current epoch ms
  * @param newestRunning - the creation epoch ms of the newest Linux or Windows job that holds a runner
+ * @param newestSibling - the creation epoch ms of the newest job of the same matrix and run that holds a runner, or
+ * -Infinity when none does or the pool is at its limit
  */
-function countWaiting(use: RunnerUse, j: GhJob, p: JobItem["pool"], nowMs: number, newestRunning: number): void {
+function countWaiting(
+    use: RunnerUse,
+    j: GhJob,
+    p: JobItem["pool"],
+    nowMs: number,
+    newestRunning: number,
+    newestSibling: number,
+): void {
     if (p === "other") {
         return;
     } // machine.dev and self-hosted pools are outside GitHub's limit
@@ -410,7 +422,7 @@ function countWaiting(use: RunnerUse, j: GhJob, p: JobItem["pool"], nowMs: numbe
         return;
     } // waiting, pending and macOS jobs wait on something other than GitHub's runners
     const created = Date.parse(j.created_at);
-    if (created < newestRunning - 2 * MIN) {
+    if (created < newestRunning - 2 * MIN || created <= newestSibling) {
         if (waitsForRunner(j, nowMs)) {
             use.heldByRun++;
         }
@@ -423,13 +435,35 @@ function countWaiting(use: RunnerUse, j: GhJob, p: JobItem["pool"], nowMs: numbe
 }
 
 /**
+ * For a job, the creation epoch ms of the newest Linux or Windows job of the same matrix in the same run that holds a
+ * runner, or -Infinity when none does or the pool is at its limit (then every queued job waits for a runner). A
+ * matrix's jobs share a name up to " (": "CI / Test (graphty-features-on-1, -10)" is matrix "CI / Test".
+ * @param jobs - the jobs of every unfinished run
+ * @param limit - the Linux and Windows runner limit
+ * @returns the lookup
+ */
+function newestRunningSibling(jobs: GhJob[], limit: number): (j: GhJob) => number {
+    const matrix = (j: GhJob): string => `${j.run_id} ${j.name.replace(/ \(.*$/, "")}`;
+    const running = jobs.filter((j) => j.status === "in_progress");
+    if (running.filter((j) => pool(j.labels) !== "other").length >= limit - 3) {
+        return () => -Infinity;
+    }
+    const newest = new Map<string, number>();
+    for (const j of running.filter((r) => pool(r.labels) === "linux_windows")) {
+        newest.set(matrix(j), Math.max(newest.get(matrix(j)) ?? 0, Date.parse(j.created_at)));
+    }
+    return (j) => newest.get(matrix(j)) ?? -Infinity;
+}
+
+/**
  * Jobs running per pool and jobs waiting, from the jobs of the unfinished runs.
  * @param jobs - the jobs of every unfinished run
  * @param runsWithoutJobs - unfinished runs GitHub has created no jobs for yet
  * @param nowMs - the current epoch ms
+ * @param limit - the Linux and Windows runner limit: at it, a matrix job waits for a runner, not on its own matrix
  * @returns the runner use counts
  */
-export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number): RunnerUse {
+export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number, limit = Infinity): RunnerUse {
     const use: RunnerUse = {
         running: { linux_windows: 0, macos: 0, other: 0 },
         queued: 0,
@@ -446,6 +480,7 @@ export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number
             .filter((j) => j.status === "in_progress" && pool(j.labels) === "linux_windows")
             .map((j) => Date.parse(j.created_at)),
     );
+    const newestSibling = newestRunningSibling(jobs, limit);
     for (const j of jobs) {
         const p = pool(j.labels);
         if (j.status === "in_progress") {
@@ -454,7 +489,7 @@ export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number
                 use.running.linux_windows++;
             } // a macOS job counts against the shared pool too
         } else if (j.status === "queued" || j.status === "waiting" || j.status === "pending") {
-            countWaiting(use, j, p, nowMs, newestRunning);
+            countWaiting(use, j, p, nowMs, newestRunning, newestSibling(j));
         }
     }
     for (const r of runsWithoutJobs) {

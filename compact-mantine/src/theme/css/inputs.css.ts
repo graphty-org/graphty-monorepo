@@ -237,6 +237,11 @@ const css = `
     overflow: hidden;
     padding: 0;
 }
+/* Mantine hides a list with nothing to show (a TagsInput once every tag is chosen) by
+   data-hidden; the display above would otherwise draw it as an empty box over the form. */
+.cm-listbox.cm-listbox-frame.cm-menu-surface[data-hidden] {
+    display: none;
+}
 /* The menus' chevron rows (cm-menu) cover 24px at a scrollable end, so keyboard scrolling keeps
    the highlight clear of them. */
 .cm-listbox-frame .cm-listbox-options {

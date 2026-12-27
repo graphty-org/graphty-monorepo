@@ -168,6 +168,8 @@ describe("claude-owner-credential-guard", () => {
             assert.ok(entry.matcher.split("|").includes(tool), tool);
         assert.match(settings.env.GIT_CONFIG_GLOBAL, /\.config\/git-agent\/config$/);
         assert.match(settings.env.GH_CONFIG_DIR, /\.config\/gh-agent$/);
+        assert.match(settings.env.NPM_CONFIG_USERCONFIG, /\.config\/npm-agent\/npmrc$/, "no owner npm login");
+        assert.match(settings.env.GNUPGHOME, /\.config\/gnupg-agent$/, "no owner GnuPG keys");
         assert.equal(settings.env.SSH_AUTH_SOCK, "", "no ssh-agent: a plain ssh cannot use the owner's keys");
     });
 });

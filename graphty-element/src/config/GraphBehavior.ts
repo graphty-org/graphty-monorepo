@@ -59,6 +59,21 @@ function migrateDepthIndependent(value: z.input<typeof NodeBehaviorShape>): unkn
 
 const NodeBehaviorOpts = z.preprocess(migrateDepthIndependent, NodeBehaviorShape).prefault({});
 
+const EdgeBehaviorOpts = z
+    .strictObject({
+        /**
+         * The shortest an arrowhead of size 1 is drawn on screen, in CSS pixels, along its line.
+         *
+         * UNSET BY DEFAULT, so an arrowhead is a fixed length in scene units (its `size` times half a unit, times its
+         * node's scale) and shrinks as the camera zooms out, as it always did. Set, every arrowhead, tail and middle
+         * arrow whose scene length would be drawn shorter than this is drawn this long, a cap of another `size` in
+         * proportion, at each end's depth; the line still stops where the head starts. It is followed every frame
+         * the camera moves.
+         */
+        arrowMinPixels: z.number().positive().optional(),
+    })
+    .prefault({});
+
 const LabelBehaviorOpts = z
     .strictObject({
         /**
@@ -386,6 +401,8 @@ export const GraphBehaviorOpts = z.strictObject({
     layout: GraphLayoutOpts.prefault({}),
     /** Node behavior: pinning on drag, how drawn size follows the camera, the outline width. */
     node: NodeBehaviorOpts,
+    /** Edge behavior: the shortest an arrowhead is drawn on screen. */
+    edge: EdgeBehaviorOpts,
     /** Node label behavior: decluttering, avoiding nodes and edges, sampling and how words are drawn. */
     labels: LabelBehaviorOpts,
     /** Rendering settings: the fields `setRenderSettings` accepts. */

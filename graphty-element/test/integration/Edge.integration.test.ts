@@ -108,6 +108,7 @@ function createMinimalStyles(): Styles {
             node: {
                 pinOnDrag: false,
             },
+            edge: {},
             labels: {
                 declutter: false,
                 avoidNodesAndEdges: false,

@@ -1,5 +1,5 @@
 import { PopoutManager, TargetTooltip } from "@graphty/compact-mantine";
-import type { GraphSession, LoadedSource, NodeId, Run } from "@graphty/graphty-element/session";
+import type { GraphSession, LoadedSource, Run } from "@graphty/graphty-element/session";
 import { ActionIcon, Anchor, ColorSwatch, Group, Menu, Stack, Tabs, Text } from "@mantine/core";
 import React, { useEffect } from "react";
 
@@ -34,7 +34,7 @@ import { notesAbout } from "../notes/words";
 import { runName } from "../runWords";
 import { INSPECTOR_EVENTS, useSessionEvents, VISIBILITY_EVENTS } from "../sessionEvents";
 import { useNumberFormats } from "../settings/numberFormat";
-import { NodeJoinButton } from "../source-steps/JoinButton";
+import { nodeJoinAction } from "../source-steps/joinAction";
 import { type InspectorTab, tabFor, type WorkspaceState } from "../state/store";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { FolderPanel } from "../style/FolderPanel";
@@ -45,7 +45,8 @@ import { AttributeValues, Overview } from "./GraphValues";
 import { identityOf, type InspectedKindId, type Resolved, resolveInspected } from "./inspected";
 import { MENUS } from "./kindMenus";
 import { EverythingRowValues, FolderValues, LayerValues } from "./LayerValues";
-import { EdgeValues, NeighborList, NodeHeaderActions, NodeValues, SeveralValues } from "./NodeValues";
+import { nodeActions, PIN_EVENTS } from "./nodeActions";
+import { EdgeValues, NeighborList, NodeValues, SeveralValues } from "./NodeValues";
 import { type Draft, swatchOf } from "./reads";
 import { GroupValues, RunStateBar, RunValues } from "./RunValues";
 import { WhyThisLook } from "./WhyThisLook";
@@ -328,16 +329,6 @@ function dataActionsOf(
 }
 
 /**
- * A node's header carries Pin and Copy id, which then sit before its "...".
- * @param resolved - what is inspected.
- * @returns the node, if one is inspected, and whether header buttons sit before the "...".
- */
-function nodeHeaderOf(resolved: Resolved): { nodeId: NodeId | undefined; buttonsLead: boolean } {
-    const nodeId = resolved.kind === "node" ? resolved.node : undefined;
-    return { nodeId, buttonsLead: nodeId !== undefined };
-}
-
-/**
  * The inspector's body: the Style and Values tabs, and Notes when the item has notes, or one body
  * for a kind with no tabs.
  * @param props - Component props
@@ -456,9 +447,10 @@ function HeaderFrom({ from }: Readonly<{ from: Header["from"] }>): React.ReactNo
  * The header's actions menu: the style tree's row menu for a style tree row, else the kind's
  * commands, then the Data place's verbs. A result's Run again, Pin and Copy items are its Data place
  * row's alone, and a style row's Select what it paints is its row menu's alone: one path to each.
+ * A node's Pin, Copy id and Join are here too: the inspector holds no verb buttons outside this
+ * menu and the state bar (tier1-design.md section 2.7).
  * @param props - Component props
  * @param props.kindWord - the kind in words.
- * @param props.selectsPaints - whether a header button (Pin) sits before it.
  * @param props.tree - the style tree.
  * @param props.treeRow - the style tree row, if it is one.
  * @param props.menu - the kind's commands.
@@ -468,7 +460,6 @@ function HeaderFrom({ from }: Readonly<{ from: Header["from"] }>): React.ReactNo
  */
 function HeaderMenu({
     kindWord,
-    selectsPaints,
     tree,
     treeRow,
     menu,
@@ -476,7 +467,6 @@ function HeaderMenu({
     moveTo,
 }: Readonly<{
     kindWord: string;
-    selectsPaints: boolean;
     tree: HeaderTree["tree"];
     treeRow: HeaderTree["treeRow"];
     menu: readonly { id: string }[];
@@ -490,7 +480,7 @@ function HeaderMenu({
                     <ActionIcon
                         variant="subtle"
                         size="sm"
-                        ml={selectsPaints ? undefined : "auto"}
+                        ml="auto"
                         // Alone at the row's end, so a finger gets the full 44px.
                         style={{ "--cm-ai-touch-target": "44px" }}
                         aria-label={`${kindWord} actions`}
@@ -532,6 +522,8 @@ export function Inspector(): React.JSX.Element {
     useNumberFormats();
     // A filter step turned on or off changes its editor's header.
     useSessionEvents(session, VISIBILITY_EVENTS);
+    // A node's "..." says Pin or Unpin as it is now.
+    useSessionEvents(session, PIN_EVENTS);
     const inspected = useWorkspaceState((state) => state.inspected);
     const projectName = useWorkspaceState((state) => state.project?.name);
     const remembered = useWorkspaceState((state) => state.tabs);
@@ -603,10 +595,14 @@ export function Inspector(): React.JSX.Element {
     });
     const body = bodyOf(session, resolved, run, runDraft, onDraft, version);
     const menu = (MENUS[kindId] ?? []).flatMap((id) => registry.built(id) ?? []);
-    const attributeActions = dataActionsOf(session, resolved, attributeActionsOf, sourceActionsOf);
+    const nodeId = resolved.kind === "node" ? resolved.node : undefined;
+    const attributeActions = [
+        ...dataActionsOf(session, resolved, attributeActionsOf, sourceActionsOf),
+        ...nodeActions(session, store, nodeId),
+        ...nodeJoinAction(session, store, nodeId),
+    ];
     // A style tree row's header draws the tree's own glyph and menu for the row.
     const selectsPaints = kindId === "layer-row" || kindId === "folder-row";
-    const { nodeId, buttonsLead } = nodeHeaderOf(resolved);
     const { tree, treeRow } = headerTreeOf(session, resolved, selectsPaints);
     const moveTo = (row: { id: string; name: string }, folderId: string | null): void => {
         const place = placeOf(tree, { id: row.id, parentId: folderId, index: 0 });
@@ -670,8 +666,6 @@ export function Inspector(): React.JSX.Element {
                                 {count(notes.length, "note")}
                             </Anchor>
                         )}
-                        <NodeJoinButton id={nodeId} />
-                        <NodeHeaderActions id={nodeId} />
                         {menu.length + attributeActions.length > 0 && (
                             <HeaderMenu
                                 // One menu per inspected item: when a command turns the inspector
@@ -681,7 +675,6 @@ export function Inspector(): React.JSX.Element {
                                 // puts it on the title.
                                 key={identity}
                                 kindWord={kindWord}
-                                selectsPaints={buttonsLead}
                                 tree={tree}
                                 treeRow={treeRow}
                                 menu={menu}

@@ -143,6 +143,8 @@ export function RunStateBar({
     const showing = words !== "";
     return (
         <Group
+            // The one place outside the "..." menu where the inspector draws verb buttons.
+            data-state-bar
             gap={6}
             px={showing ? "md" : 0}
             py={showing ? 4 : 0}

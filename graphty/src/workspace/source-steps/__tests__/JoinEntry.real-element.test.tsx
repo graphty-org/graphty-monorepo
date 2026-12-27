@@ -297,7 +297,11 @@ describe("the doors into the join workspace (source-steps)", () => {
         const { session } = await foundingProject();
         await session.selection.apply({ nodes: ["B1"] });
         const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-        await userEvent.click(page.elementLocator(inspector).getByRole("button", { name: "Join", exact: true }));
+        // Join is an item of the node's "...": the inspector holds no verb buttons.
+        await userEvent.click(
+            page.elementLocator(inspector).getByRole("button", { name: "Node actions", exact: true }),
+        );
+        await userEvent.click(page.getByRole("menuitem", { name: "Join", exact: true }));
         const modal = await screen.findByRole("dialog", { name: "Join" });
         await waitFor(() => {
             assert.strictEqual(

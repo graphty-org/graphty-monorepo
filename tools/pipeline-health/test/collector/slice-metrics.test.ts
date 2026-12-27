@@ -72,6 +72,18 @@ describe("what slices cost other work (design section 6)", () => {
         });
     });
 
+    it("charges no more queue wait than the slice runner-minutes held: one slice cannot delay 86 jobs (#12083)", () => {
+        const stress = {
+            run: run(4, "restricted-cpu-stress.yml"),
+            jobs: Array.from({ length: 86 }, () => job("queued")),
+        };
+        const one = { ...slice, jobs: [job("in_progress")] };
+        expect(contention([one, stress], "story-slices.yml", true, 5, T)).toEqual({
+            contendedMin: 5,
+            queueWaitMin: 5,
+        });
+    });
+
     it("counts nothing for jobs waiting while the pool is below its limit: the slices held no one back (#5398)", () => {
         expect(contention([slice, ci, gpu], "story-slices.yml", false, 5, T)).toEqual({
             contendedMin: 0,

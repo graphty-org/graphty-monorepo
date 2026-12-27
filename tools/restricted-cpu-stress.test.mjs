@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
+import { RELEASE_SHARE } from "./ci-run-cap.mjs";
+
 import {
     issueBody,
     junitFailures,
@@ -248,6 +250,15 @@ describe("the workflow", () => {
         assert.equal(
             code.match(/name: Restricted CPU \(\$\{\{ matrix\.shard \}\}, repeat \$\{\{ matrix\.repeat \}\}\)/g).length,
             2,
+        );
+    });
+
+    it("caps both stress matrices at the full run's share of runners, so master and slices keep the rest (#12083)", () => {
+        const caps = [...code.matchAll(/max-parallel: (\d+)/g)].map((m) => Number(m[1]));
+        assert.equal(caps.length, 2);
+        assert.equal(
+            caps.reduce((a, b) => a + b),
+            RELEASE_SHARE,
         );
     });
 

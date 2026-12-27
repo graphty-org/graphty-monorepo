@@ -9,11 +9,12 @@ The `gremlin` source reads a graph database that speaks Apache TinkerPop's Greml
 JanusGraph and Amazon Neptune's Gremlin endpoint. You write a Gremlin script; every vertex, edge and
 path it returns becomes the graph.
 
-It is not one of the sources graph-io registers for you. Import it from its own entry and pass it to
-the load functions, or register it once:
+It is one of the sources graph-io registers for you, so `loadFromSource("gremlin", ...)` finds it by
+id, and graphty-element offers it with the other network sources. You can also import it from its own
+entry and pass it to the load functions:
 
 ```ts
-import { loadFromSource, registerSource } from "@graphty/graph-io";
+import { loadFromSource } from "@graphty/graph-io";
 import { gremlinSource } from "@graphty/graph-io/sources/gremlin";
 
 const endpoint = "wss://gremlin.example.com:8182/gremlin";
@@ -22,8 +23,7 @@ const endpoint = "wss://gremlin.example.com:8182/gremlin";
 const { snapshot } = await loadFromSource(gremlinSource, { query: "g.V(1).outE('knows').inV().path()" }, { endpoint });
 console.log(`${snapshot.nodeCount} vertices, ${snapshot.edgeCount} edges`);
 
-// or register it, and use its id like any other source
-registerSource(gremlinSource);
+// or use its id like any other built-in source
 await loadFromSource("gremlin", { mode: "neighborhood", ids: [1], depth: 2 }, { endpoint });
 ```
 

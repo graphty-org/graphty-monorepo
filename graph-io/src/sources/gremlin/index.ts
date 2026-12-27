@@ -8,7 +8,7 @@
  *   (`g.V().range(a, b).elementMap()`), then every edge, and hands back `{ phase, offset }` as its
  *   cursor when a cap stops it; "neighborhood" reads the paths of up to `depth` hops from `ids`.
  * - Expand: the same paths, in a direction, over some edge labels.
- * - Not built in: pass `gremlinSource` to the load functions, or `registerSource(gremlinSource)`.
+ * - Built in: load it by its id `"gremlin"`, or pass `gremlinSource` to the load functions.
  *
  * Experimental.
  * @module @graphty/graph-io/sources/gremlin
@@ -19,6 +19,7 @@ import { type GraphSink, type NodeId } from "@graphty/graph-format";
 import { type ImportReport } from "../../types.js";
 import { defineSource } from "../define.js";
 import { failOn } from "../fail.js";
+import { GREMLIN_SOURCE_ID } from "../ids.js";
 import {
     type ExpandRequest,
     type GraphSource,
@@ -31,14 +32,9 @@ import { Elements, writeElements } from "./graphson.js";
 import { type GremlinParams } from "./params.js";
 import { openTransport, type Transport } from "./transport.js";
 
+export { GREMLIN_SOURCE_ID } from "../ids.js";
 export { GREMLIN_DESCRIPTOR } from "./descriptor.js";
 export { type GremlinParams } from "./params.js";
-
-/**
- * The id of the Gremlin source. Experimental.
- * @category Network sources
- */
-export const GREMLIN_SOURCE_ID = "gremlin";
 
 /** Elements per page of "all", and paths of "neighborhood", when the params name none. */
 const DEFAULT_PAGE_SIZE = 1000;

@@ -101,6 +101,7 @@ import {
     type BatchStep,
     type BatchStepFailure,
     type Caveats,
+    type EarlierResult,
     type EngineVersions,
     isTerminalRunStatus,
     type QueueEntry,
@@ -930,6 +931,11 @@ class Runs implements SessionRunsApi {
      * silent. Parameters and the seed are not in it: a change of either re-runs the result.
      */
     private readonly identities = new Map<RunId, string>();
+    /**
+     * Each run's results that a re-run replaced, oldest first, kept until the run is removed.
+     * ponytail: unbounded per run; cap the count if a run is re-run often over a large graph.
+     */
+    private readonly replaced = new Map<RunId, EarlierResult[]>();
 
     /**
      * Each run's identity with its live scope keywords as spelled: the same spelling under another
@@ -1374,6 +1380,18 @@ class Runs implements SessionRunsApi {
     }
 
     /**
+     * The results a run had before its re-runs replaced them, oldest first.
+     * @param id - The run id.
+     * @returns The earlier results; empty for a run never re-run, or one this session does not hold.
+     */
+    earlier(id: RunId): readonly EarlierResult[] {
+        const run = this.get(id);
+        // After an undo the current result may be one listed here: it is not an earlier one.
+        const kept = run === undefined ? [] : (this.replaced.get(id) ?? []).filter((e) => e.result !== run.result);
+        return Object.freeze(kept);
+    }
+
+    /**
      * Which style layers read a run.
      *
      * Answered from the layers themselves -- a layer built from a run records the run in its own
@@ -1425,6 +1443,7 @@ class Runs implements SessionRunsApi {
         const command: AlgoRemoveCommand = { op: "algo.remove", runId: id };
         const removal = this.removalOf(id);
         this.dispatcher.dispatchNow(command);
+        this.replaced.delete(id);
 
         return removal;
     }
@@ -1542,6 +1561,7 @@ class Runs implements SessionRunsApi {
         this.batches.clear();
         this.runs.clear();
         this.identities.clear();
+        this.replaced.clear();
         this.derivedIds.clear();
         this.names.clear();
         this.commands.clear();
@@ -2311,10 +2331,29 @@ class Runs implements SessionRunsApi {
             if (command.restoreLayer === true || repaint) {
                 this.restoreMissing(draft, run.id, entry.result);
             }
+            this.keepReplaced(run.id, prior, entry.result);
         } catch (error) {
             revert();
             throw error;
         }
+    }
+
+    /**
+     * Keep the result a re-run replaced, with its record, for {@link RunsApi.earlier}.
+     * @param id - The run.
+     * @param prior - Its entry before this execution, if any.
+     * @param next - The result replacing it.
+     */
+    private keepReplaced(id: RunId, prior: RunEntry | undefined, next: RunResult): void {
+        if (prior === undefined || prior.result === next) {
+            return;
+        }
+        const kept = this.replaced.get(id) ?? [];
+        // A re-run after an undo replaces a result already kept once.
+        if (!kept.some((e) => e.result === prior.result)) {
+            kept.push(Object.freeze({ record: prior.record, result: prior.result }));
+        }
+        this.replaced.set(id, kept);
     }
 
     /**

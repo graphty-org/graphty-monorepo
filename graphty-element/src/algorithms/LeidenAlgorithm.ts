@@ -146,7 +146,7 @@ export class LeidenAlgorithm extends DeclaredAlgorithm<LeidenOptions> {
         }
 
         const { resolution, maxIterations, threshold } = this.schemaOptions;
-        const randomSeed = this.schemaOptions.randomSeed ?? drawSeed();
+        const randomSeed = this.schemaOptions.randomSeed ?? context.seed ?? drawSeed();
 
         // Undirected: modularity is defined over unordered pairs.
         const { snapshot, run } = this.accelerated("leiden", "undirected");

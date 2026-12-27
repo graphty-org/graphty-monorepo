@@ -30,6 +30,9 @@ import { requireDistinctEnds, requireNodeOption } from "./utils/graphUtils";
 /**
  * Zod-based options schema for Min Cut algorithm
  */
+/** Karger's seed when the run is given none: @graphty/algorithms' own default, so an unseeded cut is unchanged. */
+const KARGER_DEFAULT_SEED = 42;
+
 const minCutOptionsSchema = defineOptions({
     source: {
         schema: z.union([z.string(), z.number()]).nullable().default(null),
@@ -190,7 +193,8 @@ export class MinCutAlgorithm extends DeclaredAlgorithm<MinCutOptions> {
         }
 
         const { kargerIterations } = this._schemaOptions;
-        const { work, member, method, autoEndNote } = this.chooseMethod(nodeIds);
+        const seed = context.seed ?? KARGER_DEFAULT_SEED;
+        const { work, member, method, autoEndNote } = this.chooseMethod(nodeIds, seed);
 
         // The weights are the element's edge weights, read off the input: a reciprocal pair is one
         // edge and parallel edges are one edge carrying their summed weight, because cutting a
@@ -239,6 +243,7 @@ export class MinCutAlgorithm extends DeclaredAlgorithm<MinCutOptions> {
                 precision,
                 exact: method !== "karger",
                 iterations: method === "karger" ? kargerIterations : undefined,
+                ...(method === "karger" ? { seed } : {}),
                 facts: [
                     method === "karger"
                         ? caveat("min-cut.karger")
@@ -253,10 +258,14 @@ export class MinCutAlgorithm extends DeclaredAlgorithm<MinCutOptions> {
      * cheapest cut anywhere, else max flow between the source and the sink (the first and the
      * last node when one is not named, which a caveat then says).
      * @param nodeIds - The run's nodes, in order.
+     * @param seed - The seed of Karger's edge orders.
      * @returns The method's name, its dispatcher member, the call that runs it and the caveat
      * naming the chosen ends, when ends were chosen.
      */
-    private chooseMethod(nodeIds: readonly NodeId[]): {
+    private chooseMethod(
+        nodeIds: readonly NodeId[],
+        seed: number,
+    ): {
         work: (dispatch: AcceleratedAlgorithms, s: GraphSnapshot) => Promise<MinCutResult>;
         member: "kargerMinCut" | "stoerWagner" | "minSTCut";
         method: string;
@@ -274,7 +283,7 @@ export class MinCutAlgorithm extends DeclaredAlgorithm<MinCutOptions> {
                 return {
                     method: "karger",
                     member: "kargerMinCut",
-                    work: (dispatch, s) => dispatch.kargerMinCut(s, { iterations: kargerIterations }),
+                    work: (dispatch, s) => dispatch.kargerMinCut(s, { iterations: kargerIterations, seed }),
                     autoEndNote: undefined,
                 };
             }

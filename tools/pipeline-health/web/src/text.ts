@@ -760,7 +760,7 @@ export const MEMBER: Record<MemberId, MemberText> = {
     "ci.slice_queue_wait": {
         name: "Queue wait caused by captures",
         short: "queue wait caused by captures",
-        def: "Minutes other jobs waited today while a background screenshot capture held a runner.",
+        def: "Minutes other jobs waited today while every runner was busy and a background screenshot capture held one, at most the runner-minutes the captures held.",
         red: "Over 105 min: captures slow real work; agents make the captures yield to queued jobs.",
     },
     "ci.superseded": {

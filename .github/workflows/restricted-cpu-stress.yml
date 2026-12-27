@@ -133,6 +133,12 @@ jobs:
         timeout-minutes: 240
         strategy:
             fail-fast: false
+            # At most 24 jobs here and 6 in stress-2, 30 runners in all: the full run's share (ci.yml's test and story
+            # matrices, RELEASE_SHARE in tools/ci-run-cap.mjs), so master builds, pull requests and story slices keep
+            # the other ~150 of the ~180 runners GitHub gives this repository. Uncapped, the 270 jobs of 2026-12-27 took
+            # all 180 and 86 more queued behind them (#12083). Those jobs used ~3,800 runner-minutes, the longest 34, so
+            # the run takes about 2.5 hours; each job's own timeout counts only its own running time.
+            max-parallel: 24
             # the first 256 jobs of the plan; stress-2 runs the rest
             matrix: ${{ fromJSON(needs.build.outputs.test-matrix-1) }}
         # stress-2 runs these same steps (*stress-steps)
@@ -279,6 +285,7 @@ jobs:
         timeout-minutes: 240
         strategy:
             fail-fast: false
+            max-parallel: 6 # with stress's 24, the run's 30 runners
             matrix: ${{ fromJSON(needs.build.outputs.test-matrix-2) }}
         steps: *stress-steps
 

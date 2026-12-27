@@ -182,4 +182,16 @@ assert.equal(
 // many kept pieces, some inside others, come back whole
 const many = Array.from({ length: 30 }, (_, i) => `\`a"${i}"\` "x" colour\n`).join("");
 assert.equal(fixFile("a.md", many), many.replaceAll("colour", "color"));
+// an HTML file is read for what a reader sees: comments and text between tags, not attributes or script code
+assert.equal(
+    fixFile(
+        "a.html",
+        '<!-- the colour -->\n<button class="grey">Colour by</button>\n<script>const grey = 1; // neighbours</script>\n',
+    ),
+    '<!-- the color -->\n<button class="grey">Color by</button>\n<script>const grey = 1; // neighbors</script>\n',
+);
+assert.equal(
+    fixFile("a.htm", '<style>.grey { color: grey } /* the centre */</style><label for="colour">Colour</label>\n'),
+    '<style>.grey { color: grey } /* the center */</style><label for="colour">Color</label>\n',
+);
 console.log("check-spelling: ok");

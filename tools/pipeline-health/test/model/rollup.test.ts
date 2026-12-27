@@ -167,13 +167,29 @@ describe("rollups", () => {
                 obs("slices.contended_min", 5, quiet),
                 obs("ci.saturated_ms", 5 * MIN, full),
                 obs("slices.queue_wait_min", 3, full),
-                obs("slices.contended_min", 2, full),
+                obs("slices.contended_min", 4, full),
             ],
             T0,
         );
         await recompute(store, T0);
         expect((await windowValue(store, "slices.queue_wait_min", "1h", T0)).total).toMatchObject({ sum: 3 });
-        expect((await windowValue(store, "slices.contended_min", "1h", T0)).total).toMatchObject({ sum: 2 });
+        expect((await windowValue(store, "slices.contended_min", "1h", T0)).total).toMatchObject({ sum: 4 });
+    });
+
+    it("caps slice queue wait at the cycle's slice runner-minutes, also readings stored before the cap (#12085)", async () => {
+        const store = new MemoryStore();
+        const at = T0 - 4 * MIN;
+        await putRaw(
+            store,
+            [
+                obs("ci.saturated_ms", 5 * MIN, at),
+                obs("slices.queue_wait_min", 230, at),
+                obs("slices.contended_min", 5, at),
+            ],
+            T0,
+        );
+        await recompute(store, T0);
+        expect((await windowValue(store, "slices.queue_wait_min", "1h", T0)).total).toMatchObject({ sum: 5 });
     });
 
     it("reads windows as twelve 5m, twenty-four 15m and twenty-four 1h buckets", async () => {

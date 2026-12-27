@@ -574,7 +574,7 @@ export async function dimBars(
  * @returns the snapshot, or undefined when it is absent, unreadable or stale
  */
 async function snapshot<T extends { at: number }>(reads: Reads, name: string): Promise<T | undefined> {
-    const raw = await getCursor(reads.store, name);
+    const raw = await getCursor(reads.store, name, { eventual: true });
     try {
         const v = raw ? (JSON.parse(raw) as T) : undefined;
         return v && reads.now - v.at <= 60 * MIN ? v : undefined;
@@ -919,7 +919,7 @@ export async function byWorkflow(reads: Reads): Promise<Section> {
 export async function stressTable(reads: Reads): Promise<Section> {
     let runs: StressCursorRun[] = [];
     // A failed store read throws (the page shows no data); only a corrupt cursor reads as no runs (#7275).
-    const raw = await getCursor(reads.store, "stress");
+    const raw = await getCursor(reads.store, "stress", { eventual: true });
     try {
         runs = Object.values(raw ? (JSON.parse(raw) as Record<string, StressCursorRun>) : {});
     } catch {

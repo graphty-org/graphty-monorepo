@@ -244,13 +244,23 @@ export async function fromRaw(store: Store, start: number, nowMs: number): Promi
     const unsaturated = new Set(
         live.filter((i) => i.kind === "obs" && i.metric === "ci.saturated_ms" && i.value === 0).map((i) => i.at),
     );
+    const contended = new Map(
+        live
+            .filter((i) => i.kind === "obs" && i.metric === "slices.contended_min")
+            .map((i) => [i.at, i.value as number]),
+    );
     for (const item of await Promise.all(live.map((i) => withRun(store, i, nowMs, runs)))) {
         const kind = item.kind as RawKind;
         const field = item.field as string;
         const at = item[field] as number;
         if (kind === "obs") {
             // #5681: slice cost readings stored before #5398 counted unsaturated cycles; the rule now counts none.
-            const v = SLICE_COST.has(item.metric as string) && unsaturated.has(at) ? 0 : (item.value as number);
+            let v = SLICE_COST.has(item.metric as string) && unsaturated.has(at) ? 0 : (item.value as number);
+            if (item.metric === "slices.queue_wait_min") {
+                // #12085: readings stored before #12084 were not capped at the cycle's slice runner-minutes
+                // (contention in slice-metrics.ts); the same cap, from the stored contended_min of that cycle.
+                v = Math.min(v, contended.get(at) ?? v);
+            }
             contribute(out, item.metric as string, { sum: v, value: v }, at);
             continue;
         }

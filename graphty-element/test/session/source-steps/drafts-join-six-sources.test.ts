@@ -7,13 +7,14 @@
  * before it built, where it used to build every step again. The key-overlap question a pick's new source
  * asks reads the graph its add builds, and the draft's build goes on from that graph, where it used to run
  * the add a second time. A pick at an earlier card runs no step of a later card that reads nothing the
- * steps before it read or built: what that card's steps built on their own is copied in.
+ * steps before it read or built: what that card's steps built on their own is copied in. What is kept for the
+ * next pick is made while the page is idle a step or a slice of a copy a task, where it took one task of seconds.
  */
 
-import { afterEach, assert, describe, it, vi } from "vitest";
+import { assert, describe, it, vi } from "vitest";
 
 import { createGraphSession } from "../../../src/session";
-import { build, builtSteps } from "../../../src/session/sources/steps/build";
+import { build, buildCounters, builtSteps } from "../../../src/session/sources/steps/build";
 import { conflictReport } from "../../../src/session/sources/steps/provenance";
 import type { BuildResult } from "../../../src/session/sources/steps/types";
 import type { SourceDraft, SourceJoinAct, SourceJoinMatch } from "../../../src/session/types";
@@ -21,6 +22,18 @@ import type { SourceDraft, SourceJoinAct, SourceJoinMatch } from "../../../src/s
 vi.mock("../../../src/session/sources/steps/build", async (original) => {
     const real = await original<typeof import("../../../src/session/sources/steps/build")>();
     return { ...real, build: vi.fn(real.build), builtSteps: vi.fn(real.builtSteps) };
+});
+
+/** The work left for when the page is idle, each a task of its own: run by {@link madeAhead}. */
+const idle: (() => void)[] = [];
+vi.mock("../../../src/session/nextTask", async (original) => {
+    const real = await original<typeof import("../../../src/session/nextTask")>();
+    return {
+        ...real,
+        whenIdle: (work: () => void) => {
+            idle.push(work);
+        },
+    };
 });
 
 vi.mock("../../../src/session/sources/steps/provenance", async (original) => {
@@ -49,6 +62,29 @@ function addsRun(): string[] {
     return runs.flatMap(({ input, from }) =>
         input.steps.slice(from ?? 0).flatMap((step) => (step.op === "join.add" ? [step.source] : [])),
     );
+}
+
+/**
+ * Run what is made ahead while the page is idle, one task at a time: each runs one step of a build at most, or
+ * copies one slice of a graph, so a reader's input never waits on more. It all used to run in one task, seconds
+ * long at six sources.
+ * @returns The steps the tasks ran.
+ */
+function madeAhead(): number {
+    let tasks = 0;
+    let steps = 0;
+    for (let work = idle.shift(); work !== undefined; work = idle.shift()) {
+        const was = { ...buildCounters };
+        work();
+        tasks++;
+        const ran = buildCounters.steps - was.steps;
+        const copied = buildCounters.copied - was.copied;
+        steps += ran;
+        assert.isAtMost(ran, 1, `idle task ${String(tasks)} runs one step at most`);
+        assert.isAtMost(copied, 10_000, `idle task ${String(tasks)} copies one slice at most`);
+        assert.isFalse(ran > 0 && copied > 0, `idle task ${String(tasks)} steps or copies, not both`);
+    }
+    return steps;
 }
 
 /**
@@ -97,7 +133,6 @@ function make(draft: SourceDraft, act: SourceJoinAct): void {
 describe("source-steps drafts: six 20,000-row sources in the join workspace", () => {
     it("a pick builds the draft once, and drawing the cards again builds nothing", async () => {
         // What a build keeps is made again once the task that built is done, as between a reader's inputs: stepped here.
-        vi.useFakeTimers({ toFake: ["setTimeout"] });
         const session = createGraphSession({ features: ["source-steps"] });
         const keys: Record<string, string> = {};
         for (const [name, [data, key]] of Object.entries(FILES)) {
@@ -115,7 +150,7 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
         const offered = draft.joinOutcomes({ matches: [match] }).outcomes;
         const [act] = offered[0].acts;
         draft.preview();
-        vi.runAllTimers();
+        madeAhead();
 
         const builds = vi.mocked(build);
         const reports = vi.mocked(conflictReport);
@@ -174,13 +209,8 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
         session.dispose();
     });
 
-    afterEach(() => {
-        vi.useRealTimers();
-    });
-
     it("a pick builds only from the step it changes, on what the steps before it built", async () => {
         // What a build keeps is copied once the task that built is done: stepped here.
-        vi.useFakeTimers({ toFake: ["setTimeout"] });
         const session = createGraphSession({ features: ["source-steps"] });
         const keys: Record<string, string> = {};
         for (const [name, [data, key]] of Object.entries(FILES)) {
@@ -190,6 +220,7 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
             );
         }
         const draft = session.data.draft({ askOverlap: true });
+        let aheadSteps = 0;
         draft.add(keys.people);
         const builds = vi.mocked(build);
         // Where each build of the draft's whole value, `steps` steps or more, went on from.
@@ -208,7 +239,7 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
         ]) {
             const [act] = draft.joinOutcomes({ matches: [match] }).outcomes[0].acts;
             draft.preview();
-            vi.runAllTimers();
+            aheadSteps += madeAhead();
             const before = draft.steps().length;
             builds.mockClear();
             vi.mocked(builtSteps).mockClear();
@@ -245,7 +276,7 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
                 .outcomes.find((each) => each.current !== true && each.acts.length === 1);
             assert.isDefined(other);
             draft.preview();
-            vi.runAllTimers();
+            aheadSteps += madeAhead();
             builds.mockClear();
             draft.replaceStep(index, other?.acts[0] ?? assert.fail("no other outcome"));
         };
@@ -287,6 +318,7 @@ describe("source-steps drafts: six 20,000-row sources in the join workspace", ()
         assert.deepEqual([...result.nodes.keys()], [...fresh.nodes.keys()], "the nodes in the same order");
         assert.deepEqual([...result.edges.keys()], [...fresh.edges.keys()], "the edges in the same order");
         assert.deepEqual(kept, fresh, "the same graph, counts and fates");
+        assert.isAbove(aheadSteps, 0, "steps were run ahead, a task each");
 
         draft.dispose();
         session.dispose();

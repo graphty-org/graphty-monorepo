@@ -6,7 +6,7 @@ import { render, screen } from "./test/test-utils";
 /**
  * Renders the app with a query string in force, and puts the location back afterwards
  * so one board cannot decide the next one's branch.
- * @param search - the query string to render under, e.g. "?demo".
+ * @param search - the query string to render under, e.g. "?next".
  * @param assert - what to check while that branch is drawn.
  * @returns settles once checked.
  */
@@ -29,15 +29,7 @@ describe("App", () => {
         expect(await screen.findByRole("button", { name: /^Open a file/ })).toBeInTheDocument();
     });
 
-    it("renders the compact component gallery at ?demo", async () => {
-        await withSearch("?demo", () => {
-            render(<App />);
-
-            expect(screen.queryByRole("button", { name: /^Open a file/ })).not.toBeInTheDocument();
-        });
-    });
-
-    for (const search of ["?next", "?legacy"]) {
+    for (const search of ["?next", "?legacy", "?demo"]) {
         it(`still renders the workspace at ${search}, so old links keep working`, async () => {
             await withSearch(search, async () => {
                 render(<App />);

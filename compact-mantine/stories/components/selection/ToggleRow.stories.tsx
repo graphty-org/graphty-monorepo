@@ -23,7 +23,7 @@ import { focusMarked, StateGrid } from "../../helpers/selection-states";
  * | Two or more related booleans | `ToggleRow`s inside a `ToggleRowGroup` |
  * | A boolean that brings its own settings (a glow with a color and a radius) | `ToggleWithContent` |
  * | One lone boolean that qualifies another row | a Mantine `Checkbox` in that row's `TrailingSlot` (see Components/Panels and rows/TrailingSlot) |
- * | Two to six exclusive options that can be drawn | Mantine `SegmentedControl` (see Themed Mantine/Selection/SegmentedControl, `PicturesInAPanelRow`) |
+ * | Two to six exclusive options that can be drawn | `SegmentedControl` (see Components/Selection/SegmentedControl, `PicturesInAPanelRow`) |
  * | A setting with a value or a unit | a field row (`PanelField`, `FieldRow`) |
  *
  * **Delete the verb from the label.** `Show labels` is written `Labels`, `Animate transitions`

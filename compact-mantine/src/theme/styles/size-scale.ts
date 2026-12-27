@@ -50,8 +50,7 @@ export type CompactVars = Readonly<Record<`--${string}`, string>>;
 export interface CompactSizeScale {
     /**
      * The token whose entry is THE compact size -- the one this component's
-     * `defaultProps` names. An unspecified size and the legacy size name
-     * "compact" both resolve here.
+     * `defaultProps` names. An unspecified size resolves here.
      */
     readonly compactSize: string;
     /** The compact CSS variables for each size token this scale answers for. */
@@ -64,16 +63,12 @@ export interface CompactSizeScale {
  * `size` is read straight off the post-`useProps` props object a Mantine vars
  * resolver receives, so theme `defaultProps` are already folded in. A size the
  * scale does not key falls back to the compact entry, which is what this package
- * returned for every size before the scale existed. Three such values reach the
+ * returned for every size before the scale existed. Two such values reach the
  * resolver in practice:
  *
  * - `undefined`/`null`, which a caller that bypasses Mantine can still produce
  *   (the theme's own regression tests invoke `extension.vars!()` with no
  *   arguments at all);
- * - `"compact"`, this app's private legacy size name. It is NOT a Mantine size
- *   token -- bare Mantine yields an empty `--slider-size` and a 0px track for
- *   it -- and graphty still passes it at several hundred call sites, so it has
- *   to keep resolving to the compact values;
  * - a number, which several components in this package pass as
  *   `size={PANEL_GRID.TRAIL}`.
  *

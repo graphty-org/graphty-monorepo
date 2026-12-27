@@ -20,4 +20,9 @@ export const MANTINE_REPLACEMENTS = [
         message:
             "Import it from @graphty/compact-mantine: its SegmentedControl is named by an Input.Wrapper, its Slider and RangeSlider keep thumbProps' aria-valuetext and the step's precision, and its ScrollArea offers focusableViewport.",
     },
+    {
+        name: "@mantine/core",
+        importNames: ["FileInput"],
+        message: "Use FileSource from @graphty/compact-mantine: it picks files by button, drop or URL.",
+    },
 ];

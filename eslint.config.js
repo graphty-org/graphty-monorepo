@@ -388,22 +388,26 @@ export default tseslint.config(
         files: ["compact-mantine/**/*.ts", "compact-mantine/**/*.tsx"],
         rules: { "@typescript-eslint/no-restricted-imports": ["error", { paths: MANTINE_REPLACEMENTS }] },
     },
-    // The files that need Mantine's own SegmentedControl, Slider, RangeSlider and ScrollArea: the
-    // wrappers that replace them, the theme that styles them, the stories of the themed stock
-    // components, and the tests of that theme.
+    // The files that need Mantine's own SegmentedControl, Slider, RangeSlider, ScrollArea and
+    // FileInput: the wrappers that replace them, the theme that styles them, and the tests of that theme. Stories
+    // are not among them: a story page teaches what it imports, so each component has one page,
+    // the one for this package's own export.
     {
         files: [
             "compact-mantine/src/components/SegmentedControl.tsx",
             "compact-mantine/src/components/Slider.tsx",
             "compact-mantine/src/components/ScrollArea.tsx",
             "compact-mantine/src/theme/**/*.ts",
-            "compact-mantine/stories/mantine/**/*.tsx",
             "compact-mantine/tests/**/*.{ts,tsx}",
         ],
         rules: {
             "@typescript-eslint/no-restricted-imports": [
                 "error",
-                { paths: MANTINE_REPLACEMENTS.filter((entry) => !entry.importNames.includes("ScrollArea")) },
+                {
+                    paths: MANTINE_REPLACEMENTS.filter(
+                        (entry) => !entry.importNames.some((name) => ["ScrollArea", "FileInput"].includes(name)),
+                    ),
+                },
             ],
         },
     },
@@ -603,8 +607,8 @@ export default tseslint.config(
             "no-restricted-syntax": [
                 "error",
                 {
-                    selector: "Literal[raw=/[^\\x00-\\x7F]/], TemplateElement[value.raw=/[^\\x00-\\x7F]/]",
-                    message: "Write non-ASCII characters as \\uXXXX escapes (graph-io/CLAUDE.md: plain ASCII).",
+                    selector: String.raw`Literal[raw=/[^\x00-\x7F]/], TemplateElement[value.raw=/[^\x00-\x7F]/]`,
+                    message: String.raw`Write non-ASCII characters as \uXXXX escapes (graph-io/CLAUDE.md: plain ASCII).`,
                 },
             ],
         },

@@ -1,4 +1,4 @@
-import { Autocomplete, Badge, MantineSize, PasswordInput, Pill, Radio, Select, Textarea } from "@mantine/core";
+import { Autocomplete, Badge, PasswordInput, Pill, Radio, Select, Textarea } from "@mantine/core";
 import { describe, expect, it } from "vitest";
 
 import { render, screen } from "../../test/test-utils";
@@ -23,7 +23,7 @@ describe("Compact Phase 3 Style Regression", () => {
                     label="Test select"
                     aria-label="Test select"
                     data={["Option 1", "Option 2"]}
-                    size="compact"
+
                     data-testid="test-select"
                 />,
             );
@@ -35,9 +35,7 @@ describe("Compact Phase 3 Style Regression", () => {
         });
 
         it("Select has correct compact font size", () => {
-            render(
-                <Select label="Test select" aria-label="Test select" data={["Option 1", "Option 2"]} size="compact" />,
-            );
+            render(<Select label="Test select" aria-label="Test select" data={["Option 1", "Option 2"]} />);
 
             const input = screen.getByRole("combobox");
             const computed = window.getComputedStyle(input);
@@ -48,9 +46,7 @@ describe("Compact Phase 3 Style Regression", () => {
 
     describe("PasswordInput compact styles", () => {
         it("PasswordInput has correct compact height", () => {
-            const { container } = render(
-                <PasswordInput label="Test password" aria-label="Test password" size="compact" />,
-            );
+            const { container } = render(<PasswordInput label="Test password" aria-label="Test password" />);
 
             const field = container.querySelector(".mantine-PasswordInput-input");
             const inner = screen.getByLabelText("Test password");
@@ -63,7 +59,7 @@ describe("Compact Phase 3 Style Regression", () => {
         });
 
         it("PasswordInput has correct compact font size", () => {
-            render(<PasswordInput label="Test password" aria-label="Test password" size="compact" />);
+            render(<PasswordInput label="Test password" aria-label="Test password" />);
 
             const input = screen.getByLabelText("Test password");
             const computed = window.getComputedStyle(input);
@@ -74,7 +70,7 @@ describe("Compact Phase 3 Style Regression", () => {
 
     describe("Textarea compact styles", () => {
         it("Textarea has correct compact font size", () => {
-            render(<Textarea label="Test textarea" aria-label="Test textarea" size="compact" />);
+            render(<Textarea label="Test textarea" aria-label="Test textarea" />);
 
             const textarea = screen.getByRole("textbox");
             const computed = window.getComputedStyle(textarea);
@@ -87,7 +83,7 @@ describe("Compact Phase 3 Style Regression", () => {
 
     describe("Autocomplete compact styles", () => {
         it("Autocomplete has correct compact height", () => {
-            render(<Autocomplete label="Test autocomplete" data={["Option 1", "Option 2"]} size="compact" />);
+            render(<Autocomplete label="Test autocomplete" data={["Option 1", "Option 2"]} />);
 
             // Autocomplete renders an input with role="combobox" (unlike what error said)
             // Use the Mantine class to find it
@@ -101,7 +97,7 @@ describe("Compact Phase 3 Style Regression", () => {
         });
 
         it("Autocomplete has correct compact font size", () => {
-            render(<Autocomplete label="Test autocomplete" data={["Option 1", "Option 2"]} size="compact" />);
+            render(<Autocomplete label="Test autocomplete" data={["Option 1", "Option 2"]} />);
 
             const input = document.querySelector(".mantine-Autocomplete-input");
             expect(input).not.toBeNull();
@@ -115,7 +111,7 @@ describe("Compact Phase 3 Style Regression", () => {
 
     describe("Radio compact styles", () => {
         it("Radio has correct compact size", () => {
-            render(<Radio label="Test radio" aria-label="Test radio" size="compact" />);
+            render(<Radio label="Test radio" aria-label="Test radio" />);
 
             const radio = screen.getByRole("radio");
             const computed = window.getComputedStyle(radio);
@@ -128,11 +124,7 @@ describe("Compact Phase 3 Style Regression", () => {
 
     describe("Badge compact styles", () => {
         it("Badge has correct compact height", () => {
-            render(
-                <Badge size="compact" data-testid="test-badge">
-                    Test Badge
-                </Badge>,
-            );
+            render(<Badge data-testid="test-badge">Test Badge</Badge>);
 
             const badge = screen.getByTestId("test-badge");
             const computed = window.getComputedStyle(badge);
@@ -141,11 +133,7 @@ describe("Compact Phase 3 Style Regression", () => {
         });
 
         it("Badge has correct compact font size", () => {
-            render(
-                <Badge size="compact" data-testid="test-badge">
-                    Test Badge
-                </Badge>,
-            );
+            render(<Badge data-testid="test-badge">Test Badge</Badge>);
 
             const badge = screen.getByTestId("test-badge");
             const computed = window.getComputedStyle(badge);
@@ -156,11 +144,7 @@ describe("Compact Phase 3 Style Regression", () => {
 
     describe("Pill compact styles", () => {
         it("Pill has correct compact height", () => {
-            render(
-                <Pill size={"compact" as MantineSize} data-testid="test-pill">
-                    Test Pill
-                </Pill>,
-            );
+            render(<Pill data-testid="test-pill">Test Pill</Pill>);
 
             const pill = screen.getByTestId("test-pill");
             const computed = window.getComputedStyle(pill);
@@ -169,11 +153,7 @@ describe("Compact Phase 3 Style Regression", () => {
         });
 
         it("Pill has correct compact font size", () => {
-            render(
-                <Pill size={"compact" as MantineSize} data-testid="test-pill">
-                    Test Pill
-                </Pill>,
-            );
+            render(<Pill data-testid="test-pill">Test Pill</Pill>);
 
             const pill = screen.getByTestId("test-pill");
             const computed = window.getComputedStyle(pill);
@@ -186,9 +166,9 @@ describe("Compact Phase 3 Style Regression", () => {
         it("All compact input-based components have same height", () => {
             render(
                 <>
-                    <Select label="Select" data={["Option"]} size="compact" />
-                    <PasswordInput label="Password" size="compact" />
-                    <Autocomplete label="Autocomplete" data={["Option"]} size="compact" />
+                    <Select label="Select" data={["Option"]} />
+                    <PasswordInput label="Password" />
+                    <Autocomplete label="Autocomplete" data={["Option"]} />
                 </>,
             );
 

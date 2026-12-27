@@ -645,6 +645,9 @@ export function CompactColorInput({
     // The state joins the hex box's name: a default is drawn as any value, as Figma does.
     const { hexName, swatchName, opacityName } = controlNames(labels, name);
     const [hexDraft, setHexDraft] = useState(shownHex);
+    // The text the box last committed itself. A controlled field's value comes back on the owner's
+    // next render, which may be frames later; until then the box already holds its committed value.
+    const [committedDraft, setCommittedDraft] = useState<string | undefined>(undefined);
     // Why the last entry was refused, or what Escape did: said aloud, never drawn, since Figma's
     // field silently goes back to its value.
     const [refusal, setRefusal] = useState<{ message: string } | undefined>(undefined);
@@ -660,6 +663,7 @@ export function CompactColorInput({
     useEffect(() => {
         typedHere.current = false;
         setHexDraft(shownHex);
+        setCommittedDraft(undefined);
         // A new value (an undo, a pick, a write from elsewhere) answers any earlier refusal.
         setRefusal(undefined);
         setDiscarded("");
@@ -738,6 +742,14 @@ export function CompactColorInput({
      * @param byEnter - Enter ended it: the color shown is chosen
      */
     const commitHex = (event: React.SyntheticEvent, byEnter = false): void => {
+        // Nothing typed since the box committed this text: it is the owner's to keep or take back
+        // (an undo while its value was still on its way), never the box's to send again.
+        if (committedDraft !== undefined && hexDraft === committedDraft) {
+            typedHere.current = false;
+            setCommittedDraft(undefined);
+            setHexDraft(shownHex);
+            return;
+        }
         const typed = hexDraft.trim();
         const candidate = typedColor(typed);
         const choosesShown = isColorDefault && (byEnter || typedHere.current);
@@ -750,6 +762,7 @@ export function CompactColorInput({
             // Choosing the color already shown leaves the box's value as it was, so the box is
             // given it here: no redraw would replace the typed words.
             setHexDraft(candidate.replace("#", "").toUpperCase());
+            setCommittedDraft(candidate.replace("#", "").toUpperCase());
             setChosenColor(candidate, event);
             onChange?.(candidate, chosenOpacity, event);
             onChangeEnd?.(candidate, chosenOpacity, event);
@@ -878,7 +891,7 @@ export function CompactColorInput({
                     // Marks a box that holds its committed value and no typing of its own, so an
                     // application's Undo key can take back the last change rather than the box's
                     // empty native undo.
-                    data-committed={hexDraft === shownHex || undefined}
+                    data-committed={hexDraft === shownHex || hexDraft === committedDraft || undefined}
                     aria-describedby={annotation.describedBy}
                     disabled={disabled}
                     value={hexDraft}
@@ -888,6 +901,7 @@ export function CompactColorInput({
                         setRefusal(undefined);
                         setDiscarded("");
                         typedHere.current = true;
+                        setCommittedDraft(undefined);
                         setHexDraft(event.currentTarget.value);
                     }}
                     onMouseDown={(event) => {

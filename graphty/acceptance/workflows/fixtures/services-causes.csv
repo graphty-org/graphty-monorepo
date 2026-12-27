@@ -1,0 +1,6 @@
+cause,effect
+auth,gateway
+orders,gateway
+payments,orders
+inventory,orders
+db,payments

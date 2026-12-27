@@ -1,0 +1,10 @@
+from,to,sign
+Funding,Staff,+
+Staff,Service quality,+
+Service quality,Demand,+
+Demand,Waiting time,+
+Waiting time,Service quality,-
+Service quality,Reputation,+
+Reputation,Funding,+
+Demand,Staff burnout,+
+Staff burnout,Staff,-

@@ -1,0 +1,11 @@
+shipper,consignee,edge_type
+Acme Ltd,T1A,trade
+ACME LTD.,T1B,trade
+R1,T1A,trade
+R6,T1B,trade
+T2B,OEM,trade
+ACME LTD.,T2C,trade
+R3,T2A,trade
+R8,T1A,trade
+R5,T1A,trade
+W1,T1B,trade

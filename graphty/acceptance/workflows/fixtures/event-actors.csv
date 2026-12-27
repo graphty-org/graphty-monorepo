@@ -1,0 +1,9 @@
+id,name,role,lat,lon,sex,age_class
+p01,Ana,buyer,40.70,-74.00,F,adult
+p02,Ben,buyer,40.72,-73.98,M,adult
+p03,Cy,buyer,40.74,-73.96,F,juvenile
+p04,Dee,buyer,40.76,-73.94,M,juvenile
+p05,Eli,seller,40.78,-73.92,F,adult
+p06,Fay,seller,40.80,-73.90,M,adult
+p07,Gus,seller,40.82,-73.88,F,juvenile
+p08,Hal,seller,40.84,-73.86,M,juvenile

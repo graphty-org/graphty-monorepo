@@ -1,0 +1,226 @@
+{
+    "directed": false,
+    "multigraph": false,
+    "graph": {},
+    "nodes": [
+        {
+            "id": "H1",
+            "name": "Herb 1",
+            "type": "herb"
+        },
+        {
+            "id": "I1",
+            "name": "Ingredient 1",
+            "type": "ingredient"
+        },
+        {
+            "id": "I2",
+            "name": "Ingredient 2",
+            "type": "ingredient"
+        },
+        {
+            "id": "I3",
+            "name": "Ingredient 3",
+            "type": "ingredient"
+        },
+        {
+            "id": "I4",
+            "name": "Ingredient 4",
+            "type": "ingredient"
+        },
+        {
+            "id": "I5",
+            "name": "Ingredient 5",
+            "type": "ingredient"
+        },
+        {
+            "id": "I6",
+            "name": "Ingredient 6",
+            "type": "ingredient"
+        },
+        {
+            "id": "G1",
+            "name": "Target 1",
+            "type": "target"
+        },
+        {
+            "id": "G2",
+            "name": "Target 2",
+            "type": "target"
+        },
+        {
+            "id": "G3",
+            "name": "Target 3",
+            "type": "target"
+        },
+        {
+            "id": "G4",
+            "name": "Target 4",
+            "type": "target"
+        },
+        {
+            "id": "G5",
+            "name": "Target 5",
+            "type": "target"
+        },
+        {
+            "id": "G6",
+            "name": "Target 6",
+            "type": "target"
+        },
+        {
+            "id": "G7",
+            "name": "Target 7",
+            "type": "target"
+        },
+        {
+            "id": "G8",
+            "name": "Target 8",
+            "type": "target"
+        },
+        {
+            "id": "G9",
+            "name": "Target 9",
+            "type": "target"
+        },
+        {
+            "id": "G10",
+            "name": "Target 10",
+            "type": "target"
+        }
+    ],
+    "links": [
+        {
+            "source": "H1",
+            "target": "I1",
+            "status": "known",
+            "confidence": 0.9
+        },
+        {
+            "source": "H1",
+            "target": "I2",
+            "status": "known",
+            "confidence": 0.9
+        },
+        {
+            "source": "H1",
+            "target": "I3",
+            "status": "known",
+            "confidence": 0.9
+        },
+        {
+            "source": "H1",
+            "target": "I4",
+            "status": "known",
+            "confidence": 0.9
+        },
+        {
+            "source": "H1",
+            "target": "I5",
+            "status": "known",
+            "confidence": 0.9
+        },
+        {
+            "source": "H1",
+            "target": "I6",
+            "status": "known",
+            "confidence": 0.9
+        },
+        {
+            "source": "I1",
+            "target": "G1",
+            "status": "predicted",
+            "confidence": 0.1
+        },
+        {
+            "source": "I1",
+            "target": "G5",
+            "status": "predicted",
+            "confidence": 0.15
+        },
+        {
+            "source": "I1",
+            "target": "G9",
+            "status": "predicted",
+            "confidence": 0.2
+        },
+        {
+            "source": "I2",
+            "target": "G2",
+            "status": "predicted",
+            "confidence": 0.25
+        },
+        {
+            "source": "I2",
+            "target": "G6",
+            "status": "predicted",
+            "confidence": 0.3
+        },
+        {
+            "source": "I2",
+            "target": "G10",
+            "status": "predicted",
+            "confidence": 0.35
+        },
+        {
+            "source": "I3",
+            "target": "G3",
+            "status": "predicted",
+            "confidence": 0.4
+        },
+        {
+            "source": "I3",
+            "target": "G7",
+            "status": "predicted",
+            "confidence": 0.45
+        },
+        {
+            "source": "I4",
+            "target": "G4",
+            "status": "known",
+            "confidence": 0.5
+        },
+        {
+            "source": "I4",
+            "target": "G8",
+            "status": "known",
+            "confidence": 0.55
+        },
+        {
+            "source": "I5",
+            "target": "G1",
+            "status": "known",
+            "confidence": 0.6
+        },
+        {
+            "source": "I5",
+            "target": "G5",
+            "status": "known",
+            "confidence": 0.65
+        },
+        {
+            "source": "I5",
+            "target": "G9",
+            "status": "known",
+            "confidence": 0.7
+        },
+        {
+            "source": "I6",
+            "target": "G2",
+            "status": "known",
+            "confidence": 0.75
+        },
+        {
+            "source": "I6",
+            "target": "G6",
+            "status": "known",
+            "confidence": 0.8
+        },
+        {
+            "source": "I6",
+            "target": "G10",
+            "status": "known",
+            "confidence": 0.85
+        }
+    ]
+}

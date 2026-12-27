@@ -1,0 +1,13 @@
+id,name,group,lat,lon,died
+p01,Alma Reyes,Programs,51.5,-0.1,1691
+p02,Ben Okafor,Programs,51.5,-0.1,1692
+p03,Carla Diaz,Programs,51.5,-0.1,1693
+p04,Dmitri Volkov,Finance,51.5,-0.1,1694
+p05,Esther Lin,Finance,52.2,0.1,1695
+p06,Femi Adeyemi,Outreach,52.2,0.1,1696
+p07,Gita Rao,Outreach,52.2,0.1,1697
+p08,Hugo Martin,Outreach,52.2,0.1,1698
+p09,Ines Castro,Operations,40.0,-75.2,1699
+p10,Jonah Weiss,Operations,40.0,-75.2,1700
+p11,Kemi Bello,Operations,40.0,-75.2,1701
+p12,Lars Nilsen,Director,40.0,-75.2,1702

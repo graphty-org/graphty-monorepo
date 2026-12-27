@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <!-- A policy debate coded for discourse network analysis: 12 actors and 6 concepts; an edge is an actor's statement on a concept, agreement +1 or -1, with its date. A01-A06 back C1-C3 and reject C4-C6; A07-A12 the reverse. -->
+  <key id="kind" for="node" attr.name="kind" attr.type="string"/>
+  <key id="coalition_hint" for="node" attr.name="coalition_hint" attr.type="string"/>
+  <key id="agreement" for="edge" attr.name="agreement" attr.type="int"/>
+  <key id="date" for="edge" attr.name="date" attr.type="string"/>
+  <graph id="G" edgedefault="directed">
+    <node id="A01"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A02"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A03"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A04"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A05"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A06"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A07"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A08"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A09"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A10"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A11"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="A12"><data key="kind">actor</data><data key="coalition_hint">unknown</data></node>
+    <node id="C1"><data key="kind">concept</data><data key="coalition_hint">unknown</data></node>
+    <node id="C2"><data key="kind">concept</data><data key="coalition_hint">unknown</data></node>
+    <node id="C3"><data key="kind">concept</data><data key="coalition_hint">unknown</data></node>
+    <node id="C4"><data key="kind">concept</data><data key="coalition_hint">unknown</data></node>
+    <node id="C5"><data key="kind">concept</data><data key="coalition_hint">unknown</data></node>
+    <node id="C6"><data key="kind">concept</data><data key="coalition_hint">unknown</data></node>
+    <edge id="e01" source="A01" target="C1"><data key="agreement">1</data><data key="date">2019-01-15</data></edge>
+    <edge id="e02" source="A01" target="C2"><data key="agreement">1</data><data key="date">2020-01-15</data></edge>
+    <edge id="e03" source="A02" target="C2"><data key="agreement">1</data><data key="date">2021-01-15</data></edge>
+    <edge id="e04" source="A02" target="C3"><data key="agreement">1</data><data key="date">2022-01-15</data></edge>
+    <edge id="e05" source="A03" target="C3"><data key="agreement">1</data><data key="date">2019-02-15</data></edge>
+    <edge id="e06" source="A03" target="C1"><data key="agreement">1</data><data key="date">2020-02-15</data></edge>
+    <edge id="e07" source="A04" target="C1"><data key="agreement">1</data><data key="date">2021-02-15</data></edge>
+    <edge id="e08" source="A04" target="C2"><data key="agreement">1</data><data key="date">2022-02-15</data></edge>
+    <edge id="e09" source="A05" target="C2"><data key="agreement">1</data><data key="date">2019-03-15</data></edge>
+    <edge id="e10" source="A05" target="C3"><data key="agreement">1</data><data key="date">2020-03-15</data></edge>
+    <edge id="e11" source="A06" target="C3"><data key="agreement">1</data><data key="date">2021-03-15</data></edge>
+    <edge id="e12" source="A06" target="C1"><data key="agreement">1</data><data key="date">2022-03-15</data></edge>
+    <edge id="e13" source="A07" target="C4"><data key="agreement">1</data><data key="date">2019-04-15</data></edge>
+    <edge id="e14" source="A07" target="C5"><data key="agreement">1</data><data key="date">2020-04-15</data></edge>
+    <edge id="e15" source="A08" target="C5"><data key="agreement">1</data><data key="date">2021-04-15</data></edge>
+    <edge id="e16" source="A08" target="C6"><data key="agreement">1</data><data key="date">2022-04-15</data></edge>
+    <edge id="e17" source="A09" target="C6"><data key="agreement">1</data><data key="date">2019-05-15</data></edge>
+    <edge id="e18" source="A09" target="C4"><data key="agreement">1</data><data key="date">2020-05-15</data></edge>
+    <edge id="e19" source="A10" target="C4"><data key="agreement">1</data><data key="date">2021-05-15</data></edge>
+    <edge id="e20" source="A10" target="C5"><data key="agreement">1</data><data key="date">2022-05-15</data></edge>
+    <edge id="e21" source="A11" target="C5"><data key="agreement">1</data><data key="date">2019-06-15</data></edge>
+    <edge id="e22" source="A11" target="C6"><data key="agreement">1</data><data key="date">2020-06-15</data></edge>
+    <edge id="e23" source="A12" target="C6"><data key="agreement">1</data><data key="date">2021-06-15</data></edge>
+    <edge id="e24" source="A12" target="C4"><data key="agreement">1</data><data key="date">2022-06-15</data></edge>
+    <edge id="e25" source="A01" target="C4"><data key="agreement">-1</data><data key="date">2019-07-15</data></edge>
+    <edge id="e26" source="A01" target="C5"><data key="agreement">-1</data><data key="date">2020-07-15</data></edge>
+    <edge id="e27" source="A02" target="C5"><data key="agreement">-1</data><data key="date">2021-07-15</data></edge>
+    <edge id="e28" source="A02" target="C6"><data key="agreement">-1</data><data key="date">2022-07-15</data></edge>
+    <edge id="e29" source="A03" target="C6"><data key="agreement">-1</data><data key="date">2019-08-15</data></edge>
+    <edge id="e30" source="A04" target="C4"><data key="agreement">-1</data><data key="date">2020-08-15</data></edge>
+    <edge id="e31" source="A05" target="C5"><data key="agreement">-1</data><data key="date">2021-08-15</data></edge>
+    <edge id="e32" source="A06" target="C6"><data key="agreement">-1</data><data key="date">2022-08-15</data></edge>
+    <edge id="e33" source="A07" target="C1"><data key="agreement">-1</data><data key="date">2019-09-15</data></edge>
+    <edge id="e34" source="A07" target="C2"><data key="agreement">-1</data><data key="date">2020-09-15</data></edge>
+    <edge id="e35" source="A08" target="C2"><data key="agreement">-1</data><data key="date">2021-09-15</data></edge>
+    <edge id="e36" source="A08" target="C3"><data key="agreement">-1</data><data key="date">2022-09-15</data></edge>
+    <edge id="e37" source="A09" target="C3"><data key="agreement">-1</data><data key="date">2019-10-15</data></edge>
+    <edge id="e38" source="A10" target="C1"><data key="agreement">-1</data><data key="date">2020-10-15</data></edge>
+    <edge id="e39" source="A11" target="C2"><data key="agreement">-1</data><data key="date">2021-10-15</data></edge>
+    <edge id="e40" source="A12" target="C3"><data key="agreement">-1</data><data key="date">2022-10-15</data></edge>
+  </graph>
+</graphml>

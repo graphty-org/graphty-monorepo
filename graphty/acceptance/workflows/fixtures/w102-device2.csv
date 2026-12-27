@@ -1,0 +1,4 @@
+from,to,app,direction,time,artifact
+owner2,alice,sms,out,2026-09-02T09:00,d2-msg-1
+owner2,bob,signal,out,2026-09-04T09:00,d2-msg-2
+bob,owner2,signal,in,2026-09-04T09:10,d2-msg-3

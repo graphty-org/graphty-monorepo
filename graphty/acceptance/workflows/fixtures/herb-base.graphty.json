@@ -1,0 +1,521 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": false,
+                "nodes": [
+                    { "id": "H1", "name": "Huangqi", "type": "herb", "_source.loads": ["s2", "s3"] },
+                    { "id": "H2", "name": "Danshen", "type": "herb", "_source.loads": ["s2", "s3"] },
+                    {
+                        "id": "C1",
+                        "name": "quercetin",
+                        "type": "compound",
+                        "ob": 46.4,
+                        "dl": 0.28,
+                        "targets": 4,
+                        "short": "Q",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "C2",
+                        "name": "kaempferol",
+                        "type": "compound",
+                        "ob": 41.9,
+                        "dl": 0.24,
+                        "targets": 2,
+                        "short": "K",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "C3",
+                        "name": "tanshinone IIA",
+                        "type": "compound",
+                        "ob": 49.9,
+                        "dl": 0.4,
+                        "targets": 2,
+                        "short": "T",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "C4",
+                        "name": "formononetin",
+                        "type": "compound",
+                        "ob": 69.7,
+                        "dl": 0.21,
+                        "targets": 2,
+                        "short": "F",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "C5",
+                        "name": "sitosterol",
+                        "type": "compound",
+                        "ob": 36.9,
+                        "dl": 0.75,
+                        "targets": 2,
+                        "short": "S",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "C6",
+                        "name": "lowob",
+                        "type": "compound",
+                        "ob": 12,
+                        "dl": 0.1,
+                        "targets": 1,
+                        "short": "L",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "C7",
+                        "name": "orphan",
+                        "type": "compound",
+                        "ob": 40,
+                        "dl": 0.3,
+                        "targets": 0,
+                        "short": "O",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    { "id": "AKT1", "name": "AKT1", "type": "target", "_source.loads": ["s2", "s3"] },
+                    { "id": "TNF", "name": "TNF", "type": "target", "_source.loads": ["s2", "s3"] },
+                    { "id": "IL6", "name": "IL6", "type": "target", "_source.loads": ["s2", "s3"] },
+                    { "id": "PTGS2", "name": "PTGS2", "type": "target", "_source.loads": ["s2", "s3"] },
+                    { "id": "ESR1", "name": "ESR1", "type": "target", "_source.loads": ["s2", "s3"] },
+                    { "id": "VEGFA", "name": "VEGFA", "type": "target", "_source.loads": ["s2", "s3"] },
+                    { "id": "CASP3", "name": "CASP3", "type": "target", "_source.loads": ["s2", "s3"] },
+                    { "id": "P1", "name": "PI3K-Akt", "type": "pathway", "_source.loads": ["s2", "s3"] },
+                    { "id": "P2", "name": "TNF signaling", "type": "pathway", "_source.loads": ["s2", "s3"] }
+                ],
+                "links": [
+                    { "relation": "herb-compound", "source": "H1", "target": "C1", "_source.loads": ["s3"] },
+                    { "relation": "herb-compound", "source": "H1", "target": "C2", "_source.loads": ["s3"] },
+                    { "relation": "herb-compound", "source": "H1", "target": "C4", "_source.loads": ["s3"] },
+                    { "relation": "herb-compound", "source": "H1", "target": "C6", "_source.loads": ["s3"] },
+                    { "relation": "herb-compound", "source": "H2", "target": "C3", "_source.loads": ["s3"] },
+                    { "relation": "herb-compound", "source": "H2", "target": "C5", "_source.loads": ["s3"] },
+                    { "relation": "herb-compound", "source": "H2", "target": "C1", "_source.loads": ["s3"] },
+                    { "relation": "herb-compound", "source": "H2", "target": "C7", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C1", "target": "AKT1", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C1", "target": "TNF", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C1", "target": "IL6", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C1", "target": "PTGS2", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C2", "target": "AKT1", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C2", "target": "PTGS2", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C3", "target": "TNF", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C3", "target": "VEGFA", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C4", "target": "ESR1", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C4", "target": "AKT1", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C5", "target": "CASP3", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C5", "target": "IL6", "_source.loads": ["s3"] },
+                    { "relation": "compound-target", "source": "C6", "target": "CASP3", "_source.loads": ["s3"] },
+                    { "relation": "ppi", "score": 0.95, "source": "AKT1", "target": "TNF", "_source.loads": ["s3"] },
+                    { "relation": "ppi", "score": 0.92, "source": "AKT1", "target": "IL6", "_source.loads": ["s3"] },
+                    { "relation": "ppi", "score": 0.99, "source": "TNF", "target": "IL6", "_source.loads": ["s3"] },
+                    { "relation": "ppi", "score": 0.88, "source": "AKT1", "target": "VEGFA", "_source.loads": ["s3"] },
+                    { "relation": "ppi", "score": 0.75, "source": "IL6", "target": "VEGFA", "_source.loads": ["s3"] },
+                    { "relation": "ppi", "score": 0.62, "source": "PTGS2", "target": "TNF", "_source.loads": ["s3"] },
+                    { "relation": "ppi", "score": 0.45, "source": "ESR1", "target": "AKT1", "_source.loads": ["s3"] },
+                    { "relation": "ppi", "score": 0.71, "source": "CASP3", "target": "AKT1", "_source.loads": ["s3"] },
+                    { "relation": "target-pathway", "source": "AKT1", "target": "P1", "_source.loads": ["s3"] },
+                    { "relation": "target-pathway", "source": "VEGFA", "target": "P1", "_source.loads": ["s3"] },
+                    { "relation": "target-pathway", "source": "IL6", "target": "P1", "_source.loads": ["s3"] },
+                    { "relation": "target-pathway", "source": "TNF", "target": "P2", "_source.loads": ["s3"] },
+                    { "relation": "target-pathway", "source": "IL6", "target": "P2", "_source.loads": ["s3"] },
+                    { "relation": "target-pathway", "source": "CASP3", "target": "P2", "_source.loads": ["s3"] }
+                ]
+            },
+            "source": {
+                "type": "csv",
+                "name": "herb-edges.csv",
+                "size": 816,
+                "fileName": "herb-edges.csv",
+                "config": {}
+            },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "herb-base-nodes.csv",
+                    "size": 523,
+                    "fileName": "herb-base-nodes.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": { "mapping": { "rowsAre": "nodes", "key": "id" }, "directed": false },
+                    "mapping": {
+                        "tables": { "rows": { "rowsAre": "nodes", "key": "id", "label": "name", "time": null } }
+                    },
+                    "tables": ["herb-base-nodes.csv"],
+                    "tableRows": ["nodes"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 18, "edges": 0 },
+                    "loadedAt": "2026-12-02T11:23:41.685Z",
+                    "counts": { "nodes": 18, "edges": 0 },
+                    "reloadable": true
+                },
+                {
+                    "type": "csv",
+                    "name": "herb-edges.csv",
+                    "size": 816,
+                    "fileName": "herb-edges.csv",
+                    "config": {},
+                    "key": "s3",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": { "rowsAre": "edges", "source": "source", "target": "target" },
+                        "directed": false
+                    },
+                    "mapping": {
+                        "tables": {
+                            "rows": {
+                                "rowsAre": "edges",
+                                "source": { "column": "source" },
+                                "target": { "column": "target" },
+                                "weight": "score",
+                                "time": null,
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["herb-edges.csv"],
+                    "tableRows": ["edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 0, "edges": 35 },
+                    "loadedAt": "2026-12-02T11:23:41.781Z",
+                    "counts": { "nodes": 18, "edges": 35 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "H1",
+                        "H2",
+                        "C1",
+                        "C2",
+                        "C3",
+                        "C4",
+                        "C5",
+                        "C6",
+                        "C7",
+                        "AKT1",
+                        "TNF",
+                        "IL6",
+                        "PTGS2",
+                        "ESR1",
+                        "VEGFA",
+                        "CASP3",
+                        "P1",
+                        "P2"
+                    ],
+                    "edges": []
+                },
+                "s3": {
+                    "nodes": [
+                        "H1",
+                        "H2",
+                        "C1",
+                        "C2",
+                        "C3",
+                        "C4",
+                        "C5",
+                        "C6",
+                        "C7",
+                        "AKT1",
+                        "TNF",
+                        "IL6",
+                        "PTGS2",
+                        "ESR1",
+                        "VEGFA",
+                        "CASP3",
+                        "P1",
+                        "P2"
+                    ],
+                    "edges": [
+                        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                        26, 27, 28, 29, 30, 31, 32, 33, 34
+                    ]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "3c113b0577d800d4f2cdbeec4d31192c",
+            "config": {
+                "data": {
+                    "directed": false,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": "name",
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "score",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 1.0091583728790283, "y": 34.138798236846924, "z": -1.4067654609680176 },
+                        "target": { "x": 1.0091583728790283, "y": 0.39901065826416016, "z": -1.4067654609680176 },
+                        "cameraDistance": 33.739787578582764,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 1.0091583728790283, "y": -33.3407769203186, "z": -1.4067654609680176 },
+                        "target": { "x": 1.0091583728790283, "y": 0.39901065826416016, "z": -1.4067654609680176 },
+                        "cameraDistance": 33.739787578582764,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 1.0091583728790283, "y": 0.39901065826416016, "z": 32.333022117614746 },
+                        "target": { "x": 1.0091583728790283, "y": 0.39901065826416016, "z": -1.4067654609680176 },
+                        "cameraDistance": 33.739787578582764,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 34.74894595146179, "y": 0.39901065826416016, "z": -1.4067654609680176 },
+                        "target": { "x": 1.0091583728790283, "y": 0.39901065826416016, "z": -1.4067654609680176 },
+                        "cameraDistance": 33.739787578582764,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 33.739787578582764,
+                        "target": { "x": 1.0091583728790283, "y": 0.39901065826416016, "z": -1.4067654609680176 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [
+                "H1",
+                "H2",
+                "C1",
+                "C2",
+                "C3",
+                "C4",
+                "C5",
+                "C6",
+                "C7",
+                "AKT1",
+                "TNF",
+                "IL6",
+                "PTGS2",
+                "ESR1",
+                "VEGFA",
+                "CASP3",
+                "P1",
+                "P2"
+            ],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAgJUPB8AAAAAA7zL+PwAAAOA2ivU/AAAAgFA4CkAAAAAgorMewAAAAKDNGQVAAAAAoL6W+b8AAADAvYEewAAAAIC28SBAAAAA4G3/EkAAAACAWRAGwAAAAOAxYyNAAAAAwLi24j8AAABgIisGwAAAAIAazBlAAAAAABgtEMAAAACgQIYZwAAAAICfTQ3A"
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAQBViBUAAAABADRX9vwAAAKAOMBLAAAAAIIE7FMAAAABg62H5vwAAAECVwvU/AAAAoMHMHMAAAADAuUH8PwAAAADnoxzAAAAAAJGcIUAAAAAAZEoLQAAAAIBNh8o/AAAAoMuBGkAAAAAgKOgiwAAAAIBcFhnAAAAAYL6AJEAAAAAgpb0gQAAAACCLCf+/"
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAQFuT2L8AAACAm4gawAAAACB0x9C/AAAAIFRoIMAAAAAgIgQUQAAAAED+LSJAAAAA4DvdDcAAAACgEDshQAAAAAA2lte/AAAAgC7B6b8AAABAvI4gwAAAAAASdxBAAAAAYIXOJ8AAAAAAo5shQAAAAGDT1RnAAAAAwKUv9L8AAAAgldAgQAAAAGBlhxDA"
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "737296dd0ee52e54", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "herb-base-nodes.csv",
+                    "loadedAt": "2026-12-02T11:23:41.685Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {
+                        "name": "herb-base-nodes.csv",
+                        "size": 523,
+                        "sha256": "ca0c95389ab929923887c8e185830b0ea7fc318c2e43a57cdb5c6d1ab87a8e94",
+                        "mediaType": "text/csv"
+                    },
+                    "mapping": { "rowsAre": "nodes", "key": "id" },
+                    "tables": ["herb-base-nodes.csv"],
+                    "tableRows": ["nodes"],
+                    "added": { "nodes": 18, "edges": 0 }
+                },
+                {
+                    "id": "s3",
+                    "kind": "file",
+                    "name": "herb-edges.csv",
+                    "loadedAt": "2026-12-02T11:23:41.781Z",
+                    "mode": "merge",
+                    "format": "csv",
+                    "file": {
+                        "name": "herb-edges.csv",
+                        "size": 816,
+                        "sha256": "0d539e92a8c8fc0a513e7918bda79c3559908f034fa1390eeed6c2737b04e7a8",
+                        "mediaType": "text/csv"
+                    },
+                    "options": {
+                        "mapping": { "rowsAre": "edges", "source": "source", "target": "target" },
+                        "directed": false
+                    },
+                    "mapping": { "rowsAre": "edges", "source": "source", "target": "target" },
+                    "tables": ["herb-edges.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 0, "edges": 35 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

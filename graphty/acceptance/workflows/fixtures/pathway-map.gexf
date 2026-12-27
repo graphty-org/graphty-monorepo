@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gexf xmlns="http://gexf.net/1.3" xmlns:viz="http://gexf.net/1.3/viz" version="1.3">
+  <graph defaultedgetype="directed">
+    <attributes class="node">
+      <attribute id="0" title="gene" type="string"/>
+    </attributes>
+    <attributes class="edge">
+      <attribute id="0" title="interaction" type="string"/>
+    </attributes>
+    <nodes>
+      <node id="TLR4" label="TLR4">
+        <attvalues>
+          <attvalue for="0" value="TLR4"/>
+        </attvalues>
+        <viz:position x="0" y="0" z="0"/>
+      </node>
+      <node id="MYD88" label="MYD88">
+        <attvalues>
+          <attvalue for="0" value="MYD88"/>
+        </attvalues>
+        <viz:position x="0" y="-60" z="0"/>
+      </node>
+      <node id="IRAK4" label="IRAK4">
+        <attvalues>
+          <attvalue for="0" value="IRAK4"/>
+        </attvalues>
+        <viz:position x="0" y="-120" z="0"/>
+      </node>
+      <node id="IRAK1" label="IRAK1">
+        <attvalues>
+          <attvalue for="0" value="IRAK1"/>
+        </attvalues>
+        <viz:position x="0" y="-180" z="0"/>
+      </node>
+      <node id="TRAF6" label="TRAF6">
+        <attvalues>
+          <attvalue for="0" value="TRAF6"/>
+        </attvalues>
+        <viz:position x="0" y="-240" z="0"/>
+      </node>
+      <node id="MAP3K7" label="MAP3K7">
+        <attvalues>
+          <attvalue for="0" value="MAP3K7"/>
+        </attvalues>
+        <viz:position x="0" y="-300" z="0"/>
+      </node>
+      <node id="IKBKA" label="IKBKA">
+        <attvalues>
+          <attvalue for="0" value="IKBKA"/>
+        </attvalues>
+        <viz:position x="-80" y="-360" z="0"/>
+      </node>
+      <node id="IKBKB" label="IKBKB">
+        <attvalues>
+          <attvalue for="0" value="IKBKB"/>
+        </attvalues>
+        <viz:position x="-160" y="-360" z="0"/>
+      </node>
+      <node id="NFKBIA" label="NFKBIA">
+        <attvalues>
+          <attvalue for="0" value="NFKBIA"/>
+        </attvalues>
+        <viz:position x="-120" y="-420" z="0"/>
+      </node>
+      <node id="NFKB1" label="NFKB1">
+        <attvalues>
+          <attvalue for="0" value="NFKB1"/>
+        </attvalues>
+        <viz:position x="-160" y="-480" z="0"/>
+      </node>
+      <node id="RELA" label="RELA">
+        <attvalues>
+          <attvalue for="0" value="RELA"/>
+        </attvalues>
+        <viz:position x="-80" y="-480" z="0"/>
+      </node>
+      <node id="MAPK8" label="MAPK8">
+        <attvalues>
+          <attvalue for="0" value="MAPK8"/>
+        </attvalues>
+        <viz:position x="120" y="-360" z="0"/>
+      </node>
+      <node id="JUN" label="JUN">
+        <attvalues>
+          <attvalue for="0" value="JUN"/>
+        </attvalues>
+        <viz:position x="80" y="-420" z="0"/>
+      </node>
+      <node id="FOS" label="FOS">
+        <attvalues>
+          <attvalue for="0" value="FOS"/>
+        </attvalues>
+        <viz:position x="160" y="-480" z="0"/>
+      </node>
+    </nodes>
+    <edges>
+      <edge id="0" source="TLR4" target="MYD88">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="1" source="MYD88" target="IRAK4">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="2" source="IRAK4" target="IRAK1">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="3" source="IRAK1" target="TRAF6">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="4" source="TRAF6" target="MAP3K7">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="5" source="MAP3K7" target="IKBKA">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="6" source="MAP3K7" target="IKBKB">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="7" source="IKBKA" target="NFKBIA">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="8" source="IKBKB" target="NFKBIA">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="9" source="MAP3K7" target="MAPK8">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="10" source="MAPK8" target="JUN">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="11" source="JUN" target="FOS">
+        <attvalues>
+          <attvalue for="0" value="activation"/>
+        </attvalues>
+      </edge>
+      <edge id="12" source="NFKBIA" target="NFKB1">
+        <attvalues>
+          <attvalue for="0" value="inhibition"/>
+        </attvalues>
+      </edge>
+      <edge id="13" source="NFKBIA" target="RELA">
+        <attvalues>
+          <attvalue for="0" value="inhibition"/>
+        </attvalues>
+      </edge>
+      <edge id="14" source="MAPK8" target="FOS">
+        <attvalues>
+          <attvalue for="0" value="inhibition"/>
+        </attvalues>
+      </edge>
+    </edges>
+  </graph>
+</gexf>

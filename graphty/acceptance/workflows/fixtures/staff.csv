@@ -1,0 +1,13 @@
+id,name,team,manager,level,hired,risk
+p01,Alma Reyes,Programs,p12,leader,2015-03-01,none
+p02,Ben Okafor,Programs,p01,staff,2026-09-07,none
+p03,Carla Diaz,Programs,p01,staff,2019-06-10,retiring
+p04,Dmitri Volkov,Finance,p12,leader,2012-01-09,flight
+p05,Esther Lin,Finance,p04,staff,2026-09-14,none
+p06,Femi Adeyemi,Outreach,p12,leader,2016-04-04,none
+p07,Gita Rao,Outreach,p06,staff,2021-02-01,flight
+p08,Hugo Martin,Outreach,p06,staff,2026-09-07,none
+p09,Ines Castro,Operations,p12,leader,2010-08-16,retiring
+p10,Jonah Weiss,Operations,p09,staff,2018-11-05,none
+p11,Kemi Bello,Operations,p09,staff,2026-09-21,none
+p12,Lars Nilsen,Director,,leader,2008-05-19,retiring

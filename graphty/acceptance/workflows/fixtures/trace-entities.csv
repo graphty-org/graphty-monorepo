@@ -1,0 +1,21 @@
+id,role,region,lat,lon
+F1,farm,Jiangsu,38.00,80.00
+GN1,ginner,Xinjiang,38.30,80.90
+GN2,ginner,Xinjiang,38.60,81.80
+F2,farm,Jiangsu,38.90,82.70
+S1,spinner,Xinjiang,39.20,83.60
+Xinjiang Textile Co,spinner,Xinjiang,39.50,84.50
+WV1,weaver,Jiangsu,39.80,85.40
+WV2,weaver,Xinjiang,40.10,86.30
+GM1,garment maker,Xinjiang,40.40,87.20
+GM2,garment maker,Jiangsu,40.70,88.10
+G1,product,Xinjiang,41.00,89.00
+G2,product,Xinjiang,41.30,89.90
+F3,farm,Jiangsu,41.60,90.80
+GN3,ginner,Xinjiang,41.90,91.70
+S2,spinner,Xinjiang,42.20,92.60
+WV3,weaver,Jiangsu,42.50,93.50
+GM3,garment maker,Xinjiang,42.80,94.40
+G3,product,Xinjiang,43.10,95.30
+E1,listed entity,Jiangsu,43.40,96.20
+TR1,trader,Xinjiang,43.70,97.10

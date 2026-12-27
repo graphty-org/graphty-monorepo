@@ -1,0 +1,380 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="type" for="node" attr.name="type" attr.type="string"/>
+  <key id="name" for="node" attr.name="name" attr.type="string"/>
+  <key id="e_predicate" for="edge" attr.name="predicate" attr.type="string"/>
+  <key id="e_sentence" for="edge" attr.name="sentence" attr.type="string"/>
+  <key id="e_pmid" for="edge" attr.name="pmid" attr.type="string"/>
+  <graph id="G" edgedefault="directed">
+    <node id="DRUG-1">
+      <data key="type">Drug</data>
+      <data key="name">DRUG-1</data>
+    </node>
+    <node id="DRUG-2">
+      <data key="type">Drug</data>
+      <data key="name">DRUG-2</data>
+    </node>
+    <node id="DRUG-3">
+      <data key="type">Drug</data>
+      <data key="name">DRUG-3</data>
+    </node>
+    <node id="DRUG-4">
+      <data key="type">Drug</data>
+      <data key="name">DRUG-4</data>
+    </node>
+    <node id="DRUG-5">
+      <data key="type">Drug</data>
+      <data key="name">DRUG-5</data>
+    </node>
+    <node id="DRUG-6">
+      <data key="type">Drug</data>
+      <data key="name">DRUG-6</data>
+    </node>
+    <node id="GENE-1">
+      <data key="type">Gene</data>
+      <data key="name">GENE-1</data>
+    </node>
+    <node id="GENE-2">
+      <data key="type">Gene</data>
+      <data key="name">GENE-2</data>
+    </node>
+    <node id="GENE-3">
+      <data key="type">Gene</data>
+      <data key="name">GENE-3</data>
+    </node>
+    <node id="GENE-4">
+      <data key="type">Gene</data>
+      <data key="name">GENE-4</data>
+    </node>
+    <node id="GENE-5">
+      <data key="type">Gene</data>
+      <data key="name">GENE-5</data>
+    </node>
+    <node id="GENE-6">
+      <data key="type">Gene</data>
+      <data key="name">GENE-6</data>
+    </node>
+    <node id="GENE-7">
+      <data key="type">Gene</data>
+      <data key="name">GENE-7</data>
+    </node>
+    <node id="GENE-8">
+      <data key="type">Gene</data>
+      <data key="name">GENE-8</data>
+    </node>
+    <node id="GENE-9">
+      <data key="type">Gene</data>
+      <data key="name">GENE-9</data>
+    </node>
+    <node id="GENE-10">
+      <data key="type">Gene</data>
+      <data key="name">GENE-10</data>
+    </node>
+    <node id="GENE-11">
+      <data key="type">Gene</data>
+      <data key="name">GENE-11</data>
+    </node>
+    <node id="GENE-12">
+      <data key="type">Gene</data>
+      <data key="name">GENE-12</data>
+    </node>
+    <node id="GENE-13">
+      <data key="type">Gene</data>
+      <data key="name">GENE-13</data>
+    </node>
+    <node id="GENE-14">
+      <data key="type">Gene</data>
+      <data key="name">GENE-14</data>
+    </node>
+    <node id="Disease-1">
+      <data key="type">Disease</data>
+      <data key="name">Disease-1</data>
+    </node>
+    <node id="Disease-2">
+      <data key="type">Disease</data>
+      <data key="name">Disease-2</data>
+    </node>
+    <node id="Disease-3">
+      <data key="type">Disease</data>
+      <data key="name">Disease-3</data>
+    </node>
+    <node id="Disease-4">
+      <data key="type">Disease</data>
+      <data key="name">Disease-4</data>
+    </node>
+    <node id="Disease-5">
+      <data key="type">Disease</data>
+      <data key="name">Disease-5</data>
+    </node>
+    <node id="Disease-6">
+      <data key="type">Disease</data>
+      <data key="name">Disease-6</data>
+    </node>
+    <node id="Disease-7">
+      <data key="type">Disease</data>
+      <data key="name">Disease-7</data>
+    </node>
+    <node id="Disease-8">
+      <data key="type">Disease</data>
+      <data key="name">Disease-8</data>
+    </node>
+    <node id="Disease-9">
+      <data key="type">Disease</data>
+      <data key="name">Disease-9</data>
+    </node>
+    <node id="Disease-10">
+      <data key="type">Disease</data>
+      <data key="name">Disease-10</data>
+    </node>
+    <edge id="e1" source="DRUG-2" target="GENE-9">
+      <data key="e_predicate">INHIBITS</data>
+      <data key="e_sentence">DRUG-2 inhibits GENE-9 in the studied cohort.</data>
+      <data key="e_pmid">30000000</data>
+    </edge>
+    <edge id="e2" source="GENE-9" target="Disease-5">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-9 causes Disease-5 in the studied cohort.</data>
+      <data key="e_pmid">30000137</data>
+    </edge>
+    <edge id="e3" source="GENE-5" target="Disease-4">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-5 associated with Disease-4 in the studied cohort.</data>
+      <data key="e_pmid">30000274</data>
+    </edge>
+    <edge id="e4" source="GENE-9" target="GENE-11">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-9 associated with GENE-11 in the studied cohort.</data>
+      <data key="e_pmid">30000411</data>
+    </edge>
+    <edge id="e5" source="GENE-5" target="GENE-8">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-5 causes GENE-8 in the studied cohort.</data>
+      <data key="e_pmid">30000548</data>
+    </edge>
+    <edge id="e6" source="GENE-13" target="Disease-5">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-13 causes Disease-5 in the studied cohort.</data>
+      <data key="e_pmid">30000685</data>
+    </edge>
+    <edge id="e7" source="GENE-8" target="GENE-6">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-8 causes GENE-6 in the studied cohort.</data>
+      <data key="e_pmid">30000822</data>
+    </edge>
+    <edge id="e8" source="GENE-1" target="Disease-5">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-1 associated with Disease-5 in the studied cohort.</data>
+      <data key="e_pmid">30000959</data>
+    </edge>
+    <edge id="e9" source="GENE-11" target="GENE-5">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-11 causes GENE-5 in the studied cohort.</data>
+      <data key="e_pmid">30001096</data>
+    </edge>
+    <edge id="e10" source="GENE-11" target="GENE-14">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-11 causes GENE-14 in the studied cohort.</data>
+      <data key="e_pmid">30001233</data>
+    </edge>
+    <edge id="e11" source="DRUG-1" target="GENE-10">
+      <data key="e_predicate">TREATS</data>
+      <data key="e_sentence">DRUG-1 treats GENE-10 in the studied cohort.</data>
+      <data key="e_pmid">30001370</data>
+    </edge>
+    <edge id="e12" source="GENE-9" target="GENE-14">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-9 associated with GENE-14 in the studied cohort.</data>
+      <data key="e_pmid">30001507</data>
+    </edge>
+    <edge id="e13" source="GENE-4" target="Disease-4">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-4 causes Disease-4 in the studied cohort.</data>
+      <data key="e_pmid">30001644</data>
+    </edge>
+    <edge id="e14" source="GENE-2" target="Disease-8">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-2 associated with Disease-8 in the studied cohort.</data>
+      <data key="e_pmid">30001781</data>
+    </edge>
+    <edge id="e15" source="GENE-4" target="GENE-9">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-4 associated with GENE-9 in the studied cohort.</data>
+      <data key="e_pmid">30001918</data>
+    </edge>
+    <edge id="e16" source="DRUG-5" target="Disease-6">
+      <data key="e_predicate">TREATS</data>
+      <data key="e_sentence">DRUG-5 treats Disease-6 in the studied cohort.</data>
+      <data key="e_pmid">30002055</data>
+    </edge>
+    <edge id="e17" source="DRUG-1" target="GENE-5">
+      <data key="e_predicate">TREATS</data>
+      <data key="e_sentence">DRUG-1 treats GENE-5 in the studied cohort.</data>
+      <data key="e_pmid">30002192</data>
+    </edge>
+    <edge id="e18" source="DRUG-6" target="Disease-2">
+      <data key="e_predicate">TREATS</data>
+      <data key="e_sentence">DRUG-6 treats Disease-2 in the studied cohort.</data>
+      <data key="e_pmid">30002329</data>
+    </edge>
+    <edge id="e19" source="GENE-3" target="GENE-1">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-3 causes GENE-1 in the studied cohort.</data>
+      <data key="e_pmid">30002466</data>
+    </edge>
+    <edge id="e20" source="GENE-10" target="GENE-1">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-10 causes GENE-1 in the studied cohort.</data>
+      <data key="e_pmid">30002603</data>
+    </edge>
+    <edge id="e21" source="GENE-13" target="Disease-8">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-13 causes Disease-8 in the studied cohort.</data>
+      <data key="e_pmid">30002740</data>
+    </edge>
+    <edge id="e22" source="DRUG-1" target="GENE-13">
+      <data key="e_predicate">INHIBITS</data>
+      <data key="e_sentence">DRUG-1 inhibits GENE-13 in the studied cohort.</data>
+      <data key="e_pmid">30002877</data>
+    </edge>
+    <edge id="e23" source="GENE-1" target="GENE-2">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-1 associated with GENE-2 in the studied cohort.</data>
+      <data key="e_pmid">30003014</data>
+    </edge>
+    <edge id="e24" source="GENE-9" target="Disease-10">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-9 associated with Disease-10 in the studied cohort.</data>
+      <data key="e_pmid">30003151</data>
+    </edge>
+    <edge id="e25" source="GENE-12" target="GENE-13">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-12 causes GENE-13 in the studied cohort.</data>
+      <data key="e_pmid">30003288</data>
+    </edge>
+    <edge id="e26" source="GENE-4" target="Disease-2">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-4 causes Disease-2 in the studied cohort.</data>
+      <data key="e_pmid">30003425</data>
+    </edge>
+    <edge id="e27" source="GENE-8" target="Disease-8">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-8 associated with Disease-8 in the studied cohort.</data>
+      <data key="e_pmid">30003562</data>
+    </edge>
+    <edge id="e28" source="GENE-5" target="Disease-6">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-5 associated with Disease-6 in the studied cohort.</data>
+      <data key="e_pmid">30003699</data>
+    </edge>
+    <edge id="e29" source="DRUG-1" target="Disease-7">
+      <data key="e_predicate">TREATS</data>
+      <data key="e_sentence">DRUG-1 treats Disease-7 in the studied cohort.</data>
+      <data key="e_pmid">30003836</data>
+    </edge>
+    <edge id="e30" source="DRUG-4" target="GENE-8">
+      <data key="e_predicate">TREATS</data>
+      <data key="e_sentence">DRUG-4 treats GENE-8 in the studied cohort.</data>
+      <data key="e_pmid">30003973</data>
+    </edge>
+    <edge id="e31" source="DRUG-6" target="Disease-8">
+      <data key="e_predicate">TREATS</data>
+      <data key="e_sentence">DRUG-6 treats Disease-8 in the studied cohort.</data>
+      <data key="e_pmid">30004110</data>
+    </edge>
+    <edge id="e32" source="GENE-5" target="GENE-4">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-5 causes GENE-4 in the studied cohort.</data>
+      <data key="e_pmid">30004247</data>
+    </edge>
+    <edge id="e33" source="DRUG-2" target="Disease-3">
+      <data key="e_predicate">TREATS</data>
+      <data key="e_sentence">DRUG-2 treats Disease-3 in the studied cohort.</data>
+      <data key="e_pmid">30004384</data>
+    </edge>
+    <edge id="e34" source="GENE-5" target="GENE-3">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-5 causes GENE-3 in the studied cohort.</data>
+      <data key="e_pmid">30004521</data>
+    </edge>
+    <edge id="e35" source="DRUG-1" target="GENE-8">
+      <data key="e_predicate">INHIBITS</data>
+      <data key="e_sentence">DRUG-1 inhibits GENE-8 in the studied cohort.</data>
+      <data key="e_pmid">30004658</data>
+    </edge>
+    <edge id="e36" source="GENE-1" target="GENE-6">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-1 causes GENE-6 in the studied cohort.</data>
+      <data key="e_pmid">30004795</data>
+    </edge>
+    <edge id="e37" source="GENE-7" target="GENE-2">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-7 causes GENE-2 in the studied cohort.</data>
+      <data key="e_pmid">30004932</data>
+    </edge>
+    <edge id="e38" source="GENE-6" target="GENE-7">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-6 associated with GENE-7 in the studied cohort.</data>
+      <data key="e_pmid">30005069</data>
+    </edge>
+    <edge id="e39" source="GENE-5" target="GENE-9">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-5 associated with GENE-9 in the studied cohort.</data>
+      <data key="e_pmid">30005206</data>
+    </edge>
+    <edge id="e40" source="GENE-5" target="GENE-1">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-5 associated with GENE-1 in the studied cohort.</data>
+      <data key="e_pmid">30005343</data>
+    </edge>
+    <edge id="e41" source="GENE-7" target="GENE-14">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-7 causes GENE-14 in the studied cohort.</data>
+      <data key="e_pmid">30005480</data>
+    </edge>
+    <edge id="e42" source="GENE-7" target="GENE-10">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-7 causes GENE-10 in the studied cohort.</data>
+      <data key="e_pmid">30005617</data>
+    </edge>
+    <edge id="e43" source="DRUG-4" target="GENE-12">
+      <data key="e_predicate">INHIBITS</data>
+      <data key="e_sentence">DRUG-4 inhibits GENE-12 in the studied cohort.</data>
+      <data key="e_pmid">30005754</data>
+    </edge>
+    <edge id="e44" source="DRUG-3" target="Disease-7">
+      <data key="e_predicate">INHIBITS</data>
+      <data key="e_sentence">DRUG-3 inhibits Disease-7 in the studied cohort.</data>
+      <data key="e_pmid">30005891</data>
+    </edge>
+    <edge id="e45" source="GENE-10" target="Disease-6">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-10 causes Disease-6 in the studied cohort.</data>
+      <data key="e_pmid">30006028</data>
+    </edge>
+    <edge id="e46" source="GENE-3" target="GENE-11">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-3 causes GENE-11 in the studied cohort.</data>
+      <data key="e_pmid">30006165</data>
+    </edge>
+    <edge id="e47" source="DRUG-3" target="Disease-8">
+      <data key="e_predicate">TREATS</data>
+      <data key="e_sentence">DRUG-3 treats Disease-8 in the studied cohort.</data>
+      <data key="e_pmid">30006302</data>
+    </edge>
+    <edge id="e48" source="GENE-2" target="Disease-10">
+      <data key="e_predicate">ASSOCIATED_WITH</data>
+      <data key="e_sentence">GENE-2 associated with Disease-10 in the studied cohort.</data>
+      <data key="e_pmid">30006439</data>
+    </edge>
+    <edge id="e49" source="GENE-13" target="Disease-3">
+      <data key="e_predicate">CAUSES</data>
+      <data key="e_sentence">GENE-13 causes Disease-3 in the studied cohort.</data>
+      <data key="e_pmid">30006576</data>
+    </edge>
+    <edge id="e50" source="DRUG-6" target="GENE-1">
+      <data key="e_predicate">INHIBITS</data>
+      <data key="e_sentence">DRUG-6 inhibits GENE-1 in the studied cohort.</data>
+      <data key="e_pmid">30006713</data>
+    </edge>
+  </graph>
+</graphml>

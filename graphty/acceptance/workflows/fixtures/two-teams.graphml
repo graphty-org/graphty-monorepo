@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Two teams of eight, every member joined to every teammate, and one edge between the teams:
+     a grouping run finds the two teams, and each team's color is over-represented in its group. -->
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="team" for="node" attr.name="team" attr.type="string"/>
+  <graph id="two-teams" edgedefault="undirected">
+    <node id="r1"><data key="team">red</data></node>
+    <node id="r2"><data key="team">red</data></node>
+    <node id="r3"><data key="team">red</data></node>
+    <node id="r4"><data key="team">red</data></node>
+    <node id="r5"><data key="team">red</data></node>
+    <node id="r6"><data key="team">red</data></node>
+    <node id="r7"><data key="team">red</data></node>
+    <node id="r8"><data key="team">red</data></node>
+    <node id="b1"><data key="team">blue</data></node>
+    <node id="b2"><data key="team">blue</data></node>
+    <node id="b3"><data key="team">blue</data></node>
+    <node id="b4"><data key="team">blue</data></node>
+    <node id="b5"><data key="team">blue</data></node>
+    <node id="b6"><data key="team">blue</data></node>
+    <node id="b7"><data key="team">blue</data></node>
+    <node id="b8"><data key="team">blue</data></node>
+    <edge id="e0" source="r1" target="r2"/>
+    <edge id="e1" source="r1" target="r3"/>
+    <edge id="e2" source="r1" target="r4"/>
+    <edge id="e3" source="r1" target="r5"/>
+    <edge id="e4" source="r1" target="r6"/>
+    <edge id="e5" source="r1" target="r7"/>
+    <edge id="e6" source="r1" target="r8"/>
+    <edge id="e7" source="r2" target="r3"/>
+    <edge id="e8" source="r2" target="r4"/>
+    <edge id="e9" source="r2" target="r5"/>
+    <edge id="e10" source="r2" target="r6"/>
+    <edge id="e11" source="r2" target="r7"/>
+    <edge id="e12" source="r2" target="r8"/>
+    <edge id="e13" source="r3" target="r4"/>
+    <edge id="e14" source="r3" target="r5"/>
+    <edge id="e15" source="r3" target="r6"/>
+    <edge id="e16" source="r3" target="r7"/>
+    <edge id="e17" source="r3" target="r8"/>
+    <edge id="e18" source="r4" target="r5"/>
+    <edge id="e19" source="r4" target="r6"/>
+    <edge id="e20" source="r4" target="r7"/>
+    <edge id="e21" source="r4" target="r8"/>
+    <edge id="e22" source="r5" target="r6"/>
+    <edge id="e23" source="r5" target="r7"/>
+    <edge id="e24" source="r5" target="r8"/>
+    <edge id="e25" source="r6" target="r7"/>
+    <edge id="e26" source="r6" target="r8"/>
+    <edge id="e27" source="r7" target="r8"/>
+    <edge id="e28" source="b1" target="b2"/>
+    <edge id="e29" source="b1" target="b3"/>
+    <edge id="e30" source="b1" target="b4"/>
+    <edge id="e31" source="b1" target="b5"/>
+    <edge id="e32" source="b1" target="b6"/>
+    <edge id="e33" source="b1" target="b7"/>
+    <edge id="e34" source="b1" target="b8"/>
+    <edge id="e35" source="b2" target="b3"/>
+    <edge id="e36" source="b2" target="b4"/>
+    <edge id="e37" source="b2" target="b5"/>
+    <edge id="e38" source="b2" target="b6"/>
+    <edge id="e39" source="b2" target="b7"/>
+    <edge id="e40" source="b2" target="b8"/>
+    <edge id="e41" source="b3" target="b4"/>
+    <edge id="e42" source="b3" target="b5"/>
+    <edge id="e43" source="b3" target="b6"/>
+    <edge id="e44" source="b3" target="b7"/>
+    <edge id="e45" source="b3" target="b8"/>
+    <edge id="e46" source="b4" target="b5"/>
+    <edge id="e47" source="b4" target="b6"/>
+    <edge id="e48" source="b4" target="b7"/>
+    <edge id="e49" source="b4" target="b8"/>
+    <edge id="e50" source="b5" target="b6"/>
+    <edge id="e51" source="b5" target="b7"/>
+    <edge id="e52" source="b5" target="b8"/>
+    <edge id="e53" source="b6" target="b7"/>
+    <edge id="e54" source="b6" target="b8"/>
+    <edge id="e55" source="b7" target="b8"/>
+    <edge id="e56" source="r1" target="b1"/>
+  </graph>
+</graphml>

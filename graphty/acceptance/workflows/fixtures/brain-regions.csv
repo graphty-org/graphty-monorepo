@@ -1,0 +1,13 @@
+id,label,x,y,z,module,hemisphere,value
+L01,L region 1,-40,20,10,A,L,1
+L02,L region 2,-40,0,10,A,L,2
+L03,L region 3,-40,-20,10,B,L,3
+L04,L region 4,-40,20,40,B,L,4
+L05,L region 5,-40,0,40,C,L,5
+L06,L region 6,-40,-20,40,C,L,6
+R01,R region 1,40,20,10,A,R,7
+R02,R region 2,40,0,10,A,R,8
+R03,R region 3,40,-20,10,B,R,9
+R04,R region 4,40,20,40,B,R,10
+R05,R region 5,40,0,40,C,R,11
+R06,R region 6,40,-20,40,C,R,12

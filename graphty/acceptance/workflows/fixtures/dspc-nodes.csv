@@ -1,0 +1,21 @@
+id,name,class
+m01,Metabolite 1,amino acid
+m02,Metabolite 2,amino acid
+m03,Metabolite 3,amino acid
+m04,Metabolite 4,amino acid
+m05,Metabolite 5,amino acid
+m06,Metabolite 6,amino acid
+m07,Metabolite 7,amino acid
+m08,Metabolite 8,amino acid
+m09,Metabolite 9,amino acid
+m10,Metabolite 10,amino acid
+m11,Metabolite 11,sugar
+m12,Metabolite 12,lipid
+m13,Metabolite 13,sugar
+m14,Metabolite 14,lipid
+m15,Metabolite 15,sugar
+m16,Metabolite 16,lipid
+m17,Metabolite 17,sugar
+m18,Metabolite 18,lipid
+m19,Metabolite 19,sugar
+m20,Metabolite 20,lipid

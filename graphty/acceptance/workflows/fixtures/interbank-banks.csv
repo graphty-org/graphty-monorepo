@@ -1,0 +1,16 @@
+id,country,rwa,x,y
+Bank A,US,1000,0,0
+Bank B,GB,1100,20,0
+Bank C,DE,1200,40,0
+Bank D,US,1300,60,0
+Bank E,GB,1400,80,0
+Bank F,DE,1500,0,20
+Bank G,US,1600,20,20
+Bank H,GB,1700,40,20
+Bank I,DE,1800,60,20
+Bank J,US,1900,80,20
+Bank K,GB,2000,0,40
+Bank L,DE,2100,20,40
+Bank M,US,2200,40,40
+Bank N,GB,2300,60,40
+Bank of Foo plc,DE,2400,80,40

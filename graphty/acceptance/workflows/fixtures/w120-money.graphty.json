@@ -1,0 +1,433 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    { "id": "S1", "type": "source", "_source.loads": ["s2", "s3"] },
+                    { "id": "M1", "type": "mule", "_source.loads": ["s2", "s3"] },
+                    { "id": "M2", "type": "mule", "_source.loads": ["s2", "s3"] },
+                    { "id": "M3", "type": "mule", "_source.loads": ["s2", "s3"] },
+                    { "id": "D1", "type": "destination", "_source.loads": ["s2", "s3"] }
+                ],
+                "links": [
+                    {
+                        "amount": 7000,
+                        "count": 2,
+                        "currency": "USD",
+                        "time": "2026-03-01",
+                        "source": "S1",
+                        "target": "M1",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "amount": 5000,
+                        "count": 1,
+                        "currency": "USD",
+                        "time": "2026-03-02",
+                        "source": "S1",
+                        "target": "M2",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "amount": 6900,
+                        "count": 1,
+                        "currency": "USD",
+                        "time": "2026-03-04",
+                        "source": "M1",
+                        "target": "M3",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "amount": 4900,
+                        "count": 1,
+                        "currency": "USD",
+                        "time": "2026-03-05",
+                        "source": "M2",
+                        "target": "M3",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "amount": 11500,
+                        "count": 1,
+                        "currency": "USD",
+                        "time": "2026-03-07",
+                        "source": "M3",
+                        "target": "D1",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "amount": 1000,
+                        "count": 1,
+                        "currency": "USD",
+                        "time": "2026-03-09",
+                        "source": "D1",
+                        "target": "S1",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "amount": 100,
+                        "count": 1,
+                        "currency": "USD",
+                        "time": "2026-02-20",
+                        "source": "M2",
+                        "target": "D1",
+                        "_source.loads": ["s3"]
+                    }
+                ]
+            },
+            "source": {
+                "type": "csv",
+                "name": "w120-accounts.csv",
+                "size": 57,
+                "fileName": "w120-accounts.csv",
+                "config": {}
+            },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "w120-accounts.csv",
+                    "size": 57,
+                    "fileName": "w120-accounts.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": { "mapping": { "rowsAre": "nodes", "key": "id" }, "directed": true },
+                    "mapping": {
+                        "tables": { "rows": { "rowsAre": "nodes", "key": "id", "label": null, "time": null } }
+                    },
+                    "tables": ["w120-accounts.csv"],
+                    "tableRows": ["nodes"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 5, "edges": 0 },
+                    "loadedAt": "2026-12-04T14:54:05.994Z",
+                    "counts": { "nodes": 5, "edges": 0 },
+                    "reloadable": true
+                },
+                {
+                    "type": "csv",
+                    "name": "w120-transfers.csv",
+                    "size": 237,
+                    "config": {},
+                    "key": "s3",
+                    "kind": "join",
+                    "joinedOnto": "s2",
+                    "join": {
+                        "source": "s3",
+                        "onto": "s2",
+                        "shape": "edges",
+                        "choices": {
+                            "shape": "edges",
+                            "keys": [
+                                { "file": "from", "graph": "id" },
+                                { "file": "to", "graph": "id" }
+                            ],
+                            "aggregate": { "amount": ["sum", "count"], "currency": "first", "time": "min" },
+                            "names": { "amount (sum)": "amount", "amount (count)": "count" }
+                        },
+                        "rows": 8,
+                        "matched": 7,
+                        "columns": ["amount", "count", "currency", "time"],
+                        "table": {
+                            "name": "w120-transfers.csv",
+                            "columns": ["from", "to", "amount", "currency", "time"],
+                            "rows": [
+                                { "from": "S1", "to": "M1", "amount": 4000, "currency": "USD", "time": "2026-03-01" },
+                                { "from": "S1", "to": "M1", "amount": 3000, "currency": "USD", "time": "2026-03-02" },
+                                { "from": "S1", "to": "M2", "amount": 5000, "currency": "USD", "time": "2026-03-02" },
+                                { "from": "M1", "to": "M3", "amount": 6900, "currency": "USD", "time": "2026-03-04" },
+                                { "from": "M2", "to": "M3", "amount": 4900, "currency": "USD", "time": "2026-03-05" },
+                                { "from": "M3", "to": "D1", "amount": 11500, "currency": "USD", "time": "2026-03-07" },
+                                { "from": "D1", "to": "S1", "amount": 1000, "currency": "USD", "time": "2026-03-09" },
+                                { "from": "M2", "to": "D1", "amount": 100, "currency": "USD", "time": "2026-02-20" }
+                            ]
+                        },
+                        "made": []
+                    },
+                    "tables": ["w120-transfers.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 0, "edges": 7 },
+                    "loadedAt": "2026-12-04T14:54:06.062Z",
+                    "counts": { "nodes": 5, "edges": 7 }
+                }
+            ],
+            "provenance": {
+                "s2": { "nodes": ["S1", "M1", "M2", "M3", "D1"], "edges": [] },
+                "s3": { "nodes": ["S1", "M1", "M2", "M3", "D1"], "edges": [0, 1, 2, 3, 4, 5, 6] }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "f617bed24b8eb0e41390ab66ffd3a4d6",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "weight",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -2.1580851078033447, "y": 19.08580505847931, "z": -1.0731408596038818 },
+                        "target": { "x": -2.1580851078033447, "y": -2.182003140449524, "z": -1.0731408596038818 },
+                        "cameraDistance": 21.267808198928833,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -2.1580851078033447, "y": -23.449811339378357, "z": -1.0731408596038818 },
+                        "target": { "x": -2.1580851078033447, "y": -2.182003140449524, "z": -1.0731408596038818 },
+                        "cameraDistance": 21.267808198928833,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -2.1580851078033447, "y": -2.182003140449524, "z": 20.19466733932495 },
+                        "target": { "x": -2.1580851078033447, "y": -2.182003140449524, "z": -1.0731408596038818 },
+                        "cameraDistance": 21.267808198928833,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 19.10972309112549, "y": -2.182003140449524, "z": -1.0731408596038818 },
+                        "target": { "x": -2.1580851078033447, "y": -2.182003140449524, "z": -1.0731408596038818 },
+                        "cameraDistance": 21.267808198928833,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 21.267808198928833,
+                        "target": { "x": -2.1580851078033447, "y": -2.182003140449524, "z": -1.0731408596038818 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["S1", "M1", "M2", "M3", "D1"],
+            "x": { "dtype": "f64", "data": "AAAAIL47BsAAAACgbCj5PwAAACDPpN8/AAAAQE+FCEAAAADAaYYdwA==" },
+            "y": { "dtype": "f64", "data": "AAAAoD1iB0AAAAAABkD7vwAAAADUIBbAAAAA4NwlHcAAAABgE+T7vw==" },
+            "z": { "dtype": "f64", "data": "AAAAQEQq6b8AAADA8kkYwAAAAKC8Psm/AAAA4E6mHcAAAAAAhBAVQA==" },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "86c3e3f48ee27ba4", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "w120-accounts.csv",
+                    "loadedAt": "2026-12-04T14:54:05.994Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {
+                        "name": "w120-accounts.csv",
+                        "size": 57,
+                        "sha256": "60f5bba0b65ea4cb54b9c2c6d8a416a0f60ee58bf27264a2162d9f6c379d33b5",
+                        "mediaType": "text/csv"
+                    },
+                    "mapping": { "rowsAre": "nodes", "key": "id" },
+                    "tables": ["w120-accounts.csv"],
+                    "tableRows": ["nodes"],
+                    "added": { "nodes": 5, "edges": 0 }
+                },
+                {
+                    "id": "s3",
+                    "kind": "file",
+                    "name": "w120-transfers.csv",
+                    "loadedAt": "2026-12-04T14:54:06.062Z",
+                    "mode": "merge",
+                    "format": "csv",
+                    "file": { "size": 237 },
+                    "tables": ["w120-transfers.csv"],
+                    "tableRows": ["edges"],
+                    "joinedOnto": "s2",
+                    "join": {
+                        "shape": "edges",
+                        "choices": {
+                            "shape": "edges",
+                            "keys": [
+                                { "file": "from", "graph": "id" },
+                                { "file": "to", "graph": "id" }
+                            ],
+                            "aggregate": { "amount": ["sum", "count"], "currency": "first", "time": "min" },
+                            "names": { "amount (sum)": "amount", "amount (count)": "count" }
+                        },
+                        "rows": 8,
+                        "matched": 7,
+                        "columns": ["amount", "count", "currency", "time"],
+                        "table": {
+                            "name": "w120-transfers.csv",
+                            "columns": ["from", "to", "amount", "currency", "time"],
+                            "rows": [
+                                { "from": "S1", "to": "M1", "amount": 4000, "currency": "USD", "time": "2026-03-01" },
+                                { "from": "S1", "to": "M1", "amount": 3000, "currency": "USD", "time": "2026-03-02" },
+                                { "from": "S1", "to": "M2", "amount": 5000, "currency": "USD", "time": "2026-03-02" },
+                                { "from": "M1", "to": "M3", "amount": 6900, "currency": "USD", "time": "2026-03-04" },
+                                { "from": "M2", "to": "M3", "amount": 4900, "currency": "USD", "time": "2026-03-05" },
+                                { "from": "M3", "to": "D1", "amount": 11500, "currency": "USD", "time": "2026-03-07" },
+                                { "from": "D1", "to": "S1", "amount": 1000, "currency": "USD", "time": "2026-03-09" },
+                                { "from": "M2", "to": "D1", "amount": 100, "currency": "USD", "time": "2026-02-20" }
+                            ]
+                        },
+                        "made": []
+                    },
+                    "added": { "nodes": 0, "edges": 7 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

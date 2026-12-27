@@ -1,0 +1,3 @@
+source,target,relation,exhibit,amount
+e04,e05,wire,EX-8,50000
+e05,e03,wire,,20000

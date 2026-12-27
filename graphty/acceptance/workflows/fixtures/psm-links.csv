@@ -1,0 +1,11 @@
+from,to,sign
+Subsidy,Uptake,+
+Uptake,Emissions,-
+Awareness,Uptake,+
+Campaign,Awareness,+
+Price,Uptake,-
+Uptake,Installer demand,+
+Installer demand,Price,-
+Uptake,Emissions,-
+Regulation,Price,+
+Isolated factor,Lonely sink,+

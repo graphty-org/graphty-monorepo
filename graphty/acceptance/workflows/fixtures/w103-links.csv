@@ -1,0 +1,7 @@
+source,target,grade,activity,source_doc
+k1,k2,confirmed,phone,int-1
+k1,o1,confirmed,finance,int-2
+k2,o1,suspected,finance,int-3
+k3,o2,confirmed,finance,int-4
+k2,k3,suspected,meeting,int-5
+k3,x1,confirmed,travel,int-6

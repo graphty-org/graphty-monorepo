@@ -1,0 +1,10 @@
+id,name,kind,critical
+internet,Internet,zone,no
+web01,web01.corp.example,server,no
+web02,web02.corp.example,server,no
+vpn01,vpn01.corp.example,gateway,no
+app01,app01.corp.example,server,no
+app02,app02.corp.example,server,no
+db01,db01.corp.example,database,yes
+admin,Domain admin,account,yes
+dc01,dc01.corp.example,controller,yes

@@ -1,0 +1,22 @@
+lender,borrower,gross,net,report_date
+Bank A,Bank B,53,48,2024-12-31
+Bank N,Bank C,386,382,2024-12-31
+Bank E,Bank J,118,109,2024-12-31
+Bank A,Bank J,358,356,2024-12-31
+Bank G,Bank K,211,203,2024-12-31
+Bank F,Bank I,489,482,2024-12-31
+Bank I,Bank E,471,471,2024-12-31
+Bank N,Bank A,196,189,2024-12-31
+Bank of Foo plc,Bank F,474,468,2024-12-31
+Bank G,Bank of Foo plc,462,454,2024-12-31
+Bank C,Bank I,100,97,2024-12-31
+Bank D,Bank A,100,95,2024-12-31
+Bank K,Bank I,103,96,2024-12-31
+Bank M,Bank G,386,378,2024-12-31
+Bank M,Bank F,414,405,2024-12-31
+Bank N,Bank H,92,86,2024-12-31
+Bank H,Bank K,281,278,2024-12-31
+Bank H,Bank E,483,476,2024-12-31
+Bank N,Bank M,191,184,2024-12-31
+Bank H,Bank F,300,292,2024-12-31
+BANK OF FOO PLC,Bank B,88,80,2024-12-31

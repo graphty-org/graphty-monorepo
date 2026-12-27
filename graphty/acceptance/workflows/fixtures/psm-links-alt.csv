@@ -1,0 +1,10 @@
+from,to,sign
+Subsidy,Uptake,+
+Uptake,Emissions,-
+Awareness,Uptake,+
+Campaign,Awareness,+
+Price,Uptake,-
+Uptake,Installer demand,+
+Installer demand,Price,-
+Regulation,Price,+
+Grid capacity,Uptake,-

@@ -1,0 +1,36 @@
+{
+    "kind": "graphty-style",
+    "version": 1,
+    "layers": [
+        {
+            "name": "By team",
+            "target": "node",
+            "kind": "custom",
+            "selector": {
+                "match": "everything"
+            },
+            "source": {
+                "by": "user"
+            },
+            "enabled": true,
+            "encode": {
+                "node.color": {
+                    "palette": "okabe-ito",
+                    "overflow": "other",
+                    "by": "data.team",
+                    "scale": "ordinal"
+                }
+            }
+        }
+    ],
+    "palettes": [
+        {
+            "id": "okabe-ito",
+            "plainName": "Eight Distinct Colors",
+            "kind": "categorical",
+            "colors": ["#E69F00", "#56B4E9", "#009E73", "#0072B2", "#D55E00", "#CC79A7", "#000000", "#F0E442"],
+            "capacity": 8,
+            "colorblindSafe": ["deuteranopia", "protanopia", "tritanopia"]
+        }
+    ]
+}

@@ -1,0 +1,13 @@
+id,title,type,year
+P1,Paper 1,paper,2015
+P2,Paper 2,paper,2016
+P3,Paper 3,paper,2017
+P4,Paper 4,paper,2018
+P5,Paper 5,paper,2019
+P6,Paper 6,paper,2020
+P7,Paper 7,paper,2021
+P8,Paper 8,paper,2022
+C1,centrality,concept,
+C2,community detection,concept,
+C3,temporal networks,concept,
+C4,visualization,concept,

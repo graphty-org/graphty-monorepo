@@ -1,0 +1,2601 @@
+{
+    "about": "Test plans of workflows W332-W372 with the shared steps of common.json taken out: 'prepared' is the state set up without the UI (each entry names a shared step and how to prepare it), 'coveredByShared' the shared steps proven elsewhere that the workflow relies on, 'steps' only the workflow's own steps (n is the step's number in the workflow's step list); a step that reuses a shared step's mechanics but is walked because it is the deliverable names it in 'sharedStep'.",
+    "workflows": [
+        {
+            "id": "W332",
+            "name": "Build an Entity Graph from Notes with an LLM, Review It, Write Links Back",
+            "scope": "in scope",
+            "deliverable": "A cleaned entity graph whose extracted relations each carry source note, method and confidence, reviewed relation by relation, exported as a link list ready to write back to the notes.",
+            "data": "entities-relations.csv (to be created in design/ui/studio/tool/files/): edge table subject, object, relation, confidence, source_note, method; 90 rows over 60 distinct entities; relation is one of uses | part_of | cites | contradicts; method 'llm' on 70 rows (confidence 0.30-0.99) and 'manual' on 20 (confidence 1.0); source_note like 'notes/transformers.md'; the entities 'AI' (4 edges) and 'artificial intelligence' (3 edges) are the same thing. Plus synonyms.csv: variant, canonical with the row 'artificial intelligence,AI'.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "entities-relations.csv",
+                        "roles": {
+                            "From": "subject",
+                            "To": "object"
+                        },
+                        "edgeColumns": ["relation", "confidence", "source_note", "method"],
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "target": "edges",
+                        "role": "Kind",
+                        "column": "relation"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "variant": "alias / synonym table",
+                        "call": "await s.data.mergeNodes(['artificial intelligence', 'AI'] as their node ids) -- the synonym-table join is the source-steps experiment and open PRs 10393 / 10427; mergeNodes on master gives the same graph"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "edges by kind",
+                        "effect": "keep",
+                        "rule": "edge relation is one of uses, part_of, cites",
+                        "name": "Relations to review"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "edge",
+                        "condition": "method equals 'llm'",
+                        "set": {
+                            "edge.style": "dash"
+                        },
+                        "name": "Machine-made"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.opacity",
+                        "column": "confidence",
+                        "layer": "edge Everything"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "merge-matching-nodes",
+                "filter-to-a-neighborhood",
+                "find-a-path",
+                "add-a-filter-card",
+                "bind-an-edge-style-to-a-column",
+                "inspect-a-node-or-edge",
+                "export-data",
+                "declare-a-field-role",
+                "add-a-style-layer-with-a-condition"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Run LLM extraction over the notes to produce entities and relations",
+                    "uiPath": "none yet",
+                    "check": "no note reader and no extraction run in the app; the extracted table is prepared outside and loaded",
+                    "status": "pending",
+                    "pendingReason": "algorithm-progress missing: The app reads no note vault (note-format-import missing) and runs no extraction; only the loaded result is testable."
+                },
+                {
+                    "n": 8,
+                    "action": "Open one machine-made relation to read its source note, method and confidence",
+                    "uiPath": "Point at the middle of an edge whose method is 'llm' (its two ends' drawn centers from graphty-element's nodeScreenPosition, as graphty/acceptance/canvas-uat.mjs pointableEdge does) > click > inspector 'Values'",
+                    "check": "the inspector lists source_note, method 'llm' and confidence equal to s.data.edge(id); s.selection.edges holds that edge",
+                    "status": "runnable",
+                    "sharedStep": "inspect-a-node-or-edge"
+                },
+                {
+                    "n": 9,
+                    "action": "Accept or reject each extracted relation",
+                    "uiPath": "none yet",
+                    "check": "an accepted/rejected mark per edge with review counts",
+                    "status": "pending",
+                    "pendingReason": "edge-evidence-review missing: No accept/reject state or review queue for edges in app or element."
+                }
+            ],
+            "deliverableCheck": "After the prepare: s.data.nodes().length is 59 (60 minus the merged pair) and the merged node keeps all 7 edges of 'AI' and 'artificial intelligence'; every edge in s.data.edges({ scope: 'visible' }) has relation in the kept kinds and non-empty source_note, method and confidence; s.styles.counts for 'Machine-made' equals the visible llm edges; edge.opacity (s.styles.explain) never falls as confidence rises. The visible edges are exactly what export-data's 'Tables, Scope Shown' writes, so they are the link list for write-back.",
+            "notes": "The neighborhood filter and the path are exploration whose state the exported list does not keep, so they are covered by their shared steps and not prepared. Accept / reject per relation (edge-evidence-review) has no app or element state, so 'reviewed relation by relation' is only the inspector read."
+        },
+        {
+            "id": "W333",
+            "name": "org-roam Follow Mode and R igraph Analysis",
+            "scope": "in scope",
+            "deliverable": "An in-app view of the note graph that follows the active note, plus degree and community results matching an igraph script, an ego graph, and an exported interactive figure.",
+            "data": "vault-notes.csv (to be created in design/ui/studio/tool/files/): node table id, title, modified (ISO date); 300 notes, 12 of them with no links. vault-links.csv: edge table from, to (note-to-note links, directed); 900 rows. vault-links-v2.csv: the same plus one new note 'n301' linked from 'n001' (the edit 'after a save').",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["vault-notes.csv"],
+                        "roles": {
+                            "Key": "id"
+                        },
+                        "directed": true,
+                        "note": "the links come only from the web-address source below, so they are not loaded twice"
+                    }
+                },
+                {
+                    "sharedStep": "refresh-a-network-source",
+                    "params": {
+                        "variant": "Refresh (a file at a web address)",
+                        "call": "page.route serves vault-links.csv at a test address; the links are added as a web-address source (s.data.import({ config: { url }, name: 'vault-links.csv' }, { mode: 'merge' }) with From = from, To = to and unknown ends added); the route is switched to vault-links-v2.csv and the source is reloaded with s.data.reloadSource(key) -- what the Sources 'Refresh' item calls for a web-address source (graphty/src/workspace/data-place/commands.ts). Refresh is offered there only when the source is reloadable (the source-steps experiment, or an open that kept the address): run with ?features=source-steps."
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "degree",
+                        "appName": "Degree",
+                        "params": {
+                            "direction": "in"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "louvain",
+                        "appName": "Louvain",
+                        "style": "the app's 'Group N' layers"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "spring",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "the in-degree result"
+                    }
+                },
+                {
+                    "sharedStep": "set-graph-display-options",
+                    "params": {
+                        "variant": "remove a layer's label",
+                        "call": "s.styles.update(<node Everything layer>, { set: <its set without node.label> })"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "n001",
+                        "hops": 2,
+                        "follow": "both"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "refresh-a-network-source",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "filter-to-a-neighborhood",
+                "export-data",
+                "bind-a-node-style-to-a-column",
+                "set-graph-display-options"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read the org-roam database directly",
+                    "uiPath": "none yet",
+                    "check": "org-roam SQLite read",
+                    "status": "pending",
+                    "pendingReason": "note-format-import missing: No org-roam, Markdown-vault or SQLite note reader (note-format-import missing)."
+                },
+                {
+                    "n": 3,
+                    "action": "Follow the note open in the editor (host sets the active node)",
+                    "uiPath": "none yet",
+                    "check": "the graph centers and marks the node the host names",
+                    "status": "pending",
+                    "pendingReason": "active-item-sync element-only: The app takes no active-node input from a host (no URL parameter or message); graphty-element has the selection API."
+                },
+                {
+                    "n": 9,
+                    "action": "Open a note in the editor by double-clicking its node",
+                    "uiPath": "none yet",
+                    "check": "a clicked node id handed back to the host",
+                    "status": "pending",
+                    "pendingReason": "active-item-sync element-only: No hand-back of a clicked node to an outside app."
+                },
+                {
+                    "n": 10,
+                    "action": "Export the graph as a standalone interactive page",
+                    "uiPath": "none yet",
+                    "check": "a self-contained HTML page that draws and pans the graph",
+                    "status": "pending",
+                    "pendingReason": "data-export partial: the app writes network files (export-data) and images, but no interactive HTML export"
+                }
+            ],
+            "deliverableCheck": "The edge count is 900 before the reload and 901 after it, and s.data.nodes() includes 'n301' after the reload; s.runs.list() holds a finished degree run and a Louvain run whose groups are layers in a 'Louvain' folder; node.size never falls as in-degree rises; s.styles.explain gives no node a label; s.data.nodes({ scope: 'visible' }) equals s.selection.members({ neighborsOf: ['n001'], depth: 2 }); the top ten by in-degree read from s.results equal an igraph degree(mode='in') over vault-links-v2.csv.",
+            "notes": "Naming each community after its most-backlinked member is a layer rename (rename-a-style-layer) the workflow does not require for the check; it is not prepared. Follow mode (steps 3 and 9) needs a host hand-off the app does not take: graphty-element has the selection API, the app has no URL or message input."
+        },
+        {
+            "id": "W334",
+            "name": "Export a Note Vault and Analyze It Elsewhere",
+            "scope": "in scope",
+            "deliverable": "The whole note link graph with PageRank, communities and link suggestions computed in the app, exported to GraphML, GEXF or CSV in one action.",
+            "data": "vault-notes.csv + vault-links.csv as in W333 (to be created in design/ui/studio/tool/files/): 300 notes with id, title, modified (dates spread over 2024-01 to 2026-06), 900 directed links.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["vault-notes.csv", "vault-links.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "from",
+                            "To": "to"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "pagerank",
+                        "appName": "PageRank"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "louvain",
+                        "appName": "Louvain",
+                        "style": "the app's 'Group N' layers"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "link-prediction",
+                        "appName": "Link prediction",
+                        "params": {
+                            "method": "adamic-adar"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "the PageRank result"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column",
+                "move-the-timeline-window",
+                "export-data"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Extract the vault's link index from the note app",
+                    "uiPath": "none yet",
+                    "check": "a live link index read from the host",
+                    "status": "pending",
+                    "pendingReason": "host-link-index-adapter missing: No host link-index adapter and no vault reader."
+                },
+                {
+                    "n": 9,
+                    "action": "Hand results back to the note app as per-note values",
+                    "uiPath": "none yet",
+                    "check": "per-note metric write-back",
+                    "status": "pending",
+                    "pendingReason": "host-link-index-adapter missing: No host adapter."
+                }
+            ],
+            "deliverableCheck": "Every node record (s.data.nodes()) carries the PageRank value and a Louvain group through s.results, and s.data.resultColumns('node') lists both, so a network-file export with computed columns (export-data, GraphML / GEXF / CSV variants) writes them; the link-prediction run lists suggested pairs that are not existing edges; node.size never falls as PageRank rises.",
+            "notes": "The time window (step 7) is exploration and is not prepared: the export must hold the whole vault. Reading the vault from the note app and writing per-note values back (steps 1 and 9) need a host adapter that does not exist."
+        },
+        {
+            "id": "W335",
+            "name": "Citation Census of a Work's Citing Literature by Field and Period",
+            "scope": "in scope",
+            "deliverable": "A field-by-period census and a keyword co-occurrence map of the citing literature with legend and a method record (query, date, thresholds) exported with the figure.",
+            "data": "citing-keywords.csv (to be created in design/ui/studio/tool/files/): keyword co-occurrence edge table keyword_a, keyword_b, count (1-80); 120 keywords, 400 rows, 6 rows naming a keyword missing from the keyword table. citing-keyword-nodes.csv: id, field (5 fields), mean_year (2012-2024), count_2015, count_2020, total, x, y.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["citing-keyword-nodes.csv", "citing-keywords.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "keyword_a",
+                            "To": "keyword_b",
+                            "Weight": "count",
+                            "X": "x",
+                            "Y": "y"
+                        },
+                        "directed": false,
+                        "unmatchedEnds": "Leave out",
+                        "note": "X/Y roles open the graph on Keep positions, the fixed base map of step 8"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "variant": "the issues chip lists unknown ends (read only, then Ignore)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "Keep a number range",
+                        "target": "nodes",
+                        "rule": "total >= 5"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "leiden",
+                        "appName": "Leiden"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "mean_year",
+                        "scale": "sequential"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "read-the-data-page-preview",
+                "fix-a-data-issue",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "apply-a-layout",
+                "bind-a-node-style-to-a-column",
+                "open-a-graph-file",
+                "read-the-selection-summary",
+                "show-the-legend",
+                "export-an-image",
+                "export-data",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Retrieve citing works from OpenAlex or a Web of Science / Scopus export",
+                    "uiPath": "none yet",
+                    "check": "bibliographic records read and deduplicated",
+                    "status": "pending",
+                    "pendingReason": "bibliographic-record-import missing: No bibliographic reader (bibliographic-record-import missing)."
+                },
+                {
+                    "n": 9,
+                    "action": "Read the field-by-period counts",
+                    "uiPath": "none yet",
+                    "check": "a field x period (count_2015 / count_2020) crosstab of the shown keywords",
+                    "status": "pending",
+                    "pendingReason": "statistics-panel partial: the app shows no field-by-period crosstab; the selection summary gives only per-attribute counts."
+                },
+                {
+                    "n": 10,
+                    "action": "Show the legend",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card is visible and its entries equal s.styles.legend(), including the mean_year ramp",
+                    "status": "runnable",
+                    "sharedStep": "show-the-legend"
+                },
+                {
+                    "n": 11,
+                    "action": "Attach the method record (query, date, thresholds) to the exported figure",
+                    "uiPath": "none yet",
+                    "check": "the exported figure carries the query, retrieval date and the 'total >= 5' threshold",
+                    "status": "pending",
+                    "pendingReason": "export-image partial: the image export has a legend corner but no method text; the report export (export-a-report) carries run methods, not the bibliographic query"
+                }
+            ],
+            "deliverableCheck": "s.layout.id is 'fixed' and positions equal the file's x / y; s.data.nodes({ scope: 'visible' }) are exactly the keywords with total >= 5; node.color differs between the earliest and latest mean_year; the legend card is shown. The field-by-period census is pending.",
+            "notes": "Step 8's fixed base map is the X/Y roles of the load (the shared step lists the X/Y variant); the force-directed layout of step 6 is the alternative drawing and is not prepared, since the deliverable fixes the base map. Retrieving records from OpenAlex / WoS (step 1) has no reader."
+        },
+        {
+            "id": "W336",
+            "name": "Ranked Case List from Detection Rules or Seeded Scores",
+            "scope": "in scope",
+            "deliverable": "A ranked list of cases (target entity, matching subgraph, score) each opened as a readable subgraph and confirmed or dismissed with a note, exported with status.",
+            "data": "fraud-entities-nodes.csv (to be created in design/ui/studio/tool/files/): id, type (customer | account | device | phone), label (confirmed | unknown); 400 nodes, 6 confirmed. fraud-entities-edges.csv: from, to, kind (shares | transfer), amount; 900 rows; one device 'd-shared' is linked to 120 customers (a very common identifier).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["fraud-entities-nodes.csv", "fraud-entities-edges.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "from",
+                            "To": "to",
+                            "Kind": "kind"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "degree range",
+                        "target": "nodes",
+                        "rule": "Except nodes of type device or phone with degree > 50",
+                        "name": "Common identifiers"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "pagerank",
+                        "appName": "PageRank"
+                    }
+                },
+                {
+                    "sharedStep": "combine-results-into-a-score",
+                    "params": {
+                        "name": "Risk",
+                        "inputs": [
+                            {
+                                "result": "Degree",
+                                "weight": 1
+                            },
+                            {
+                                "result": "PageRank",
+                                "weight": 2
+                            }
+                        ]
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "node",
+                        "condition": "label equals 'confirmed'",
+                        "set": {
+                            "node.color": "#D62728"
+                        },
+                        "name": "Confirmed"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "type"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "the top-Risk customer",
+                        "hops": 2
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "target": "the top-Risk customer",
+                        "text": "Confirmed: shares two devices with confirmed fraud",
+                        "tags": ["confirmed"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "combine-results-into-a-score",
+                "filter-to-a-neighborhood",
+                "add-a-style-layer-with-a-condition",
+                "add-a-filter-card",
+                "add-a-note",
+                "export-a-report",
+                "load-tables-with-column-roles",
+                "run-an-algorithm",
+                "bind-a-node-style-to-a-column"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Define a detection pattern query (shared card plus a transfer) grouped by target",
+                    "uiPath": "none yet",
+                    "check": "pattern matches listed per target entity",
+                    "status": "pending",
+                    "pendingReason": "shared step search-for-a-pattern is pending: missing: No pattern search; only Every route between two selected nodes."
+                },
+                {
+                    "n": 2,
+                    "action": "Rank entities by a seeded score from confirmed bad entities",
+                    "uiPath": "none yet",
+                    "check": "per-node seeded score",
+                    "status": "pending",
+                    "pendingReason": "anomaly-detection element-only: Personalized PageRank exists in graphty-element (programmatic only); the Analyze form does not offer seeds."
+                },
+                {
+                    "n": 4,
+                    "action": "Sort the case list and assign cases",
+                    "uiPath": "none yet",
+                    "check": "a sortable case list with assignee and status",
+                    "status": "pending",
+                    "pendingReason": "case-list-triage missing: No case list (case-list-triage missing)."
+                }
+            ],
+            "deliverableCheck": "The Risk column exists and the top-Risk node is the one the case was opened on; s.data.nodes({ scope: 'visible' }) equals its 2-hop neighborhood without 'd-shared'; s.styles.counts for 'Confirmed' equals the confirmed nodes in view; s.notes.list() holds the decision note on that node with tag 'confirmed'. The report export (export-a-report, all sections) would hold the note and the Risk methods.",
+            "notes": "The ranked case list, its triage and pattern-based detection (steps 1 and 4) do not exist; seeded scores (Personalized PageRank, step 2) are a programmatic-only option of graphty-element's PageRank (a Map, not in its option schema), so even the prepare cannot ask for one through session.runs. The common-identifier filter is prepared before the runs so the score reads the discounted graph."
+        },
+        {
+            "id": "W337",
+            "name": "Microbial Co-occurrence Network, Built and Thresholded with a Robustness Check",
+            "scope": "in scope",
+            "deliverable": "Thresholded co-occurrence networks per condition with modules and keystone candidates, a cutoff sweep table, figures with legend and node/edge tables.",
+            "data": "taxa-associations.csv (to be created in design/ui/studio/tool/files/): edge table taxon_a, taxon_b, coefficient (signed, -0.8 to 0.9), abs_coefficient (|coefficient|), p_adj, condition (healthy | disease); 1,200 rows over 150 taxa; 3 rows name a taxon missing from taxa.csv. taxa.csv: id, phylum (6), genus, mean_abundance.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["taxa.csv", "taxa-associations.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "taxon_a",
+                            "To": "taxon_b",
+                            "Weight": "coefficient"
+                        },
+                        "directed": false,
+                        "unmatchedEnds": "Leave out"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "variant": "Ignore (the 3 unknown ends are left out)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "edges by weight",
+                        "rule": "condition = healthy and abs_coefficient >= 0.6 and p_adj < 0.05",
+                        "name": "Cutoff 0.6"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "Except isolated",
+                        "name": "No isolated taxa"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "phylum"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "coefficient",
+                        "scale": "diverging, midpoint 0"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "abs_coefficient",
+                        "note": "graphty-element bindings have no absolute-value scale, so width binds the abs_coefficient column"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "louvain",
+                        "appName": "Louvain"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "fix-a-data-issue",
+                "add-a-filter-card",
+                "bind-an-edge-style-to-a-column",
+                "apply-a-layout",
+                "run-an-algorithm",
+                "export-an-image",
+                "copy-a-methods-record",
+                "bind-a-node-style-to-a-column"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Compute within-module degree (Zi) and participation (Pi) and flag keystones",
+                    "uiPath": "none yet",
+                    "check": "Zi and Pi per node and a keystone table",
+                    "status": "pending",
+                    "pendingReason": "community-profiling missing: Hub and connector roles are not computed (community-profiling gap)."
+                },
+                {
+                    "n": 9,
+                    "action": "Sweep the cutoff over 0.4, 0.5, 0.6, 0.7 by switching duplicated filter cards, rerunning Louvain at each, and read edges, modules and modularity",
+                    "uiPath": "Data place > Filters > the 'Cutoff 0.6' card's More > Duplicate, edit the copy's range to 0.4 / 0.5 / 0.7 > tick one card's 'Use <name>' at a time; Data place > Calculated > the Louvain run's 'Rerun' when it is marked out of date; Data place > Calculated > the run: Summary 'Modularity', Sizes",
+                    "check": "for each cutoff: after Rerun the Louvain run is not stale, its input edge count equals s.visibility.summary's shown edges, and its modularity and group count equal an independent s.runs.start('louvain', { seed }) over the same filter; modularity differs between at least two cutoffs; edges fall as the cutoff rises",
+                    "status": "runnable"
+                },
+                {
+                    "n": 10,
+                    "action": "Compare the conditions side by side at the same cutoff",
+                    "uiPath": "none yet",
+                    "check": "two networks side by side with shared colors and shared/unique edge counts",
+                    "status": "pending",
+                    "pendingReason": "shared step compare-networks-side-by-side is pending: missing: No side-by-side or overlay of two graphs (comparison-view gap)."
+                }
+            ],
+            "deliverableCheck": "At cutoff 0.6: s.data.edges({ scope: 'visible' }) all have abs_coefficient >= 0.6 and p_adj < 0.05; no visible node has degree 0 and the filter chip's hidden count states how many were dropped; a negative and a positive edge differ in hue and a -0.7 edge is as wide as a 0.7 edge; the Louvain run is finished on the filtered graph; the four-row sweep table (cutoff, edges, modules, modularity) collected in the walk is monotone in edges.",
+            "notes": "The sweep is kept as a workflow step: it is the deliverable's table and only this workflow switches cards in sequence with a rerun. Zi / Pi keystones and the side-by-side conditions (steps 8 and 10) are missing."
+        },
+        {
+            "id": "W339",
+            "name": "Build an Event Log from Source Tables",
+            "scope": "in scope",
+            "deliverable": "A validated event log (case key, activity, timestamp) built from source tables, with join match counts and the ability to open any single case's history.",
+            "data": "cases.csv (to be created in design/ui/studio/tool/files/): node table case_id, customer, opened (date); 40 rows. events.csv: event_id, case_id, activity, timestamp; 300 rows, 5 of them naming case ids not in cases.csv.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "cases.csv",
+                        "roles": {
+                            "Key": "case_id"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "variant": "some unmatched (left out)",
+                        "table": "events.csv",
+                        "key": {
+                            "nodes": "case_id",
+                            "table": "case_id"
+                        },
+                        "note": "join workspace PRs 10393 / 10427 are not on master; s.data.editJoin is; 300 events onto 40 cases is one-to-many, so each event column is reduced to a list per case",
+                        "aggregate": {
+                            "event_id": "list",
+                            "activity": "list",
+                            "timestamp": "list"
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "read-the-data-page-preview",
+                "join-columns-onto-nodes",
+                "fix-a-data-issue",
+                "export-data",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Choose the case-notion columns, activity and timestamp roles",
+                    "uiPath": "none yet",
+                    "check": "case, event and variant counts recomputed when case columns change",
+                    "status": "pending",
+                    "pendingReason": "shared step import-an-event-log is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 4,
+                    "action": "Turn a timestamp column on the case row into its own activity",
+                    "uiPath": "none yet",
+                    "check": "the new activity appears in the log",
+                    "status": "pending",
+                    "pendingReason": "shared step import-an-event-log is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 6,
+                    "action": "Open one case's event history to compare with the source system",
+                    "uiPath": "none yet",
+                    "check": "a case's ordered events",
+                    "status": "pending",
+                    "pendingReason": "shared step drill-into-a-case is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "The join report (s.data.editJoinReport) gives notInGraph 5 (rowsLeftOut 'left-out:unmatched' = 5) and a repeatedKeys count for the cases with several events; each case node carries list columns of its event ids, activities and timestamps (295 events in all). The event-log deliverable itself (case key, activity, timestamp roles; one case's history) is pending.",
+            "notes": "Only the source-table half of the workflow is testable; steps 3, 4 and 6 wait for event-log import."
+        },
+        {
+            "id": "W340",
+            "name": "First Process Map, Bottleneck and Handover View",
+            "scope": "in scope",
+            "deliverable": "A process map from an event log with frequencies and durations, its bottleneck edge with case count, a filtered named set of slow cases, and a handover map by role.",
+            "data": "process-dfg.csv (to be created in design/ui/studio/tool/files/): a directly-follows graph exported from a process-mining script, one row per edge: from, to, count (integer cases), mean_duration_h (number), object_type (order | item | delivery), segment (web | mobile). 12 activities: Start, Register, Check credit, Approve, Reject, Pick, Pack, Ship, Invoice, Pay, Close, End; 22 rows; every activity lies on a Start-to-End path; exactly one edge (Pack -> Ship) has the largest mean_duration_h (48); 'Check credit' is linked to 9 of the other 11 activities (a spider activity); count runs 3-600. The event log itself: event-log.csv (to be created when event-log import lands): case_id, activity, start, complete, resource, role; about 600 cases, 9,000 events.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "process-dfg.csv",
+                        "roles": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "count"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "options": {
+                            "rankdir": "TB"
+                        },
+                        "appName": "Tree, Layered engine"
+                    }
+                }
+            ],
+            "coveredByShared": ["apply-a-layout", "export-an-image", "load-tables-with-column-roles"],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Open the event log and map columns to case, activity, timestamp, resource",
+                    "uiPath": "none yet",
+                    "check": "column roles accepted and case/event counts shown",
+                    "status": "pending",
+                    "pendingReason": "shared step import-an-event-log is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 2,
+                    "action": "Read the derived process map with start and end and frequencies",
+                    "uiPath": "none yet",
+                    "check": "nodes per activity, directly-follows edges with counts",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 4,
+                    "action": "Lower the paths and activities sliders",
+                    "uiPath": "none yet",
+                    "check": "fewer edges and activities, each still on a start-to-end path",
+                    "status": "pending",
+                    "pendingReason": "shared step set-process-detail is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 5,
+                    "action": "Read case duration distribution and variant list",
+                    "uiPath": "none yet",
+                    "check": "variant list with case counts",
+                    "status": "pending",
+                    "pendingReason": "shared step list-process-variants is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 6,
+                    "action": "Filter cases with duration above a threshold into a named set",
+                    "uiPath": "none yet",
+                    "check": "a named filtered copy with its case count",
+                    "status": "pending",
+                    "pendingReason": "shared step drill-into-a-case is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 7,
+                    "action": "Switch to performance view and name the bottleneck edge",
+                    "uiPath": "none yet",
+                    "check": "edge with the longest mean wait and its case count",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 8,
+                    "action": "Animate cases along the map",
+                    "uiPath": "none yet",
+                    "check": "tokens move along edges",
+                    "status": "pending",
+                    "pendingReason": "shared step replay-cases-on-the-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 9,
+                    "action": "Make role the node attribute to see handovers",
+                    "uiPath": "none yet",
+                    "check": "a role-to-role map",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "Only the drawing half: s.layout.id is 'graphviz-dot' and Start's rank coordinate is before every other activity's and End's after. The process map from the log, its bottleneck, slow-case set and handover map are pending.",
+            "notes": "process-dfg.csv stands in for the derived map so the layout can be checked; it is not the workflow's deliverable."
+        },
+        {
+            "id": "W341",
+            "name": "Rule Compliance and Four-Eyes Check on a Process Map",
+            "scope": "in scope",
+            "deliverable": "An audit report listing each compliance rule (path, four-eyes condition), its matching cases and counts, with the filtered cases exported as CSV.",
+            "data": "process-dfg.csv (to be created in design/ui/studio/tool/files/): a directly-follows graph exported from a process-mining script, one row per edge: from, to, count (integer cases), mean_duration_h (number), object_type (order | item | delivery), segment (web | mobile). 12 activities: Start, Register, Check credit, Approve, Reject, Pick, Pack, Ship, Invoice, Pay, Close, End; 22 rows; every activity lies on a Start-to-End path; exactly one edge (Pack -> Ship) has the largest mean_duration_h (48); 'Check credit' is linked to 9 of the other 11 activities (a spider activity); count runs 3-600. The event log itself: event-log.csv (to be created when event-log import lands): case_id, activity, start, complete, resource, role; about 600 cases, 9,000 events.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "process-dfg.csv"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-path",
+                    "params": {
+                        "call": "s.runs.start('shortest-path', { source: 'Approve', target: 'Ship' }, { style: { name: 'Shortest path' } })"
+                    }
+                }
+            ],
+            "coveredByShared": ["find-a-path", "export-a-report", "open-a-csv-file"],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Return to the full log with the map at full detail",
+                    "uiPath": "none yet",
+                    "check": "every activity and path drawn",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 3,
+                    "action": "Turn the path into an eventually-follows rule with a same-resource condition",
+                    "uiPath": "none yet",
+                    "check": "matching case count",
+                    "status": "pending",
+                    "pendingReason": "shared step filter-cases-by-rule is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 4,
+                    "action": "Copy matching cases into a named set and read each case",
+                    "uiPath": "none yet",
+                    "check": "case list with each case's history",
+                    "status": "pending",
+                    "pendingReason": "shared step drill-into-a-case is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 5,
+                    "action": "Compare segregation-of-duties rates between segments",
+                    "uiPath": "none yet",
+                    "check": "rate per segment",
+                    "status": "pending",
+                    "pendingReason": "shared step filter-cases-by-rule is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "The 'Shortest path' layer's nodes equal the shortest-path result between Approve and Ship on the map (workflow step 2 on a plain graph). The rules, their matching cases and the four-eyes condition need an event log and are pending.",
+            "notes": "Every step that carries the audit is pending on event-log import and rule filtering."
+        },
+        {
+            "id": "W342",
+            "name": "Object-Centric Process Exploration in an Enterprise Platform",
+            "scope": "in scope",
+            "deliverable": "A multi-object process map with per-object-type sliders and KPIs, readable without color, delivered as KPI views.",
+            "data": "process-dfg.csv (to be created in design/ui/studio/tool/files/): a directly-follows graph exported from a process-mining script, one row per edge: from, to, count (integer cases), mean_duration_h (number), object_type (order | item | delivery), segment (web | mobile). 12 activities: Start, Register, Check credit, Approve, Reject, Pick, Pack, Ship, Invoice, Pay, Close, End; 22 rows; every activity lies on a Start-to-End path; exactly one edge (Pack -> Ship) has the largest mean_duration_h (48); 'Check credit' is linked to 9 of the other 11 activities (a spider activity); count runs 3-600. The event log itself: event-log.csv (to be created when event-log import lands): case_id, activity, start, complete, resource, role; about 600 cases, 9,000 events.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "process-dfg.csv"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.style",
+                        "column": "object_type"
+                    }
+                }
+            ],
+            "coveredByShared": ["bind-an-edge-style-to-a-column", "export-a-report", "open-a-csv-file"],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Load object types, event types and relationships",
+                    "uiPath": "none yet",
+                    "check": "object-type graph shown",
+                    "status": "pending",
+                    "pendingReason": "shared step import-an-event-log is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 2,
+                    "action": "Build an event log around a lead object and preview",
+                    "uiPath": "none yet",
+                    "check": "case and event counts for the lead object",
+                    "status": "pending",
+                    "pendingReason": "shared step import-an-event-log is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 3,
+                    "action": "Explore the multi-object map with per-type sliders",
+                    "uiPath": "none yet",
+                    "check": "shared activities once, per-type markers",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 4,
+                    "action": "Show the legend so object type reads without color",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend's entries equal s.styles.legend() and name the three object types with their patterns",
+                    "status": "runnable",
+                    "sharedStep": "show-the-legend"
+                },
+                {
+                    "n": 5,
+                    "action": "Pick KPIs (case frequency, throughput time, variants)",
+                    "uiPath": "none yet",
+                    "check": "KPI values",
+                    "status": "pending",
+                    "pendingReason": "shared step list-process-variants is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "Edges of different object_type get different edge.style values (s.styles.explain) while sharing a color, and the legend names each type. Per-object-type sliders, KPIs and the multi-object map are pending.",
+            "notes": "Step 4's pattern binding is prepared; the legend part of the same step is walked because the legend card is app state."
+        },
+        {
+            "id": "W343",
+            "name": "Simplify a Spaghetti Process Map Without Misleading Numbers",
+            "scope": "in scope",
+            "deliverable": "A readable process map whose frequencies and durations are re-derived from the filtered log, with the filters and slider settings that produced it stated.",
+            "data": "process-dfg.csv (to be created in design/ui/studio/tool/files/): a directly-follows graph exported from a process-mining script, one row per edge: from, to, count (integer cases), mean_duration_h (number), object_type (order | item | delivery), segment (web | mobile). 12 activities: Start, Register, Check credit, Approve, Reject, Pick, Pack, Ship, Invoice, Pay, Close, End; 22 rows; every activity lies on a Start-to-End path; exactly one edge (Pack -> Ship) has the largest mean_duration_h (48); 'Check credit' is linked to 9 of the other 11 activities (a spider activity); count runs 3-600. The event log itself: event-log.csv (to be created when event-log import lands): case_id, activity, start, complete, resource, role; about 600 cases, 9,000 events.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "process-dfg.csv"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "Keep or Except category values",
+                        "target": "edges",
+                        "rule": "segment is web",
+                        "name": "Web"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "Keep or Except category values",
+                        "target": "edges",
+                        "rule": "segment is mobile",
+                        "name": "Mobile",
+                        "on": false
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "Except degree range",
+                        "target": "nodes",
+                        "effect": "except",
+                        "rule": "{ kind: 'degree', min: 9 }",
+                        "name": "No spider"
+                    }
+                }
+            ],
+            "coveredByShared": ["add-a-filter-card", "export-a-report", "open-a-csv-file"],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Lower paths then activities sliders",
+                    "uiPath": "none yet",
+                    "check": "simplified view; states it is a view simplification",
+                    "status": "pending",
+                    "pendingReason": "shared step set-process-detail is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 2,
+                    "action": "Keep main variants",
+                    "uiPath": "none yet",
+                    "check": "only the top variants' cases count",
+                    "status": "pending",
+                    "pendingReason": "shared step list-process-variants is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 3,
+                    "action": "Remove incomplete cases (endpoints filter)",
+                    "uiPath": "none yet",
+                    "check": "case count drops by incomplete cases",
+                    "status": "pending",
+                    "pendingReason": "shared step filter-cases-by-rule is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 6,
+                    "action": "Re-derive edge counts and durations after hiding an activity",
+                    "uiPath": "none yet",
+                    "check": "a->c count equals the projected log's",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "'No spider' hides only Check credit; with 'Web' and 'No spider' on, the visible edges are the web rows without Check credit's edges; switching 'Web' off and 'Mobile' on shows the mobile rows (s.visibility.summary each time). The re-derived counts after hiding an activity (the deliverable's point) are pending: hiding an activity in a plain graph drops its edges instead of re-deriving a -> c from the log.",
+            "notes": "The named filters are the only part testable without an event log."
+        },
+        {
+            "id": "W344",
+            "name": "Code-First Process Mining with PM4Py or bupaR",
+            "scope": "in scope",
+            "deliverable": "An interactive process map produced from a script's event log, filterable without re-running the script, with stable positions across filter changes.",
+            "data": "process-dfg.csv (to be created in design/ui/studio/tool/files/): a directly-follows graph exported from a process-mining script, one row per edge: from, to, count (integer cases), mean_duration_h (number), object_type (order | item | delivery), segment (web | mobile). 12 activities: Start, Register, Check credit, Approve, Reject, Pick, Pack, Ship, Invoice, Pay, Close, End; 22 rows; every activity lies on a Start-to-End path; exactly one edge (Pack -> Ship) has the largest mean_duration_h (48); 'Check credit' is linked to 9 of the other 11 activities (a spider activity); count runs 3-600.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "process-dfg.csv",
+                        "roles": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "count"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "options": {
+                            "rankdir": "TB"
+                        },
+                        "appName": "Tree, Layered engine"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "count"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.label",
+                        "column": "count"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "edges by weight",
+                        "rule": "count >= 20",
+                        "name": "Frequent"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "apply-a-layout",
+                "bind-an-edge-style-to-a-column",
+                "add-a-filter-card",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Load an XES file or event data frame",
+                    "uiPath": "none yet",
+                    "check": "case and event counts",
+                    "status": "pending",
+                    "pendingReason": "shared step import-an-event-log is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 3,
+                    "action": "Clean cases and keep top-k variants",
+                    "uiPath": "none yet",
+                    "check": "variant coverage",
+                    "status": "pending",
+                    "pendingReason": "shared step list-process-variants is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 7,
+                    "action": "Handover-of-work network from resources",
+                    "uiPath": "none yet",
+                    "check": "resource-to-resource graph",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 8,
+                    "action": "Animate the log",
+                    "uiPath": "none yet",
+                    "check": "tokens on edges",
+                    "status": "pending",
+                    "pendingReason": "shared step replay-cases-on-the-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "Edges with count < 20 are hidden (s.visibility.summary); s.positions of every still-shown node equal a snapshot taken before the filter (positions stay stable across filter changes); edge.width never falls as count rises and each edge's label equals its count.",
+            "notes": "The script-made DFG is the supported way in; XES import, variants, handover networks and replay are pending."
+        },
+        {
+            "id": "W345",
+            "name": "Conformance Checking Against a Discovered or Reference Model",
+            "scope": "in scope",
+            "deliverable": "A model with deviations drawn on it, fitness/precision or conformance rate beside it, the most-skipped activity's cases openable, and exported model and images.",
+            "data": "reference-bpmn.graphml (to be created in design/ui/studio/tool/files/): a yEd BPMN diagram of the order process, 12 activities and 14 sequence flows, with yEd node geometry. event-log.csv (to be created when event-log import lands): case_id, activity, start, complete, resource, role; about 600 cases, 9,000 events.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-graph-file",
+                    "params": {
+                        "variant": "GraphML",
+                        "file": "reference-bpmn.graphml"
+                    }
+                }
+            ],
+            "coveredByShared": ["open-a-graph-file", "export-an-image"],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Import the log and discover a model",
+                    "uiPath": "none yet",
+                    "check": "a discovered model",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 3,
+                    "action": "Turn on deviations (log moves, model moves) on the model",
+                    "uiPath": "none yet",
+                    "check": "dashed red deviation edges with frequencies",
+                    "status": "pending",
+                    "pendingReason": "shared step overlay-conformance is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 4,
+                    "action": "Read fitness, precision or conformance rate",
+                    "uiPath": "none yet",
+                    "check": "scores beside the model",
+                    "status": "pending",
+                    "pendingReason": "shared step overlay-conformance is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 5,
+                    "action": "Select the most-skipped activity and open its cases",
+                    "uiPath": "none yet",
+                    "check": "case list",
+                    "status": "pending",
+                    "pendingReason": "shared step drill-into-a-case is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 6,
+                    "action": "Animate the log on the model",
+                    "uiPath": "none yet",
+                    "check": "tokens on the model",
+                    "status": "pending",
+                    "pendingReason": "shared step replay-cases-on-the-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "The reference model opens with 12 nodes and 14 edges and its activity names (s.data.nodes()). Deviations, fitness / precision and the skipped activity's cases are pending.",
+            "notes": "yEd shapes and colors are drawn only with the file-styles experiment; the counts check does not need it."
+        },
+        {
+            "id": "W346",
+            "name": "Clinical Pathway Analysis from EHR Data",
+            "scope": "in scope",
+            "deliverable": "A local-only clinical pathway map with frequencies and durations, compared against guideline rules and before/after a protocol change, stating how many timestamps were imputed or tied.",
+            "data": "patients.csv (to be created in design/ui/studio/tool/files/, synthetic): node table patient_id, sex, birth_year; 50 rows. admissions.csv: patient_id, admission_id, code, admitted; 120 rows. code-map.csv: code, activity. event-log.csv (to be created when event-log import lands): case_id, activity, start, complete, resource, role; about 600 cases, 9,000 events.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "patients.csv",
+                        "roles": {
+                            "Key": "patient_id"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "variant": "one key, all matched",
+                        "table": "admissions.csv",
+                        "key": {
+                            "nodes": "patient_id",
+                            "table": "patient_id"
+                        },
+                        "aggregate": {
+                            "admission_id": "list",
+                            "code": "list",
+                            "admitted": "list"
+                        },
+                        "note": "120 admissions onto 50 patients is one-to-many: each admission column is reduced to a list per patient"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "join-columns-onto-nodes",
+                "merge-matching-nodes",
+                "open-a-csv-file",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Choose the case notion and repair timestamps, flagging tied ones",
+                    "uiPath": "none yet",
+                    "check": "count of imputed and tied timestamps",
+                    "status": "pending",
+                    "pendingReason": "shared step import-an-event-log is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 4,
+                    "action": "Map with frequency on nodes and performance on edges",
+                    "uiPath": "none yet",
+                    "check": "frequencies and mean durations",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 5,
+                    "action": "Animate in relative mode",
+                    "uiPath": "none yet",
+                    "check": "tokens",
+                    "status": "pending",
+                    "pendingReason": "shared step replay-cases-on-the-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 6,
+                    "action": "Check guideline rules against the log",
+                    "uiPath": "none yet",
+                    "check": "rule violation counts",
+                    "status": "pending",
+                    "pendingReason": "shared step overlay-conformance is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 7,
+                    "action": "Confirm the processing stays local",
+                    "uiPath": "Header privacy chip",
+                    "check": "the chip reads local-only; a Playwright request log started (page.on('request')) before the base open and the prepare holds no request whose body contains a patient_id or admission_id from the files",
+                    "status": "runnable",
+                    "sharedStep": "read-the-privacy-chip"
+                }
+            ],
+            "deliverableCheck": "Patient nodes carry list columns of their admissions (s.data.nodes()) and the join report's repeatedKeys counts the patients with several admissions; the privacy chip reports local processing and no request carried the files' ids. The pathway map, its durations, rule checks and imputed-timestamp counts are pending.",
+            "notes": "Step 7 ('Keep processing local') was routed to open-a-csv-file; what it asks is the privacy reading, so the walk reads the chip. Code consolidation (step 2) is covered by merge-matching-nodes but not prepared: it feeds only the pending event log."
+        },
+        {
+            "id": "W347",
+            "name": "Object-Centric Event Log Exploration (OCEL 2.0)",
+            "scope": "in scope",
+            "deliverable": "An object-centric directly-follows map with object type readable on each edge without color, compared with a flattened map's counts.",
+            "data": "process-dfg.csv (to be created in design/ui/studio/tool/files/): a directly-follows graph exported from a process-mining script, one row per edge: from, to, count (integer cases), mean_duration_h (number), object_type (order | item | delivery), segment (web | mobile). 12 activities: Start, Register, Check credit, Approve, Reject, Pick, Pack, Ship, Invoice, Pay, Close, End; 22 rows; every activity lies on a Start-to-End path; exactly one edge (Pack -> Ship) has the largest mean_duration_h (48); 'Check credit' is linked to 9 of the other 11 activities (a spider activity); count runs 3-600. The OCEL 2.0 log itself: an OCEL 2.0 JSON file (to be created when the feature lands).",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "process-dfg.csv"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.style",
+                        "column": "object_type"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "Approve",
+                        "hops": 1
+                    }
+                }
+            ],
+            "coveredByShared": ["bind-an-edge-style-to-a-column", "filter-to-a-neighborhood", "open-a-csv-file"],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Load an OCEL 2.0 log and read object-type summary",
+                    "uiPath": "none yet",
+                    "check": "object types and counts",
+                    "status": "pending",
+                    "pendingReason": "shared step import-an-event-log is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 2,
+                    "action": "Discover the object-centric DFG",
+                    "uiPath": "none yet",
+                    "check": "one map, edges marked per type",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 3,
+                    "action": "Show the legend for the edge object types",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend names the three object types with their patterns (s.styles.legend())",
+                    "status": "runnable",
+                    "sharedStep": "show-the-legend"
+                },
+                {
+                    "n": 4,
+                    "action": "Flatten on one object type and compare counts",
+                    "uiPath": "none yet",
+                    "check": "inflation of event counts stated",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "Edges carry one pattern per object_type; only Approve and its neighbors are visible. The object-centric discovery and the flattened comparison are pending.",
+            "notes": ""
+        },
+        {
+            "id": "W348",
+            "name": "Task Mining and Customer Journey Maps",
+            "scope": "in scope",
+            "deliverable": "A journey or task map from recorded actions with levels that collapse and expand, and the conforming share per designed journey.",
+            "data": "process-dfg.csv (to be created in design/ui/studio/tool/files/): a directly-follows graph exported from a process-mining script, one row per edge: from, to, count (integer cases), mean_duration_h (number), object_type (order | item | delivery), segment (web | mobile). 12 activities: Start, Register, Check credit, Approve, Reject, Pick, Pack, Ship, Invoice, Pay, Close, End; 22 rows; every activity lies on a Start-to-End path; exactly one edge (Pack -> Ship) has the largest mean_duration_h (48); 'Check credit' is linked to 9 of the other 11 activities (a spider activity); count runs 3-600. A journey log: event-log.csv (to be created when event-log import lands): case_id, activity, start, complete, resource, role; about 600 cases, 9,000 events.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "process-dfg.csv"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "switch a named card on and off",
+                        "target": "edges",
+                        "rule": "segment is mobile",
+                        "name": "Mobile"
+                    }
+                }
+            ],
+            "coveredByShared": ["merge-matching-nodes", "add-a-filter-card", "export-an-image", "open-a-csv-file"],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Map session as case and touchpoint as activity",
+                    "uiPath": "none yet",
+                    "check": "case and activity counts",
+                    "status": "pending",
+                    "pendingReason": "shared step import-an-event-log is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 2,
+                    "action": "Discover the journey map",
+                    "uiPath": "none yet",
+                    "check": "touchpoint map",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 4,
+                    "action": "Collapse UI actions into a task group and expand it",
+                    "uiPath": "none yet",
+                    "check": "the group draws as one node, then restores",
+                    "status": "pending",
+                    "pendingReason": "shared step collapse-a-group is pending: assistant only: Only through the AI Assistant, which needs a cloud key; no visible control."
+                },
+                {
+                    "n": 5,
+                    "action": "Share of journeys conforming to each designed journey",
+                    "uiPath": "none yet",
+                    "check": "conforming share",
+                    "status": "pending",
+                    "pendingReason": "shared step overlay-conformance is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "With 'Mobile' on, only mobile edges show; off, all show. Journey discovery, collapsing a task group and conformance shares are pending.",
+            "notes": "Collapsing a group is assistant-only in the app; graphty-element's s.groups.collapse could prepare it, but the step is the user's action, so it stays pending."
+        },
+        {
+            "id": "W359",
+            "name": "Root Cause Analysis of Slow or Deviating Cases",
+            "scope": "in scope",
+            "deliverable": "A ranked table of case-attribute drivers (share in selection versus baseline, case counts, significance) for a selection on the map, linked back to it.",
+            "data": "process-dfg.csv (to be created in design/ui/studio/tool/files/): a directly-follows graph exported from a process-mining script, one row per edge: from, to, count (integer cases), mean_duration_h (number), object_type (order | item | delivery), segment (web | mobile). 12 activities: Start, Register, Check credit, Approve, Reject, Pick, Pack, Ship, Invoice, Pay, Close, End; 22 rows; every activity lies on a Start-to-End path; exactly one edge (Pack -> Ship) has the largest mean_duration_h (48); 'Check credit' is linked to 9 of the other 11 activities (a spider activity); count runs 3-600. event-log.csv (to be created when event-log import lands): case_id, activity, start, complete, resource, role; about 600 cases, 9,000 events.",
+            "prepared": [
+                {
+                    "sharedStep": "open-a-csv-file",
+                    "params": {
+                        "file": "process-dfg.csv"
+                    }
+                },
+                {
+                    "sharedStep": "select-nodes-on-the-canvas",
+                    "params": {
+                        "nodes": ["Pick", "Pack", "Ship"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "read-the-selection-summary",
+                "export-a-report",
+                "open-a-csv-file",
+                "select-nodes-on-the-canvas"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Define the reference set (all cases or a period)",
+                    "uiPath": "none yet",
+                    "check": "reference case count",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 4,
+                    "action": "Rank case attributes by influence with case counts and significance",
+                    "uiPath": "none yet",
+                    "check": "ranked driver table",
+                    "status": "pending",
+                    "pendingReason": "case-attribute-drivers missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 5,
+                    "action": "Decision tree over attributes",
+                    "uiPath": "none yet",
+                    "check": "tree",
+                    "status": "pending",
+                    "pendingReason": "case-attribute-drivers missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                }
+            ],
+            "deliverableCheck": "await s.selection.statistics() describes the three selected activities. Case-attribute drivers (shares versus baseline, significance, decision tree) are pending.",
+            "notes": ""
+        },
+        {
+            "id": "W360",
+            "name": "What-If Simulation over the Discovered Process",
+            "scope": "in scope",
+            "deliverable": "As-is and scenario process graphs on one layout with simulated metrics and ranges, exported as PNG.",
+            "data": "process-dfg.csv (to be created in design/ui/studio/tool/files/): a directly-follows graph exported from a process-mining script, one row per edge: from, to, count (integer cases), mean_duration_h (number), object_type (order | item | delivery), segment (web | mobile). 12 activities: Start, Register, Check credit, Approve, Reject, Pick, Pack, Ship, Invoice, Pay, Close, End; 22 rows; every activity lies on a Start-to-End path; exactly one edge (Pack -> Ship) has the largest mean_duration_h (48); 'Check credit' is linked to 9 of the other 11 activities (a spider activity); count runs 3-600.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "process-dfg.csv",
+                        "roles": {
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "count"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "options": {
+                            "rankdir": "TB"
+                        },
+                        "appName": "Tree, Layered engine"
+                    }
+                },
+                {
+                    "sharedStep": "simulate-removing-nodes",
+                    "params": {
+                        "nodes": ["Check credit"],
+                        "call": "s.runs.start('removal-impact', { nodes: ['Check credit'] }) after selecting it"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "apply-a-layout",
+                "simulate-removing-nodes",
+                "export-an-image",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Create a simulation from a discovered process",
+                    "uiPath": "none yet",
+                    "check": "process graph",
+                    "status": "pending",
+                    "pendingReason": "shared step derive-a-process-map is pending: missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 3,
+                    "action": "Read which activities lose every path from Start when Check credit is skipped",
+                    "uiPath": "none yet",
+                    "check": "the activities no longer reachable from Start along edge direction",
+                    "status": "pending",
+                    "pendingReason": "removal-impact-analysis partial: graphty-element's removal-impact ignores edge direction and only counts connected pieces (componentsBefore, largestAfter, cutOffShare); it computes no directed reachability from a start node."
+                },
+                {
+                    "n": 4,
+                    "action": "Run the scenario simulation and read throughput time with range",
+                    "uiPath": "none yet",
+                    "check": "simulated metrics with range",
+                    "status": "pending",
+                    "pendingReason": "statistics-panel missing: Event-log import and process-map derivation are missing in both the app and graphty-element (capabilities event-log-import, process-map-derivation)."
+                },
+                {
+                    "n": 5,
+                    "action": "Show as-is versus scenario on one layout",
+                    "uiPath": "none yet",
+                    "check": "overlay of two graphs on shared positions",
+                    "status": "pending",
+                    "pendingReason": "shared step compare-networks-side-by-side is pending: missing: No overlay of two graph states."
+                }
+            ],
+            "deliverableCheck": "The removal-impact run for 'Check credit' leaves the graph's node and edge counts unchanged and reports removedNodes 1, removedEdges equal to Check credit's degree, and largestAfter and cutOffShare equal to the run's own result read through s.runs.get(id).result (the result says direction 'undirected'). Which activities lose every path from Start (directed reachability), simulated throughput with ranges and the as-is / scenario overlay are pending.",
+            "notes": ""
+        },
+        {
+            "id": "W361",
+            "name": "Name Normalization and Entity Cleanup",
+            "scope": "in scope",
+            "deliverable": "A people graph with aliases merged into entities (reversibly), the top entities checked, and counts of aliases, entities and exclusions stated.",
+            "data": "design/ui/studio/tool/files/people.csv (node table: id, name, team; 12 people p01-p12; teams Programs, Finance, Outreach, Operations, Director) + design/ui/studio/tool/files/messages.csv (edge table: from, to, emails; 23 rows; the row p11 -> p13 names an id that is not in people.csv, so with 'Unmatched ends: Leave out' the graph is 12 nodes and 22 edges, with 'Add' 13 nodes and 23 edges). The steps file's '13 people' is wrong: the file holds 12. Plus aliases.csv (to be created): alias, entity, with 'A. Reyes' -> p01 and 'b.okafor@org' -> p02; people-dup.csv (to be created): people.csv with p05 repeated as 'Esther Lin ' (trailing space) a mailbox row 'info@org' (team 'Shared mailbox'), and two alias rows 'A. Reyes' (team Programs) and 'b.okafor@org' (team Finance) that aliases.csv folds into p01 and p02.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["people-dup.csv", "messages.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "emails"
+                        },
+                        "directed": true,
+                        "unmatchedEnds": "Add"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "variant": "alias / synonym table",
+                        "table": "aliases.csv",
+                        "note": "s.data.merge / editJoin; the join workspace is the source-steps experiment and open PRs"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "Keep or Except category values",
+                        "effect": "except",
+                        "rule": "team is 'Shared mailbox'",
+                        "name": "No shared mailboxes"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "join-columns-onto-nodes",
+                "split-a-multi-value-column",
+                "merge-matching-nodes",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "inspect-a-node-or-edge",
+                "fix-a-data-issue",
+                "undo-and-redo",
+                "export-data",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 7,
+                    "action": "Merge the two Esther Lin rows found in the table, undo the merge, then redo it",
+                    "uiPath": "Table (Shift+T) > the id column's warning > 'With issues' > 'Merge rows'; then header 'Undo' (Mod+Z); then header 'Redo' (Mod+Shift+Z)",
+                    "check": "after Merge rows: one p05 node holding both rows' edges; after Undo: s.data.issues() lists the repeated id again and the node count is back; after Redo: one p05 node again and no repeated-id issue",
+                    "status": "runnable",
+                    "sharedStep": "fix-a-data-issue"
+                }
+            ],
+            "deliverableCheck": "Before the alias merge s.data.nodes() counts 16 (p01-p12, p13 added from the unmatched end, info@org and the two alias rows); after it 14, with 'A. Reyes' and 'b.okafor@org' folded into p01 and p02 and s.data.lineage naming the alias source. After the walk's Redo: s.data.nodes() counts 14 and s.data.nodes({ scope: 'visible' }) counts 13 (the mailbox hidden by 'No shared mailboxes'); the Degree run ranks entities by frequency.",
+            "notes": "'Reversibly' is the deliverable, so the merge-then-undo is walked even though both mechanics are shared steps; the prepare ends with s.history.clear({ pending: 'keep' }) so Undo takes back only the walked merge. Splitting ';' recipient cells (step 2) is covered by split-a-multi-value-column (source-steps experiment) and not needed by these files, whose rows hold one recipient each."
+        },
+        {
+            "id": "W362",
+            "name": "Email Thread Tree in the Document Viewer",
+            "scope": "in scope",
+            "deliverable": "A thread tree with inclusive and duplicate states marked, coded nodes colored, and a whole branch selected in two clicks.",
+            "data": "thread.csv (to be created in design/ui/studio/tool/files/): node table id (m01-m30), reply_to (empty for m01), sender, sent (ISO date time), action (reply | reply-all | forward), inclusive (yes | no), coding (privileged | responsive | none), attachments (count); 30 messages, 9 inclusive; m14 and m22 are duplicates with different coding. thread-replies.csv (to be created): parent, child; 29 rows, one per reply (the Data page has no parent-column role, so the tree's edges are their own table).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["thread.csv", "thread-replies.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "parent",
+                            "To": "child"
+                        },
+                        "directed": true
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "graphviz-dot",
+                        "options": {
+                            "rankdir": "LR"
+                        },
+                        "appName": "Tree, Layered engine"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "node",
+                        "condition": "inclusive equals 'no'",
+                        "set": {
+                            "node.opacity": 0.35
+                        },
+                        "name": "Not inclusive"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.shape",
+                        "column": "action"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "coding"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "target": "node",
+                        "columns": ["sender", "sent", "attachments"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "apply-a-layout",
+                "add-a-style-layer-with-a-condition",
+                "add-a-tooltip",
+                "inspect-a-node-or-edge",
+                "bind-a-node-style-to-a-column",
+                "find-a-path",
+                "show-the-legend"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Hover a message to read its sender, date and attachments",
+                    "uiPath": "Move the pointer to m07's drawn center (graphty-element nodeScreenPosition)",
+                    "check": "the graphty-node-hover event for m07 carries a tooltip containing m07's sender, sent and attachments; s.selection.hovered is m07",
+                    "status": "runnable",
+                    "sharedStep": "add-a-tooltip"
+                },
+                {
+                    "n": 7,
+                    "action": "Mark coding conflicts among duplicates",
+                    "uiPath": "none yet",
+                    "check": "conflict badge",
+                    "status": "pending",
+                    "pendingReason": "visual-encoding-nodes missing: No conflict computation."
+                },
+                {
+                    "n": 8,
+                    "action": "Select the branch from the first to the last email in two clicks",
+                    "uiPath": "Click m01 > 'Path between...' (P) > To: m30 > 'Find path'",
+                    "check": "the route layer holds m01 ... m30 in reply order, equal to graphty-element's shortest-path result; the inspector lists the nodes in order",
+                    "status": "runnable",
+                    "sharedStep": "find-a-path"
+                }
+            ],
+            "deliverableCheck": "Layout is Layered left to right (each parent's x before its children's); non-inclusive messages are drawn at 0.35 opacity and inclusive ones at full; shapes differ by action and colors by coding; the hover tooltip reads the message's fields; the walked path covers the branch.",
+            "notes": "Selecting a branch is kept as a walk because 'two clicks' is the deliverable. Marking coding conflicts among duplicates (step 7) is missing."
+        },
+        {
+            "id": "W363",
+            "name": "People Graph as a Facet of the Document List",
+            "scope": "in scope",
+            "deliverable": "A people graph over the current document set with counts that reconcile to the list, cap stated, and a selection that narrows the document list.",
+            "data": "design/ui/studio/tool/files/people.csv (node table: id, name, team; 12 people p01-p12; teams Programs, Finance, Outreach, Operations, Director) + design/ui/studio/tool/files/messages.csv (edge table: from, to, emails; 23 rows; the row p11 -> p13 names an id that is not in people.csv, so with 'Unmatched ends: Leave out' the graph is 12 nodes and 22 edges, with 'Add' 13 nodes and 23 edges). The steps file's '13 people' is wrong: the file holds 12.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["people.csv", "messages.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "emails"
+                        },
+                        "directed": true,
+                        "unmatchedEnds": "Leave out"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "degree",
+                        "appName": "Degree"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.size",
+                        "column": "the Degree result"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "emails"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "louvain",
+                        "appName": "Louvain"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "degree range",
+                        "target": "nodes",
+                        "rule": "degree >= 4",
+                        "name": "Frequent"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "target": "node",
+                        "columns": ["name", "team", "the Degree result"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "join-columns-onto-nodes",
+                "bind-an-edge-style-to-a-column",
+                "run-an-algorithm",
+                "add-a-filter-card",
+                "add-a-tooltip",
+                "find-a-node",
+                "load-tables-with-column-roles",
+                "bind-a-node-style-to-a-column"
+            ],
+            "steps": [
+                {
+                    "n": 5,
+                    "action": "Hover a person for their totals",
+                    "uiPath": "Move the pointer to p12 (Lars Nilsen)'s drawn center",
+                    "check": "the graphty-node-hover event carries a tooltip with Lars Nilsen's team and degree",
+                    "status": "runnable",
+                    "sharedStep": "add-a-tooltip"
+                },
+                {
+                    "n": 7,
+                    "action": "Apply the selection to the document list",
+                    "uiPath": "none yet",
+                    "check": "a selection-to-query descriptor narrows the list",
+                    "status": "pending",
+                    "pendingReason": "external-record-facet missing: No selection-to-record-query hand-off (external-record-facet missing)."
+                },
+                {
+                    "n": 8,
+                    "action": "Read how many people and links are shown of the total",
+                    "uiPath": "Data place > Filters: the 'Frequent' card's chip",
+                    "check": "the chip reads '6 of 12', equal to s.visibility.summary's shown nodes, and the edge count shown equals s.data.edges({ scope: 'visible' }).length",
+                    "status": "runnable",
+                    "sharedStep": "add-a-filter-card"
+                }
+            ],
+            "deliverableCheck": "With messages.csv: 12 people, 22 edges; edge.width rises with emails; the visible people are p01, p03, p06, p09, p10 and p12 (degree >= 4) and the shown-of-total chip agrees with s.visibility.summary. Applying the selection to a document list is missing.",
+            "notes": "Step 8 (truncation reporting) is the deliverable's 'cap stated', so it is walked as a read of the chip."
+        },
+        {
+            "id": "W364",
+            "name": "Key Players and Custodian Prioritization at Early Case Assessment",
+            "scope": "in scope",
+            "deliverable": "A ranked list of non-custodians by communication with custodians, a graph image carrying scope and filters, and a communicator table.",
+            "data": "design/ui/studio/tool/files/people.csv (node table: id, name, team; 12 people p01-p12; teams Programs, Finance, Outreach, Operations, Director) + design/ui/studio/tool/files/messages.csv (edge table: from, to, emails; 23 rows; the row p11 -> p13 names an id that is not in people.csv, so with 'Unmatched ends: Leave out' the graph is 12 nodes and 22 edges, with 'Add' 13 nodes and 23 edges). The steps file's '13 people' is wrong: the file holds 12. Plus people-custodians.csv (to be created): people.csv with a custodian column (yes for p01, p04, p09, p12; no otherwise).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["people-custodians.csv", "messages.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "from",
+                            "To": "to",
+                            "Weight": "emails"
+                        },
+                        "directed": true,
+                        "unmatchedEnds": "Leave out"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "betweenness",
+                        "appName": "Betweenness"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "pagerank",
+                        "appName": "PageRank"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "eigenvector",
+                        "appName": "Eigenvector"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "node",
+                        "condition": "custodian equals 'yes'",
+                        "set": {
+                            "node.shape": "box"
+                        },
+                        "name": "Custodians"
+                    }
+                },
+                {
+                    "sharedStep": "run-an-algorithm",
+                    "params": {
+                        "algorithm": "louvain",
+                        "appName": "Louvain"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "radial",
+                        "options": {
+                            "root": "p12"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "Keep or Except category values",
+                        "effect": "except",
+                        "rule": "custodian equals 'yes'",
+                        "name": "Non-custodians",
+                        "on": false
+                    }
+                },
+                {
+                    "sharedStep": "save-and-open-a-camera-view",
+                    "params": {
+                        "name": "ECA overview"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "join-columns-onto-nodes",
+                "add-a-filter-card",
+                "run-an-algorithm",
+                "add-a-style-layer-with-a-condition",
+                "apply-a-layout",
+                "save-and-open-a-camera-view",
+                "export-an-image",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 9,
+                    "action": "Send a person to search / review",
+                    "uiPath": "none yet",
+                    "check": "the step's outcome once it lands",
+                    "status": "pending",
+                    "pendingReason": "external-record-facet missing: No hand-off to a document search."
+                }
+            ],
+            "deliverableCheck": "With 'Non-custodians' on, the visible nodes are the 8 non-custodians and the Top 10 of the Betweenness run read from s.results over them is the ranked list; the Custodians layer counts 4; s.views holds 'ECA overview'. The image export that states scope and filters (step 10) is the shared image export; its scope-and-filters caption is not something the app writes. p12 sits at the layout's center with its neighbors on the first ring.",
+            "notes": "Ranking non-custodians separately is a switchable filter card, prepared off then switched on in the check. Sending a person to document review is missing. No minimum-connections card is prepared: every person has degree 3 or more, so a degree >= 2 card hides nobody."
+        },
+        {
+            "id": "W365",
+            "name": "Privilege Screen and Names Legend",
+            "scope": "in scope",
+            "deliverable": "A people graph with attorneys and privilege-breaker domains marked, the screened set identified, and a names legend (role, affiliation, aliases) exported.",
+            "data": "design/ui/studio/tool/files/people.csv (node table: id, name, team; 12 people p01-p12; teams Programs, Finance, Outreach, Operations, Director) + design/ui/studio/tool/files/messages.csv (edge table: from, to, emails; 23 rows; the row p11 -> p13 names an id that is not in people.csv, so with 'Unmatched ends: Leave out' the graph is 12 nodes and 22 edges, with 'Add' 13 nodes and 23 edges). The steps file's '13 people' is wrong: the file holds 12. Plus attorneys.csv (to be created): id, role (in-house counsel | outside counsel), affiliation, aliases; rows for p05 and p12 and one row 'p14' not in people.csv; people-domains.csv: people.csv with an email column, p08 at '@press.example' (a privilege-breaker domain).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["people-domains.csv", "messages.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "from",
+                            "To": "to"
+                        },
+                        "directed": true,
+                        "unmatchedEnds": "Leave out"
+                    }
+                },
+                {
+                    "sharedStep": "join-columns-onto-nodes",
+                    "params": {
+                        "variant": "some unmatched (left out)",
+                        "table": "attorneys.csv",
+                        "key": {
+                            "nodes": "id",
+                            "table": "id"
+                        },
+                        "ignore": ["notInGraph"],
+                        "note": "p14 is not in the graph: a notInGraph join warning, ignored on the join"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "node",
+                        "condition": "role is not empty",
+                        "set": {
+                            "node.color": "#1F77B4"
+                        },
+                        "name": "Attorneys"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "node",
+                        "condition": "email ends with '@press.example'",
+                        "set": {
+                            "node.color": "#D62728"
+                        },
+                        "name": "Privilege breakers"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "target": "p08",
+                        "text": "Press contact: breaks privilege",
+                        "tags": ["breaker"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "join-columns-onto-nodes",
+                "add-a-style-layer-with-a-condition",
+                "find-a-node",
+                "add-a-note",
+                "show-the-legend",
+                "export-data",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 6,
+                    "action": "Rank likely privileged communications by propagating from counsel",
+                    "uiPath": "none yet",
+                    "check": "seeded score",
+                    "status": "pending",
+                    "pendingReason": "seeded-score-propagation element-only: Personalized PageRank is programmatic only in graphty-element; Analyze offers no seed set."
+                },
+                {
+                    "n": 7,
+                    "action": "Show the names legend",
+                    "uiPath": "Canvas toolbar 'Legend' (L)",
+                    "check": "the legend card lists 'Attorneys' and 'Privilege breakers' as s.styles.legend() gives them",
+                    "status": "runnable",
+                    "sharedStep": "show-the-legend"
+                }
+            ],
+            "deliverableCheck": "p05 and p12 carry role and affiliation and the Attorneys layer counts 2; p08 is in 'Privilege breakers' and has the note; the node records with role, affiliation and aliases are the names table export-data writes.",
+            "notes": "A names legend with role, affiliation and aliases per person is the exported table; the canvas legend names the layers only. Seeded propagation from counsel is element-only."
+        },
+        {
+            "id": "W366",
+            "name": "Internal Investigation: Content First, Then People",
+            "scope": "in scope",
+            "deliverable": "Persons of interest listed with participation counts, a time drill to a day with empty dates visible, and an exported image/report including search and filters.",
+            "data": "design/ui/studio/tool/files/people.csv (node table: id, name, team; 12 people p01-p12; teams Programs, Finance, Outreach, Operations, Director) + design/ui/studio/tool/files/messages.csv (edge table: from, to, emails; 23 rows; the row p11 -> p13 names an id that is not in people.csv, so with 'Unmatched ends: Leave out' the graph is 12 nodes and 22 edges, with 'Add' 13 nodes and 23 edges). The steps file's '13 people' is wrong: the file holds 12. Plus messages-dated.csv (to be created): messages.csv with a sent column (ISO dates across 2025-03, with no messages on 2025-03-14).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["people.csv", "messages-dated.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "from",
+                            "To": "to",
+                            "Time": "sent"
+                        },
+                        "directed": true,
+                        "unmatchedEnds": "Leave out"
+                    }
+                },
+                {
+                    "sharedStep": "find-a-node",
+                    "params": {
+                        "text": "Hugo Martin"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "p08",
+                        "hops": 1,
+                        "name": "POI neighborhood",
+                        "note": "the saved filter of step 6 is this named condition"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-note",
+                    "params": {
+                        "target": "p08",
+                        "text": "Person of interest",
+                        "tags": ["poi"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "find-a-node",
+                "filter-to-a-neighborhood",
+                "move-the-timeline-window",
+                "inspect-a-node-or-edge",
+                "add-a-note",
+                "add-a-filter-card",
+                "save-and-reopen-a-project",
+                "export-a-report",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 3,
+                    "action": "Drill time from the month to one day and see an empty day",
+                    "uiPath": "Timeline (T) > click the readout > From 2025-03-14 To 2025-03-15",
+                    "check": "s.time.current equals the day; s.data.edges({ scope: 'visible' }) is empty and the graph shows no edges, while the nodes stay listed",
+                    "status": "runnable",
+                    "sharedStep": "move-the-timeline-window"
+                }
+            ],
+            "deliverableCheck": "p08's neighbors are the visible people with their participation counts (degree in s.results / s.data.neighbors); the note tagged 'poi' is on p08; the time drill lands on an empty day that the graph shows as empty, not skipped.",
+            "notes": "The empty-day drill is the deliverable's 'empty dates visible', so it is walked."
+        },
+        {
+            "id": "W367",
+            "name": "Receiving Party: From Load File to People Graph",
+            "scope": "in scope",
+            "deliverable": "A validated production with row counts and gaps reported and a people graph built from delimited recipient strings with unparsed values counted.",
+            "data": "production.csv (to be created in design/ui/studio/tool/files/): a Concordance load file converted to CSV: bates, from, to, cc, date_sent, custodian, md5; 200 rows, 4 with an empty bates, 6 pairs sharing an md5, to / cc holding ';'-separated addresses, 3 addresses unparseable ('undisclosed-recipients:;').",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "production.csv",
+                        "roles": {
+                            "Key": "md5"
+                        },
+                        "note": "first load: md5 as the Key, so the 6 shared md5 values raise repeated-id issues (read, then the source is reloaded)"
+                    }
+                },
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "production.csv",
+                        "roles": {
+                            "Key": "bates"
+                        },
+                        "note": "second load replacing the first: bates as the Key, so the 4 empty bates raise blank-id issues"
+                    }
+                },
+                {
+                    "sharedStep": "fix-a-data-issue",
+                    "params": {
+                        "variant": "Keep first (blank ids)"
+                    }
+                },
+                {
+                    "sharedStep": "split-a-multi-value-column",
+                    "params": {
+                        "variant": "Split on ';'",
+                        "column": "to and cc",
+                        "note": "source-steps experiment"
+                    }
+                },
+                {
+                    "sharedStep": "merge-matching-nodes",
+                    "params": {
+                        "variant": "alias / synonym table",
+                        "table": "aliases.csv"
+                    }
+                },
+                {
+                    "sharedStep": "declare-a-field-role",
+                    "params": {
+                        "target": "nodes",
+                        "role": "Time",
+                        "column": "date_sent"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "read-the-data-page-preview",
+                "fix-a-data-issue",
+                "split-a-multi-value-column",
+                "merge-matching-nodes",
+                "read-the-graph-overview",
+                "move-the-timeline-window",
+                "export-data",
+                "load-tables-with-column-roles",
+                "declare-a-field-role"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read the .dat load file",
+                    "uiPath": "none yet",
+                    "check": ".dat reader",
+                    "status": "pending",
+                    "pendingReason": "delimited-recipient-import missing: No Concordance .dat reader; a CSV conversion is needed."
+                },
+                {
+                    "n": 4,
+                    "action": "Count the recipient values that could not be parsed",
+                    "uiPath": "none yet",
+                    "check": "the 3 'undisclosed-recipients:;' values counted as unparsed",
+                    "status": "pending",
+                    "pendingReason": "delimited-recipient-import missing: splitting on ';' reports no unparseable addresses; 'undisclosed-recipients:;' only becomes a value plus an empty one."
+                }
+            ],
+            "deliverableCheck": "With md5 as the Key, s.data.issues() lists 6 repeated-id issues; with bates as the Key, 4 blank-id issues before the Keep first fix; the people graph has one edge per (document, address); s.time.field is date_sent on nodes; s.data.statistics({ scope: 'all' }) gives the components. Counting the unparsed recipient values is pending.",
+            "notes": "Reading the .dat file is missing. The duplicate check needs md5 as the Key (the table's duplicate fix exists only for repeated keys), so the file is loaded twice: md5 for the repeated groups, then bates for the blank ids and the graph. date_sent is a column of the document rows, so Time is declared on nodes."
+        },
+        {
+            "id": "W368",
+            "name": "Fact Extraction and Chronologies with a People-Fact-Issue Graph",
+            "scope": "in scope",
+            "deliverable": "A chronology per person: every fact naming a person (alias-resolved) ordered by date with citations, plus a people-fact-issue graph.",
+            "data": "facts.csv (to be created in design/ui/studio/tool/files/): id (f001-f120), date, type, issue (3 issues), people (';' list of person names), citation, effect (helpful | harmful), score (1-4); 120 facts naming 15 people.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "facts.csv",
+                        "roles": {
+                            "Key": "id",
+                            "Time": "date"
+                        }
+                    }
+                },
+                {
+                    "sharedStep": "split-a-multi-value-column",
+                    "params": {
+                        "variant": "Split on ';'",
+                        "column": "people",
+                        "note": "source-steps experiment: one person node per name, one edge per (fact, person)"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "Keep or Except category values",
+                        "rule": "issue is 'Termination', missing values included",
+                        "call": "{ effect: 'keep', rule: { kind: 'categories', attribute: 'issue', values: ['Termination'], missing: 'include' } }",
+                        "note": "missing: 'include' keeps the person nodes, which carry no issue value; without it every person is hidden"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "effect"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "split-a-multi-value-column",
+                "move-the-timeline-window",
+                "add-a-filter-card",
+                "find-a-node",
+                "bind-a-node-style-to-a-column",
+                "inspect-a-node-or-edge",
+                "export-data",
+                "load-tables-with-column-roles"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Run fact extraction over documents",
+                    "uiPath": "none yet",
+                    "check": "the step's outcome once it lands",
+                    "status": "pending",
+                    "pendingReason": "data-import missing: No extraction; facts are prepared outside."
+                },
+                {
+                    "n": 3,
+                    "action": "Open the timeline on the fact dates",
+                    "uiPath": "Timeline (T)",
+                    "check": "the dock shows the dates of the facts in view; s.time.field is date",
+                    "status": "runnable",
+                    "sharedStep": "move-the-timeline-window"
+                },
+                {
+                    "n": 5,
+                    "action": "Select a person and see their facts on the timeline",
+                    "uiPath": "'Find' (/) > type the person's name > Enter > 'Neighborhood' (G)",
+                    "check": "before selecting, the person node is in s.visibility (shown); s.selection.nodes holds the person and their facts; the timeline marks only those facts' dates",
+                    "status": "runnable",
+                    "sharedStep": "find-a-node"
+                }
+            ],
+            "deliverableCheck": "The selected person's fact nodes, ordered by date, each carry a citation and an effect color; the chronology export (export-data, Selection scope) would write exactly those rows.",
+            "notes": "The linked timeline view is the deliverable, so opening the timeline and selecting a person are walked."
+        },
+        {
+            "id": "W369",
+            "name": "Chat and Insider-Risk Communication Data",
+            "scope": "in scope",
+            "deliverable": "A participant graph from chat exports whose edges reflect messages exchanged (no false cliques) with the weighting rule stated.",
+            "data": "chat-messages.csv (to be created in design/ui/studio/tool/files/): channel, sender, recipient, time (ISO); 600 rows over 30 participants in 5 channels; one row per message and recipient, plus 40 channel posts with an empty recipient, and at least two people who post only in the same channel and never message each other.",
+            "prepared": [
+                {
+                    "sharedStep": "join-an-edge-table",
+                    "params": {
+                        "variant": "Per pair, Count",
+                        "table": "chat-messages.csv",
+                        "keys": {
+                            "From": "sender",
+                            "To": "recipient"
+                        },
+                        "note": "the only load of chat-messages.csv: one edge per (sender, recipient) pair with a Count column, participants added from the ends (unknownEnds: 'add'); channel posts with an empty recipient are left out"
+                    }
+                },
+                {
+                    "sharedStep": "filter-to-a-neighborhood",
+                    "params": {
+                        "node": "the busiest sender",
+                        "hops": 1
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "target": "node",
+                        "columns": ["the message count"]
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "join-columns-onto-nodes",
+                "filter-to-a-neighborhood",
+                "add-a-tooltip",
+                "join-an-edge-table"
+            ],
+            "steps": [
+                {
+                    "n": 1,
+                    "action": "Read Teams / Slack exports channel-aware",
+                    "uiPath": "none yet",
+                    "check": "the step's outcome once it lands",
+                    "status": "pending",
+                    "pendingReason": "channel-aware-chat-import missing: No chat reader."
+                },
+                {
+                    "n": 6,
+                    "action": "Hide names for screen sharing",
+                    "uiPath": "Graph place > Style layers > Everything > Style tab > Node > Text > remove the Label entry",
+                    "check": "s.styles.explain({ node }).merged['node.label'] is empty for every node",
+                    "status": "runnable",
+                    "sharedStep": "set-graph-display-options"
+                },
+                {
+                    "n": 7,
+                    "action": "Hover a participant for details",
+                    "uiPath": "Move the pointer to a visible participant's drawn center",
+                    "check": "the graphty-node-hover event carries the tooltip; with labels removed it is the only place the name shows",
+                    "status": "runnable",
+                    "sharedStep": "add-a-tooltip"
+                }
+            ],
+            "deliverableCheck": "The edge count equals the number of distinct (sender, recipient) pairs in chat-messages.csv and each edge's count equals that pair's rows; no edge links two people who only share a channel; the neighborhood narrows the graph; no label is drawn after step 6.",
+            "notes": "There is no de-identified mode, only per-layer label removal (step 6 partial). The weighting rule (messages per pair, Count) is stated by the per-pair join. Channel-aware chat import is missing. The time window is not prepared: per-pair edges carry no single message time, and a per-row load beside the per-pair one would double the edges."
+        },
+        {
+            "id": "W370",
+            "name": "Cross-Sectional Symptom Network to Published Figure",
+            "scope": "in scope",
+            "deliverable": "A journal-size network figure with signed edges readable in grayscale, labels and legend, recorded drawing settings (max, min, cut, seed), and weights and centrality tables.",
+            "data": "symptom-weights.csv (to be created in design/ui/studio/tool/files/): long all-pairs edge table item_a, item_b, weight, abs_weight (|weight|) for 15 items s01-s15 (105 rows); 60 rows weight 0, 35 positive (0.05-0.42), 10 negative (-0.05 to -0.21); plus symptom-items.csv node table: id (s01-s15), label (short, e.g. 'sleep'), item_text (the full question), subscale (mood | anxiety | somatic, 5 items each).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["symptom-items.csv", "symptom-weights.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "item_a",
+                            "To": "item_b",
+                            "Weight": "weight"
+                        },
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "add-a-filter-card",
+                    "params": {
+                        "variant": "edges by weight",
+                        "effect": "except",
+                        "rule": "weight = 0"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "weight",
+                        "scale": "diverging, midpoint 0, blue positive, red negative"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "edge",
+                        "condition": "weight < 0",
+                        "set": {
+                            "edge.style": "dash"
+                        },
+                        "name": "Negative"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "abs_weight",
+                        "range": "fixed maximum 0.42",
+                        "note": "graphty-element bindings have no absolute-value scale, so width binds the abs_weight column"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.color",
+                        "column": "subscale"
+                    }
+                },
+                {
+                    "sharedStep": "bind-a-node-style-to-a-column",
+                    "params": {
+                        "channel": "node.label",
+                        "column": "label"
+                    }
+                },
+                {
+                    "sharedStep": "apply-a-layout",
+                    "params": {
+                        "id": "force",
+                        "engine": "spring",
+                        "options": {
+                            "seed": 1
+                        }
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "add-a-filter-card",
+                "bind-an-edge-style-to-a-column",
+                "bind-a-node-style-to-a-column",
+                "apply-a-layout",
+                "read-the-graph-overview",
+                "set-graph-display-options",
+                "export-and-reuse-styles",
+                "export-an-image",
+                "add-a-style-layer-with-a-condition"
+            ],
+            "steps": [
+                {
+                    "n": 8,
+                    "action": "Compute strength, expected influence and bridge centrality",
+                    "uiPath": "none yet",
+                    "check": "the step's outcome once it lands",
+                    "status": "pending",
+                    "pendingReason": "signed-centrality missing: No weighted strength or expected influence."
+                }
+            ],
+            "deliverableCheck": "45 visible edges; negative edges are dashed and differ in hue from positive ones (readable without color); edge width is bound to abs_weight against the fixed 0.42 maximum, so a -0.21 edge is wider than a 0.05 edge; labels are the short labels; the layout's seed is recorded (s.layout.options.seed is 1); s.data.statistics({ scope: 'visible' }).density equals 45 / 105.",
+            "notes": "Hiding overlapping labels is an app setting walked in its shared step. Strength, expected influence and bridge centrality are missing (signed-centrality)."
+        },
+        {
+            "id": "W371",
+            "name": "Edge Accuracy, Centrality Stability and Difference Tests",
+            "scope": "in scope",
+            "deliverable": "A network whose edges show their bootstrap intervals and proportion non-zero, with centrality indices below a stability threshold flagged.",
+            "data": "edge-intervals.csv (to be created in design/ui/studio/tool/files/): item_a, item_b, estimate, boot_mean, q025, q975, prop_nonzero (0-1), crosses_zero (yes | no, precomputed from q025 / q975); 40 edges over 17 items s01-s17.",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "file": "edge-intervals.csv",
+                        "roles": {
+                            "From": "item_a",
+                            "To": "item_b",
+                            "Weight": "estimate"
+                        },
+                        "directed": false
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.color",
+                        "column": "estimate",
+                        "scale": "diverging, midpoint 0"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.opacity",
+                        "column": "prop_nonzero"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "edge",
+                        "condition": "crosses_zero equals 'yes'",
+                        "set": {
+                            "edge.style": "dash"
+                        },
+                        "name": "Interval crosses 0"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-tooltip",
+                    "params": {
+                        "target": "edge",
+                        "columns": ["q025", "q975", "prop_nonzero"],
+                        "note": "edge tooltips are offered in the Style panel only with the file-styles experiment; the prepare writes edge.tooltip through the element"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "bind-an-edge-style-to-a-column",
+                "add-a-tooltip",
+                "export-an-image",
+                "add-a-style-layer-with-a-condition"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Hover an edge for its interval",
+                    "uiPath": "Move the pointer to the middle of an edge whose two drawn ends are apart (canvas-uat.mjs pointableEdge)",
+                    "check": "the graphty-edge-hover event carries a tooltip with that edge's q025, q975 and prop_nonzero",
+                    "status": "runnable",
+                    "sharedStep": "add-a-tooltip"
+                },
+                {
+                    "n": 5,
+                    "action": "Show the edge interval strip linked to the network",
+                    "uiPath": "none yet",
+                    "check": "the step's outcome once it lands",
+                    "status": "pending",
+                    "pendingReason": "uncertainty-encoding missing: No linked strip."
+                },
+                {
+                    "n": 6,
+                    "action": "Flag indices below the CS threshold",
+                    "uiPath": "none yet",
+                    "check": "the step's outcome once it lands",
+                    "status": "pending",
+                    "pendingReason": "stability-facts missing: No stability facts."
+                }
+            ],
+            "deliverableCheck": "edge.opacity never falls as prop_nonzero rises; the 'Interval crosses 0' layer counts the rows with crosses_zero = yes; hovering an edge reads its interval. The linked interval strip and the stability flags are missing.",
+            "notes": ""
+        },
+        {
+            "id": "W372",
+            "name": "Comparing Psychological Networks Across Groups or Time Points",
+            "scope": "in scope",
+            "deliverable": "Side-by-side panels on one shared layout and one maximum edge weight, with significantly different edges marked, exported as a figure.",
+            "data": "symptom-weights.csv (to be created in design/ui/studio/tool/files/): long all-pairs edge table item_a, item_b, weight for 15 items s01-s15 (105 rows); 60 rows weight 0, 35 positive (0.05-0.42), 10 negative (-0.05 to -0.21); plus symptom-items.csv node table: id (s01-s15), label (short, e.g. 'sleep'), item_text (the full question), subscale (mood | anxiety | somatic, 5 items each). Two groups: symptom-weights-a.csv and symptom-weights-b.csv (same 105 pairs, different weights, with a diff_p column, 6 rows < 0.05), and symptom-items-xy.csv (symptom-items.csv plus x, y shared by both groups).",
+            "prepared": [
+                {
+                    "sharedStep": "load-tables-with-column-roles",
+                    "params": {
+                        "files": ["symptom-items-xy.csv", "symptom-weights-a.csv"],
+                        "roles": {
+                            "Key": "id",
+                            "From": "item_a",
+                            "To": "item_b",
+                            "Weight": "weight",
+                            "X": "x",
+                            "Y": "y"
+                        },
+                        "directed": false,
+                        "note": "X/Y open on Keep positions: the shared fixed layout of step 2"
+                    }
+                },
+                {
+                    "sharedStep": "bind-an-edge-style-to-a-column",
+                    "params": {
+                        "channel": "edge.width",
+                        "column": "weight",
+                        "range": "fixed maximum over both groups"
+                    }
+                },
+                {
+                    "sharedStep": "add-a-style-layer-with-a-condition",
+                    "params": {
+                        "target": "edge",
+                        "condition": "diff_p < 0.05",
+                        "set": {
+                            "edge.color": "#000000",
+                            "edge.style": "dash"
+                        },
+                        "name": "Different"
+                    }
+                }
+            ],
+            "coveredByShared": [
+                "load-tables-with-column-roles",
+                "open-a-graph-file",
+                "bind-an-edge-style-to-a-column",
+                "add-a-style-layer-with-a-condition",
+                "apply-a-layout",
+                "export-an-image"
+            ],
+            "steps": [
+                {
+                    "n": 4,
+                    "action": "Show side by side with synced zoom",
+                    "uiPath": "none yet",
+                    "check": "PENDING",
+                    "status": "pending",
+                    "pendingReason": "shared step compare-networks-side-by-side is pending: missing: No side-by-side view."
+                }
+            ],
+            "deliverableCheck": "Positions equal the x / y of symptom-items-xy.csv (the same for either group's file); the 'Different' layer counts 6; edge width uses the shared maximum. Side-by-side panels with synced zoom are missing (compare-networks-side-by-side).",
+            "notes": "Step 6's stress layout (graphviz-neato, or force with the kamada-kawai engine) would replace the shared positions, so it is covered by apply-a-layout and not prepared."
+        }
+    ]
+}

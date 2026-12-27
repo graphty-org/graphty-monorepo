@@ -1,0 +1,1193 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    {
+                        "id": "C01",
+                        "year": 2000,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 61,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C02",
+                        "year": 2000,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 140,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C03",
+                        "year": 2001,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 127,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C04",
+                        "year": 2001,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 192,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C05",
+                        "year": 2002,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 151,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C06",
+                        "year": 2003,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 177,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C07",
+                        "year": 2003,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 181,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C08",
+                        "year": 2004,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 194,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C09",
+                        "year": 2004,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 79,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C10",
+                        "year": 2005,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 127,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C11",
+                        "year": 2006,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 75,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C12",
+                        "year": 2006,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 85,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C13",
+                        "year": 2007,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 160,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C14",
+                        "year": 2007,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 44,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C15",
+                        "year": 2008,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 111,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C16",
+                        "year": 2009,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 109,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C17",
+                        "year": 2009,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 19,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C18",
+                        "year": 2010,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 40,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C19",
+                        "year": 2010,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 30,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C20",
+                        "year": 2011,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 63,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C21",
+                        "year": 2012,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 0,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C22",
+                        "year": 2012,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 198,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C23",
+                        "year": 2013,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 29,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C24",
+                        "year": 2013,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 26,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C25",
+                        "year": 2014,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 81,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C26",
+                        "year": 2015,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 69,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C27",
+                        "year": 2015,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 19,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C28",
+                        "year": 2016,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 125,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C29",
+                        "year": 2016,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 183,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C30",
+                        "year": 2017,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 79,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C31",
+                        "year": 2018,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 167,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C32",
+                        "year": 2018,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 86,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C33",
+                        "year": 2019,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 194,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C34",
+                        "year": 2019,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 92,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C35",
+                        "year": 2020,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 146,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C36",
+                        "year": 2021,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 185,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C37",
+                        "year": 2021,
+                        "court": "Supreme Court",
+                        "level": 1,
+                        "citations": 133,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C38",
+                        "year": 2022,
+                        "court": "Court of Appeal North",
+                        "level": 2,
+                        "citations": 16,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C39",
+                        "year": 2022,
+                        "court": "Court of Appeal South",
+                        "level": 2,
+                        "citations": 192,
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "id": "C40",
+                        "year": 2023,
+                        "court": "High Court",
+                        "level": 3,
+                        "citations": 186,
+                        "_source.loads": ["s2"]
+                    }
+                ],
+                "links": [
+                    {
+                        "treatment": "followed",
+                        "sentence": "C08 followed C01 on the main point",
+                        "source": "C08",
+                        "target": "C01",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C31 followed C06 on the main point",
+                        "source": "C31",
+                        "target": "C06",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C40 followed C35 on the main point",
+                        "source": "C40",
+                        "target": "C35",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C21 followed C12 on the main point",
+                        "source": "C21",
+                        "target": "C12",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C08 followed C05 on the main point",
+                        "source": "C08",
+                        "target": "C05",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C34 followed C30 on the main point",
+                        "source": "C34",
+                        "target": "C30",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C34 followed C15 on the main point",
+                        "source": "C34",
+                        "target": "C15",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C36 followed C23 on the main point",
+                        "source": "C36",
+                        "target": "C23",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C20 followed C12 on the main point",
+                        "source": "C20",
+                        "target": "C12",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C25 followed C12 on the main point",
+                        "source": "C25",
+                        "target": "C12",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C39 followed C08 on the main point",
+                        "source": "C39",
+                        "target": "C08",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C24 followed C22 on the main point",
+                        "source": "C24",
+                        "target": "C22",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C30 followed C21 on the main point",
+                        "source": "C30",
+                        "target": "C21",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C18 followed C07 on the main point",
+                        "source": "C18",
+                        "target": "C07",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C26 followed C23 on the main point",
+                        "source": "C26",
+                        "target": "C23",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C15 followed C13 on the main point",
+                        "source": "C15",
+                        "target": "C13",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C18 followed C11 on the main point",
+                        "source": "C18",
+                        "target": "C11",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C37 followed C27 on the main point",
+                        "source": "C37",
+                        "target": "C27",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C31 followed C29 on the main point",
+                        "source": "C31",
+                        "target": "C29",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C22 followed C10 on the main point",
+                        "source": "C22",
+                        "target": "C10",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C16 followed C07 on the main point",
+                        "source": "C16",
+                        "target": "C07",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C09 followed C03 on the main point",
+                        "source": "C09",
+                        "target": "C03",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C36 followed C18 on the main point",
+                        "source": "C36",
+                        "target": "C18",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C26 followed C01 on the main point",
+                        "source": "C26",
+                        "target": "C01",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C15 followed C14 on the main point",
+                        "source": "C15",
+                        "target": "C14",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C40 followed C34 on the main point",
+                        "source": "C40",
+                        "target": "C34",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C33 followed C11 on the main point",
+                        "source": "C33",
+                        "target": "C11",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C35 followed C18 on the main point",
+                        "source": "C35",
+                        "target": "C18",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C32 followed C18 on the main point",
+                        "source": "C32",
+                        "target": "C18",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C37 followed C13 on the main point",
+                        "source": "C37",
+                        "target": "C13",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C21 followed C09 on the main point",
+                        "source": "C21",
+                        "target": "C09",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C14 followed C02 on the main point",
+                        "source": "C14",
+                        "target": "C02",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C24 followed C20 on the main point",
+                        "source": "C24",
+                        "target": "C20",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C38 followed C37 on the main point",
+                        "source": "C38",
+                        "target": "C37",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C10 followed C04 on the main point",
+                        "source": "C10",
+                        "target": "C04",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C38 followed C02 on the main point",
+                        "source": "C38",
+                        "target": "C02",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C12 followed C11 on the main point",
+                        "source": "C12",
+                        "target": "C11",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C34 followed C25 on the main point",
+                        "source": "C34",
+                        "target": "C25",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C04 followed C02 on the main point",
+                        "source": "C04",
+                        "target": "C02",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C24 followed C11 on the main point",
+                        "source": "C24",
+                        "target": "C11",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C12 followed C05 on the main point",
+                        "source": "C12",
+                        "target": "C05",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C21 followed C17 on the main point",
+                        "source": "C21",
+                        "target": "C17",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C24 followed C02 on the main point",
+                        "source": "C24",
+                        "target": "C02",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C12 followed C06 on the main point",
+                        "source": "C12",
+                        "target": "C06",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C29 followed C17 on the main point",
+                        "source": "C29",
+                        "target": "C17",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C02 followed C01 on the main point",
+                        "source": "C02",
+                        "target": "C01",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C26 followed C09 on the main point",
+                        "source": "C26",
+                        "target": "C09",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C35 followed C11 on the main point",
+                        "source": "C35",
+                        "target": "C11",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C17 followed C02 on the main point",
+                        "source": "C17",
+                        "target": "C02",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "followed",
+                        "sentence": "C37 followed C01 on the main point",
+                        "source": "C37",
+                        "target": "C01",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C38 distinguished C21 on the main point",
+                        "source": "C38",
+                        "target": "C21",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C13 distinguished C12 on the main point",
+                        "source": "C13",
+                        "target": "C12",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C28 distinguished C26 on the main point",
+                        "source": "C28",
+                        "target": "C26",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C19 distinguished C10 on the main point",
+                        "source": "C19",
+                        "target": "C10",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C25 distinguished C11 on the main point",
+                        "source": "C25",
+                        "target": "C11",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C31 distinguished C18 on the main point",
+                        "source": "C31",
+                        "target": "C18",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C33 distinguished C06 on the main point",
+                        "source": "C33",
+                        "target": "C06",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C14 distinguished C10 on the main point",
+                        "source": "C14",
+                        "target": "C10",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C40 distinguished C23 on the main point",
+                        "source": "C40",
+                        "target": "C23",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C38 distinguished C33 on the main point",
+                        "source": "C38",
+                        "target": "C33",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C36 distinguished C22 on the main point",
+                        "source": "C36",
+                        "target": "C22",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "distinguished",
+                        "sentence": "C31 distinguished C20 on the main point",
+                        "source": "C31",
+                        "target": "C20",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "overruled",
+                        "sentence": "C38 overruled C25 on the main point",
+                        "source": "C38",
+                        "target": "C25",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "overruled",
+                        "sentence": "C19 overruled C03 on the main point",
+                        "source": "C19",
+                        "target": "C03",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "overruled",
+                        "sentence": "C30 overruled C22 on the main point",
+                        "source": "C30",
+                        "target": "C22",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "overruled",
+                        "sentence": "C33 overruled C16 on the main point",
+                        "source": "C33",
+                        "target": "C16",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "overruled",
+                        "sentence": "C31 overruled C17 on the main point",
+                        "source": "C31",
+                        "target": "C17",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "overruled",
+                        "sentence": "C39 overruled C35 on the main point",
+                        "source": "C39",
+                        "target": "C35",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "overruled",
+                        "sentence": "C29 overruled C06 on the main point",
+                        "source": "C29",
+                        "target": "C06",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "treatment": "overruled",
+                        "sentence": "C21 overruled C20 on the main point",
+                        "source": "C21",
+                        "target": "C20",
+                        "_source.loads": ["s2"]
+                    }
+                ]
+            },
+            "source": { "type": "csv", "name": "court-decisions.csv + court-citations.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "court-decisions.csv + court-citations.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "id" },
+                                "edges": { "rowsAre": "edges", "source": "from", "target": "to" }
+                            }
+                        },
+                        "directed": true
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "label": null, "time": null },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "from" },
+                                "target": { "column": "to" },
+                                "weight": null,
+                                "time": null,
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["court-decisions.csv", "court-citations.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 40, "edges": 70 },
+                    "loadedAt": "2026-12-04T15:03:13.699Z",
+                    "counts": { "nodes": 40, "edges": 70 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "C01",
+                        "C02",
+                        "C03",
+                        "C04",
+                        "C05",
+                        "C06",
+                        "C07",
+                        "C08",
+                        "C09",
+                        "C10",
+                        "C11",
+                        "C12",
+                        "C13",
+                        "C14",
+                        "C15",
+                        "C16",
+                        "C17",
+                        "C18",
+                        "C19",
+                        "C20",
+                        "C21",
+                        "C22",
+                        "C23",
+                        "C24",
+                        "C25",
+                        "C26",
+                        "C27",
+                        "C28",
+                        "C29",
+                        "C30",
+                        "C31",
+                        "C32",
+                        "C33",
+                        "C34",
+                        "C35",
+                        "C36",
+                        "C37",
+                        "C38",
+                        "C39",
+                        "C40"
+                    ],
+                    "edges": [
+                        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                        26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+                        50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69
+                    ]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "0fb5558ce46abd7c5de5f0fd17d18d56",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": null,
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.6886882781982422, "y": 45.863667011260986, "z": -1.099771499633789 },
+                        "target": { "x": -0.6886882781982422, "y": -0.16465044021606445, "z": -1.099771499633789 },
+                        "cameraDistance": 46.02831745147705,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.6886882781982422, "y": -46.192967891693115, "z": -1.099771499633789 },
+                        "target": { "x": -0.6886882781982422, "y": -0.16465044021606445, "z": -1.099771499633789 },
+                        "cameraDistance": 46.02831745147705,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.6886882781982422, "y": -0.16465044021606445, "z": 44.92854595184326 },
+                        "target": { "x": -0.6886882781982422, "y": -0.16465044021606445, "z": -1.099771499633789 },
+                        "cameraDistance": 46.02831745147705,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 45.33962917327881, "y": -0.16465044021606445, "z": -1.099771499633789 },
+                        "target": { "x": -0.6886882781982422, "y": -0.16465044021606445, "z": -1.099771499633789 },
+                        "cameraDistance": 46.02831745147705,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 46.02831745147705,
+                        "target": { "x": -0.6886882781982422, "y": -0.16465044021606445, "z": -1.099771499633789 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [
+                "C01",
+                "C02",
+                "C03",
+                "C04",
+                "C05",
+                "C06",
+                "C07",
+                "C08",
+                "C09",
+                "C10",
+                "C11",
+                "C12",
+                "C13",
+                "C14",
+                "C15",
+                "C16",
+                "C17",
+                "C18",
+                "C19",
+                "C20",
+                "C21",
+                "C22",
+                "C23",
+                "C24",
+                "C25",
+                "C26",
+                "C27",
+                "C28",
+                "C29",
+                "C30",
+                "C31",
+                "C32",
+                "C33",
+                "C34",
+                "C35",
+                "C36",
+                "C37",
+                "C38",
+                "C39",
+                "C40"
+            ],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAA4KreCMAAAACAzjsDQAAAAKAybPc/AAAAwL4BDUAAAACgWK0ewAAAAMBgCBBAAAAAAKkP778AAACAX0MfwAAAAMA7nx9AAAAAYE/lD0AAAAAAsV8BwAAAAICrJSNAAAAAwCQu6z8AAAAgKVkEwAAAACAK0BZAAAAAYOCODsAAAABAfnIawAAAAACq7QrAAAAAQB1cKEAAAADAr14nwAAAAOCG2ydAAAAA4MujJsAAAADAu9MjwAAAAGCCAwZAAAAAIDhsI8AAAADAfdchwAAAACBhlihAAAAAwH4xJkAAAABAIBQKwAAAAADSmQrAAAAAYC5yB0AAAACATZsswAAAAMBKgu6/AAAAQOxOJMAAAAAAFtopQAAAACCbPSNAAAAAwJX96T8AAADgx00TwAAAAKAzHhnAAAAAwB9GJEA="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAwFhp/j8AAAAguTn+vwAAAKBOlxLAAAAAYM9IG8AAAABg4ykBwAAAAOADdfo/AAAA4AAeIMAAAABg0fL1PwAAACCT0xjAAAAAgDGFIkAAAAAgQF4GQAAAAKBiwbO/AAAAoLezF0AAAABgpesjwAAAAMCUMiDAAAAAACK6JEAAAADA0ykiQAAAAKB+igfAAAAAQOu1JEAAAAAAsAETwAAAAEDa8CVAAAAAoFKIJ0AAAAAg48khwAAAAKDkTQ7AAAAAwKJkKsAAAADA0MYlwAAAAOBZLx1AAAAAIGUn9T8AAABA7QAZQAAAAEBUaCZAAAAAYAguKUAAAACAoLIAQAAAAIDBMhdAAAAAID52IcAAAADgsm8swAAAACA50ybAAAAAIF24AcAAAAAAkN8rwAAAAMAYxytAAAAAIB07HcA="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAwDZ0ob8AAABgpXAXwAAAAEBDEdG/AAAAwOe0H8AAAAAgeXkVQAAAAOBcJiNAAAAAIKWdEcAAAAAAb2giQAAAAGAXG9g/AAAAoCfT478AAAAgd4ohwAAAAEDXihFAAAAAwB3MJcAAAADAg4QgQAAAAGAg+RzAAAAAwJNiAMAAAADAIN0fQAAAAIDPjg3AAAAAADTJ/D8AAAAgWMQGQAAAAABvxQzAAAAAoP3DIkAAAACAnAkLQAAAAKBWBynAAAAAQJ5FFUAAAABg7vwiQAAAAMB8FBtAAAAAwErXEMAAAACgavwqQAAAAEAOJyHAAAAAwCKKF0AAAABgQYQSwAAAAMD2KRZAAAAAYJzwJsAAAAAATXcjwAAAAEAZ1ylAAAAAQL4OCcAAAADgHUMUwAAAACB9eSdAAAAAIJViL8A="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "90b505951e957085", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "court-decisions.csv + court-citations.csv",
+                    "loadedAt": "2026-12-04T15:03:13.699Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id" },
+                            "edges": { "rowsAre": "edges", "source": "from", "target": "to" }
+                        }
+                    },
+                    "tables": ["court-decisions.csv", "court-citations.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 40, "edges": 70 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graph label="ssn" directed="0" xmlns="http://www.cs.rpi.edu/XGMML">
+  <node id="A1" label="A1"><att name="UniProt_ID" type="string" value="Q01X10"/><att name="Description" type="string" value="Radical SAM enzyme 1"/><att name="SwissProt" type="string" value="true"/><att name="Organism" type="string" value="Species 1"/></node>
+  <node id="A2" label="A2"><att name="UniProt_ID" type="string" value="Q02X20"/><att name="Description" type="string" value="Radical SAM enzyme 2"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 1"/></node>
+  <node id="A3" label="A3"><att name="UniProt_ID" type="string" value="Q03X30"/><att name="Description" type="string" value="Radical SAM enzyme 3"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 1"/></node>
+  <node id="A4" label="A4"><att name="UniProt_ID" type="string" value="Q04X40"/><att name="Description" type="string" value="Radical SAM enzyme 4"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 1"/></node>
+  <node id="B1" label="B1"><att name="UniProt_ID" type="string" value="Q11X11"/><att name="Description" type="string" value="Glycosyl hydrolase 1"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 2"/></node>
+  <node id="B2" label="B2"><att name="UniProt_ID" type="string" value="Q12X21"/><att name="Description" type="string" value="Glycosyl hydrolase 2"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 2"/></node>
+  <node id="B3" label="B3"><att name="UniProt_ID" type="string" value="Q13X31"/><att name="Description" type="string" value="Glycosyl hydrolase 3"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 2"/></node>
+  <node id="B4" label="B4"><att name="UniProt_ID" type="string" value="Q14X41"/><att name="Description" type="string" value="Glycosyl hydrolase 4"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 2"/></node>
+  <node id="C1" label="C1"><att name="UniProt_ID" type="string" value="Q21X12"/><att name="Description" type="string" value="Short-chain dehydrogenase 1"/><att name="SwissProt" type="string" value="true"/><att name="Organism" type="string" value="Species 3"/></node>
+  <node id="C2" label="C2"><att name="UniProt_ID" type="string" value="Q22X22"/><att name="Description" type="string" value="Short-chain dehydrogenase 2"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 3"/></node>
+  <node id="C3" label="C3"><att name="UniProt_ID" type="string" value="Q23X32"/><att name="Description" type="string" value="Short-chain dehydrogenase 3"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 3"/></node>
+  <node id="C4" label="C4"><att name="UniProt_ID" type="string" value="Q24X42"/><att name="Description" type="string" value="Short-chain dehydrogenase 4"/><att name="SwissProt" type="string" value="false"/><att name="Organism" type="string" value="Species 3"/></node>
+  <edge source="A1" target="A2" label="A1 (pp) A2"><att name="alignment_score" type="integer" value="88"/><att name="pident" type="real" value="68"/></edge>
+  <edge source="A1" target="A3" label="A1 (pp) A3"><att name="alignment_score" type="integer" value="75"/><att name="pident" type="real" value="55"/></edge>
+  <edge source="A2" target="A3" label="A2 (pp) A3"><att name="alignment_score" type="integer" value="70"/><att name="pident" type="real" value="50"/></edge>
+  <edge source="A3" target="A4" label="A3 (pp) A4"><att name="alignment_score" type="integer" value="62"/><att name="pident" type="real" value="42"/></edge>
+  <edge source="A2" target="A4" label="A2 (pp) A4"><att name="alignment_score" type="integer" value="66"/><att name="pident" type="real" value="46"/></edge>
+  <edge source="B1" target="B2" label="B1 (pp) B2"><att name="alignment_score" type="integer" value="88"/><att name="pident" type="real" value="68"/></edge>
+  <edge source="B1" target="B3" label="B1 (pp) B3"><att name="alignment_score" type="integer" value="75"/><att name="pident" type="real" value="55"/></edge>
+  <edge source="B2" target="B3" label="B2 (pp) B3"><att name="alignment_score" type="integer" value="70"/><att name="pident" type="real" value="50"/></edge>
+  <edge source="B3" target="B4" label="B3 (pp) B4"><att name="alignment_score" type="integer" value="62"/><att name="pident" type="real" value="42"/></edge>
+  <edge source="B2" target="B4" label="B2 (pp) B4"><att name="alignment_score" type="integer" value="66"/><att name="pident" type="real" value="46"/></edge>
+  <edge source="C1" target="C2" label="C1 (pp) C2"><att name="alignment_score" type="integer" value="88"/><att name="pident" type="real" value="68"/></edge>
+  <edge source="C1" target="C3" label="C1 (pp) C3"><att name="alignment_score" type="integer" value="75"/><att name="pident" type="real" value="55"/></edge>
+  <edge source="C2" target="C3" label="C2 (pp) C3"><att name="alignment_score" type="integer" value="70"/><att name="pident" type="real" value="50"/></edge>
+  <edge source="C3" target="C4" label="C3 (pp) C4"><att name="alignment_score" type="integer" value="62"/><att name="pident" type="real" value="42"/></edge>
+  <edge source="C2" target="C4" label="C2 (pp) C4"><att name="alignment_score" type="integer" value="66"/><att name="pident" type="real" value="46"/></edge>
+  <edge source="A4" target="B1" label="A4 (pp) B1"><att name="alignment_score" type="integer" value="32"/><att name="pident" type="real" value="18"/></edge>
+  <edge source="B4" target="C1" label="B4 (pp) C1"><att name="alignment_score" type="integer" value="27"/><att name="pident" type="real" value="15"/></edge>
+</graph>

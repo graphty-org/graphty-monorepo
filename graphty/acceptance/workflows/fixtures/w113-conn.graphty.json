@@ -1,0 +1,1232 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    { "id": "10.0.0.66", "subnet": "10.0.0.0/24", "role": "source", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.0.7", "subnet": "10.0.0.0/24", "role": "source", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.0.8", "subnet": "10.0.0.0/24", "role": "source", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.0.9", "subnet": "10.0.0.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    {
+                        "id": "198.51.100.50",
+                        "subnet": "external",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    { "id": "10.0.1.1", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.1.2", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.1.3", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.1.4", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.1.5", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.1.6", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.1.7", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.1.8", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    { "id": "10.0.1.9", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] },
+                    {
+                        "id": "10.0.1.10",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "10.0.1.11",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "10.0.1.12",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "10.0.1.13",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "10.0.1.14",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "10.0.1.15",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "10.0.1.16",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "10.0.1.17",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "10.0.1.18",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    {
+                        "id": "10.0.1.19",
+                        "subnet": "10.0.1.0/24",
+                        "role": "destination",
+                        "_source.loads": ["s2", "s3"]
+                    },
+                    { "id": "10.0.1.20", "subnet": "10.0.1.0/24", "role": "destination", "_source.loads": ["s2", "s3"] }
+                ],
+                "links": [
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:01",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.1",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:02",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.2",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:03",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.3",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:04",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.4",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:05",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.5",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:06",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.6",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:07",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.7",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:08",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.8",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:09",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.9",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:10",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.10",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:11",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.11",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:12",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.12",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:13",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.13",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:14",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.14",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:15",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.15",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:16",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.16",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:17",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.17",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:18",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.18",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:19",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.19",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 22,
+                        "proto": "tcp",
+                        "bytes": 60,
+                        "count": 1,
+                        "time": "2026-11-03T02:00:20",
+                        "source": "10.0.0.66",
+                        "target": "10.0.1.20",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 443,
+                        "proto": "tcp",
+                        "bytes": 4500,
+                        "count": 5,
+                        "time": "2026-11-03T02:00:00",
+                        "source": "10.0.0.7",
+                        "target": "198.51.100.50",
+                        "_source.loads": ["s3"]
+                    },
+                    {
+                        "port": 53,
+                        "proto": "udp",
+                        "bytes": 600,
+                        "count": 5,
+                        "time": "2026-11-03T02:30:00",
+                        "source": "10.0.0.8",
+                        "target": "10.0.0.9",
+                        "_source.loads": ["s3"]
+                    }
+                ]
+            },
+            "source": {
+                "type": "csv",
+                "name": "w113-hosts.csv",
+                "size": 839,
+                "fileName": "w113-hosts.csv",
+                "config": {}
+            },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "w113-hosts.csv",
+                    "size": 839,
+                    "fileName": "w113-hosts.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": { "mapping": { "rowsAre": "nodes", "key": "id" }, "directed": true },
+                    "mapping": {
+                        "tables": { "rows": { "rowsAre": "nodes", "key": "id", "label": null, "time": null } }
+                    },
+                    "tables": ["w113-hosts.csv"],
+                    "tableRows": ["nodes"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 25, "edges": 0 },
+                    "loadedAt": "2026-12-04T14:53:51.142Z",
+                    "counts": { "nodes": 25, "edges": 0 },
+                    "reloadable": true
+                },
+                {
+                    "type": "csv",
+                    "name": "w113-conn.csv",
+                    "size": 1541,
+                    "config": {},
+                    "key": "s3",
+                    "kind": "join",
+                    "joinedOnto": "s2",
+                    "join": {
+                        "source": "s3",
+                        "onto": "s2",
+                        "shape": "edges",
+                        "choices": {
+                            "shape": "edges",
+                            "keys": [
+                                { "file": "src", "graph": "id" },
+                                { "file": "dst", "graph": "id" }
+                            ],
+                            "aggregate": {
+                                "bytes": ["sum", "count"],
+                                "proto": "first",
+                                "port": "first",
+                                "time": "min"
+                            },
+                            "names": { "bytes (sum)": "bytes", "bytes (count)": "count" }
+                        },
+                        "rows": 30,
+                        "matched": 22,
+                        "columns": ["port", "proto", "bytes", "count", "time"],
+                        "table": {
+                            "name": "w113-conn.csv",
+                            "columns": ["src", "dst", "port", "proto", "bytes", "time"],
+                            "rows": [
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.1",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:01"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.2",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:02"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.3",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:03"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.4",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:04"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.5",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:05"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.6",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:06"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.7",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:07"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.8",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:08"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.9",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:09"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.10",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:10"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.11",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:11"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.12",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:12"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.13",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:13"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.14",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:14"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.15",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:15"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.16",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:16"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.17",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:17"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.18",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:18"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.19",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:19"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.20",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:20"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:00:00"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:05:00"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:10:00"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:15:00"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:20:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:30:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:31:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:32:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:33:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:34:00"
+                                }
+                            ]
+                        },
+                        "made": []
+                    },
+                    "tables": ["w113-conn.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 0, "edges": 22 },
+                    "loadedAt": "2026-12-04T14:53:51.210Z",
+                    "counts": { "nodes": 25, "edges": 22 }
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "10.0.0.66",
+                        "10.0.0.7",
+                        "10.0.0.8",
+                        "10.0.0.9",
+                        "198.51.100.50",
+                        "10.0.1.1",
+                        "10.0.1.2",
+                        "10.0.1.3",
+                        "10.0.1.4",
+                        "10.0.1.5",
+                        "10.0.1.6",
+                        "10.0.1.7",
+                        "10.0.1.8",
+                        "10.0.1.9",
+                        "10.0.1.10",
+                        "10.0.1.11",
+                        "10.0.1.12",
+                        "10.0.1.13",
+                        "10.0.1.14",
+                        "10.0.1.15",
+                        "10.0.1.16",
+                        "10.0.1.17",
+                        "10.0.1.18",
+                        "10.0.1.19",
+                        "10.0.1.20"
+                    ],
+                    "edges": []
+                },
+                "s3": {
+                    "nodes": [
+                        "10.0.0.66",
+                        "10.0.0.7",
+                        "10.0.0.8",
+                        "10.0.0.9",
+                        "198.51.100.50",
+                        "10.0.1.1",
+                        "10.0.1.2",
+                        "10.0.1.3",
+                        "10.0.1.4",
+                        "10.0.1.5",
+                        "10.0.1.6",
+                        "10.0.1.7",
+                        "10.0.1.8",
+                        "10.0.1.9",
+                        "10.0.1.10",
+                        "10.0.1.11",
+                        "10.0.1.12",
+                        "10.0.1.13",
+                        "10.0.1.14",
+                        "10.0.1.15",
+                        "10.0.1.16",
+                        "10.0.1.17",
+                        "10.0.1.18",
+                        "10.0.1.19",
+                        "10.0.1.20"
+                    ],
+                    "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "f2e362e43369f1eb3a44c62fb2b83e6d",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "weight",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.655327320098877, "y": 40.884965896606445, "z": -1.686187744140625 },
+                        "target": { "x": -0.655327320098877, "y": 0.1916494369506836, "z": -1.686187744140625 },
+                        "cameraDistance": 40.69331645965576,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.655327320098877, "y": -40.50166702270508, "z": -1.686187744140625 },
+                        "target": { "x": -0.655327320098877, "y": 0.1916494369506836, "z": -1.686187744140625 },
+                        "cameraDistance": 40.69331645965576,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.655327320098877, "y": 0.1916494369506836, "z": 39.00712871551514 },
+                        "target": { "x": -0.655327320098877, "y": 0.1916494369506836, "z": -1.686187744140625 },
+                        "cameraDistance": 40.69331645965576,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 40.037989139556885, "y": 0.1916494369506836, "z": -1.686187744140625 },
+                        "target": { "x": -0.655327320098877, "y": 0.1916494369506836, "z": -1.686187744140625 },
+                        "cameraDistance": 40.69331645965576,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 40.69331645965576,
+                        "target": { "x": -0.655327320098877, "y": 0.1916494369506836, "z": -1.686187744140625 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [
+                "10.0.0.66",
+                "10.0.0.7",
+                "10.0.0.8",
+                "10.0.0.9",
+                "198.51.100.50",
+                "10.0.1.1",
+                "10.0.1.2",
+                "10.0.1.3",
+                "10.0.1.4",
+                "10.0.1.5",
+                "10.0.1.6",
+                "10.0.1.7",
+                "10.0.1.8",
+                "10.0.1.9",
+                "10.0.1.10",
+                "10.0.1.11",
+                "10.0.1.12",
+                "10.0.1.13",
+                "10.0.1.14",
+                "10.0.1.15",
+                "10.0.1.16",
+                "10.0.1.17",
+                "10.0.1.18",
+                "10.0.1.19",
+                "10.0.1.20"
+            ],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAoDjs+78AAADA7ifxPwAAAKB1w+4/AAAAYDvkC0AAAABA6IEfwAAAAGAc4A1AAAAA4GUV7b8AAACAZxwfwAAAAMDwsR9AAAAAAKc1FEAAAACgDDALwAAAAMBvxiNAAAAA4OWbvb8AAACADMoHwAAAAMB5RB5AAAAAYK/1D8AAAAAAV00bwAAAAEBVRg7AAAAAgAnsJUAAAACgmD4qwAAAAICKnydAAAAAQE0VJ8AAAABgLUMkwAAAAKD9bwlAAAAAYN9/I8A="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAAL2d/z8AAABgANIBwAAAAEB4xxbAAAAAIGMUGsAAAADA4jf+vwAAAGA4jAFAAAAAQDkYIMAAAACATFjxPwAAAEDFxhnAAAAAwDcGJkAAAABgPn4QQAAAAMAjRdg/AAAAoLs+HUAAAACAAhUjwAAAACBwqhvAAAAAAB4DKkAAAADgZSkhQAAAAMAWrgzAAAAAoNLkJUAAAACgwWYRwAAAAMD5MyZAAAAAQORpJ0AAAAAgTUIgwAAAAOCsVwvAAAAAQN4+KcA="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAgGgjzD8AAADgB3kUwAAAAOBZs8q/AAAAQE6HIMAAAABgdSwUQAAAAEDB6yJAAAAAwPuEE8AAAAAAGNAiQAAAAGBSvMy/AAAAYOxG8b8AAACgZ6clwAAAAOBoTxJAAAAAACbuJ8AAAADAiOcgQAAAACAH/BzAAAAAAIYf978AAADgnNAgQAAAAADLhhjAAAAAQHSO9z8AAAAgP8MDQAAAAICbQw7AAAAAALlvIkAAAACgvWkLQAAAAEBpqinAAAAAoLB2F0A="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "513c582d8bb8582e", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "w113-hosts.csv",
+                    "loadedAt": "2026-12-04T14:53:51.142Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {
+                        "name": "w113-hosts.csv",
+                        "size": 839,
+                        "sha256": "3daff7253edd240c5703e960c194f772085913fac3fb38abc5ca9e90c22b4110",
+                        "mediaType": "text/csv"
+                    },
+                    "mapping": { "rowsAre": "nodes", "key": "id" },
+                    "tables": ["w113-hosts.csv"],
+                    "tableRows": ["nodes"],
+                    "added": { "nodes": 25, "edges": 0 }
+                },
+                {
+                    "id": "s3",
+                    "kind": "file",
+                    "name": "w113-conn.csv",
+                    "loadedAt": "2026-12-04T14:53:51.210Z",
+                    "mode": "merge",
+                    "format": "csv",
+                    "file": { "size": 1541 },
+                    "tables": ["w113-conn.csv"],
+                    "tableRows": ["edges"],
+                    "joinedOnto": "s2",
+                    "join": {
+                        "shape": "edges",
+                        "choices": {
+                            "shape": "edges",
+                            "keys": [
+                                { "file": "src", "graph": "id" },
+                                { "file": "dst", "graph": "id" }
+                            ],
+                            "aggregate": {
+                                "bytes": ["sum", "count"],
+                                "proto": "first",
+                                "port": "first",
+                                "time": "min"
+                            },
+                            "names": { "bytes (sum)": "bytes", "bytes (count)": "count" }
+                        },
+                        "rows": 30,
+                        "matched": 22,
+                        "columns": ["port", "proto", "bytes", "count", "time"],
+                        "table": {
+                            "name": "w113-conn.csv",
+                            "columns": ["src", "dst", "port", "proto", "bytes", "time"],
+                            "rows": [
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.1",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:01"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.2",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:02"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.3",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:03"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.4",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:04"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.5",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:05"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.6",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:06"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.7",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:07"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.8",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:08"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.9",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:09"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.10",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:10"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.11",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:11"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.12",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:12"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.13",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:13"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.14",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:14"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.15",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:15"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.16",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:16"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.17",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:17"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.18",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:18"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.19",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:19"
+                                },
+                                {
+                                    "src": "10.0.0.66",
+                                    "dst": "10.0.1.20",
+                                    "port": 22,
+                                    "proto": "tcp",
+                                    "bytes": 60,
+                                    "time": "2026-11-03T02:00:20"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:00:00"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:05:00"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:10:00"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:15:00"
+                                },
+                                {
+                                    "src": "10.0.0.7",
+                                    "dst": "198.51.100.50",
+                                    "port": 443,
+                                    "proto": "tcp",
+                                    "bytes": 900,
+                                    "time": "2026-11-03T02:20:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:30:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:31:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:32:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:33:00"
+                                },
+                                {
+                                    "src": "10.0.0.8",
+                                    "dst": "10.0.0.9",
+                                    "port": 53,
+                                    "proto": "udp",
+                                    "bytes": 120,
+                                    "time": "2026-11-03T02:34:00"
+                                }
+                            ]
+                        },
+                        "made": []
+                    },
+                    "added": { "nodes": 0, "edges": 22 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

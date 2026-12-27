@@ -1,0 +1,7 @@
+id,group,influence,goals
+Ministry,government,8,1|4
+District office,government,5,4
+Donor,funder,6,2|4
+NGO,civil society,4,2|3
+Farmers union,civil society,3,3|4
+Trader,private,2,1

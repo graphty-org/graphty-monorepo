@@ -1,0 +1,11 @@
+from,to,relation,source_url
+Mayor,Council,chairs,https://example.org/council
+Developer Co,Chamber,member of,https://example.org/chamber
+Ben Cho,Developer Co,works for,https://example.org/devco
+Ben Cho,Chamber,board of,https://example.org/chamber-board
+Ana Ruiz,Tenants union,leads,https://example.org/union
+Tenants union,Council,lobbies,https://example.org/lobby
+Chamber,Mayor,funds,https://example.org/funds
+Press,Mayor,covers,https://example.org/press
+Ana Ruiz,Press,talks to,https://example.org/interview
+Ben Cho,Planning office,works with,https://example.org/planning

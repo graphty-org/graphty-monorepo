@@ -1,0 +1,8 @@
+source,target,weight,kind
+Ada,Bo,-2,rival
+Bo,Cy,-1,rival
+Cy,Di,0,neutral
+Di,Ed,2,ally
+Ed,Flo,8,ally
+Flo,Ada,1,ally
+Ada,Cy,4,ally

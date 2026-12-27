@@ -1,0 +1,31 @@
+from,to,stage,doc_id
+F1,GN1,ginning,D01
+F1,GN2,ginning,D02
+F2,GN2,ginning,D03
+GN1,S1,spinning,D04
+GN2,S1,spinning,
+GN2,Xinjiang Textile Co,spinning,D06
+S1,WV1,weaving,D07
+Xinjiang Textile Co,WV1,weaving,D08
+XINJIANG TEXTILE CO.,WV2,weaving,D09
+WV1,GM1,sewing,D10
+WV2,GM2,sewing,D11
+GM1,G1,finishing,
+GM2,G2,finishing,D13
+F3,GN3,ginning,D14
+GN3,S2,spinning,D15
+S2,WV3,weaving,D16
+WV3,GM3,sewing,D17
+GM3,G3,finishing,D18
+E1,GN3,ginning,D19
+E1,TR1,trade,D20
+TR1,GM2,trade,D21
+F2,GN1,ginning,D22
+GN3,S1,spinning,D23
+S2,WV2,weaving,D24
+TR1,WV3,trade,D25
+F3,GN2,ginning,D26
+WV2,GM3,sewing,D27
+GM3,G2,finishing,D28
+WV3,GM1,sewing,D29
+GM2,UNKNOWN9,export,D30

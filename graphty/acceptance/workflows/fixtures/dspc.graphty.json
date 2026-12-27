@@ -1,0 +1,402 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": false,
+                "nodes": [
+                    { "id": "m01", "name": "Metabolite 1", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m02", "name": "Metabolite 2", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m03", "name": "Metabolite 3", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m04", "name": "Metabolite 4", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m05", "name": "Metabolite 5", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m06", "name": "Metabolite 6", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m07", "name": "Metabolite 7", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m08", "name": "Metabolite 8", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m09", "name": "Metabolite 9", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m10", "name": "Metabolite 10", "class": "amino acid", "_source.loads": ["s2"] },
+                    { "id": "m11", "name": "Metabolite 11", "class": "sugar", "_source.loads": ["s2"] },
+                    { "id": "m12", "name": "Metabolite 12", "class": "lipid", "_source.loads": ["s2"] },
+                    { "id": "m13", "name": "Metabolite 13", "class": "sugar", "_source.loads": ["s2"] },
+                    { "id": "m14", "name": "Metabolite 14", "class": "lipid", "_source.loads": ["s2"] },
+                    { "id": "m15", "name": "Metabolite 15", "class": "sugar", "_source.loads": ["s2"] },
+                    { "id": "m16", "name": "Metabolite 16", "class": "lipid", "_source.loads": ["s2"] },
+                    { "id": "m17", "name": "Metabolite 17", "class": "sugar", "_source.loads": ["s2"] },
+                    { "id": "m18", "name": "Metabolite 18", "class": "lipid", "_source.loads": ["s2"] },
+                    { "id": "m19", "name": "Metabolite 19", "class": "sugar", "_source.loads": ["s2"] },
+                    { "id": "m20", "name": "Metabolite 20", "class": "lipid", "_source.loads": ["s2"] }
+                ],
+                "links": [
+                    { "coef": 0.66, "p": 0.015, "source": "m02", "target": "m01", "_source.loads": ["s2"] },
+                    { "coef": -0.79, "p": 0.002, "source": "m03", "target": "m01", "_source.loads": ["s2"] },
+                    { "coef": -0.48, "p": 0.017, "source": "m04", "target": "m01", "_source.loads": ["s2"] },
+                    { "coef": -0.31, "p": 0.029, "source": "m05", "target": "m03", "_source.loads": ["s2"] },
+                    { "coef": -0.68, "p": 0.001, "source": "m06", "target": "m04", "_source.loads": ["s2"] },
+                    { "coef": 0.58, "p": 0.008, "source": "m07", "target": "m01", "_source.loads": ["s2"] },
+                    { "coef": 0.34, "p": 0.027, "source": "m08", "target": "m04", "_source.loads": ["s2"] },
+                    { "coef": -0.55, "p": 0.033, "source": "m09", "target": "m08", "_source.loads": ["s2"] },
+                    { "coef": 0.51, "p": 0.003, "source": "m10", "target": "m05", "_source.loads": ["s2"] },
+                    { "coef": 0.76, "p": 0.004, "source": "m11", "target": "m04", "_source.loads": ["s2"] },
+                    { "coef": 0.34, "p": 0.029, "source": "m02", "target": "m05", "_source.loads": ["s2"] },
+                    { "coef": 0.37, "p": 0.035, "source": "m03", "target": "m08", "_source.loads": ["s2"] },
+                    { "coef": -0.33, "p": 0.015, "source": "m04", "target": "m09", "_source.loads": ["s2"] },
+                    { "coef": 0.34, "p": 0.01, "source": "m06", "target": "m10", "_source.loads": ["s2"] },
+                    { "coef": -0.61, "p": 0.034, "source": "m12", "target": "m13", "_source.loads": ["s2"] },
+                    { "coef": -0.45, "p": 0.031, "source": "m13", "target": "m14", "_source.loads": ["s2"] },
+                    { "coef": 0.73, "p": 0.028, "source": "m15", "target": "m16", "_source.loads": ["s2"] },
+                    { "coef": -0.42, "p": 0.037, "source": "m17", "target": "m18", "_source.loads": ["s2"] },
+                    { "coef": -0.72, "p": 0.03, "source": "m19", "target": "m20", "_source.loads": ["s2"] },
+                    { "coef": -0.15, "p": 0.007, "source": "m11", "target": "m12", "_source.loads": ["s2"] },
+                    { "coef": 0, "p": 0.02, "source": "m14", "target": "m15", "_source.loads": ["s2"] },
+                    { "coef": -0.08, "p": 0.015, "source": "m16", "target": "m17", "_source.loads": ["s2"] },
+                    { "coef": 0.14, "p": 0.007, "source": "m18", "target": "m19", "_source.loads": ["s2"] },
+                    { "coef": -0.03, "p": 0.035, "source": "m01", "target": "m20", "_source.loads": ["s2"] },
+                    { "coef": -0.05, "p": 0.018, "source": "m05", "target": "m13", "_source.loads": ["s2"] },
+                    { "coef": 0.78, "p": 0.278, "source": "m01", "target": "m20", "_source.loads": ["s2"] },
+                    { "coef": -0.35, "p": 0.204, "source": "m02", "target": "m19", "_source.loads": ["s2"] },
+                    { "coef": -0.68, "p": 0.3, "source": "m03", "target": "m18", "_source.loads": ["s2"] },
+                    { "coef": 0.32, "p": 0.248, "source": "m04", "target": "m17", "_source.loads": ["s2"] },
+                    { "coef": -0.72, "p": 0.264, "source": "m05", "target": "m16", "_source.loads": ["s2"] },
+                    { "coef": 0.72, "p": 0.181, "source": "m06", "target": "m15", "_source.loads": ["s2"] },
+                    { "coef": -0.31, "p": 0.284, "source": "m07", "target": "m20", "_source.loads": ["s2"] },
+                    { "coef": 0.65, "p": 0.463, "source": "m08", "target": "m19", "_source.loads": ["s2"] },
+                    { "coef": 0.7, "p": 0.214, "source": "m09", "target": "m18", "_source.loads": ["s2"] },
+                    { "coef": -0.48, "p": 0.078, "source": "m10", "target": "m17", "_source.loads": ["s2"] },
+                    { "coef": 0.72, "p": 0.259, "source": "m11", "target": "m16", "_source.loads": ["s2"] },
+                    { "coef": 0.64, "p": 0.334, "source": "m12", "target": "m15", "_source.loads": ["s2"] },
+                    { "coef": 0.56, "p": 0.299, "source": "m13", "target": "m20", "_source.loads": ["s2"] },
+                    { "coef": -0.59, "p": 0.461, "source": "m14", "target": "m19", "_source.loads": ["s2"] },
+                    { "coef": -0.68, "p": 0.489, "source": "m15", "target": "m18", "_source.loads": ["s2"] }
+                ]
+            },
+            "source": { "type": "csv", "name": "dspc-nodes.csv + dspc-edges.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "dspc-nodes.csv + dspc-edges.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "id" },
+                                "edges": { "rowsAre": "edges", "source": "from", "target": "to" }
+                            }
+                        },
+                        "directed": false
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "label": "name", "time": null },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "from" },
+                                "target": { "column": "to" },
+                                "weight": null,
+                                "time": null,
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["dspc-nodes.csv", "dspc-edges.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 20, "edges": 40 },
+                    "loadedAt": "2026-12-04T15:18:55.037Z",
+                    "counts": { "nodes": 20, "edges": 40 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "m01",
+                        "m02",
+                        "m03",
+                        "m04",
+                        "m05",
+                        "m06",
+                        "m07",
+                        "m08",
+                        "m09",
+                        "m10",
+                        "m11",
+                        "m12",
+                        "m13",
+                        "m14",
+                        "m15",
+                        "m16",
+                        "m17",
+                        "m18",
+                        "m19",
+                        "m20"
+                    ],
+                    "edges": [
+                        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                        26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39
+                    ]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "612b272bd8b696a9aea1934c3c0002fb",
+            "config": {
+                "data": {
+                    "directed": false,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": "name",
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": null,
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.3166813850402832, "y": 38.09658193588257, "z": -0.8305201530456543 },
+                        "target": { "x": -0.3166813850402832, "y": 0.4896869659423828, "z": -0.8305201530456543 },
+                        "cameraDistance": 37.606894969940186,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.3166813850402832, "y": -37.1172080039978, "z": -0.8305201530456543 },
+                        "target": { "x": -0.3166813850402832, "y": 0.4896869659423828, "z": -0.8305201530456543 },
+                        "cameraDistance": 37.606894969940186,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.3166813850402832, "y": 0.4896869659423828, "z": 36.77637481689453 },
+                        "target": { "x": -0.3166813850402832, "y": 0.4896869659423828, "z": -0.8305201530456543 },
+                        "cameraDistance": 37.606894969940186,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 37.2902135848999, "y": 0.4896869659423828, "z": -0.8305201530456543 },
+                        "target": { "x": -0.3166813850402832, "y": 0.4896869659423828, "z": -0.8305201530456543 },
+                        "cameraDistance": 37.606894969940186,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 37.606894969940186,
+                        "target": { "x": -0.3166813850402832, "y": 0.4896869659423828, "z": -0.8305201530456543 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [
+                "m01",
+                "m02",
+                "m03",
+                "m04",
+                "m05",
+                "m06",
+                "m07",
+                "m08",
+                "m09",
+                "m10",
+                "m11",
+                "m12",
+                "m13",
+                "m14",
+                "m15",
+                "m16",
+                "m17",
+                "m18",
+                "m19",
+                "m20"
+            ],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAAKtdBsAAAACAeHYAQAAAAGDeO+0/AAAA4CrKAkAAAAAAE88fwAAAACBBaQxAAAAA4DQR878AAACgSR4bwAAAAOClvhxAAAAAAAkuEUAAAACg/PQBwAAAAMCj6iRAAAAAQF0K5r8AAADgCmQHwAAAAMCbPxtAAAAAIDkzC8AAAACgwR4cwAAAAOAEJArAAAAAQBrwJkAAAABgYjQowA=="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAQEzvAUAAAABgQsYBwAAAAGCUhBXAAAAAwPKhFcAAAABgAhvxvwAAAKBUP/k/AAAAwLFqHcAAAABAXuvjPwAAAEDuaRnAAAAAgM7kI0AAAACgQTsMQAAAAKBiKNE/AAAAIHjTFkAAAADgjT8kwAAAAGD49hrAAAAAAMtZJUAAAABAWzAhQAAAACCUHf6/AAAAYP40JkAAAADA1F0UwA=="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAIKyo5r8AAADgkgcXwAAAACCWxuO/AAAAAGyPGcAAAACAOYoVQAAAAOA5ph1AAAAAoL7mEcAAAACgBb8fQAAAAGB5VXi/AAAA4HBp3b8AAABAeI8hwAAAAMAvQRBAAAAAwAyCJMAAAADgmC8hQAAAAEAbtxrAAAAAAEMn9r8AAABAssUgQAAAACCNgRPAAAAAQOyd9j8AAADAsXsGQA=="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "45791f43568284d9", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "dspc-nodes.csv + dspc-edges.csv",
+                    "loadedAt": "2026-12-04T15:18:55.037Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id" },
+                            "edges": { "rowsAre": "edges", "source": "from", "target": "to" }
+                        }
+                    },
+                    "tables": ["dspc-nodes.csv", "dspc-edges.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 20, "edges": 40 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

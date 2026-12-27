@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<graph id="1" label="crew" directed="0" xmlns:cy="http://www.cytoscape.org" xmlns="http://www.cs.rpi.edu/XGMML">
+  <node id="1" label="Ana"><att name="name" value="Ana" type="string"/><att name="team" value="red" type="string"/></node>
+  <node id="2" label="Ben"><att name="name" value="Ben" type="string"/><att name="team" value="red" type="string"/></node>
+  <node id="3" label="Cara"><att name="name" value="Cara" type="string"/><att name="team" value="blue" type="string"/></node>
+  <node id="4" label="Dev"><att name="name" value="Dev" type="string"/><att name="team" value="blue" type="string"/></node>
+  <node id="5" label="Eli"><att name="name" value="Eli" type="string"/><att name="team" value="green" type="string"/></node>
+  <edge id="11" source="1" target="2"/>
+  <edge id="12" source="1" target="3"/>
+  <edge id="13" source="2" target="3"/>
+  <edge id="14" source="3" target="4"/>
+  <edge id="15" source="4" target="5"/>
+  <edge id="16" source="5" target="1"/>
+</graph>

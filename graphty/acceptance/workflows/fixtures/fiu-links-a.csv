@@ -1,0 +1,41 @@
+from,to,report_id,kind
+S-01,S-02,SAR-A-01,payment
+S-02,S-03,SAR-A-02,shared address
+S-03,S-04,SAR-A-03,phone
+S-04,S-05,SAR-A-04,payment
+S-05,S-06,SAR-A-05,shared address
+S-06,S-07,SAR-A-06,phone
+S-07,S-08,SAR-A-01,payment
+S-08,S-09,SAR-A-02,shared address
+S-09,S-10,SAR-A-03,phone
+S-10,S-11,SAR-A-04,payment
+S-11,S-01,SAR-A-05,shared address
+S-12,S-13,SAR-A-06,phone
+S-13,S-14,SAR-A-01,payment
+S-14,S-15,SAR-A-02,shared address
+S-15,S-16,SAR-A-03,phone
+S-16,S-17,SAR-A-04,payment
+S-17,S-18,SAR-A-05,shared address
+S-18,S-19,SAR-A-06,phone
+S-19,S-20,SAR-A-01,payment
+S-20,S-21,SAR-A-02,shared address
+S-21,S-22,SAR-A-03,phone
+S-22,S-12,SAR-A-04,payment
+S-07,S-12,SAR-A-05,shared address
+S-07,S-17,SAR-A-06,phone
+S-23,S-24,SAR-A-01,payment
+S-24,S-25,SAR-A-02,shared address
+S-25,S-26,SAR-A-03,phone
+S-26,S-27,SAR-A-04,payment
+S-27,S-28,SAR-A-05,shared address
+S-28,S-29,SAR-A-06,phone
+S-29,S-30,SAR-A-01,payment
+S-30,S-23,SAR-A-02,shared address
+S-01,S-05,SAR-A-03,phone
+S-02,S-09,SAR-A-04,payment
+S-03,S-10,SAR-A-05,shared address
+S-13,S-18,SAR-A-06,phone
+S-14,S-20,SAR-A-01,payment
+S-16,S-21,SAR-A-02,shared address
+S-24,S-28,SAR-A-03,phone
+S-25,S-29,SAR-A-04,payment

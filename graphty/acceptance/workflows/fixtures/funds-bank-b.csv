@@ -1,0 +1,16 @@
+from_account,to_account,amount,date,channel,source_file,source_page
+ACC06,ACC08,14500,2024-03-05,wire,bank-b.pdf,25
+ACC06,ACC09,3000,2024-03-08,check,bank-b.pdf,26
+ACC06,ACC10,6500,2024-03-10,cash,bank-b.pdf,27
+ACC06,ACC11,10000,2024-03-13,wire,bank-b.pdf,28
+ACC07,ACC08,13500,2024-03-16,check,bank-b.pdf,29
+ACC07,ACC09,2000,2024-03-19,cash,bank-b.pdf,30
+ACC07,ACC10,5500,2024-03-22,wire,bank-b.pdf,31
+ACC07,ACC10,9000,2024-03-25,check,bank-b.pdf,32
+ACC07,ACC11,12500,2024-03-28,cash,bank-b.pdf,33
+ACC04,ACC08,2600,2024-03-02,wire,bank-b.pdf,41
+ACC06,ACC09,3100,2024-03-05,cash,bank-b.pdf,42
+ACC03,ACC13,1200,2024-03-08,check,bank-b.pdf,43
+ACC06,ACC09,1900,2024-03-12,wire,bank-b.pdf,44
+ACC04,ACC08,800,2024-03-15,cash,bank-b.pdf,45
+ACC11,ACC13,650,2024-03-20,wire,bank-b.pdf,46

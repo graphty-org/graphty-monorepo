@@ -1,0 +1,438 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": false,
+                "nodes": [
+                    { "id": "P", "name": "Placebo", "participants": 2400, "_source.loads": ["s2", "s3"] },
+                    { "id": "A", "name": "Drug A", "participants": 1500, "_source.loads": ["s2", "s3"] },
+                    { "id": "B", "name": "Drug B", "participants": 1100, "_source.loads": ["s2", "s3"] },
+                    { "id": "C", "name": "Drug C", "participants": 900, "_source.loads": ["s2", "s3"] },
+                    { "id": "D", "name": "Drug D", "participants": 700, "_source.loads": ["s2", "s3"] },
+                    { "id": "E", "name": "Drug E", "participants": 500, "_source.loads": ["s2", "s3"] },
+                    { "id": "F", "name": "Drug F", "participants": 400, "_source.loads": ["s2", "s3"] },
+                    { "id": "G", "name": "Drug G", "participants": 200, "_source.loads": ["s2", "s3"] }
+                ],
+                "links": [
+                    { "studies": 3, "source": "P", "target": "A", "_source.loads": ["s3"] },
+                    { "studies": 2, "source": "P", "target": "B", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "A", "target": "B", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "P", "target": "C", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "A", "target": "C", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "P", "target": "D", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "B", "target": "D", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "C", "target": "E", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "D", "target": "E", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "D", "target": "F", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "E", "target": "F", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "P", "target": "F", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "F", "target": "G", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "E", "target": "G", "_source.loads": ["s3"] },
+                    { "studies": 1, "source": "B", "target": "C", "_source.loads": ["s3"] }
+                ]
+            },
+            "source": {
+                "type": "csv",
+                "name": "nma-treatments.csv",
+                "size": 129,
+                "fileName": "nma-treatments.csv",
+                "config": {}
+            },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "nma-treatments.csv",
+                    "size": 129,
+                    "fileName": "nma-treatments.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": { "mapping": { "rowsAre": "nodes", "key": "id" }, "directed": false },
+                    "mapping": {
+                        "tables": { "rows": { "rowsAre": "nodes", "key": "id", "label": "name", "time": null } }
+                    },
+                    "tables": ["nma-treatments.csv"],
+                    "tableRows": ["nodes"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 8, "edges": 0 },
+                    "loadedAt": "2026-12-04T15:03:31.804Z",
+                    "counts": { "nodes": 8, "edges": 0 },
+                    "reloadable": true
+                },
+                {
+                    "type": "csv",
+                    "name": "nma-arms.csv",
+                    "size": 288,
+                    "config": {},
+                    "key": "s3",
+                    "kind": "join",
+                    "joinedOnto": "s2",
+                    "join": {
+                        "source": "s3",
+                        "onto": "s2",
+                        "shape": "link",
+                        "choices": {
+                            "keys": [{ "file": "treatment", "graph": "id" }],
+                            "shape": "link",
+                            "link": { "columns": ["study"], "as": "edges", "minShared": 1 },
+                            "names": { "shared": "studies" }
+                        },
+                        "rows": 30,
+                        "matched": 8,
+                        "columns": ["studies"],
+                        "table": {
+                            "name": "nma-arms.csv",
+                            "columns": ["study", "treatment", "n"],
+                            "rows": [
+                                { "study": "S01", "treatment": "P", "n": 40 },
+                                { "study": "S01", "treatment": "A", "n": 53 },
+                                { "study": "S02", "treatment": "P", "n": 47 },
+                                { "study": "S02", "treatment": "B", "n": 60 },
+                                { "study": "S03", "treatment": "P", "n": 54 },
+                                { "study": "S03", "treatment": "A", "n": 67 },
+                                { "study": "S03", "treatment": "B", "n": 80 },
+                                { "study": "S04", "treatment": "P", "n": 61 },
+                                { "study": "S04", "treatment": "C", "n": 74 },
+                                { "study": "S05", "treatment": "A", "n": 68 },
+                                { "study": "S05", "treatment": "C", "n": 81 },
+                                { "study": "S06", "treatment": "P", "n": 75 },
+                                { "study": "S06", "treatment": "D", "n": 88 },
+                                { "study": "S07", "treatment": "B", "n": 82 },
+                                { "study": "S07", "treatment": "D", "n": 95 },
+                                { "study": "S08", "treatment": "C", "n": 89 },
+                                { "study": "S08", "treatment": "E", "n": 42 },
+                                { "study": "S09", "treatment": "D", "n": 96 },
+                                { "study": "S09", "treatment": "E", "n": 49 },
+                                { "study": "S09", "treatment": "F", "n": 62 },
+                                { "study": "S10", "treatment": "P", "n": 43 },
+                                { "study": "S10", "treatment": "F", "n": 56 },
+                                { "study": "S11", "treatment": "F", "n": 50 },
+                                { "study": "S11", "treatment": "G", "n": 63 },
+                                { "study": "S12", "treatment": "P", "n": 57 },
+                                { "study": "S12", "treatment": "A", "n": 70 },
+                                { "study": "S13", "treatment": "E", "n": 64 },
+                                { "study": "S13", "treatment": "G", "n": 77 },
+                                { "study": "S14", "treatment": "B", "n": 71 },
+                                { "study": "S14", "treatment": "C", "n": 84 }
+                            ]
+                        },
+                        "made": []
+                    },
+                    "tables": ["nma-arms.csv"],
+                    "tableRows": ["edges"],
+                    "added": { "nodes": 0, "edges": 15 },
+                    "loadedAt": "2026-12-04T15:03:31.896Z",
+                    "counts": { "nodes": 8, "edges": 15 }
+                }
+            ],
+            "provenance": {
+                "s2": { "nodes": ["P", "A", "B", "C", "D", "E", "F", "G"], "edges": [] },
+                "s3": {
+                    "nodes": ["P", "A", "B", "C", "D", "E", "F", "G"],
+                    "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "d59adf73ad8e7a9cc31b9d20b7d54151",
+            "config": {
+                "data": {
+                    "directed": false,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": "name",
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "weight",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -1.711531162261963, "y": 24.19961726665497, "z": 0.46546149253845215 },
+                        "target": { "x": -1.711531162261963, "y": -1.748728632926941, "z": 0.46546149253845215 },
+                        "cameraDistance": 25.94834589958191,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -1.711531162261963, "y": -27.69707453250885, "z": 0.46546149253845215 },
+                        "target": { "x": -1.711531162261963, "y": -1.748728632926941, "z": 0.46546149253845215 },
+                        "cameraDistance": 25.94834589958191,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -1.711531162261963, "y": -1.748728632926941, "z": 26.41380739212036 },
+                        "target": { "x": -1.711531162261963, "y": -1.748728632926941, "z": 0.46546149253845215 },
+                        "cameraDistance": 25.94834589958191,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 24.236814737319946, "y": -1.748728632926941, "z": 0.46546149253845215 },
+                        "target": { "x": -1.711531162261963, "y": -1.748728632926941, "z": 0.46546149253845215 },
+                        "cameraDistance": 25.94834589958191,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 25.94834589958191,
+                        "target": { "x": -1.711531162261963, "y": -1.748728632926941, "z": 0.46546149253845215 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["P", "A", "B", "C", "D", "E", "F", "G"],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAAKB7BsAAAAAgerv9PwAAAOBTOO0/AAAAYNseEkAAAACgEtAfwAAAAOBRnAdAAAAAAN7H/r8AAADgGQYYwA=="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAA4CjAC0AAAABAeGb2vwAAAGCnGxbAAAAA4HndG8AAAACA850EwAAAAIC0cOs/AAAAAPk1GsAAAABghDXuPw=="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAIMdP9L8AAAAAC6EbwAAAAEBLw9c/AAAAIGe8HcAAAAAg3ZgTQAAAAGB9tBpAAAAAQC1RCcAAAACA1bogQA=="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "67445bd633eeba31", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "nma-treatments.csv",
+                    "loadedAt": "2026-12-04T15:03:31.804Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {
+                        "name": "nma-treatments.csv",
+                        "size": 129,
+                        "sha256": "cd4fc6b2775a8866b92cfb49f2437ea94c32cdd11d86e1bae0e0d77dfe0f07c7",
+                        "mediaType": "text/csv"
+                    },
+                    "mapping": { "rowsAre": "nodes", "key": "id" },
+                    "tables": ["nma-treatments.csv"],
+                    "tableRows": ["nodes"],
+                    "added": { "nodes": 8, "edges": 0 }
+                },
+                {
+                    "id": "s3",
+                    "kind": "file",
+                    "name": "nma-arms.csv",
+                    "loadedAt": "2026-12-04T15:03:31.896Z",
+                    "mode": "merge",
+                    "format": "csv",
+                    "file": { "size": 288 },
+                    "tables": ["nma-arms.csv"],
+                    "tableRows": ["edges"],
+                    "joinedOnto": "s2",
+                    "join": {
+                        "shape": "link",
+                        "choices": {
+                            "keys": [{ "file": "treatment", "graph": "id" }],
+                            "shape": "link",
+                            "link": { "columns": ["study"], "as": "edges", "minShared": 1 },
+                            "names": { "shared": "studies" }
+                        },
+                        "rows": 30,
+                        "matched": 8,
+                        "columns": ["studies"],
+                        "table": {
+                            "name": "nma-arms.csv",
+                            "columns": ["study", "treatment", "n"],
+                            "rows": [
+                                { "study": "S01", "treatment": "P", "n": 40 },
+                                { "study": "S01", "treatment": "A", "n": 53 },
+                                { "study": "S02", "treatment": "P", "n": 47 },
+                                { "study": "S02", "treatment": "B", "n": 60 },
+                                { "study": "S03", "treatment": "P", "n": 54 },
+                                { "study": "S03", "treatment": "A", "n": 67 },
+                                { "study": "S03", "treatment": "B", "n": 80 },
+                                { "study": "S04", "treatment": "P", "n": 61 },
+                                { "study": "S04", "treatment": "C", "n": 74 },
+                                { "study": "S05", "treatment": "A", "n": 68 },
+                                { "study": "S05", "treatment": "C", "n": 81 },
+                                { "study": "S06", "treatment": "P", "n": 75 },
+                                { "study": "S06", "treatment": "D", "n": 88 },
+                                { "study": "S07", "treatment": "B", "n": 82 },
+                                { "study": "S07", "treatment": "D", "n": 95 },
+                                { "study": "S08", "treatment": "C", "n": 89 },
+                                { "study": "S08", "treatment": "E", "n": 42 },
+                                { "study": "S09", "treatment": "D", "n": 96 },
+                                { "study": "S09", "treatment": "E", "n": 49 },
+                                { "study": "S09", "treatment": "F", "n": 62 },
+                                { "study": "S10", "treatment": "P", "n": 43 },
+                                { "study": "S10", "treatment": "F", "n": 56 },
+                                { "study": "S11", "treatment": "F", "n": 50 },
+                                { "study": "S11", "treatment": "G", "n": 63 },
+                                { "study": "S12", "treatment": "P", "n": 57 },
+                                { "study": "S12", "treatment": "A", "n": 70 },
+                                { "study": "S13", "treatment": "E", "n": 64 },
+                                { "study": "S13", "treatment": "G", "n": 77 },
+                                { "study": "S14", "treatment": "B", "n": 71 },
+                                { "study": "S14", "treatment": "C", "n": 84 }
+                            ]
+                        },
+                        "made": []
+                    },
+                    "added": { "nodes": 0, "edges": 15 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

@@ -1,0 +1,16 @@
+id,label,item_text,subscale
+s01,sleep,Trouble falling or staying asleep,somatic
+s02,fatigue,Feeling tired or having little energy,somatic
+s03,appetite,Poor appetite or overeating,somatic
+s04,aches,Aches and pains with no clear cause,somatic
+s05,restless,Being so restless it is hard to sit still,somatic
+s06,sad,"Feeling down, depressed or hopeless",mood
+s07,anhedonia,Little interest or pleasure in doing things,mood
+s08,guilt,Feeling bad about yourself,mood
+s09,focus,Trouble concentrating,mood
+s10,suicidal,Thoughts that you would be better off dead,mood
+s11,nervous,"Feeling nervous, anxious or on edge",anxiety
+s12,worry,Not being able to stop worrying,anxiety
+s13,relax,Trouble relaxing,anxiety
+s14,irritable,Becoming easily annoyed or irritable,anxiety
+s15,afraid,Feeling afraid something awful might happen,anxiety

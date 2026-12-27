@@ -1,0 +1,121 @@
+id,date,type,issue,people,citation,effect,score
+f001,2024-01-01,meeting,Termination,Dana Holt;Eli Moss,"Doc 100, p. 1",harmful,1
+f002,2024-02-08,email,Termination,Dana Holt;Faye Kim,"Doc 101, p. 2",harmful,2
+f003,2024-03-15,memo,Termination,Dana Holt;Gus Pratt,"Doc 102, p. 3",harmful,3
+f004,2024-04-22,call,Wages,Dana Holt,"Doc 103, p. 4",helpful,4
+f005,2024-05-01,meeting,Retaliation,Rosa Lake,"Doc 104, p. 5",helpful,1
+f006,2024-06-08,email,Wages,Nora Vance;Quinn Bell;Kai Lund,"Doc 105, p. 6",helpful,2
+f007,2024-07-15,memo,Termination,Faye Kim;Kai Lund;Jade Ford,"Doc 106, p. 7",harmful,3
+f008,2024-08-22,call,Retaliation,Omar Diaz;Ira Cole,"Doc 107, p. 8",harmful,4
+f009,2024-09-01,meeting,Wages,Hana Ruiz;Eli Moss,"Doc 108, p. 9",harmful,1
+f010,2024-10-08,email,Termination,Rosa Lake,"Doc 109, p. 1",harmful,2
+f011,2024-11-15,memo,Retaliation,Hana Ruiz;Omar Diaz,"Doc 110, p. 2",harmful,3
+f012,2024-12-22,call,Wages,Omar Diaz;Gus Pratt,"Doc 111, p. 3",harmful,4
+f013,2024-01-01,meeting,Termination,Lena Ortiz;Eli Moss,"Doc 112, p. 4",harmful,1
+f014,2024-02-08,email,Retaliation,Omar Diaz,"Doc 113, p. 5",harmful,2
+f015,2024-03-15,memo,Wages,Omar Diaz,"Doc 114, p. 6",helpful,3
+f016,2024-04-22,call,Termination,Jade Ford,"Doc 115, p. 7",harmful,4
+f017,2024-05-01,meeting,Retaliation,Milo Shaw;Nora Vance,"Doc 116, p. 8",helpful,1
+f018,2024-06-08,email,Wages,Pia Reed,"Doc 117, p. 9",harmful,2
+f019,2024-07-15,memo,Termination,Kai Lund,"Doc 118, p. 1",harmful,3
+f020,2024-08-22,call,Retaliation,Jade Ford,"Doc 119, p. 2",helpful,4
+f021,2024-09-01,meeting,Wages,Quinn Bell,"Doc 120, p. 3",harmful,1
+f022,2024-10-08,email,Termination,Kai Lund;Milo Shaw,"Doc 121, p. 4",helpful,2
+f023,2024-11-15,memo,Retaliation,Lena Ortiz;Jade Ford,"Doc 122, p. 5",helpful,3
+f024,2024-12-22,call,Wages,Faye Kim;Pia Reed,"Doc 123, p. 6",harmful,4
+f025,2024-01-01,meeting,Termination,Quinn Bell;Milo Shaw;Lena Ortiz,"Doc 124, p. 7",harmful,1
+f026,2024-02-08,email,Retaliation,Hana Ruiz;Gus Pratt;Rosa Lake,"Doc 125, p. 8",helpful,2
+f027,2024-03-15,memo,Wages,Lena Ortiz,"Doc 126, p. 9",helpful,3
+f028,2024-04-22,call,Termination,Eli Moss,"Doc 127, p. 1",harmful,4
+f029,2024-05-01,meeting,Retaliation,Quinn Bell;Pia Reed,"Doc 128, p. 2",harmful,1
+f030,2024-06-08,email,Wages,Quinn Bell,"Doc 129, p. 3",helpful,2
+f031,2024-07-15,memo,Termination,Kai Lund;Omar Diaz,"Doc 130, p. 4",helpful,3
+f032,2024-08-22,call,Retaliation,Lena Ortiz;Pia Reed,"Doc 131, p. 5",helpful,4
+f033,2024-09-01,meeting,Wages,Milo Shaw;Lena Ortiz;Omar Diaz,"Doc 132, p. 6",helpful,1
+f034,2024-10-08,email,Termination,Jade Ford;Pia Reed,"Doc 133, p. 7",helpful,2
+f035,2024-11-15,memo,Retaliation,Milo Shaw;Eli Moss;Quinn Bell,"Doc 134, p. 8",harmful,3
+f036,2024-12-22,call,Wages,Quinn Bell;Faye Kim,"Doc 135, p. 9",harmful,4
+f037,2024-01-01,meeting,Termination,Gus Pratt,"Doc 136, p. 1",harmful,1
+f038,2024-02-08,email,Retaliation,Jade Ford;Rosa Lake;Quinn Bell,"Doc 137, p. 2",helpful,2
+f039,2024-03-15,memo,Wages,Faye Kim,"Doc 138, p. 3",helpful,3
+f040,2024-04-22,call,Termination,Hana Ruiz,"Doc 139, p. 4",helpful,4
+f041,2024-05-01,meeting,Retaliation,Lena Ortiz,"Doc 140, p. 5",harmful,1
+f042,2024-06-08,email,Wages,Gus Pratt;Omar Diaz,"Doc 141, p. 6",helpful,2
+f043,2024-07-15,memo,Termination,Jade Ford,"Doc 142, p. 7",helpful,3
+f044,2024-08-22,call,Retaliation,Lena Ortiz;Jade Ford;Kai Lund,"Doc 143, p. 8",helpful,4
+f045,2024-09-01,meeting,Wages,Omar Diaz,"Doc 144, p. 9",harmful,1
+f046,2024-10-08,email,Termination,Omar Diaz;Milo Shaw,"Doc 145, p. 1",helpful,2
+f047,2024-11-15,memo,Retaliation,Ira Cole;Pia Reed,"Doc 146, p. 2",helpful,3
+f048,2024-12-22,call,Wages,Eli Moss;Hana Ruiz,"Doc 147, p. 3",harmful,4
+f049,2024-01-01,meeting,Termination,Lena Ortiz;Jade Ford;Faye Kim,"Doc 148, p. 4",harmful,1
+f050,2024-02-08,email,Retaliation,Ira Cole;Omar Diaz,"Doc 149, p. 5",helpful,2
+f051,2024-03-15,memo,Wages,Gus Pratt,"Doc 150, p. 6",helpful,3
+f052,2024-04-22,call,Termination,Milo Shaw;Omar Diaz,"Doc 151, p. 7",harmful,4
+f053,2024-05-01,meeting,Retaliation,Rosa Lake,"Doc 152, p. 8",harmful,1
+f054,2024-06-08,email,Wages,Rosa Lake,"Doc 153, p. 9",harmful,2
+f055,2024-07-15,memo,Termination,Rosa Lake,"Doc 154, p. 1",helpful,3
+f056,2024-08-22,call,Retaliation,Pia Reed,"Doc 155, p. 2",harmful,4
+f057,2024-09-01,meeting,Wages,Gus Pratt;Hana Ruiz,"Doc 156, p. 3",helpful,1
+f058,2024-10-08,email,Termination,Kai Lund,"Doc 157, p. 4",helpful,2
+f059,2024-11-15,memo,Retaliation,Gus Pratt;Eli Moss;Nora Vance,"Doc 158, p. 5",helpful,3
+f060,2024-12-22,call,Wages,Gus Pratt;Lena Ortiz,"Doc 159, p. 6",harmful,4
+f061,2024-01-01,meeting,Termination,Gus Pratt;Nora Vance,"Doc 160, p. 7",harmful,1
+f062,2024-02-08,email,Retaliation,Gus Pratt,"Doc 161, p. 8",harmful,2
+f063,2024-03-15,memo,Wages,Omar Diaz;Pia Reed;Kai Lund,"Doc 162, p. 9",harmful,3
+f064,2024-04-22,call,Termination,Hana Ruiz;Nora Vance;Milo Shaw,"Doc 163, p. 1",helpful,4
+f065,2024-05-01,meeting,Retaliation,Faye Kim,"Doc 164, p. 2",helpful,1
+f066,2024-06-08,email,Wages,Omar Diaz;Hana Ruiz,"Doc 165, p. 3",harmful,2
+f067,2024-07-15,memo,Termination,Kai Lund,"Doc 166, p. 4",harmful,3
+f068,2024-08-22,call,Retaliation,Kai Lund;Eli Moss,"Doc 167, p. 5",helpful,4
+f069,2024-09-01,meeting,Wages,Nora Vance,"Doc 168, p. 6",helpful,1
+f070,2024-10-08,email,Termination,Nora Vance;Lena Ortiz;Kai Lund,"Doc 169, p. 7",harmful,2
+f071,2024-11-15,memo,Retaliation,Kai Lund;Milo Shaw;Faye Kim,"Doc 170, p. 8",harmful,3
+f072,2024-12-22,call,Wages,Pia Reed;Rosa Lake;Milo Shaw,"Doc 171, p. 9",helpful,4
+f073,2024-01-01,meeting,Termination,Ira Cole;Gus Pratt;Milo Shaw,"Doc 172, p. 1",harmful,1
+f074,2024-02-08,email,Retaliation,Pia Reed;Gus Pratt,"Doc 173, p. 2",helpful,2
+f075,2024-03-15,memo,Wages,Pia Reed;Ira Cole;Quinn Bell,"Doc 174, p. 3",harmful,3
+f076,2024-04-22,call,Termination,Quinn Bell,"Doc 175, p. 4",harmful,4
+f077,2024-05-01,meeting,Retaliation,Eli Moss;Hana Ruiz,"Doc 176, p. 5",helpful,1
+f078,2024-06-08,email,Wages,Kai Lund;Hana Ruiz,"Doc 177, p. 6",harmful,2
+f079,2024-07-15,memo,Termination,Faye Kim;Gus Pratt;Quinn Bell,"Doc 178, p. 7",helpful,3
+f080,2024-08-22,call,Retaliation,Rosa Lake;Milo Shaw,"Doc 179, p. 8",harmful,4
+f081,2024-09-01,meeting,Wages,Nora Vance;Gus Pratt;Eli Moss,"Doc 180, p. 9",harmful,1
+f082,2024-10-08,email,Termination,Milo Shaw;Faye Kim;Quinn Bell,"Doc 181, p. 1",harmful,2
+f083,2024-11-15,memo,Retaliation,Jade Ford;Gus Pratt,"Doc 182, p. 2",harmful,3
+f084,2024-12-22,call,Wages,Pia Reed;Hana Ruiz,"Doc 183, p. 3",harmful,4
+f085,2024-01-01,meeting,Termination,Rosa Lake,"Doc 184, p. 4",harmful,1
+f086,2024-02-08,email,Retaliation,Faye Kim;Milo Shaw,"Doc 185, p. 5",harmful,2
+f087,2024-03-15,memo,Wages,Quinn Bell;Milo Shaw,"Doc 186, p. 6",helpful,3
+f088,2024-04-22,call,Termination,Hana Ruiz;Ira Cole;Eli Moss,"Doc 187, p. 7",helpful,4
+f089,2024-05-01,meeting,Retaliation,Gus Pratt,"Doc 188, p. 8",helpful,1
+f090,2024-06-08,email,Wages,Nora Vance;Jade Ford,"Doc 189, p. 9",helpful,2
+f091,2024-07-15,memo,Termination,Ira Cole;Hana Ruiz,"Doc 190, p. 1",harmful,3
+f092,2024-08-22,call,Retaliation,Lena Ortiz;Eli Moss,"Doc 191, p. 2",harmful,4
+f093,2024-09-01,meeting,Wages,Omar Diaz;Lena Ortiz,"Doc 192, p. 3",harmful,1
+f094,2024-10-08,email,Termination,Nora Vance;Ira Cole,"Doc 193, p. 4",helpful,2
+f095,2024-11-15,memo,Retaliation,Quinn Bell,"Doc 194, p. 5",helpful,3
+f096,2024-12-22,call,Wages,Lena Ortiz,"Doc 195, p. 6",harmful,4
+f097,2024-01-01,meeting,Termination,Eli Moss;Gus Pratt,"Doc 196, p. 7",harmful,1
+f098,2024-02-08,email,Retaliation,Kai Lund;Rosa Lake;Ira Cole,"Doc 197, p. 8",harmful,2
+f099,2024-03-15,memo,Wages,Quinn Bell;Eli Moss,"Doc 198, p. 9",helpful,3
+f100,2024-04-22,call,Termination,Kai Lund;Quinn Bell,"Doc 199, p. 1",helpful,4
+f101,2024-05-01,meeting,Retaliation,Rosa Lake;Nora Vance,"Doc 200, p. 2",helpful,1
+f102,2024-06-08,email,Wages,Quinn Bell,"Doc 201, p. 3",harmful,2
+f103,2024-07-15,memo,Termination,Milo Shaw;Nora Vance,"Doc 202, p. 4",helpful,3
+f104,2024-08-22,call,Retaliation,Omar Diaz;Lena Ortiz;Ira Cole,"Doc 203, p. 5",helpful,4
+f105,2024-09-01,meeting,Wages,Gus Pratt;Lena Ortiz;Hana Ruiz,"Doc 204, p. 6",helpful,1
+f106,2024-10-08,email,Termination,Eli Moss,"Doc 205, p. 7",harmful,2
+f107,2024-11-15,memo,Retaliation,Lena Ortiz;Gus Pratt;Milo Shaw,"Doc 206, p. 8",helpful,3
+f108,2024-12-22,call,Wages,Lena Ortiz,"Doc 207, p. 9",harmful,4
+f109,2024-01-01,meeting,Termination,Eli Moss,"Doc 208, p. 1",harmful,1
+f110,2024-02-08,email,Retaliation,Pia Reed;Nora Vance;Milo Shaw,"Doc 209, p. 2",harmful,2
+f111,2024-03-15,memo,Wages,Hana Ruiz;Rosa Lake;Lena Ortiz,"Doc 210, p. 3",helpful,3
+f112,2024-04-22,call,Termination,Pia Reed,"Doc 211, p. 4",harmful,4
+f113,2024-05-01,meeting,Retaliation,Gus Pratt;Quinn Bell;Omar Diaz,"Doc 212, p. 5",harmful,1
+f114,2024-06-08,email,Wages,Gus Pratt,"Doc 213, p. 6",harmful,2
+f115,2024-07-15,memo,Termination,Gus Pratt,"Doc 214, p. 7",harmful,3
+f116,2024-08-22,call,Retaliation,Lena Ortiz,"Doc 215, p. 8",harmful,4
+f117,2024-09-01,meeting,Wages,Ira Cole;Omar Diaz,"Doc 216, p. 9",harmful,1
+f118,2024-10-08,email,Termination,Ira Cole,"Doc 217, p. 1",helpful,2
+f119,2024-11-15,memo,Retaliation,Quinn Bell;Omar Diaz,"Doc 218, p. 2",harmful,3
+f120,2024-12-22,call,Wages,Hana Ruiz;Rosa Lake,"Doc 219, p. 3",harmful,4

@@ -1,0 +1,7 @@
+id,name,type,boundary
+u1,Customer,external,internet
+web,Web app,process,dmz
+api,API,process,internal
+db,Orders DB,datastore,internal
+q,Queue,datastore,internal
+pay,Payment provider,external,partner

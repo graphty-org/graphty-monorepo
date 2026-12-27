@@ -1,0 +1,553 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": false,
+                "nodes": [
+                    { "code": "trust", "family": "supports", "segments": 30, "id": "trust", "_source.loads": ["s2"] },
+                    { "code": "family", "family": "supports", "segments": 26, "id": "family", "_source.loads": ["s2"] },
+                    { "code": "work", "family": "supports", "segments": 14, "id": "work", "_source.loads": ["s2"] },
+                    { "code": "health", "family": "supports", "segments": 20, "id": "health", "_source.loads": ["s2"] },
+                    { "code": "risk", "family": "barriers", "segments": 24, "id": "risk", "_source.loads": ["s2"] },
+                    { "code": "cost", "family": "barriers", "segments": 18, "id": "cost", "_source.loads": ["s2"] },
+                    { "code": "access", "family": "barriers", "segments": 22, "id": "access", "_source.loads": ["s2"] },
+                    { "code": "stigma", "family": "barriers", "segments": 10, "id": "stigma", "_source.loads": ["s2"] }
+                ],
+                "links": [
+                    {
+                        "group": "A",
+                        "count": 12,
+                        "larger": "A",
+                        "source": "trust",
+                        "target": "family",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 4,
+                        "larger": "B",
+                        "source": "trust",
+                        "target": "family",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 8,
+                        "larger": "A",
+                        "source": "trust",
+                        "target": "family",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A",
+                        "count": 9,
+                        "larger": "A",
+                        "source": "trust",
+                        "target": "health",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 3,
+                        "larger": "B",
+                        "source": "trust",
+                        "target": "health",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 6,
+                        "larger": "A",
+                        "source": "trust",
+                        "target": "health",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A",
+                        "count": 7,
+                        "larger": "A",
+                        "source": "family",
+                        "target": "work",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 6,
+                        "larger": "B",
+                        "source": "family",
+                        "target": "work",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 1,
+                        "larger": "A",
+                        "source": "family",
+                        "target": "work",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A",
+                        "count": 5,
+                        "larger": "A",
+                        "source": "health",
+                        "target": "access",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 10,
+                        "larger": "B",
+                        "source": "health",
+                        "target": "access",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 5,
+                        "larger": "B",
+                        "source": "health",
+                        "target": "access",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A",
+                        "count": 3,
+                        "larger": "A",
+                        "source": "risk",
+                        "target": "cost",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 11,
+                        "larger": "B",
+                        "source": "risk",
+                        "target": "cost",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 8,
+                        "larger": "B",
+                        "source": "risk",
+                        "target": "cost",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A",
+                        "count": 4,
+                        "larger": "A",
+                        "source": "cost",
+                        "target": "access",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 9,
+                        "larger": "B",
+                        "source": "cost",
+                        "target": "access",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 5,
+                        "larger": "B",
+                        "source": "cost",
+                        "target": "access",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A",
+                        "count": 2,
+                        "larger": "A",
+                        "source": "risk",
+                        "target": "stigma",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 8,
+                        "larger": "B",
+                        "source": "risk",
+                        "target": "stigma",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 6,
+                        "larger": "B",
+                        "source": "risk",
+                        "target": "stigma",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A",
+                        "count": 1,
+                        "larger": "A",
+                        "source": "stigma",
+                        "target": "access",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 6,
+                        "larger": "B",
+                        "source": "stigma",
+                        "target": "access",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 5,
+                        "larger": "B",
+                        "source": "stigma",
+                        "target": "access",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A",
+                        "count": 6,
+                        "larger": "A",
+                        "source": "trust",
+                        "target": "risk",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 2,
+                        "larger": "B",
+                        "source": "trust",
+                        "target": "risk",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 4,
+                        "larger": "A",
+                        "source": "trust",
+                        "target": "risk",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A",
+                        "count": 8,
+                        "larger": "A",
+                        "source": "work",
+                        "target": "cost",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "B",
+                        "count": 5,
+                        "larger": "B",
+                        "source": "work",
+                        "target": "cost",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "group": "A minus B",
+                        "count": 3,
+                        "larger": "A",
+                        "source": "work",
+                        "target": "cost",
+                        "_source.loads": ["s2"]
+                    }
+                ]
+            },
+            "source": { "type": "csv", "name": "codes-nodes.csv + codes-edges.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "codes-nodes.csv + codes-edges.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "code" },
+                                "edges": {
+                                    "rowsAre": "edges",
+                                    "source": "code_a",
+                                    "target": "code_b",
+                                    "weight": "count"
+                                }
+                            }
+                        },
+                        "directed": false
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "code", "label": null, "time": null },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "code_a" },
+                                "target": { "column": "code_b" },
+                                "weight": "count",
+                                "time": null,
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["codes-nodes.csv", "codes-edges.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 8, "edges": 30 },
+                    "loadedAt": "2026-12-02T11:23:20.578Z",
+                    "counts": { "nodes": 8, "edges": 30 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": ["trust", "family", "work", "health", "risk", "cost", "access", "stigma"],
+                    "edges": [
+                        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                        26, 27, 28, 29
+                    ]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "c3851d7a03d559f9f14dd220e80f3e5e",
+            "config": {
+                "data": {
+                    "directed": false,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "count",
+                        "edgeWeightMeaning": "strength",
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -2.042003870010376, "y": 27.49891197681427, "z": 0.2951021194458008 },
+                        "target": { "x": -2.042003870010376, "y": -1.4156817197799683, "z": 0.2951021194458008 },
+                        "cameraDistance": 28.91459369659424,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -2.042003870010376, "y": -30.330275416374207, "z": 0.2951021194458008 },
+                        "target": { "x": -2.042003870010376, "y": -1.4156817197799683, "z": 0.2951021194458008 },
+                        "cameraDistance": 28.91459369659424,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -2.042003870010376, "y": -1.4156817197799683, "z": 29.20969581604004 },
+                        "target": { "x": -2.042003870010376, "y": -1.4156817197799683, "z": 0.2951021194458008 },
+                        "cameraDistance": 28.91459369659424,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 26.872589826583862, "y": -1.4156817197799683, "z": 0.2951021194458008 },
+                        "target": { "x": -2.042003870010376, "y": -1.4156817197799683, "z": 0.2951021194458008 },
+                        "cameraDistance": 28.91459369659424,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 28.91459369659424,
+                        "target": { "x": -2.042003870010376, "y": -1.4156817197799683, "z": 0.2951021194458008 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": ["trust", "family", "work", "health", "risk", "cost", "access", "stigma"],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAgAhrBcAAAADgPh8DQAAAAICzxPU/AAAAIGWNE0AAAACgtfEhwAAAAIAkggFAAAAA4LllAMAAAADgMBsYwA=="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAYLwcDEAAAADgAnP7vwAAAKBwTRbAAAAAAOBiGMAAAADgjL0HwAAAAIDQ7Ns/AAAAIK9hGcAAAABACJj7Pw=="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAwBWO/L8AAADASsUfwAAAAIAVUOk/AAAAQKovIcAAAAAgh5USQAAAAECVuBpAAAAAAOQRBcAAAACA2V0iQA=="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "493220e3abf37f68", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "codes-nodes.csv + codes-edges.csv",
+                    "loadedAt": "2026-12-02T11:23:20.578Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "code" },
+                            "edges": { "rowsAre": "edges", "source": "code_a", "target": "code_b", "weight": "count" }
+                        }
+                    },
+                    "tables": ["codes-nodes.csv", "codes-edges.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 8, "edges": 30 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

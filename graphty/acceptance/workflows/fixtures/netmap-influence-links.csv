@@ -1,0 +1,17 @@
+source,target,link_type
+Donor,Ministry,funds
+Donor,NGO,funds
+Ministry,Extension office,funds
+Bank,Cooperative,funds
+NGO,Farmers union,funds
+Extension office,Farmers union,advises
+NGO,Village chief,advises
+Extension office,Cooperative,advises
+Donor,Bank,advises
+Ministry,Village chief,commands
+Village chief,Farmers union,commands
+Ministry,Bank,commands
+Cooperative,Trader,commands
+Radio,Farmers union,informs
+Trader,Village chief,informs
+Radio,Cooperative,informs

@@ -1,0 +1,10 @@
+id,label,subscale,role,predictability,influence,wording
+I1,Sad,mood,problem,0.52,0.81,Felt sad or down
+I2,Anhedonia,mood,problem,0.61,0.92,Little interest in doing things
+I3,Guilt,mood,problem,0.38,0.40,Felt guilty or worthless
+I4,Worry,anxiety,problem,0.47,0.35,Could not stop worrying
+I5,Restless,anxiety,problem,0.44,0.62,Felt restless or on edge
+I6,Tense,anxiety,problem,0.50,0.71,Felt tense
+I7,Insomnia,daily,problem,0.41,0.58,Trouble falling asleep
+I8,Exercise,daily,resource,0.22,-0.15,Exercised today
+I9,Friends,daily,resource,0.29,0.31,Spent time with friends

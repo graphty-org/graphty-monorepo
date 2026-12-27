@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gexf xmlns="http://gexf.net/1.3" xmlns:viz="http://gexf.net/1.3/viz" version="1.3">
+  <graph defaultedgetype="undirected" mode="static">
+    <attributes class="node" mode="static">
+      <attribute id="hemisphere" title="hemisphere" type="string"/>
+      <attribute id="lobe" title="lobe" type="string"/>
+    </attributes>
+    <attributes class="edge" mode="static">
+      <attribute id="group" title="group" type="string"/>
+      <attribute id="corr" title="corr" type="double"/>
+      <attribute id="abs_corr" title="abs_corr" type="double"/>
+      <attribute id="sign" title="sign" type="string"/>
+    </attributes>
+    <nodes>
+      <node id="L-frontal" label="L-frontal"><attvalues><attvalue for="hemisphere" value="left"/><attvalue for="lobe" value="frontal"/></attvalues><viz:position x="-40" y="40" z="20"/></node>
+      <node id="L-parietal" label="L-parietal"><attvalues><attvalue for="hemisphere" value="left"/><attvalue for="lobe" value="parietal"/></attvalues><viz:position x="-35" y="-40" z="45"/></node>
+      <node id="L-temporal" label="L-temporal"><attvalues><attvalue for="hemisphere" value="left"/><attvalue for="lobe" value="temporal"/></attvalues><viz:position x="-50" y="-10" z="-15"/></node>
+      <node id="L-occipital" label="L-occipital"><attvalues><attvalue for="hemisphere" value="left"/><attvalue for="lobe" value="occipital"/></attvalues><viz:position x="-20" y="-85" z="5"/></node>
+      <node id="L-insula" label="L-insula"><attvalues><attvalue for="hemisphere" value="left"/><attvalue for="lobe" value="insula"/></attvalues><viz:position x="-35" y="5" z="0"/></node>
+      <node id="R-frontal" label="R-frontal"><attvalues><attvalue for="hemisphere" value="right"/><attvalue for="lobe" value="frontal"/></attvalues><viz:position x="40" y="40" z="20"/></node>
+      <node id="R-parietal" label="R-parietal"><attvalues><attvalue for="hemisphere" value="right"/><attvalue for="lobe" value="parietal"/></attvalues><viz:position x="35" y="-40" z="45"/></node>
+      <node id="R-temporal" label="R-temporal"><attvalues><attvalue for="hemisphere" value="right"/><attvalue for="lobe" value="temporal"/></attvalues><viz:position x="50" y="-10" z="-15"/></node>
+      <node id="R-occipital" label="R-occipital"><attvalues><attvalue for="hemisphere" value="right"/><attvalue for="lobe" value="occipital"/></attvalues><viz:position x="20" y="-85" z="5"/></node>
+      <node id="R-insula" label="R-insula"><attvalues><attvalue for="hemisphere" value="right"/><attvalue for="lobe" value="insula"/></attvalues><viz:position x="35" y="5" z="0"/></node>
+    </nodes>
+    <edges>
+      <edge id="e1" source="L-frontal" target="R-frontal"><attvalues><attvalue for="group" value="G1"/><attvalue for="corr" value="0.62"/><attvalue for="abs_corr" value="0.62"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e2" source="L-frontal" target="R-frontal"><attvalues><attvalue for="group" value="G2"/><attvalue for="corr" value="0.4"/><attvalue for="abs_corr" value="0.4"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e3" source="L-parietal" target="R-parietal"><attvalues><attvalue for="group" value="G1"/><attvalue for="corr" value="0.55"/><attvalue for="abs_corr" value="0.55"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e4" source="L-parietal" target="R-parietal"><attvalues><attvalue for="group" value="G2"/><attvalue for="corr" value="0.48"/><attvalue for="abs_corr" value="0.48"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e5" source="L-temporal" target="R-temporal"><attvalues><attvalue for="group" value="G1"/><attvalue for="corr" value="0.5"/><attvalue for="abs_corr" value="0.5"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e6" source="L-temporal" target="R-temporal"><attvalues><attvalue for="group" value="G2"/><attvalue for="corr" value="0.21"/><attvalue for="abs_corr" value="0.21"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e7" source="L-occipital" target="R-occipital"><attvalues><attvalue for="group" value="G1"/><attvalue for="corr" value="0.71"/><attvalue for="abs_corr" value="0.71"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e8" source="L-occipital" target="R-occipital"><attvalues><attvalue for="group" value="G2"/><attvalue for="corr" value="0.66"/><attvalue for="abs_corr" value="0.66"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e9" source="L-frontal" target="L-parietal"><attvalues><attvalue for="group" value="G1"/><attvalue for="corr" value="0.35"/><attvalue for="abs_corr" value="0.35"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e10" source="L-frontal" target="L-parietal"><attvalues><attvalue for="group" value="G2"/><attvalue for="corr" value="-0.15"/><attvalue for="abs_corr" value="0.15"/><attvalue for="sign" value="negative"/></attvalues></edge>
+      <edge id="e11" source="R-frontal" target="R-parietal"><attvalues><attvalue for="group" value="G1"/><attvalue for="corr" value="0.3"/><attvalue for="abs_corr" value="0.3"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e12" source="R-frontal" target="R-parietal"><attvalues><attvalue for="group" value="G2"/><attvalue for="corr" value="0.05"/><attvalue for="abs_corr" value="0.05"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e13" source="L-insula" target="R-insula"><attvalues><attvalue for="group" value="G1"/><attvalue for="corr" value="-0.25"/><attvalue for="abs_corr" value="0.25"/><attvalue for="sign" value="negative"/></attvalues></edge>
+      <edge id="e14" source="L-insula" target="R-insula"><attvalues><attvalue for="group" value="G2"/><attvalue for="corr" value="-0.32"/><attvalue for="abs_corr" value="0.32"/><attvalue for="sign" value="negative"/></attvalues></edge>
+      <edge id="e15" source="L-temporal" target="L-insula"><attvalues><attvalue for="group" value="G1"/><attvalue for="corr" value="0.08"/><attvalue for="abs_corr" value="0.08"/><attvalue for="sign" value="positive"/></attvalues></edge>
+      <edge id="e16" source="L-temporal" target="L-insula"><attvalues><attvalue for="group" value="G2"/><attvalue for="corr" value="0.44"/><attvalue for="abs_corr" value="0.44"/><attvalue for="sign" value="positive"/></attvalues></edge>
+    </edges>
+  </graph>
+</gexf>

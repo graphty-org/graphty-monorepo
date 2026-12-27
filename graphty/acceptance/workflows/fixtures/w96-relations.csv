@@ -1,0 +1,7 @@
+parent,child,class,status,start,end,citation
+u1,u2,command,confirmed,2024-01-01,2026-12-31,cite-1
+u2,u3,command,confirmed,2024-01-01,2025-06-30,cite-2
+u2,u3,command,conflict,2025-07-01,2026-12-31,cite-3
+u3,u4,command,confirmed,2024-03-01,2026-12-31,cite-4
+u5,u4,cooperation,confirmed,2025-01-01,2026-12-31,cite-5
+u3,u9,command,confirmed,2025-01-01,2026-12-31,cite-6

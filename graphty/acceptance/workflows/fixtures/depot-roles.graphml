@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="n0" for="node" attr.name="name" attr.type="string"/>
+  <key id="n1" for="node" attr.name="group" attr.type="string"/>
+  <key id="n2" for="node" attr.name="began" attr.type="string"/>
+  <key id="n3" for="node" attr.name="ended" attr.type="string"/>
+  <key id="n4" for="node" attr.name="north" attr.type="double"/>
+  <key id="n5" for="node" attr.name="east" attr.type="double"/>
+  <key id="n6" for="node" attr.name="px" attr.type="double"/>
+  <key id="n7" for="node" attr.name="py" attr.type="double"/>
+  <key id="n8" for="node" attr.name="pz" attr.type="double"/>
+  <key id="e0" for="edge" attr.name="link" attr.type="string"/>
+  <key id="e1" for="edge" attr.name="opened" attr.type="string"/>
+  <graph id="depots" edgedefault="undirected">
+    <node id="n1"><data key="n0">Harbor</data><data key="n1">depot</data><data key="n2">2021-01-04</data><data key="n3">2021-03-01</data><data key="n4">41.5</data><data key="n5">-71.3</data><data key="n6">0</data><data key="n7">0</data><data key="n8">0</data></node>
+    <node id="n2"><data key="n0">Mill</data><data key="n1">shop</data><data key="n2">2021-01-11</data><data key="n3">2021-04-12</data><data key="n4">41.52</data><data key="n5">-71.28</data><data key="n6">10</data><data key="n7">0</data><data key="n8">2</data></node>
+    <node id="n3"><data key="n0">Ridge</data><data key="n1">shop</data><data key="n2">2021-02-01</data><data key="n3">2021-05-03</data><data key="n4">41.55</data><data key="n5">-71.25</data><data key="n6">20</data><data key="n7">5</data><data key="n8">4</data></node>
+    <node id="n4"><data key="n0">Ferry</data><data key="n1">depot</data><data key="n2">2021-02-15</data><data key="n3">2021-06-07</data><data key="n4">41.47</data><data key="n5">-71.33</data><data key="n6">0</data><data key="n7">15</data><data key="n8">6</data></node>
+    <node id="n5"><data key="n0">Quarry</data><data key="n1">yard</data><data key="n2">2021-03-08</data><data key="n3">2021-07-05</data><data key="n4">41.58</data><data key="n5">-71.22</data><data key="n6">30</data><data key="n7">10</data><data key="n8">8</data></node>
+    <node id="n6"><data key="n0">Orchard</data><data key="n1">yard</data><data key="n2">2021-04-05</data><data key="n3">2021-08-02</data><data key="n4">41.45</data><data key="n5">-71.36</data><data key="n6">15</data><data key="n7">25</data><data key="n8">10</data></node>
+    <edge id="r1" source="n1" target="n2"><data key="e0">road</data><data key="e1">2021-01-20</data></edge>
+    <edge id="r2" source="n2" target="n3"><data key="e0">rail</data><data key="e1">2021-02-10</data></edge>
+    <edge id="r3" source="n3" target="n5"><data key="e0">road</data><data key="e1">2021-03-15</data></edge>
+    <edge id="r4" source="n1" target="n4"><data key="e0">ferry</data><data key="e1">2021-02-20</data></edge>
+    <edge id="r5" source="n4" target="n6"><data key="e0">road</data><data key="e1">2021-04-10</data></edge>
+    <edge id="r6" source="n5" target="n6"><data key="e0">rail</data><data key="e1">2021-04-20</data></edge>
+    <edge id="r7" source="n2" target="n4"><data key="e0">road</data><data key="e1">2021-03-01</data></edge>
+  </graph>
+</graphml>

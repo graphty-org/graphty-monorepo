@@ -1,0 +1,23 @@
+{
+    "kind": "graphty-style",
+    "version": 1,
+    "layers": [
+        {
+            "name": "High contrast nodes",
+            "target": "node",
+            "selector": { "match": "everything" },
+            "set": {
+                "node.color": "#000000",
+                "node.labelColor": "#ffffff",
+                "node.labelOutline": "#000000",
+                "node.labelOutlineWidth": 3
+            }
+        },
+        {
+            "name": "High contrast edges",
+            "target": "edge",
+            "selector": { "match": "everything" },
+            "set": { "edge.color": "#000000", "edge.width": 3 }
+        }
+    ]
+}

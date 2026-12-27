@@ -1,0 +1,1001 @@
+title,type,description,text_unit_ids
+THE COMPANY,ORGANIZATION,A boilerplate company named in most chunks.,tu-0000
+Entity 0001,ORGANIZATION|GEO,Extracted description 1 of Entity 0001.,tu-0001
+Entity 0002,GEO|EVENT,Extracted description 2 of Entity 0002.,tu-0002
+Entity 0003,EVENT|PERSON,Extracted description 3 of Entity 0003.,tu-0003
+Entity 0004,PERSON|ORGANIZATION,Extracted description 4 of Entity 0004.,tu-0004
+Entity 0005,ORGANIZATION|GEO,Extracted description 5 of Entity 0005.,tu-0005
+Entity 0006,GEO|EVENT,Extracted description 6 of Entity 0006.,tu-0006
+Entity 0007,EVENT|PERSON,Extracted description 7 of Entity 0007.,tu-0007
+Entity 0008,PERSON|ORGANIZATION,Extracted description 8 of Entity 0008.,tu-0008
+Entity 0009,ORGANIZATION|GEO,Extracted description 9 of Entity 0009.,tu-0009
+Entity 0010,GEO|EVENT,Extracted description 10 of Entity 0010.,tu-0010
+Entity 0011,EVENT|PERSON,Extracted description 11 of Entity 0011.,tu-0011
+Entity 0012,PERSON|ORGANIZATION,Extracted description 12 of Entity 0012.,tu-0012
+Entity 0013,ORGANIZATION|GEO,Extracted description 13 of Entity 0013.,tu-0013
+Entity 0014,GEO|EVENT,Extracted description 14 of Entity 0014.,tu-0014
+Entity 0015,EVENT|PERSON,Extracted description 15 of Entity 0015.,tu-0015
+Entity 0016,PERSON|ORGANIZATION,Extracted description 16 of Entity 0016.,tu-0016
+Entity 0017,ORGANIZATION|GEO,Extracted description 17 of Entity 0017.,tu-0017
+Entity 0018,GEO|EVENT,Extracted description 18 of Entity 0018.,tu-0018
+Entity 0019,EVENT|PERSON,Extracted description 19 of Entity 0019.,tu-0019
+Entity 0020,PERSON|ORGANIZATION,Extracted description 20 of Entity 0020.,tu-0020
+Entity 0021,ORGANIZATION|GEO,Extracted description 21 of Entity 0021.,tu-0021
+Entity 0022,GEO|EVENT,Extracted description 22 of Entity 0022.,tu-0022
+Entity 0023,EVENT|PERSON,Extracted description 23 of Entity 0023.,tu-0023
+Entity 0024,PERSON|ORGANIZATION,Extracted description 24 of Entity 0024.,tu-0024
+Entity 0025,ORGANIZATION|GEO,Extracted description 25 of Entity 0025.,tu-0025
+Entity 0026,GEO|EVENT,Extracted description 26 of Entity 0026.,tu-0026
+Entity 0027,EVENT|PERSON,Extracted description 27 of Entity 0027.,tu-0027
+Entity 0028,PERSON|ORGANIZATION,Extracted description 28 of Entity 0028.,tu-0028
+Entity 0029,ORGANIZATION|GEO,Extracted description 29 of Entity 0029.,tu-0029
+Entity 0030,GEO|EVENT,Extracted description 30 of Entity 0030.,tu-0030
+Entity 0031,EVENT|PERSON,Extracted description 31 of Entity 0031.,tu-0031
+Entity 0032,PERSON|ORGANIZATION,Extracted description 32 of Entity 0032.,tu-0032
+Entity 0033,ORGANIZATION|GEO,Extracted description 33 of Entity 0033.,tu-0033
+Entity 0034,GEO|EVENT,Extracted description 34 of Entity 0034.,tu-0034
+Entity 0035,EVENT|PERSON,Extracted description 35 of Entity 0035.,tu-0035
+Entity 0036,PERSON|ORGANIZATION,Extracted description 36 of Entity 0036.,tu-0036
+Entity 0037,ORGANIZATION|GEO,Extracted description 37 of Entity 0037.,tu-0037
+Entity 0038,GEO|EVENT,Extracted description 38 of Entity 0038.,tu-0038
+Entity 0039,EVENT|PERSON,Extracted description 39 of Entity 0039.,tu-0039
+Entity 0040,PERSON|ORGANIZATION,Extracted description 40 of Entity 0040.,tu-0040
+Entity 0041,ORGANIZATION,Extracted description 41 of Entity 0041.,tu-0041
+Entity 0042,GEO,Extracted description 42 of Entity 0042.,tu-0042
+Entity 0043,EVENT,Extracted description 43 of Entity 0043.,tu-0043
+Entity 0044,PERSON,Extracted description 44 of Entity 0044.,tu-0044
+Entity 0045,ORGANIZATION,Extracted description 45 of Entity 0045.,tu-0045
+Entity 0046,GEO,Extracted description 46 of Entity 0046.,tu-0046
+Entity 0047,EVENT,Extracted description 47 of Entity 0047.,tu-0047
+Entity 0048,PERSON,Extracted description 48 of Entity 0048.,tu-0048
+Entity 0049,ORGANIZATION,Extracted description 49 of Entity 0049.,tu-0049
+Entity 0050,GEO,Extracted description 50 of Entity 0050.,tu-0050
+Entity 0051,EVENT,Extracted description 51 of Entity 0051.,tu-0051
+Entity 0052,PERSON,Extracted description 52 of Entity 0052.,tu-0052
+Entity 0053,ORGANIZATION,Extracted description 53 of Entity 0053.,tu-0053
+Entity 0054,GEO,Extracted description 54 of Entity 0054.,tu-0054
+Entity 0055,EVENT,Extracted description 55 of Entity 0055.,tu-0055
+Entity 0056,PERSON,Extracted description 56 of Entity 0056.,tu-0056
+Entity 0057,ORGANIZATION,Extracted description 57 of Entity 0057.,tu-0057
+Entity 0058,GEO,Extracted description 58 of Entity 0058.,tu-0058
+Entity 0059,EVENT,Extracted description 59 of Entity 0059.,tu-0059
+Entity 0060,PERSON,Extracted description 60 of Entity 0060.,tu-0060
+Entity 0061,ORGANIZATION,Extracted description 61 of Entity 0061.,tu-0061
+Entity 0062,GEO,Extracted description 62 of Entity 0062.,tu-0062
+Entity 0063,EVENT,Extracted description 63 of Entity 0063.,tu-0063
+Entity 0064,PERSON,Extracted description 64 of Entity 0064.,tu-0064
+Entity 0065,ORGANIZATION,Extracted description 65 of Entity 0065.,tu-0065
+Entity 0066,GEO,Extracted description 66 of Entity 0066.,tu-0066
+Entity 0067,EVENT,Extracted description 67 of Entity 0067.,tu-0067
+Entity 0068,PERSON,Extracted description 68 of Entity 0068.,tu-0068
+Entity 0069,ORGANIZATION,Extracted description 69 of Entity 0069.,tu-0069
+Entity 0070,GEO,Extracted description 70 of Entity 0070.,tu-0070
+Entity 0071,EVENT,Extracted description 71 of Entity 0071.,tu-0071
+Entity 0072,PERSON,Extracted description 72 of Entity 0072.,tu-0072
+Entity 0073,ORGANIZATION,Extracted description 73 of Entity 0073.,tu-0073
+Entity 0074,GEO,Extracted description 74 of Entity 0074.,tu-0074
+Entity 0075,EVENT,Extracted description 75 of Entity 0075.,tu-0075
+Entity 0076,PERSON,Extracted description 76 of Entity 0076.,tu-0076
+Entity 0077,ORGANIZATION,Extracted description 77 of Entity 0077.,tu-0077
+Entity 0078,GEO,Extracted description 78 of Entity 0078.,tu-0078
+Entity 0079,EVENT,Extracted description 79 of Entity 0079.,tu-0079
+Entity 0080,PERSON,Extracted description 80 of Entity 0080.,tu-0080
+Entity 0081,ORGANIZATION,Extracted description 81 of Entity 0081.,tu-0081
+Entity 0082,GEO,Extracted description 82 of Entity 0082.,tu-0082
+Entity 0083,EVENT,Extracted description 83 of Entity 0083.,tu-0083
+Entity 0084,PERSON,Extracted description 84 of Entity 0084.,tu-0084
+Entity 0085,ORGANIZATION,Extracted description 85 of Entity 0085.,tu-0085
+Entity 0086,GEO,Extracted description 86 of Entity 0086.,tu-0086
+Entity 0087,EVENT,Extracted description 87 of Entity 0087.,tu-0087
+Entity 0088,PERSON,Extracted description 88 of Entity 0088.,tu-0088
+Entity 0089,ORGANIZATION,Extracted description 89 of Entity 0089.,tu-0089
+Entity 0090,GEO,Extracted description 90 of Entity 0090.,tu-0090
+Entity 0091,EVENT,Extracted description 91 of Entity 0091.,tu-0091
+Entity 0092,PERSON,Extracted description 92 of Entity 0092.,tu-0092
+Entity 0093,ORGANIZATION,Extracted description 93 of Entity 0093.,tu-0093
+Entity 0094,GEO,Extracted description 94 of Entity 0094.,tu-0094
+Entity 0095,EVENT,Extracted description 95 of Entity 0095.,tu-0095
+Entity 0096,PERSON,Extracted description 96 of Entity 0096.,tu-0096
+Entity 0097,ORGANIZATION,Extracted description 97 of Entity 0097.,tu-0097
+Entity 0098,GEO,Extracted description 98 of Entity 0098.,tu-0098
+Entity 0099,EVENT,Extracted description 99 of Entity 0099.,tu-0099
+Entity 0100,PERSON,Extracted description 100 of Entity 0100.,tu-0100
+Entity 0101,ORGANIZATION,Extracted description 101 of Entity 0101.,tu-0101
+Entity 0102,GEO,Extracted description 102 of Entity 0102.,tu-0102
+Entity 0103,EVENT,Extracted description 103 of Entity 0103.,tu-0103
+Entity 0104,PERSON,Extracted description 104 of Entity 0104.,tu-0104
+Entity 0105,ORGANIZATION,Extracted description 105 of Entity 0105.,tu-0105
+Entity 0106,GEO,Extracted description 106 of Entity 0106.,tu-0106
+Entity 0107,EVENT,Extracted description 107 of Entity 0107.,tu-0107
+Entity 0108,PERSON,Extracted description 108 of Entity 0108.,tu-0108
+Entity 0109,ORGANIZATION,Extracted description 109 of Entity 0109.,tu-0109
+Entity 0110,GEO,Extracted description 110 of Entity 0110.,tu-0110
+Entity 0111,EVENT,Extracted description 111 of Entity 0111.,tu-0111
+Entity 0112,PERSON,Extracted description 112 of Entity 0112.,tu-0112
+Entity 0113,ORGANIZATION,Extracted description 113 of Entity 0113.,tu-0113
+Entity 0114,GEO,Extracted description 114 of Entity 0114.,tu-0114
+Entity 0115,EVENT,Extracted description 115 of Entity 0115.,tu-0115
+Entity 0116,PERSON,Extracted description 116 of Entity 0116.,tu-0116
+Entity 0117,ORGANIZATION,Extracted description 117 of Entity 0117.,tu-0117
+Entity 0118,GEO,Extracted description 118 of Entity 0118.,tu-0118
+Entity 0119,EVENT,Extracted description 119 of Entity 0119.,tu-0119
+Entity 0120,PERSON,Extracted description 120 of Entity 0120.,tu-0120
+Entity 0121,ORGANIZATION,Extracted description 121 of Entity 0121.,tu-0121
+Entity 0122,GEO,Extracted description 122 of Entity 0122.,tu-0122
+Entity 0123,EVENT,Extracted description 123 of Entity 0123.,tu-0123
+Entity 0124,PERSON,Extracted description 124 of Entity 0124.,tu-0124
+Entity 0125,ORGANIZATION,Extracted description 125 of Entity 0125.,tu-0125
+Entity 0126,GEO,Extracted description 126 of Entity 0126.,tu-0126
+Entity 0127,EVENT,Extracted description 127 of Entity 0127.,tu-0127
+Entity 0128,PERSON,Extracted description 128 of Entity 0128.,tu-0128
+Entity 0129,ORGANIZATION,Extracted description 129 of Entity 0129.,tu-0129
+Entity 0130,GEO,Extracted description 130 of Entity 0130.,tu-0130
+Entity 0131,EVENT,Extracted description 131 of Entity 0131.,tu-0131
+Entity 0132,PERSON,Extracted description 132 of Entity 0132.,tu-0132
+Entity 0133,ORGANIZATION,Extracted description 133 of Entity 0133.,tu-0133
+Entity 0134,GEO,Extracted description 134 of Entity 0134.,tu-0134
+Entity 0135,EVENT,Extracted description 135 of Entity 0135.,tu-0135
+Entity 0136,PERSON,Extracted description 136 of Entity 0136.,tu-0136
+Entity 0137,ORGANIZATION,Extracted description 137 of Entity 0137.,tu-0137
+Entity 0138,GEO,Extracted description 138 of Entity 0138.,tu-0138
+Entity 0139,EVENT,Extracted description 139 of Entity 0139.,tu-0139
+Entity 0140,PERSON,Extracted description 140 of Entity 0140.,tu-0140
+Entity 0141,ORGANIZATION,Extracted description 141 of Entity 0141.,tu-0141
+Entity 0142,GEO,Extracted description 142 of Entity 0142.,tu-0142
+Entity 0143,EVENT,Extracted description 143 of Entity 0143.,tu-0143
+Entity 0144,PERSON,Extracted description 144 of Entity 0144.,tu-0144
+Entity 0145,ORGANIZATION,Extracted description 145 of Entity 0145.,tu-0145
+Entity 0146,GEO,Extracted description 146 of Entity 0146.,tu-0146
+Entity 0147,EVENT,Extracted description 147 of Entity 0147.,tu-0147
+Entity 0148,PERSON,Extracted description 148 of Entity 0148.,tu-0148
+Entity 0149,ORGANIZATION,Extracted description 149 of Entity 0149.,tu-0149
+Entity 0150,GEO,Extracted description 150 of Entity 0150.,tu-0150
+Entity 0151,EVENT,Extracted description 151 of Entity 0151.,tu-0151
+Entity 0152,PERSON,Extracted description 152 of Entity 0152.,tu-0152
+Entity 0153,ORGANIZATION,Extracted description 153 of Entity 0153.,tu-0153
+Entity 0154,GEO,Extracted description 154 of Entity 0154.,tu-0154
+Entity 0155,EVENT,Extracted description 155 of Entity 0155.,tu-0155
+Entity 0156,PERSON,Extracted description 156 of Entity 0156.,tu-0156
+Entity 0157,ORGANIZATION,Extracted description 157 of Entity 0157.,tu-0157
+Entity 0158,GEO,Extracted description 158 of Entity 0158.,tu-0158
+Entity 0159,EVENT,Extracted description 159 of Entity 0159.,tu-0159
+Entity 0160,PERSON,Extracted description 160 of Entity 0160.,tu-0160
+Entity 0161,ORGANIZATION,Extracted description 161 of Entity 0161.,tu-0161
+Entity 0162,GEO,Extracted description 162 of Entity 0162.,tu-0162
+Entity 0163,EVENT,Extracted description 163 of Entity 0163.,tu-0163
+Entity 0164,PERSON,Extracted description 164 of Entity 0164.,tu-0164
+Entity 0165,ORGANIZATION,Extracted description 165 of Entity 0165.,tu-0165
+Entity 0166,GEO,Extracted description 166 of Entity 0166.,tu-0166
+Entity 0167,EVENT,Extracted description 167 of Entity 0167.,tu-0167
+Entity 0168,PERSON,Extracted description 168 of Entity 0168.,tu-0168
+Entity 0169,ORGANIZATION,Extracted description 169 of Entity 0169.,tu-0169
+Entity 0170,GEO,Extracted description 170 of Entity 0170.,tu-0170
+Entity 0171,EVENT,Extracted description 171 of Entity 0171.,tu-0171
+Entity 0172,PERSON,Extracted description 172 of Entity 0172.,tu-0172
+Entity 0173,ORGANIZATION,Extracted description 173 of Entity 0173.,tu-0173
+Entity 0174,GEO,Extracted description 174 of Entity 0174.,tu-0174
+Entity 0175,EVENT,Extracted description 175 of Entity 0175.,tu-0175
+Entity 0176,PERSON,Extracted description 176 of Entity 0176.,tu-0176
+Entity 0177,ORGANIZATION,Extracted description 177 of Entity 0177.,tu-0177
+Entity 0178,GEO,Extracted description 178 of Entity 0178.,tu-0178
+Entity 0179,EVENT,Extracted description 179 of Entity 0179.,tu-0179
+Entity 0180,PERSON,Extracted description 180 of Entity 0180.,tu-0180
+Entity 0181,ORGANIZATION,Extracted description 181 of Entity 0181.,tu-0181
+Entity 0182,GEO,Extracted description 182 of Entity 0182.,tu-0182
+Entity 0183,EVENT,Extracted description 183 of Entity 0183.,tu-0183
+Entity 0184,PERSON,Extracted description 184 of Entity 0184.,tu-0184
+Entity 0185,ORGANIZATION,Extracted description 185 of Entity 0185.,tu-0185
+Entity 0186,GEO,Extracted description 186 of Entity 0186.,tu-0186
+Entity 0187,EVENT,Extracted description 187 of Entity 0187.,tu-0187
+Entity 0188,PERSON,Extracted description 188 of Entity 0188.,tu-0188
+Entity 0189,ORGANIZATION,Extracted description 189 of Entity 0189.,tu-0189
+Entity 0190,GEO,Extracted description 190 of Entity 0190.,tu-0190
+Entity 0191,EVENT,Extracted description 191 of Entity 0191.,tu-0191
+Entity 0192,PERSON,Extracted description 192 of Entity 0192.,tu-0192
+Entity 0193,ORGANIZATION,Extracted description 193 of Entity 0193.,tu-0193
+Entity 0194,GEO,Extracted description 194 of Entity 0194.,tu-0194
+Entity 0195,EVENT,Extracted description 195 of Entity 0195.,tu-0195
+Entity 0196,PERSON,Extracted description 196 of Entity 0196.,tu-0196
+Entity 0197,ORGANIZATION,Extracted description 197 of Entity 0197.,tu-0197
+Entity 0198,GEO,Extracted description 198 of Entity 0198.,tu-0198
+Entity 0199,EVENT,Extracted description 199 of Entity 0199.,tu-0199
+Entity 0200,PERSON,Extracted description 200 of Entity 0200.,tu-0200
+Entity 0201,ORGANIZATION,Extracted description 201 of Entity 0201.,tu-0201
+Entity 0202,GEO,Extracted description 202 of Entity 0202.,tu-0202
+Entity 0203,EVENT,Extracted description 203 of Entity 0203.,tu-0203
+Entity 0204,PERSON,Extracted description 204 of Entity 0204.,tu-0204
+Entity 0205,ORGANIZATION,Extracted description 205 of Entity 0205.,tu-0205
+Entity 0206,GEO,Extracted description 206 of Entity 0206.,tu-0206
+Entity 0207,EVENT,Extracted description 207 of Entity 0207.,tu-0207
+Entity 0208,PERSON,Extracted description 208 of Entity 0208.,tu-0208
+Entity 0209,ORGANIZATION,Extracted description 209 of Entity 0209.,tu-0209
+Entity 0210,GEO,Extracted description 210 of Entity 0210.,tu-0210
+Entity 0211,EVENT,Extracted description 211 of Entity 0211.,tu-0211
+Entity 0212,PERSON,Extracted description 212 of Entity 0212.,tu-0212
+Entity 0213,ORGANIZATION,Extracted description 213 of Entity 0213.,tu-0213
+Entity 0214,GEO,Extracted description 214 of Entity 0214.,tu-0214
+Entity 0215,EVENT,Extracted description 215 of Entity 0215.,tu-0215
+Entity 0216,PERSON,Extracted description 216 of Entity 0216.,tu-0216
+Entity 0217,ORGANIZATION,Extracted description 217 of Entity 0217.,tu-0217
+Entity 0218,GEO,Extracted description 218 of Entity 0218.,tu-0218
+Entity 0219,EVENT,Extracted description 219 of Entity 0219.,tu-0219
+Entity 0220,PERSON,Extracted description 220 of Entity 0220.,tu-0220
+Entity 0221,ORGANIZATION,Extracted description 221 of Entity 0221.,tu-0221
+Entity 0222,GEO,Extracted description 222 of Entity 0222.,tu-0222
+Entity 0223,EVENT,Extracted description 223 of Entity 0223.,tu-0223
+Entity 0224,PERSON,Extracted description 224 of Entity 0224.,tu-0224
+Entity 0225,ORGANIZATION,Extracted description 225 of Entity 0225.,tu-0225
+Entity 0226,GEO,Extracted description 226 of Entity 0226.,tu-0226
+Entity 0227,EVENT,Extracted description 227 of Entity 0227.,tu-0227
+Entity 0228,PERSON,Extracted description 228 of Entity 0228.,tu-0228
+Entity 0229,ORGANIZATION,Extracted description 229 of Entity 0229.,tu-0229
+Entity 0230,GEO,Extracted description 230 of Entity 0230.,tu-0230
+Entity 0231,EVENT,Extracted description 231 of Entity 0231.,tu-0231
+Entity 0232,PERSON,Extracted description 232 of Entity 0232.,tu-0232
+Entity 0233,ORGANIZATION,Extracted description 233 of Entity 0233.,tu-0233
+Entity 0234,GEO,Extracted description 234 of Entity 0234.,tu-0234
+Entity 0235,EVENT,Extracted description 235 of Entity 0235.,tu-0235
+Entity 0236,PERSON,Extracted description 236 of Entity 0236.,tu-0236
+Entity 0237,ORGANIZATION,Extracted description 237 of Entity 0237.,tu-0237
+Entity 0238,GEO,Extracted description 238 of Entity 0238.,tu-0238
+Entity 0239,EVENT,Extracted description 239 of Entity 0239.,tu-0239
+Entity 0240,PERSON,Extracted description 240 of Entity 0240.,tu-0240
+Entity 0241,ORGANIZATION,Extracted description 241 of Entity 0241.,tu-0241
+Entity 0242,GEO,Extracted description 242 of Entity 0242.,tu-0242
+Entity 0243,EVENT,Extracted description 243 of Entity 0243.,tu-0243
+Entity 0244,PERSON,Extracted description 244 of Entity 0244.,tu-0244
+Entity 0245,ORGANIZATION,Extracted description 245 of Entity 0245.,tu-0245
+Entity 0246,GEO,Extracted description 246 of Entity 0246.,tu-0246
+Entity 0247,EVENT,Extracted description 247 of Entity 0247.,tu-0247
+Entity 0248,PERSON,Extracted description 248 of Entity 0248.,tu-0248
+Entity 0249,ORGANIZATION,Extracted description 249 of Entity 0249.,tu-0249
+Entity 0250,GEO,Extracted description 250 of Entity 0250.,tu-0250
+Entity 0251,EVENT,Extracted description 251 of Entity 0251.,tu-0251
+Entity 0252,PERSON,Extracted description 252 of Entity 0252.,tu-0252
+Entity 0253,ORGANIZATION,Extracted description 253 of Entity 0253.,tu-0253
+Entity 0254,GEO,Extracted description 254 of Entity 0254.,tu-0254
+Entity 0255,EVENT,Extracted description 255 of Entity 0255.,tu-0255
+Entity 0256,PERSON,Extracted description 256 of Entity 0256.,tu-0256
+Entity 0257,ORGANIZATION,Extracted description 257 of Entity 0257.,tu-0257
+Entity 0258,GEO,Extracted description 258 of Entity 0258.,tu-0258
+Entity 0259,EVENT,Extracted description 259 of Entity 0259.,tu-0259
+Entity 0260,PERSON,Extracted description 260 of Entity 0260.,tu-0260
+Entity 0261,ORGANIZATION,Extracted description 261 of Entity 0261.,tu-0261
+Entity 0262,GEO,Extracted description 262 of Entity 0262.,tu-0262
+Entity 0263,EVENT,Extracted description 263 of Entity 0263.,tu-0263
+Entity 0264,PERSON,Extracted description 264 of Entity 0264.,tu-0264
+Entity 0265,ORGANIZATION,Extracted description 265 of Entity 0265.,tu-0265
+Entity 0266,GEO,Extracted description 266 of Entity 0266.,tu-0266
+Entity 0267,EVENT,Extracted description 267 of Entity 0267.,tu-0267
+Entity 0268,PERSON,Extracted description 268 of Entity 0268.,tu-0268
+Entity 0269,ORGANIZATION,Extracted description 269 of Entity 0269.,tu-0269
+Entity 0270,GEO,Extracted description 270 of Entity 0270.,tu-0270
+Entity 0271,EVENT,Extracted description 271 of Entity 0271.,tu-0271
+Entity 0272,PERSON,Extracted description 272 of Entity 0272.,tu-0272
+Entity 0273,ORGANIZATION,Extracted description 273 of Entity 0273.,tu-0273
+Entity 0274,GEO,Extracted description 274 of Entity 0274.,tu-0274
+Entity 0275,EVENT,Extracted description 275 of Entity 0275.,tu-0275
+Entity 0276,PERSON,Extracted description 276 of Entity 0276.,tu-0276
+Entity 0277,ORGANIZATION,Extracted description 277 of Entity 0277.,tu-0277
+Entity 0278,GEO,Extracted description 278 of Entity 0278.,tu-0278
+Entity 0279,EVENT,Extracted description 279 of Entity 0279.,tu-0279
+Entity 0280,PERSON,Extracted description 280 of Entity 0280.,tu-0280
+Entity 0281,ORGANIZATION,Extracted description 281 of Entity 0281.,tu-0281
+Entity 0282,GEO,Extracted description 282 of Entity 0282.,tu-0282
+Entity 0283,EVENT,Extracted description 283 of Entity 0283.,tu-0283
+Entity 0284,PERSON,Extracted description 284 of Entity 0284.,tu-0284
+Entity 0285,ORGANIZATION,Extracted description 285 of Entity 0285.,tu-0285
+Entity 0286,GEO,Extracted description 286 of Entity 0286.,tu-0286
+Entity 0287,EVENT,Extracted description 287 of Entity 0287.,tu-0287
+Entity 0288,PERSON,Extracted description 288 of Entity 0288.,tu-0288
+Entity 0289,ORGANIZATION,Extracted description 289 of Entity 0289.,tu-0289
+Entity 0290,GEO,Extracted description 290 of Entity 0290.,tu-0290
+Entity 0291,EVENT,Extracted description 291 of Entity 0291.,tu-0291
+Entity 0292,PERSON,Extracted description 292 of Entity 0292.,tu-0292
+Entity 0293,ORGANIZATION,Extracted description 293 of Entity 0293.,tu-0293
+Entity 0294,GEO,Extracted description 294 of Entity 0294.,tu-0294
+Entity 0295,EVENT,Extracted description 295 of Entity 0295.,tu-0295
+Entity 0296,PERSON,Extracted description 296 of Entity 0296.,tu-0296
+Entity 0297,ORGANIZATION,Extracted description 297 of Entity 0297.,tu-0297
+Entity 0298,GEO,Extracted description 298 of Entity 0298.,tu-0298
+Entity 0299,EVENT,Extracted description 299 of Entity 0299.,tu-0299
+Entity 0300,PERSON,Extracted description 300 of Entity 0300.,tu-0300
+Entity 0301,ORGANIZATION,Extracted description 301 of Entity 0301.,tu-0301
+Entity 0302,GEO,Extracted description 302 of Entity 0302.,tu-0302
+Entity 0303,EVENT,Extracted description 303 of Entity 0303.,tu-0303
+Entity 0304,PERSON,Extracted description 304 of Entity 0304.,tu-0304
+Entity 0305,ORGANIZATION,Extracted description 305 of Entity 0305.,tu-0305
+Entity 0306,GEO,Extracted description 306 of Entity 0306.,tu-0306
+Entity 0307,EVENT,Extracted description 307 of Entity 0307.,tu-0307
+Entity 0308,PERSON,Extracted description 308 of Entity 0308.,tu-0308
+Entity 0309,ORGANIZATION,Extracted description 309 of Entity 0309.,tu-0309
+Entity 0310,GEO,Extracted description 310 of Entity 0310.,tu-0310
+Entity 0311,EVENT,Extracted description 311 of Entity 0311.,tu-0311
+Entity 0312,PERSON,Extracted description 312 of Entity 0312.,tu-0312
+Entity 0313,ORGANIZATION,Extracted description 313 of Entity 0313.,tu-0313
+Entity 0314,GEO,Extracted description 314 of Entity 0314.,tu-0314
+Entity 0315,EVENT,Extracted description 315 of Entity 0315.,tu-0315
+Entity 0316,PERSON,Extracted description 316 of Entity 0316.,tu-0316
+Entity 0317,ORGANIZATION,Extracted description 317 of Entity 0317.,tu-0317
+Entity 0318,GEO,Extracted description 318 of Entity 0318.,tu-0318
+Entity 0319,EVENT,Extracted description 319 of Entity 0319.,tu-0319
+Entity 0320,PERSON,Extracted description 320 of Entity 0320.,tu-0320
+Entity 0321,ORGANIZATION,Extracted description 321 of Entity 0321.,tu-0321
+Entity 0322,GEO,Extracted description 322 of Entity 0322.,tu-0322
+Entity 0323,EVENT,Extracted description 323 of Entity 0323.,tu-0323
+Entity 0324,PERSON,Extracted description 324 of Entity 0324.,tu-0324
+Entity 0325,ORGANIZATION,Extracted description 325 of Entity 0325.,tu-0325
+Entity 0326,GEO,Extracted description 326 of Entity 0326.,tu-0326
+Entity 0327,EVENT,Extracted description 327 of Entity 0327.,tu-0327
+Entity 0328,PERSON,Extracted description 328 of Entity 0328.,tu-0328
+Entity 0329,ORGANIZATION,Extracted description 329 of Entity 0329.,tu-0329
+Entity 0330,GEO,Extracted description 330 of Entity 0330.,tu-0330
+Entity 0331,EVENT,Extracted description 331 of Entity 0331.,tu-0331
+Entity 0332,PERSON,Extracted description 332 of Entity 0332.,tu-0332
+Entity 0333,ORGANIZATION,Extracted description 333 of Entity 0333.,tu-0333
+Entity 0334,GEO,Extracted description 334 of Entity 0334.,tu-0334
+Entity 0335,EVENT,Extracted description 335 of Entity 0335.,tu-0335
+Entity 0336,PERSON,Extracted description 336 of Entity 0336.,tu-0336
+Entity 0337,ORGANIZATION,Extracted description 337 of Entity 0337.,tu-0337
+Entity 0338,GEO,Extracted description 338 of Entity 0338.,tu-0338
+Entity 0339,EVENT,Extracted description 339 of Entity 0339.,tu-0339
+Entity 0340,PERSON,Extracted description 340 of Entity 0340.,tu-0340
+Entity 0341,ORGANIZATION,Extracted description 341 of Entity 0341.,tu-0341
+Entity 0342,GEO,Extracted description 342 of Entity 0342.,tu-0342
+Entity 0343,EVENT,Extracted description 343 of Entity 0343.,tu-0343
+Entity 0344,PERSON,Extracted description 344 of Entity 0344.,tu-0344
+Entity 0345,ORGANIZATION,Extracted description 345 of Entity 0345.,tu-0345
+Entity 0346,GEO,Extracted description 346 of Entity 0346.,tu-0346
+Entity 0347,EVENT,Extracted description 347 of Entity 0347.,tu-0347
+Entity 0348,PERSON,Extracted description 348 of Entity 0348.,tu-0348
+Entity 0349,ORGANIZATION,Extracted description 349 of Entity 0349.,tu-0349
+Entity 0350,GEO,Extracted description 350 of Entity 0350.,tu-0350
+Entity 0351,EVENT,Extracted description 351 of Entity 0351.,tu-0351
+Entity 0352,PERSON,Extracted description 352 of Entity 0352.,tu-0352
+Entity 0353,ORGANIZATION,Extracted description 353 of Entity 0353.,tu-0353
+Entity 0354,GEO,Extracted description 354 of Entity 0354.,tu-0354
+Entity 0355,EVENT,Extracted description 355 of Entity 0355.,tu-0355
+Entity 0356,PERSON,Extracted description 356 of Entity 0356.,tu-0356
+Entity 0357,ORGANIZATION,Extracted description 357 of Entity 0357.,tu-0357
+Entity 0358,GEO,Extracted description 358 of Entity 0358.,tu-0358
+Entity 0359,EVENT,Extracted description 359 of Entity 0359.,tu-0359
+Entity 0360,PERSON,Extracted description 360 of Entity 0360.,tu-0360
+Entity 0361,ORGANIZATION,Extracted description 361 of Entity 0361.,tu-0361
+Entity 0362,GEO,Extracted description 362 of Entity 0362.,tu-0362
+Entity 0363,EVENT,Extracted description 363 of Entity 0363.,tu-0363
+Entity 0364,PERSON,Extracted description 364 of Entity 0364.,tu-0364
+Entity 0365,ORGANIZATION,Extracted description 365 of Entity 0365.,tu-0365
+Entity 0366,GEO,Extracted description 366 of Entity 0366.,tu-0366
+Entity 0367,EVENT,Extracted description 367 of Entity 0367.,tu-0367
+Entity 0368,PERSON,Extracted description 368 of Entity 0368.,tu-0368
+Entity 0369,ORGANIZATION,Extracted description 369 of Entity 0369.,tu-0369
+Entity 0370,GEO,Extracted description 370 of Entity 0370.,tu-0370
+Entity 0371,EVENT,Extracted description 371 of Entity 0371.,tu-0371
+Entity 0372,PERSON,Extracted description 372 of Entity 0372.,tu-0372
+Entity 0373,ORGANIZATION,Extracted description 373 of Entity 0373.,tu-0373
+Entity 0374,GEO,Extracted description 374 of Entity 0374.,tu-0374
+Entity 0375,EVENT,Extracted description 375 of Entity 0375.,tu-0375
+Entity 0376,PERSON,Extracted description 376 of Entity 0376.,tu-0376
+Entity 0377,ORGANIZATION,Extracted description 377 of Entity 0377.,tu-0377
+Entity 0378,GEO,Extracted description 378 of Entity 0378.,tu-0378
+Entity 0379,EVENT,Extracted description 379 of Entity 0379.,tu-0379
+Entity 0380,PERSON,Extracted description 380 of Entity 0380.,tu-0380
+Entity 0381,ORGANIZATION,Extracted description 381 of Entity 0381.,tu-0381
+Entity 0382,GEO,Extracted description 382 of Entity 0382.,tu-0382
+Entity 0383,EVENT,Extracted description 383 of Entity 0383.,tu-0383
+Entity 0384,PERSON,Extracted description 384 of Entity 0384.,tu-0384
+Entity 0385,ORGANIZATION,Extracted description 385 of Entity 0385.,tu-0385
+Entity 0386,GEO,Extracted description 386 of Entity 0386.,tu-0386
+Entity 0387,EVENT,Extracted description 387 of Entity 0387.,tu-0387
+Entity 0388,PERSON,Extracted description 388 of Entity 0388.,tu-0388
+Entity 0389,ORGANIZATION,Extracted description 389 of Entity 0389.,tu-0389
+Entity 0390,GEO,Extracted description 390 of Entity 0390.,tu-0390
+Entity 0391,EVENT,Extracted description 391 of Entity 0391.,tu-0391
+Entity 0392,PERSON,Extracted description 392 of Entity 0392.,tu-0392
+Entity 0393,ORGANIZATION,Extracted description 393 of Entity 0393.,tu-0393
+Entity 0394,GEO,Extracted description 394 of Entity 0394.,tu-0394
+Entity 0395,EVENT,Extracted description 395 of Entity 0395.,tu-0395
+Entity 0396,PERSON,Extracted description 396 of Entity 0396.,tu-0396
+Entity 0397,ORGANIZATION,Extracted description 397 of Entity 0397.,tu-0397
+Entity 0398,GEO,Extracted description 398 of Entity 0398.,tu-0398
+Entity 0399,EVENT,Extracted description 399 of Entity 0399.,tu-0399
+Entity 0400,PERSON,Extracted description 400 of Entity 0400.,tu-0400
+Entity 0401,ORGANIZATION,Extracted description 401 of Entity 0401.,tu-0401
+Entity 0402,GEO,Extracted description 402 of Entity 0402.,tu-0402
+Entity 0403,EVENT,Extracted description 403 of Entity 0403.,tu-0403
+Entity 0404,PERSON,Extracted description 404 of Entity 0404.,tu-0404
+Entity 0405,ORGANIZATION,Extracted description 405 of Entity 0405.,tu-0405
+Entity 0406,GEO,Extracted description 406 of Entity 0406.,tu-0406
+Entity 0407,EVENT,Extracted description 407 of Entity 0407.,tu-0407
+Entity 0408,PERSON,Extracted description 408 of Entity 0408.,tu-0408
+Entity 0409,ORGANIZATION,Extracted description 409 of Entity 0409.,tu-0409
+Entity 0410,GEO,Extracted description 410 of Entity 0410.,tu-0410
+Entity 0411,EVENT,Extracted description 411 of Entity 0411.,tu-0411
+Entity 0412,PERSON,Extracted description 412 of Entity 0412.,tu-0412
+Entity 0413,ORGANIZATION,Extracted description 413 of Entity 0413.,tu-0413
+Entity 0414,GEO,Extracted description 414 of Entity 0414.,tu-0414
+Entity 0415,EVENT,Extracted description 415 of Entity 0415.,tu-0415
+Entity 0416,PERSON,Extracted description 416 of Entity 0416.,tu-0416
+Entity 0417,ORGANIZATION,Extracted description 417 of Entity 0417.,tu-0417
+Entity 0418,GEO,Extracted description 418 of Entity 0418.,tu-0418
+Entity 0419,EVENT,Extracted description 419 of Entity 0419.,tu-0419
+Entity 0420,PERSON,Extracted description 420 of Entity 0420.,tu-0420
+Entity 0421,ORGANIZATION,Extracted description 421 of Entity 0421.,tu-0421
+Entity 0422,GEO,Extracted description 422 of Entity 0422.,tu-0422
+Entity 0423,EVENT,Extracted description 423 of Entity 0423.,tu-0423
+Entity 0424,PERSON,Extracted description 424 of Entity 0424.,tu-0424
+Entity 0425,ORGANIZATION,Extracted description 425 of Entity 0425.,tu-0425
+Entity 0426,GEO,Extracted description 426 of Entity 0426.,tu-0426
+Entity 0427,EVENT,Extracted description 427 of Entity 0427.,tu-0427
+Entity 0428,PERSON,Extracted description 428 of Entity 0428.,tu-0428
+Entity 0429,ORGANIZATION,Extracted description 429 of Entity 0429.,tu-0429
+Entity 0430,GEO,Extracted description 430 of Entity 0430.,tu-0430
+Entity 0431,EVENT,Extracted description 431 of Entity 0431.,tu-0431
+Entity 0432,PERSON,Extracted description 432 of Entity 0432.,tu-0432
+Entity 0433,ORGANIZATION,Extracted description 433 of Entity 0433.,tu-0433
+Entity 0434,GEO,Extracted description 434 of Entity 0434.,tu-0434
+Entity 0435,EVENT,Extracted description 435 of Entity 0435.,tu-0435
+Entity 0436,PERSON,Extracted description 436 of Entity 0436.,tu-0436
+Entity 0437,ORGANIZATION,Extracted description 437 of Entity 0437.,tu-0437
+Entity 0438,GEO,Extracted description 438 of Entity 0438.,tu-0438
+Entity 0439,EVENT,Extracted description 439 of Entity 0439.,tu-0439
+Entity 0440,PERSON,Extracted description 440 of Entity 0440.,tu-0440
+Entity 0441,ORGANIZATION,Extracted description 441 of Entity 0441.,tu-0441
+Entity 0442,GEO,Extracted description 442 of Entity 0442.,tu-0442
+Entity 0443,EVENT,Extracted description 443 of Entity 0443.,tu-0443
+Entity 0444,PERSON,Extracted description 444 of Entity 0444.,tu-0444
+Entity 0445,ORGANIZATION,Extracted description 445 of Entity 0445.,tu-0445
+Entity 0446,GEO,Extracted description 446 of Entity 0446.,tu-0446
+Entity 0447,EVENT,Extracted description 447 of Entity 0447.,tu-0447
+Entity 0448,PERSON,Extracted description 448 of Entity 0448.,tu-0448
+Entity 0449,ORGANIZATION,Extracted description 449 of Entity 0449.,tu-0449
+Entity 0450,GEO,Extracted description 450 of Entity 0450.,tu-0450
+Entity 0451,EVENT,Extracted description 451 of Entity 0451.,tu-0451
+Entity 0452,PERSON,Extracted description 452 of Entity 0452.,tu-0452
+Entity 0453,ORGANIZATION,Extracted description 453 of Entity 0453.,tu-0453
+Entity 0454,GEO,Extracted description 454 of Entity 0454.,tu-0454
+Entity 0455,EVENT,Extracted description 455 of Entity 0455.,tu-0455
+Entity 0456,PERSON,Extracted description 456 of Entity 0456.,tu-0456
+Entity 0457,ORGANIZATION,Extracted description 457 of Entity 0457.,tu-0457
+Entity 0458,GEO,Extracted description 458 of Entity 0458.,tu-0458
+Entity 0459,EVENT,Extracted description 459 of Entity 0459.,tu-0459
+Entity 0460,PERSON,Extracted description 460 of Entity 0460.,tu-0460
+Entity 0461,ORGANIZATION,Extracted description 461 of Entity 0461.,tu-0461
+Entity 0462,GEO,Extracted description 462 of Entity 0462.,tu-0462
+Entity 0463,EVENT,Extracted description 463 of Entity 0463.,tu-0463
+Entity 0464,PERSON,Extracted description 464 of Entity 0464.,tu-0464
+Entity 0465,ORGANIZATION,Extracted description 465 of Entity 0465.,tu-0465
+Entity 0466,GEO,Extracted description 466 of Entity 0466.,tu-0466
+Entity 0467,EVENT,Extracted description 467 of Entity 0467.,tu-0467
+Entity 0468,PERSON,Extracted description 468 of Entity 0468.,tu-0468
+Entity 0469,ORGANIZATION,Extracted description 469 of Entity 0469.,tu-0469
+Entity 0470,GEO,Extracted description 470 of Entity 0470.,tu-0470
+Entity 0471,EVENT,Extracted description 471 of Entity 0471.,tu-0471
+Entity 0472,PERSON,Extracted description 472 of Entity 0472.,tu-0472
+Entity 0473,ORGANIZATION,Extracted description 473 of Entity 0473.,tu-0473
+Entity 0474,GEO,Extracted description 474 of Entity 0474.,tu-0474
+Entity 0475,EVENT,Extracted description 475 of Entity 0475.,tu-0475
+Entity 0476,PERSON,Extracted description 476 of Entity 0476.,tu-0476
+Entity 0477,ORGANIZATION,Extracted description 477 of Entity 0477.,tu-0477
+Entity 0478,GEO,Extracted description 478 of Entity 0478.,tu-0478
+Entity 0479,EVENT,Extracted description 479 of Entity 0479.,tu-0479
+Entity 0480,PERSON,Extracted description 480 of Entity 0480.,tu-0480
+Entity 0481,ORGANIZATION,Extracted description 481 of Entity 0481.,tu-0481
+Entity 0482,GEO,Extracted description 482 of Entity 0482.,tu-0482
+Entity 0483,EVENT,Extracted description 483 of Entity 0483.,tu-0483
+Entity 0484,PERSON,Extracted description 484 of Entity 0484.,tu-0484
+Entity 0485,ORGANIZATION,Extracted description 485 of Entity 0485.,tu-0485
+Entity 0486,GEO,Extracted description 486 of Entity 0486.,tu-0486
+Entity 0487,EVENT,Extracted description 487 of Entity 0487.,tu-0487
+Entity 0488,PERSON,Extracted description 488 of Entity 0488.,tu-0488
+Entity 0489,ORGANIZATION,Extracted description 489 of Entity 0489.,tu-0489
+Entity 0490,GEO,Extracted description 490 of Entity 0490.,tu-0490
+Entity 0491,EVENT,Extracted description 491 of Entity 0491.,tu-0491
+Entity 0492,PERSON,Extracted description 492 of Entity 0492.,tu-0492
+Entity 0493,ORGANIZATION,Extracted description 493 of Entity 0493.,tu-0493
+Entity 0494,GEO,Extracted description 494 of Entity 0494.,tu-0494
+Entity 0495,EVENT,Extracted description 495 of Entity 0495.,tu-0495
+Entity 0496,PERSON,Extracted description 496 of Entity 0496.,tu-0496
+Entity 0497,ORGANIZATION,Extracted description 497 of Entity 0497.,tu-0497
+Entity 0498,GEO,Extracted description 498 of Entity 0498.,tu-0498
+Entity 0499,EVENT,Extracted description 499 of Entity 0499.,tu-0499
+Entity 0500,PERSON,Extracted description 500 of Entity 0500.,tu-0500
+Entity 0501,ORGANIZATION,Extracted description 501 of Entity 0501.,tu-0501
+Entity 0502,GEO,Extracted description 502 of Entity 0502.,tu-0502
+Entity 0503,EVENT,Extracted description 503 of Entity 0503.,tu-0503
+Entity 0504,PERSON,Extracted description 504 of Entity 0504.,tu-0504
+Entity 0505,ORGANIZATION,Extracted description 505 of Entity 0505.,tu-0505
+Entity 0506,GEO,Extracted description 506 of Entity 0506.,tu-0506
+Entity 0507,EVENT,Extracted description 507 of Entity 0507.,tu-0507
+Entity 0508,PERSON,Extracted description 508 of Entity 0508.,tu-0508
+Entity 0509,ORGANIZATION,Extracted description 509 of Entity 0509.,tu-0509
+Entity 0510,GEO,Extracted description 510 of Entity 0510.,tu-0510
+Entity 0511,EVENT,Extracted description 511 of Entity 0511.,tu-0511
+Entity 0512,PERSON,Extracted description 512 of Entity 0512.,tu-0512
+Entity 0513,ORGANIZATION,Extracted description 513 of Entity 0513.,tu-0513
+Entity 0514,GEO,Extracted description 514 of Entity 0514.,tu-0514
+Entity 0515,EVENT,Extracted description 515 of Entity 0515.,tu-0515
+Entity 0516,PERSON,Extracted description 516 of Entity 0516.,tu-0516
+Entity 0517,ORGANIZATION,Extracted description 517 of Entity 0517.,tu-0517
+Entity 0518,GEO,Extracted description 518 of Entity 0518.,tu-0518
+Entity 0519,EVENT,Extracted description 519 of Entity 0519.,tu-0519
+Entity 0520,PERSON,Extracted description 520 of Entity 0520.,tu-0520
+Entity 0521,ORGANIZATION,Extracted description 521 of Entity 0521.,tu-0521
+Entity 0522,GEO,Extracted description 522 of Entity 0522.,tu-0522
+Entity 0523,EVENT,Extracted description 523 of Entity 0523.,tu-0523
+Entity 0524,PERSON,Extracted description 524 of Entity 0524.,tu-0524
+Entity 0525,ORGANIZATION,Extracted description 525 of Entity 0525.,tu-0525
+Entity 0526,GEO,Extracted description 526 of Entity 0526.,tu-0526
+Entity 0527,EVENT,Extracted description 527 of Entity 0527.,tu-0527
+Entity 0528,PERSON,Extracted description 528 of Entity 0528.,tu-0528
+Entity 0529,ORGANIZATION,Extracted description 529 of Entity 0529.,tu-0529
+Entity 0530,GEO,Extracted description 530 of Entity 0530.,tu-0530
+Entity 0531,EVENT,Extracted description 531 of Entity 0531.,tu-0531
+Entity 0532,PERSON,Extracted description 532 of Entity 0532.,tu-0532
+Entity 0533,ORGANIZATION,Extracted description 533 of Entity 0533.,tu-0533
+Entity 0534,GEO,Extracted description 534 of Entity 0534.,tu-0534
+Entity 0535,EVENT,Extracted description 535 of Entity 0535.,tu-0535
+Entity 0536,PERSON,Extracted description 536 of Entity 0536.,tu-0536
+Entity 0537,ORGANIZATION,Extracted description 537 of Entity 0537.,tu-0537
+Entity 0538,GEO,Extracted description 538 of Entity 0538.,tu-0538
+Entity 0539,EVENT,Extracted description 539 of Entity 0539.,tu-0539
+Entity 0540,PERSON,Extracted description 540 of Entity 0540.,tu-0540
+Entity 0541,ORGANIZATION,Extracted description 541 of Entity 0541.,tu-0541
+Entity 0542,GEO,Extracted description 542 of Entity 0542.,tu-0542
+Entity 0543,EVENT,Extracted description 543 of Entity 0543.,tu-0543
+Entity 0544,PERSON,Extracted description 544 of Entity 0544.,tu-0544
+Entity 0545,ORGANIZATION,Extracted description 545 of Entity 0545.,tu-0545
+Entity 0546,GEO,Extracted description 546 of Entity 0546.,tu-0546
+Entity 0547,EVENT,Extracted description 547 of Entity 0547.,tu-0547
+Entity 0548,PERSON,Extracted description 548 of Entity 0548.,tu-0548
+Entity 0549,ORGANIZATION,Extracted description 549 of Entity 0549.,tu-0549
+Entity 0550,GEO,Extracted description 550 of Entity 0550.,tu-0550
+Entity 0551,EVENT,Extracted description 551 of Entity 0551.,tu-0551
+Entity 0552,PERSON,Extracted description 552 of Entity 0552.,tu-0552
+Entity 0553,ORGANIZATION,Extracted description 553 of Entity 0553.,tu-0553
+Entity 0554,GEO,Extracted description 554 of Entity 0554.,tu-0554
+Entity 0555,EVENT,Extracted description 555 of Entity 0555.,tu-0555
+Entity 0556,PERSON,Extracted description 556 of Entity 0556.,tu-0556
+Entity 0557,ORGANIZATION,Extracted description 557 of Entity 0557.,tu-0557
+Entity 0558,GEO,Extracted description 558 of Entity 0558.,tu-0558
+Entity 0559,EVENT,Extracted description 559 of Entity 0559.,tu-0559
+Entity 0560,PERSON,Extracted description 560 of Entity 0560.,tu-0560
+Entity 0561,ORGANIZATION,Extracted description 561 of Entity 0561.,tu-0561
+Entity 0562,GEO,Extracted description 562 of Entity 0562.,tu-0562
+Entity 0563,EVENT,Extracted description 563 of Entity 0563.,tu-0563
+Entity 0564,PERSON,Extracted description 564 of Entity 0564.,tu-0564
+Entity 0565,ORGANIZATION,Extracted description 565 of Entity 0565.,tu-0565
+Entity 0566,GEO,Extracted description 566 of Entity 0566.,tu-0566
+Entity 0567,EVENT,Extracted description 567 of Entity 0567.,tu-0567
+Entity 0568,PERSON,Extracted description 568 of Entity 0568.,tu-0568
+Entity 0569,ORGANIZATION,Extracted description 569 of Entity 0569.,tu-0569
+Entity 0570,GEO,Extracted description 570 of Entity 0570.,tu-0570
+Entity 0571,EVENT,Extracted description 571 of Entity 0571.,tu-0571
+Entity 0572,PERSON,Extracted description 572 of Entity 0572.,tu-0572
+Entity 0573,ORGANIZATION,Extracted description 573 of Entity 0573.,tu-0573
+Entity 0574,GEO,Extracted description 574 of Entity 0574.,tu-0574
+Entity 0575,EVENT,Extracted description 575 of Entity 0575.,tu-0575
+Entity 0576,PERSON,Extracted description 576 of Entity 0576.,tu-0576
+Entity 0577,ORGANIZATION,Extracted description 577 of Entity 0577.,tu-0577
+Entity 0578,GEO,Extracted description 578 of Entity 0578.,tu-0578
+Entity 0579,EVENT,Extracted description 579 of Entity 0579.,tu-0579
+Entity 0580,PERSON,Extracted description 580 of Entity 0580.,tu-0580
+Entity 0581,ORGANIZATION,Extracted description 581 of Entity 0581.,tu-0581
+Entity 0582,GEO,Extracted description 582 of Entity 0582.,tu-0582
+Entity 0583,EVENT,Extracted description 583 of Entity 0583.,tu-0583
+Entity 0584,PERSON,Extracted description 584 of Entity 0584.,tu-0584
+Entity 0585,ORGANIZATION,Extracted description 585 of Entity 0585.,tu-0585
+Entity 0586,GEO,Extracted description 586 of Entity 0586.,tu-0586
+Entity 0587,EVENT,Extracted description 587 of Entity 0587.,tu-0587
+Entity 0588,PERSON,Extracted description 588 of Entity 0588.,tu-0588
+Entity 0589,ORGANIZATION,Extracted description 589 of Entity 0589.,tu-0589
+Entity 0590,GEO,Extracted description 590 of Entity 0590.,tu-0590
+Entity 0591,EVENT,Extracted description 591 of Entity 0591.,tu-0591
+Entity 0592,PERSON,Extracted description 592 of Entity 0592.,tu-0592
+Entity 0593,ORGANIZATION,Extracted description 593 of Entity 0593.,tu-0593
+Entity 0594,GEO,Extracted description 594 of Entity 0594.,tu-0594
+Entity 0595,EVENT,Extracted description 595 of Entity 0595.,tu-0595
+Entity 0596,PERSON,Extracted description 596 of Entity 0596.,tu-0596
+Entity 0597,ORGANIZATION,Extracted description 597 of Entity 0597.,tu-0597
+Entity 0598,GEO,Extracted description 598 of Entity 0598.,tu-0598
+Entity 0599,EVENT,Extracted description 599 of Entity 0599.,tu-0599
+Entity 0600,PERSON,Extracted description 600 of Entity 0600.,tu-0600
+Entity 0601,ORGANIZATION,Extracted description 601 of Entity 0601.,tu-0601
+Entity 0602,GEO,Extracted description 602 of Entity 0602.,tu-0602
+Entity 0603,EVENT,Extracted description 603 of Entity 0603.,tu-0603
+Entity 0604,PERSON,Extracted description 604 of Entity 0604.,tu-0604
+Entity 0605,ORGANIZATION,Extracted description 605 of Entity 0605.,tu-0605
+Entity 0606,GEO,Extracted description 606 of Entity 0606.,tu-0606
+Entity 0607,EVENT,Extracted description 607 of Entity 0607.,tu-0607
+Entity 0608,PERSON,Extracted description 608 of Entity 0608.,tu-0608
+Entity 0609,ORGANIZATION,Extracted description 609 of Entity 0609.,tu-0609
+Entity 0610,GEO,Extracted description 610 of Entity 0610.,tu-0610
+Entity 0611,EVENT,Extracted description 611 of Entity 0611.,tu-0611
+Entity 0612,PERSON,Extracted description 612 of Entity 0612.,tu-0612
+Entity 0613,ORGANIZATION,Extracted description 613 of Entity 0613.,tu-0613
+Entity 0614,GEO,Extracted description 614 of Entity 0614.,tu-0614
+Entity 0615,EVENT,Extracted description 615 of Entity 0615.,tu-0615
+Entity 0616,PERSON,Extracted description 616 of Entity 0616.,tu-0616
+Entity 0617,ORGANIZATION,Extracted description 617 of Entity 0617.,tu-0617
+Entity 0618,GEO,Extracted description 618 of Entity 0618.,tu-0618
+Entity 0619,EVENT,Extracted description 619 of Entity 0619.,tu-0619
+Entity 0620,PERSON,Extracted description 620 of Entity 0620.,tu-0620
+Entity 0621,ORGANIZATION,Extracted description 621 of Entity 0621.,tu-0621
+Entity 0622,GEO,Extracted description 622 of Entity 0622.,tu-0622
+Entity 0623,EVENT,Extracted description 623 of Entity 0623.,tu-0623
+Entity 0624,PERSON,Extracted description 624 of Entity 0624.,tu-0624
+Entity 0625,ORGANIZATION,Extracted description 625 of Entity 0625.,tu-0625
+Entity 0626,GEO,Extracted description 626 of Entity 0626.,tu-0626
+Entity 0627,EVENT,Extracted description 627 of Entity 0627.,tu-0627
+Entity 0628,PERSON,Extracted description 628 of Entity 0628.,tu-0628
+Entity 0629,ORGANIZATION,Extracted description 629 of Entity 0629.,tu-0629
+Entity 0630,GEO,Extracted description 630 of Entity 0630.,tu-0630
+Entity 0631,EVENT,Extracted description 631 of Entity 0631.,tu-0631
+Entity 0632,PERSON,Extracted description 632 of Entity 0632.,tu-0632
+Entity 0633,ORGANIZATION,Extracted description 633 of Entity 0633.,tu-0633
+Entity 0634,GEO,Extracted description 634 of Entity 0634.,tu-0634
+Entity 0635,EVENT,Extracted description 635 of Entity 0635.,tu-0635
+Entity 0636,PERSON,Extracted description 636 of Entity 0636.,tu-0636
+Entity 0637,ORGANIZATION,Extracted description 637 of Entity 0637.,tu-0637
+Entity 0638,GEO,Extracted description 638 of Entity 0638.,tu-0638
+Entity 0639,EVENT,Extracted description 639 of Entity 0639.,tu-0639
+Entity 0640,PERSON,Extracted description 640 of Entity 0640.,tu-0640
+Entity 0641,ORGANIZATION,Extracted description 641 of Entity 0641.,tu-0641
+Entity 0642,GEO,Extracted description 642 of Entity 0642.,tu-0642
+Entity 0643,EVENT,Extracted description 643 of Entity 0643.,tu-0643
+Entity 0644,PERSON,Extracted description 644 of Entity 0644.,tu-0644
+Entity 0645,ORGANIZATION,Extracted description 645 of Entity 0645.,tu-0645
+Entity 0646,GEO,Extracted description 646 of Entity 0646.,tu-0646
+Entity 0647,EVENT,Extracted description 647 of Entity 0647.,tu-0647
+Entity 0648,PERSON,Extracted description 648 of Entity 0648.,tu-0648
+Entity 0649,ORGANIZATION,Extracted description 649 of Entity 0649.,tu-0649
+Entity 0650,GEO,Extracted description 650 of Entity 0650.,tu-0650
+Entity 0651,EVENT,Extracted description 651 of Entity 0651.,tu-0651
+Entity 0652,PERSON,Extracted description 652 of Entity 0652.,tu-0652
+Entity 0653,ORGANIZATION,Extracted description 653 of Entity 0653.,tu-0653
+Entity 0654,GEO,Extracted description 654 of Entity 0654.,tu-0654
+Entity 0655,EVENT,Extracted description 655 of Entity 0655.,tu-0655
+Entity 0656,PERSON,Extracted description 656 of Entity 0656.,tu-0656
+Entity 0657,ORGANIZATION,Extracted description 657 of Entity 0657.,tu-0657
+Entity 0658,GEO,Extracted description 658 of Entity 0658.,tu-0658
+Entity 0659,EVENT,Extracted description 659 of Entity 0659.,tu-0659
+Entity 0660,PERSON,Extracted description 660 of Entity 0660.,tu-0660
+Entity 0661,ORGANIZATION,Extracted description 661 of Entity 0661.,tu-0661
+Entity 0662,GEO,Extracted description 662 of Entity 0662.,tu-0662
+Entity 0663,EVENT,Extracted description 663 of Entity 0663.,tu-0663
+Entity 0664,PERSON,Extracted description 664 of Entity 0664.,tu-0664
+Entity 0665,ORGANIZATION,Extracted description 665 of Entity 0665.,tu-0665
+Entity 0666,GEO,Extracted description 666 of Entity 0666.,tu-0666
+Entity 0667,EVENT,Extracted description 667 of Entity 0667.,tu-0667
+Entity 0668,PERSON,Extracted description 668 of Entity 0668.,tu-0668
+Entity 0669,ORGANIZATION,Extracted description 669 of Entity 0669.,tu-0669
+Entity 0670,GEO,Extracted description 670 of Entity 0670.,tu-0670
+Entity 0671,EVENT,Extracted description 671 of Entity 0671.,tu-0671
+Entity 0672,PERSON,Extracted description 672 of Entity 0672.,tu-0672
+Entity 0673,ORGANIZATION,Extracted description 673 of Entity 0673.,tu-0673
+Entity 0674,GEO,Extracted description 674 of Entity 0674.,tu-0674
+Entity 0675,EVENT,Extracted description 675 of Entity 0675.,tu-0675
+Entity 0676,PERSON,Extracted description 676 of Entity 0676.,tu-0676
+Entity 0677,ORGANIZATION,Extracted description 677 of Entity 0677.,tu-0677
+Entity 0678,GEO,Extracted description 678 of Entity 0678.,tu-0678
+Entity 0679,EVENT,Extracted description 679 of Entity 0679.,tu-0679
+Entity 0680,PERSON,Extracted description 680 of Entity 0680.,tu-0680
+Entity 0681,ORGANIZATION,Extracted description 681 of Entity 0681.,tu-0681
+Entity 0682,GEO,Extracted description 682 of Entity 0682.,tu-0682
+Entity 0683,EVENT,Extracted description 683 of Entity 0683.,tu-0683
+Entity 0684,PERSON,Extracted description 684 of Entity 0684.,tu-0684
+Entity 0685,ORGANIZATION,Extracted description 685 of Entity 0685.,tu-0685
+Entity 0686,GEO,Extracted description 686 of Entity 0686.,tu-0686
+Entity 0687,EVENT,Extracted description 687 of Entity 0687.,tu-0687
+Entity 0688,PERSON,Extracted description 688 of Entity 0688.,tu-0688
+Entity 0689,ORGANIZATION,Extracted description 689 of Entity 0689.,tu-0689
+Entity 0690,GEO,Extracted description 690 of Entity 0690.,tu-0690
+Entity 0691,EVENT,Extracted description 691 of Entity 0691.,tu-0691
+Entity 0692,PERSON,Extracted description 692 of Entity 0692.,tu-0692
+Entity 0693,ORGANIZATION,Extracted description 693 of Entity 0693.,tu-0693
+Entity 0694,GEO,Extracted description 694 of Entity 0694.,tu-0694
+Entity 0695,EVENT,Extracted description 695 of Entity 0695.,tu-0695
+Entity 0696,PERSON,Extracted description 696 of Entity 0696.,tu-0696
+Entity 0697,ORGANIZATION,Extracted description 697 of Entity 0697.,tu-0697
+Entity 0698,GEO,Extracted description 698 of Entity 0698.,tu-0698
+Entity 0699,EVENT,Extracted description 699 of Entity 0699.,tu-0699
+Entity 0700,PERSON,Extracted description 700 of Entity 0700.,tu-0700
+Entity 0701,ORGANIZATION,Extracted description 701 of Entity 0701.,tu-0701
+Entity 0702,GEO,Extracted description 702 of Entity 0702.,tu-0702
+Entity 0703,EVENT,Extracted description 703 of Entity 0703.,tu-0703
+Entity 0704,PERSON,Extracted description 704 of Entity 0704.,tu-0704
+Entity 0705,ORGANIZATION,Extracted description 705 of Entity 0705.,tu-0705
+Entity 0706,GEO,Extracted description 706 of Entity 0706.,tu-0706
+Entity 0707,EVENT,Extracted description 707 of Entity 0707.,tu-0707
+Entity 0708,PERSON,Extracted description 708 of Entity 0708.,tu-0708
+Entity 0709,ORGANIZATION,Extracted description 709 of Entity 0709.,tu-0709
+Entity 0710,GEO,Extracted description 710 of Entity 0710.,tu-0710
+Entity 0711,EVENT,Extracted description 711 of Entity 0711.,tu-0711
+Entity 0712,PERSON,Extracted description 712 of Entity 0712.,tu-0712
+Entity 0713,ORGANIZATION,Extracted description 713 of Entity 0713.,tu-0713
+Entity 0714,GEO,Extracted description 714 of Entity 0714.,tu-0714
+Entity 0715,EVENT,,tu-0715
+Entity 0716,PERSON,,tu-0716
+Entity 0717,ORGANIZATION,,tu-0717
+Entity 0718,GEO,,tu-0718
+Entity 0719,EVENT,,tu-0719
+Entity 0720,PERSON,,tu-0720
+Entity 0721,ORGANIZATION,,tu-0721
+Entity 0722,GEO,,tu-0722
+Entity 0723,EVENT,,tu-0723
+Entity 0724,PERSON,,tu-0724
+Entity 0725,ORGANIZATION,,tu-0725
+Entity 0726,GEO,,tu-0726
+Entity 0727,EVENT,,tu-0727
+Entity 0728,PERSON,,tu-0728
+Entity 0729,ORGANIZATION,,tu-0729
+Entity 0730,GEO,,tu-0730
+Entity 0731,EVENT,,tu-0731
+Entity 0732,PERSON,,tu-0732
+Entity 0733,ORGANIZATION,,tu-0733
+Entity 0734,GEO,,tu-0734
+Entity 0735,EVENT,,tu-0735
+Entity 0736,PERSON,,tu-0736
+Entity 0737,ORGANIZATION,,tu-0737
+Entity 0738,GEO,,tu-0738
+Entity 0739,EVENT,,tu-0739
+Entity 0740,PERSON,,tu-0740
+Entity 0741,ORGANIZATION,,tu-0741
+Entity 0742,GEO,,tu-0742
+Entity 0743,EVENT,,tu-0743
+Entity 0744,PERSON,,tu-0744
+Entity 0745,ORGANIZATION,,tu-0745
+Entity 0746,GEO,,tu-0746
+Entity 0747,EVENT,,tu-0747
+Entity 0748,PERSON,,tu-0748
+Entity 0749,ORGANIZATION,,tu-0749
+Entity 0750,GEO,,tu-0750
+Entity 0751,EVENT,,tu-0751
+Entity 0752,PERSON,,tu-0752
+Entity 0753,ORGANIZATION,,tu-0753
+Entity 0754,GEO,,tu-0754
+Entity 0755,EVENT,,tu-0755
+Entity 0756,PERSON,,tu-0756
+Entity 0757,ORGANIZATION,,tu-0757
+Entity 0758,GEO,,tu-0758
+Entity 0759,EVENT,,tu-0759
+Entity 0760,PERSON,,tu-0760
+Entity 0761,ORGANIZATION,,tu-0761
+Entity 0762,GEO,,tu-0762
+Entity 0763,EVENT,,tu-0763
+Entity 0764,PERSON,,tu-0764
+Entity 0765,ORGANIZATION,,tu-0765
+Entity 0766,GEO,,tu-0766
+Entity 0767,EVENT,,tu-0767
+Entity 0768,PERSON,,tu-0768
+Entity 0769,ORGANIZATION,,tu-0769
+Entity 0770,GEO,,tu-0770
+Entity 0771,EVENT,,tu-0771
+Entity 0772,PERSON,,tu-0772
+Entity 0773,ORGANIZATION,,tu-0773
+Entity 0774,GEO,,tu-0774
+Entity 0775,EVENT,,tu-0775
+Entity 0776,PERSON,,tu-0776
+Entity 0777,ORGANIZATION,,tu-0777
+Entity 0778,GEO,,tu-0778
+Entity 0779,EVENT,,tu-0779
+Entity 0780,PERSON,,tu-0780
+Entity 0781,ORGANIZATION,,tu-0781
+Entity 0782,GEO,,tu-0782
+Entity 0783,EVENT,,tu-0783
+Entity 0784,PERSON,,tu-0784
+Entity 0785,ORGANIZATION,,tu-0785
+Entity 0786,GEO,,tu-0786
+Entity 0787,EVENT,,tu-0787
+Entity 0788,PERSON,,tu-0788
+Entity 0789,ORGANIZATION,,tu-0789
+Entity 0790,GEO,,tu-0790
+Entity 0791,EVENT,,tu-0791
+Entity 0792,PERSON,,tu-0792
+Entity 0793,ORGANIZATION,,tu-0793
+Entity 0794,GEO,,tu-0794
+Entity 0795,EVENT,,tu-0795
+Entity 0796,PERSON,,tu-0796
+Entity 0797,ORGANIZATION,,tu-0797
+Entity 0798,GEO,,tu-0798
+Entity 0799,EVENT,,tu-0799
+Entity 0800,PERSON,,tu-0800
+Entity 0801,ORGANIZATION,,tu-0801
+Entity 0802,GEO,,tu-0802
+Entity 0803,EVENT,,tu-0803
+Entity 0804,PERSON,,tu-0804
+Entity 0805,ORGANIZATION,,tu-0805
+Entity 0806,GEO,,tu-0806
+Entity 0807,EVENT,,tu-0807
+Entity 0808,PERSON,,tu-0808
+Entity 0809,ORGANIZATION,,tu-0809
+Entity 0810,GEO,,tu-0810
+Entity 0811,EVENT,,tu-0811
+Entity 0812,PERSON,,tu-0812
+Entity 0813,ORGANIZATION,,tu-0813
+Entity 0814,GEO,,tu-0814
+Entity 0815,EVENT,,tu-0815
+Entity 0816,PERSON,,tu-0816
+Entity 0817,ORGANIZATION,,tu-0817
+Entity 0818,GEO,,tu-0818
+Entity 0819,EVENT,,tu-0819
+Entity 0820,PERSON,,tu-0820
+Entity 0821,ORGANIZATION,,tu-0821
+Entity 0822,GEO,,tu-0822
+Entity 0823,EVENT,,tu-0823
+Entity 0824,PERSON,,tu-0824
+Entity 0825,ORGANIZATION,,tu-0825
+Entity 0826,GEO,,tu-0826
+Entity 0827,EVENT,,tu-0827
+Entity 0828,PERSON,,tu-0828
+Entity 0829,ORGANIZATION,,tu-0829
+Entity 0830,GEO,,tu-0830
+Entity 0831,EVENT,,tu-0831
+Entity 0832,PERSON,,tu-0832
+Entity 0833,ORGANIZATION,,tu-0833
+Entity 0834,GEO,,tu-0834
+Entity 0835,EVENT,,tu-0835
+Entity 0836,PERSON,,tu-0836
+Entity 0837,ORGANIZATION,,tu-0837
+Entity 0838,GEO,,tu-0838
+Entity 0839,EVENT,,tu-0839
+Entity 0840,PERSON,,tu-0840
+Entity 0841,ORGANIZATION,,tu-0841
+Entity 0842,GEO,,tu-0842
+Entity 0843,EVENT,,tu-0843
+Entity 0844,PERSON,,tu-0844
+Entity 0845,ORGANIZATION,,tu-0845
+Entity 0846,GEO,,tu-0846
+Entity 0847,EVENT,,tu-0847
+Entity 0848,PERSON,,tu-0848
+Entity 0849,ORGANIZATION,,tu-0849
+Entity 0850,GEO,,tu-0850
+Entity 0851,EVENT,,tu-0851
+Entity 0852,PERSON,,tu-0852
+Entity 0853,ORGANIZATION,,tu-0853
+Entity 0854,GEO,,tu-0854
+Entity 0855,EVENT,,tu-0855
+Entity 0856,PERSON,,tu-0856
+Entity 0857,ORGANIZATION,,tu-0857
+Entity 0858,GEO,,tu-0858
+Entity 0859,EVENT,,tu-0859
+Entity 0860,PERSON,,tu-0860
+Entity 0861,ORGANIZATION,,tu-0861
+Entity 0862,GEO,,tu-0862
+Entity 0863,EVENT,,tu-0863
+Entity 0864,PERSON,,tu-0864
+Entity 0865,ORGANIZATION,,tu-0865
+Entity 0866,GEO,,tu-0866
+Entity 0867,EVENT,,tu-0867
+Entity 0868,PERSON,,tu-0868
+Entity 0869,ORGANIZATION,,tu-0869
+Entity 0870,GEO,,tu-0870
+Entity 0871,EVENT,,tu-0871
+Entity 0872,PERSON,,tu-0872
+Entity 0873,ORGANIZATION,,tu-0873
+Entity 0874,GEO,,tu-0874
+Entity 0875,EVENT,,tu-0875
+Entity 0876,PERSON,,tu-0876
+Entity 0877,ORGANIZATION,,tu-0877
+Entity 0878,GEO,,tu-0878
+Entity 0879,EVENT,,tu-0879
+Entity 0880,PERSON,,tu-0880
+Entity 0881,ORGANIZATION,,tu-0881
+Entity 0882,GEO,,tu-0882
+Entity 0883,EVENT,,tu-0883
+Entity 0884,PERSON,,tu-0884
+Entity 0885,ORGANIZATION,,tu-0885
+Entity 0886,GEO,,tu-0886
+Entity 0887,EVENT,,tu-0887
+Entity 0888,PERSON,,tu-0888
+Entity 0889,ORGANIZATION,,tu-0889
+Entity 0890,GEO,,tu-0890
+Entity 0891,EVENT,,tu-0891
+Entity 0892,PERSON,,tu-0892
+Entity 0893,ORGANIZATION,,tu-0893
+Entity 0894,GEO,,tu-0894
+Entity 0895,EVENT,,tu-0895
+Entity 0896,PERSON,,tu-0896
+Entity 0897,ORGANIZATION,,tu-0897
+Entity 0898,GEO,,tu-0898
+Entity 0899,EVENT,,tu-0899
+Entity 0900,PERSON,,tu-0900
+Entity 0901,ORGANIZATION,,tu-0901
+Entity 0902,GEO,,tu-0902
+Entity 0903,EVENT,,tu-0903
+Entity 0904,PERSON,,tu-0904
+Entity 0905,ORGANIZATION,,tu-0905
+Entity 0906,GEO,,tu-0906
+Entity 0907,EVENT,,tu-0907
+Entity 0908,PERSON,,tu-0908
+Entity 0909,ORGANIZATION,,tu-0909
+Entity 0910,GEO,,tu-0910
+Entity 0911,EVENT,,tu-0911
+Entity 0912,PERSON,,tu-0912
+Entity 0913,ORGANIZATION,,tu-0913
+Entity 0914,GEO,,tu-0914
+Entity 0915,EVENT,,tu-0915
+Entity 0916,PERSON,,tu-0916
+Entity 0917,ORGANIZATION,,tu-0917
+Entity 0918,GEO,,tu-0918
+Entity 0919,EVENT,,tu-0919
+Entity 0920,PERSON,,tu-0920
+Entity 0921,ORGANIZATION,,tu-0921
+Entity 0922,GEO,,tu-0922
+Entity 0923,EVENT,,tu-0923
+Entity 0924,PERSON,,tu-0924
+Entity 0925,ORGANIZATION,,tu-0925
+Entity 0926,GEO,,tu-0926
+Entity 0927,EVENT,,tu-0927
+Entity 0928,PERSON,,tu-0928
+Entity 0929,ORGANIZATION,,tu-0929
+Entity 0930,GEO,,tu-0930
+Entity 0931,EVENT,,tu-0931
+Entity 0932,PERSON,,tu-0932
+Entity 0933,ORGANIZATION,,tu-0933
+Entity 0934,GEO,,tu-0934
+Entity 0935,EVENT,,tu-0935
+Entity 0936,PERSON,,tu-0936
+Entity 0937,ORGANIZATION,,tu-0937
+Entity 0938,GEO,,tu-0938
+Entity 0939,EVENT,,tu-0939
+Entity 0940,PERSON,,tu-0940
+Entity 0941,ORGANIZATION,,tu-0941
+Entity 0942,GEO,,tu-0942
+Entity 0943,EVENT,,tu-0943
+Entity 0944,PERSON,,tu-0944
+Entity 0945,ORGANIZATION,,tu-0945
+Entity 0946,GEO,,tu-0946
+Entity 0947,EVENT,,tu-0947
+Entity 0948,PERSON,,tu-0948
+Entity 0949,ORGANIZATION,,tu-0949
+Entity 0950,GEO,,tu-0950
+Entity 0951,EVENT,,tu-0951
+Entity 0952,PERSON,,tu-0952
+Entity 0953,ORGANIZATION,,tu-0953
+Entity 0954,GEO,,tu-0954
+Entity 0955,EVENT,,tu-0955
+Entity 0956,PERSON,,tu-0956
+Entity 0957,ORGANIZATION,,tu-0957
+Entity 0958,GEO,,tu-0958
+Entity 0959,EVENT,,tu-0959
+Entity 0960,PERSON,,tu-0960
+Entity 0961,ORGANIZATION,,tu-0961
+Entity 0962,GEO,,tu-0962
+Entity 0963,EVENT,,tu-0963
+Entity 0964,PERSON,,tu-0964
+Entity 0965,ORGANIZATION,,tu-0965
+Entity 0966,GEO,,tu-0966
+Entity 0967,EVENT,,tu-0967
+Entity 0968,PERSON,,tu-0968
+Entity 0969,ORGANIZATION,,tu-0969
+Entity 0970,GEO,,tu-0970
+Entity 0971,EVENT,,tu-0971
+Entity 0972,PERSON,,tu-0972
+Entity 0973,ORGANIZATION,,tu-0973
+Entity 0974,GEO,,tu-0974
+ENTITY 0001,ORGANIZATION,Upper-case duplicate 1 of Entity 0001.,tu-9001
+ENTITY 0002,GEO,Upper-case duplicate 2 of Entity 0002.,tu-9002
+ENTITY 0003,EVENT,Upper-case duplicate 3 of Entity 0003.,tu-9003
+ENTITY 0004,PERSON,Upper-case duplicate 4 of Entity 0004.,tu-9004
+ENTITY 0005,ORGANIZATION,Upper-case duplicate 5 of Entity 0005.,tu-9005
+ENTITY 0006,GEO,Upper-case duplicate 6 of Entity 0006.,tu-9006
+ENTITY 0007,EVENT,Upper-case duplicate 7 of Entity 0007.,tu-9007
+ENTITY 0008,PERSON,Upper-case duplicate 8 of Entity 0008.,tu-9008
+ENTITY 0009,ORGANIZATION,Upper-case duplicate 9 of Entity 0009.,tu-9009
+ENTITY 0010,GEO,Upper-case duplicate 10 of Entity 0010.,tu-9010
+ENTITY 0011,EVENT,Upper-case duplicate 11 of Entity 0011.,tu-9011
+ENTITY 0012,PERSON,Upper-case duplicate 12 of Entity 0012.,tu-9012
+ENTITY 0013,ORGANIZATION,Upper-case duplicate 13 of Entity 0013.,tu-9013
+ENTITY 0014,GEO,Upper-case duplicate 14 of Entity 0014.,tu-9014
+ENTITY 0015,EVENT,Upper-case duplicate 15 of Entity 0015.,tu-9015
+ENTITY 0016,PERSON,Upper-case duplicate 16 of Entity 0016.,tu-9016
+ENTITY 0017,ORGANIZATION,Upper-case duplicate 17 of Entity 0017.,tu-9017
+ENTITY 0018,GEO,Upper-case duplicate 18 of Entity 0018.,tu-9018
+ENTITY 0019,EVENT,Upper-case duplicate 19 of Entity 0019.,tu-9019
+ENTITY 0020,PERSON,Upper-case duplicate 20 of Entity 0020.,tu-9020
+ENTITY 0021,ORGANIZATION,Upper-case duplicate 21 of Entity 0021.,tu-9021
+ENTITY 0022,GEO,Upper-case duplicate 22 of Entity 0022.,tu-9022
+ENTITY 0023,EVENT,Upper-case duplicate 23 of Entity 0023.,tu-9023
+ENTITY 0024,PERSON,Upper-case duplicate 24 of Entity 0024.,tu-9024
+ENTITY 0025,ORGANIZATION,Upper-case duplicate 25 of Entity 0025.,tu-9025

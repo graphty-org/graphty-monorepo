@@ -1,0 +1,781 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": true,
+                "nodes": [
+                    { "id": "evil.test", "type": "domain", "kind": "domain", "_source.loads": ["s2"] },
+                    { "id": "203.0.113.5", "type": "ip", "kind": "ip", "_source.loads": ["s2"] },
+                    { "id": "203.0.113.9", "type": "ip", "kind": "ip", "_source.loads": ["s2"] },
+                    { "id": "hash-a1", "type": "file", "kind": "file", "_source.loads": ["s2"] },
+                    { "id": "hash-b2", "type": "file", "kind": "file", "_source.loads": ["s2"] },
+                    { "id": "cdn.test", "type": "domain", "kind": "domain", "_source.loads": ["s2"] },
+                    { "id": "Evil.test", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.1", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.2", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.3", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.4", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.5", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.6", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.7", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.8", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.9", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.10", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.11", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.12", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.13", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.14", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.15", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.16", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.17", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.18", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.19", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.20", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.21", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.22", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.23", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.24", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.25", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.26", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.27", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.28", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.29", "_source.loads": ["s2"] },
+                    { "id": "198.51.100.30", "_source.loads": ["s2"] }
+                ],
+                "links": [
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-10-01",
+                        "source": "evil.test",
+                        "kind": "resolves_to",
+                        "target": "203.0.113.5",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-10-03",
+                        "source": "Evil.test",
+                        "kind": "resolves_to",
+                        "target": "203.0.113.5",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "serves",
+                        "first_seen": "2026-10-02",
+                        "source": "evil.test",
+                        "kind": "serves",
+                        "target": "hash-a1",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "contacts",
+                        "first_seen": "2026-10-02",
+                        "source": "hash-a1",
+                        "kind": "contacts",
+                        "target": "203.0.113.9",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "203.0.113.5",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.1",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.2",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.3",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.4",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.5",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.6",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.7",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.8",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.9",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.10",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.11",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.12",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.13",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.14",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.15",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.16",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.17",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.18",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.19",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.20",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.21",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.22",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.23",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.24",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.25",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.26",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.27",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.28",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.29",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "relation": "resolves_to",
+                        "first_seen": "2026-09-01",
+                        "source": "cdn.test",
+                        "kind": "resolves_to",
+                        "target": "198.51.100.30",
+                        "_source.loads": ["s2"]
+                    }
+                ]
+            },
+            "source": { "type": "csv", "name": "w110-types.csv + w110-indicators.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "w110-types.csv + w110-indicators.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "id", "kind": "type" },
+                                "edges": {
+                                    "rowsAre": "edges",
+                                    "source": "from",
+                                    "target": "to",
+                                    "kind": "relation",
+                                    "time": "first_seen"
+                                }
+                            }
+                        },
+                        "directed": true
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "label": null, "time": null, "kind": "type" },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "from" },
+                                "target": { "column": "to" },
+                                "weight": null,
+                                "time": "first_seen",
+                                "edgeId": null,
+                                "kind": "relation"
+                            }
+                        }
+                    },
+                    "tables": ["w110-types.csv", "w110-indicators.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 37, "edges": 35 },
+                    "loadedAt": "2026-12-04T14:53:43.719Z",
+                    "counts": { "nodes": 37, "edges": 35 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "evil.test",
+                        "203.0.113.5",
+                        "203.0.113.9",
+                        "hash-a1",
+                        "hash-b2",
+                        "cdn.test",
+                        "Evil.test",
+                        "198.51.100.1",
+                        "198.51.100.2",
+                        "198.51.100.3",
+                        "198.51.100.4",
+                        "198.51.100.5",
+                        "198.51.100.6",
+                        "198.51.100.7",
+                        "198.51.100.8",
+                        "198.51.100.9",
+                        "198.51.100.10",
+                        "198.51.100.11",
+                        "198.51.100.12",
+                        "198.51.100.13",
+                        "198.51.100.14",
+                        "198.51.100.15",
+                        "198.51.100.16",
+                        "198.51.100.17",
+                        "198.51.100.18",
+                        "198.51.100.19",
+                        "198.51.100.20",
+                        "198.51.100.21",
+                        "198.51.100.22",
+                        "198.51.100.23",
+                        "198.51.100.24",
+                        "198.51.100.25",
+                        "198.51.100.26",
+                        "198.51.100.27",
+                        "198.51.100.28",
+                        "198.51.100.29",
+                        "198.51.100.30"
+                    ],
+                    "edges": [
+                        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                        26, 27, 28, 29, 30, 31, 32, 33, 34
+                    ]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "a3e5083b7f2646bd9bf49a0923d232d4",
+            "config": {
+                "data": {
+                    "directed": true,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "weight",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": "first_seen",
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": true,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 2.32139253616333, "y": 40.31086874008179, "z": 0.023794174194335938 },
+                        "target": { "x": 2.32139253616333, "y": -0.05516958236694336, "z": 0.023794174194335938 },
+                        "cameraDistance": 40.36603832244873,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 2.32139253616333, "y": -40.421207904815674, "z": 0.023794174194335938 },
+                        "target": { "x": 2.32139253616333, "y": -0.05516958236694336, "z": 0.023794174194335938 },
+                        "cameraDistance": 40.36603832244873,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 2.32139253616333, "y": -0.05516958236694336, "z": 40.389832496643066 },
+                        "target": { "x": 2.32139253616333, "y": -0.05516958236694336, "z": 0.023794174194335938 },
+                        "cameraDistance": 40.36603832244873,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 42.68743085861206, "y": -0.05516958236694336, "z": 0.023794174194335938 },
+                        "target": { "x": 2.32139253616333, "y": -0.05516958236694336, "z": 0.023794174194335938 },
+                        "cameraDistance": 40.36603832244873,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 40.36603832244873,
+                        "target": { "x": 2.32139253616333, "y": -0.05516958236694336, "z": 0.023794174194335938 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ],
+            "issues": {
+                "version": 1,
+                "facts": {
+                    "s2": {
+                        "unknownEnds": [
+                            "Evil.test",
+                            "198.51.100.1",
+                            "198.51.100.2",
+                            "198.51.100.3",
+                            "198.51.100.4",
+                            "198.51.100.5",
+                            "198.51.100.6",
+                            "198.51.100.7",
+                            "198.51.100.8",
+                            "198.51.100.9",
+                            "198.51.100.10",
+                            "198.51.100.11",
+                            "198.51.100.12",
+                            "198.51.100.13",
+                            "198.51.100.14",
+                            "198.51.100.15",
+                            "198.51.100.16",
+                            "198.51.100.17",
+                            "198.51.100.18",
+                            "198.51.100.19",
+                            "198.51.100.20",
+                            "198.51.100.21",
+                            "198.51.100.22",
+                            "198.51.100.23",
+                            "198.51.100.24",
+                            "198.51.100.25",
+                            "198.51.100.26",
+                            "198.51.100.27",
+                            "198.51.100.28",
+                            "198.51.100.29",
+                            "198.51.100.30"
+                        ],
+                        "repeatedIds": [],
+                        "blankIds": { "nodes": 0, "edges": 0, "examples": [] },
+                        "refusedRows": []
+                    }
+                },
+                "ignored": [],
+                "kept": []
+            }
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [
+                "evil.test",
+                "203.0.113.5",
+                "203.0.113.9",
+                "hash-a1",
+                "hash-b2",
+                "cdn.test",
+                "Evil.test",
+                "198.51.100.1",
+                "198.51.100.2",
+                "198.51.100.3",
+                "198.51.100.4",
+                "198.51.100.5",
+                "198.51.100.6",
+                "198.51.100.7",
+                "198.51.100.8",
+                "198.51.100.9",
+                "198.51.100.10",
+                "198.51.100.11",
+                "198.51.100.12",
+                "198.51.100.13",
+                "198.51.100.14",
+                "198.51.100.15",
+                "198.51.100.16",
+                "198.51.100.17",
+                "198.51.100.18",
+                "198.51.100.19",
+                "198.51.100.20",
+                "198.51.100.21",
+                "198.51.100.22",
+                "198.51.100.23",
+                "198.51.100.24",
+                "198.51.100.25",
+                "198.51.100.26",
+                "198.51.100.27",
+                "198.51.100.28",
+                "198.51.100.29",
+                "198.51.100.30"
+            ],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAwBxH9r8AAAAgLzkUwAAAAECyERdAAAAAoOdyCkAAAAAAc8MQwAAAACAypRdAAAAAQJIgA8AAAABgz5S3vwAAAIC+aiBAAAAAAOBy8b8AAACgO2wQwAAAAGBhFBLAAAAAAJSOKEAAAABAZ9ohwAAAAACpMilAAAAAYE5MIcAAAADAuu4cwAAAACD1PxVAAAAAAJsJG8AAAABAoBUbwAAAAEDZnytAAAAA4ArAKkAAAAAgGVn1vwAAAEAbz9i/AAAAINsxFkAAAABA97EiwAAAACDDCdQ/AAAAAAUUIcAAAABgVCkpQAAAAKAtiCVAAAAAQCIv+D8AAAAgFecIwAAAAIBMFxHAAAAAgKe+JUAAAACgC68HQAAAAGAS+ytAAAAAgELxKkA="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAoM8KF8AAAACgxlgBQAAAAOAn1hrAAAAAoNy4GEAAAABgEs8FQAAAAMBJutK/AAAA4BKMGUAAAACAwq0hwAAAACDEYB7AAAAAgM6GI0AAAACAxJcZQAAAAECvgf6/AAAAYGOGJ0AAAABgUqMKwAAAAGCiASFAAAAA4B9fI0AAAACgQuMcwAAAAIBPfgXAAAAAgHZCJ8AAAABg8CsiwAAAAGBHayBAAAAA4IZMAUAAAADgh6ERQAAAAGBDOiRAAAAAQC00KUAAAABgFI/6PwAAAADuax9AAAAAwFTYHsAAAAAAZMoowAAAAGAUSyLAAAAAoGC6AsAAAACgq2wpwAAAAMD3ASlAAAAAoHKmFsAAAABg6+gkwAAAACChHShAAAAAIIqeJkA="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAwLmM+L8AAABgVuAKQAAAAIDYYAHAAAAAIDHVB8AAAACALV8iwAAAAMCj/gZAAAAAQNRrIMAAAACgTV0hQAAAAICS4RrAAAAAgJEvxD8AAABAk78dQAAAAOAMNxPAAAAA4NET+j8AAACAqAMIQAAAAGCEWQrAAAAAYBjTIEAAAAAgyooNQAAAAAANVyTAAAAAAMmyFUAAAACA3skiQAAAAACDFyJAAAAAgDpMGsAAAADgUXUpQAAAACAeDBzAAAAAAIr/G0AAAABgVrcEwAAAAAAoJyBAAAAAYOigIsAAAACATrsdwAAAAIC3yyZAAAAAgER7G8AAAADAbfUNwAAAAADn8iVAAAAAYPRcKcAAAADAv2gjwAAAAEANXBhAAAAAYBy7FMA="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "b7e72b574179c0bd", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "edge.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Timeline Hidden",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "outsideWindow" },
+                    "source": { "by": "template", "templateId": "graphty:timeline-hidden" },
+                    "enabled": true,
+                    "set": { "node.visible": false },
+                    "row": "timeline-hidden_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": [
+                "everything_1",
+                "everything_2",
+                "timeline-hidden_1",
+                "timeline-hidden_2",
+                "pinned_1",
+                "selected_1",
+                "selected_2",
+                "hovered_1"
+            ],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 3, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 6, "pin": "top" },
+                { "layer": 7, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "w110-types.csv + w110-indicators.csv",
+                    "loadedAt": "2026-12-04T14:53:43.719Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "kind": "type" },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": "from",
+                                "target": "to",
+                                "kind": "relation",
+                                "time": "first_seen"
+                            }
+                        }
+                    },
+                    "tables": ["w110-types.csv", "w110-indicators.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 37, "edges": 35 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

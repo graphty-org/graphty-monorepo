@@ -1,0 +1,7 @@
+id,hemisphere,lobe,order,x,y
+Fz,mid,frontal,1,0,60
+F3,L,frontal,2,-40,50
+F4,R,frontal,3,40,50
+Cz,mid,central,4,0,0
+Pz,mid,parietal,5,0,-50
+Oz,mid,occipital,6,0,-90

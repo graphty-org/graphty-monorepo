@@ -1,0 +1,3 @@
+# Large files the make-*.py scripts beside this file write; tests that open them run the script when missing
+product-10k.graphml
+over-ceiling.graphml

@@ -1,0 +1,5 @@
+from,to,app,direction,time,artifact
+owner1,alice,sms,out,2026-09-01T10:00,d1-msg-1
+alice,owner1,sms,in,2026-09-01T10:05,d1-msg-2
+owner1,bob,whatsapp,out,2026-09-02T11:00,d1-msg-3
+owner1,carol,whatsapp,out,2026-09-03T12:00,d1-msg-4

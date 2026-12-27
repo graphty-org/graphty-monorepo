@@ -1,0 +1,643 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": false,
+                "nodes": [
+                    {
+                        "word": "patient",
+                        "frequency": 100,
+                        "topic": "health",
+                        "year": 2019,
+                        "date": "2019-06-01",
+                        "share": 0.1,
+                        "side": "left",
+                        "concordance": "the patient in context",
+                        "id": "patient",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "doctor",
+                        "frequency": 95,
+                        "topic": "health",
+                        "year": 2019,
+                        "date": "2019-06-01",
+                        "share": 0.095,
+                        "side": "right",
+                        "concordance": "the doctor in context",
+                        "id": "doctor",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "hospital",
+                        "frequency": 90,
+                        "topic": "health",
+                        "year": 2019,
+                        "date": "2019-06-01",
+                        "share": 0.09,
+                        "side": "left",
+                        "concordance": "the hospital in context",
+                        "id": "hospital",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "nurse",
+                        "frequency": 85,
+                        "topic": "health",
+                        "year": 2019,
+                        "date": "2019-06-01",
+                        "share": 0.085,
+                        "side": "right",
+                        "concordance": "the nurse in context",
+                        "id": "nurse",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "care",
+                        "frequency": 80,
+                        "topic": "health",
+                        "year": 2019,
+                        "date": "2019-06-01",
+                        "share": 0.08,
+                        "side": "left",
+                        "concordance": "the care in context",
+                        "id": "care",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "treatment",
+                        "frequency": 75,
+                        "topic": "health",
+                        "year": 2019,
+                        "date": "2019-06-01",
+                        "share": 0.075,
+                        "side": "right",
+                        "concordance": "the treatment in context",
+                        "id": "treatment",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "market",
+                        "frequency": 99,
+                        "topic": "economy",
+                        "year": 2020,
+                        "date": "2020-06-01",
+                        "share": 0.099,
+                        "side": "left",
+                        "concordance": "the market in context",
+                        "id": "market",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "price",
+                        "frequency": 94,
+                        "topic": "economy",
+                        "year": 2020,
+                        "date": "2020-06-01",
+                        "share": 0.094,
+                        "side": "right",
+                        "concordance": "the price in context",
+                        "id": "price",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "trade",
+                        "frequency": 89,
+                        "topic": "economy",
+                        "year": 2020,
+                        "date": "2020-06-01",
+                        "share": 0.089,
+                        "side": "left",
+                        "concordance": "the trade in context",
+                        "id": "trade",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "bank",
+                        "frequency": 84,
+                        "topic": "economy",
+                        "year": 2020,
+                        "date": "2020-06-01",
+                        "share": 0.084,
+                        "side": "right",
+                        "concordance": "the bank in context",
+                        "id": "bank",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "money",
+                        "frequency": 79,
+                        "topic": "economy",
+                        "year": 2020,
+                        "date": "2020-06-01",
+                        "share": 0.079,
+                        "side": "left",
+                        "concordance": "the money in context",
+                        "id": "money",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "growth",
+                        "frequency": 74,
+                        "topic": "economy",
+                        "year": 2020,
+                        "date": "2020-06-01",
+                        "share": 0.074,
+                        "side": "right",
+                        "concordance": "the growth in context",
+                        "id": "growth",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "weather",
+                        "frequency": 98,
+                        "topic": "climate",
+                        "year": 2021,
+                        "date": "2021-06-01",
+                        "share": 0.098,
+                        "side": "left",
+                        "concordance": "the weather in context",
+                        "id": "weather",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "rain",
+                        "frequency": 93,
+                        "topic": "climate",
+                        "year": 2021,
+                        "date": "2021-06-01",
+                        "share": 0.093,
+                        "side": "right",
+                        "concordance": "the rain in context",
+                        "id": "rain",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "storm",
+                        "frequency": 88,
+                        "topic": "climate",
+                        "year": 2021,
+                        "date": "2021-06-01",
+                        "share": 0.088,
+                        "side": "left",
+                        "concordance": "the storm in context",
+                        "id": "storm",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "heat",
+                        "frequency": 83,
+                        "topic": "climate",
+                        "year": 2021,
+                        "date": "2021-06-01",
+                        "share": 0.083,
+                        "side": "right",
+                        "concordance": "the heat in context",
+                        "id": "heat",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "ocean",
+                        "frequency": 78,
+                        "topic": "climate",
+                        "year": 2021,
+                        "date": "2021-06-01",
+                        "share": 0.078,
+                        "side": "left",
+                        "concordance": "the ocean in context",
+                        "id": "ocean",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "carbon",
+                        "frequency": 73,
+                        "topic": "climate",
+                        "year": 2021,
+                        "date": "2021-06-01",
+                        "share": 0.073,
+                        "side": "right",
+                        "concordance": "the carbon in context",
+                        "id": "carbon",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "policy",
+                        "frequency": 120,
+                        "topic": "bridge",
+                        "year": 2020,
+                        "date": "2020-06-01",
+                        "share": 0.12,
+                        "side": "left",
+                        "concordance": "the policy in context",
+                        "id": "policy",
+                        "_source.loads": ["s2"]
+                    },
+                    {
+                        "word": "data",
+                        "frequency": 110,
+                        "topic": "bridge",
+                        "year": 2020,
+                        "date": "2020-06-01",
+                        "share": 0.11,
+                        "side": "left",
+                        "concordance": "the data in context",
+                        "id": "data",
+                        "_source.loads": ["s2"]
+                    }
+                ],
+                "links": [
+                    { "jaccard": 0.89, "source": "patient", "target": "doctor", "_source.loads": ["s2"] },
+                    { "jaccard": 0.88, "source": "patient", "target": "hospital", "_source.loads": ["s2"] },
+                    { "jaccard": 0.87, "source": "patient", "target": "nurse", "_source.loads": ["s2"] },
+                    { "jaccard": 0.86, "source": "patient", "target": "care", "_source.loads": ["s2"] },
+                    { "jaccard": 0.85, "source": "patient", "target": "treatment", "_source.loads": ["s2"] },
+                    { "jaccard": 0.83, "source": "doctor", "target": "hospital", "_source.loads": ["s2"] },
+                    { "jaccard": 0.82, "source": "doctor", "target": "nurse", "_source.loads": ["s2"] },
+                    { "jaccard": 0.81, "source": "doctor", "target": "care", "_source.loads": ["s2"] },
+                    { "jaccard": 0.8, "source": "doctor", "target": "treatment", "_source.loads": ["s2"] },
+                    { "jaccard": 0.77, "source": "hospital", "target": "nurse", "_source.loads": ["s2"] },
+                    { "jaccard": 0.76, "source": "hospital", "target": "care", "_source.loads": ["s2"] },
+                    { "jaccard": 0.75, "source": "hospital", "target": "treatment", "_source.loads": ["s2"] },
+                    { "jaccard": 0.71, "source": "nurse", "target": "care", "_source.loads": ["s2"] },
+                    { "jaccard": 0.7, "source": "nurse", "target": "treatment", "_source.loads": ["s2"] },
+                    { "jaccard": 0.65, "source": "care", "target": "treatment", "_source.loads": ["s2"] },
+                    { "jaccard": 0.888, "source": "market", "target": "price", "_source.loads": ["s2"] },
+                    { "jaccard": 0.878, "source": "market", "target": "trade", "_source.loads": ["s2"] },
+                    { "jaccard": 0.868, "source": "market", "target": "bank", "_source.loads": ["s2"] },
+                    { "jaccard": 0.858, "source": "market", "target": "money", "_source.loads": ["s2"] },
+                    { "jaccard": 0.848, "source": "market", "target": "growth", "_source.loads": ["s2"] },
+                    { "jaccard": 0.828, "source": "price", "target": "trade", "_source.loads": ["s2"] },
+                    { "jaccard": 0.818, "source": "price", "target": "bank", "_source.loads": ["s2"] },
+                    { "jaccard": 0.808, "source": "price", "target": "money", "_source.loads": ["s2"] },
+                    { "jaccard": 0.798, "source": "price", "target": "growth", "_source.loads": ["s2"] },
+                    { "jaccard": 0.768, "source": "trade", "target": "bank", "_source.loads": ["s2"] },
+                    { "jaccard": 0.758, "source": "trade", "target": "money", "_source.loads": ["s2"] },
+                    { "jaccard": 0.748, "source": "trade", "target": "growth", "_source.loads": ["s2"] },
+                    { "jaccard": 0.708, "source": "bank", "target": "money", "_source.loads": ["s2"] },
+                    { "jaccard": 0.698, "source": "bank", "target": "growth", "_source.loads": ["s2"] },
+                    { "jaccard": 0.648, "source": "money", "target": "growth", "_source.loads": ["s2"] },
+                    { "jaccard": 0.886, "source": "weather", "target": "rain", "_source.loads": ["s2"] },
+                    { "jaccard": 0.876, "source": "weather", "target": "storm", "_source.loads": ["s2"] },
+                    { "jaccard": 0.866, "source": "weather", "target": "heat", "_source.loads": ["s2"] },
+                    { "jaccard": 0.856, "source": "weather", "target": "ocean", "_source.loads": ["s2"] },
+                    { "jaccard": 0.846, "source": "weather", "target": "carbon", "_source.loads": ["s2"] },
+                    { "jaccard": 0.826, "source": "rain", "target": "storm", "_source.loads": ["s2"] },
+                    { "jaccard": 0.816, "source": "rain", "target": "heat", "_source.loads": ["s2"] },
+                    { "jaccard": 0.806, "source": "rain", "target": "ocean", "_source.loads": ["s2"] },
+                    { "jaccard": 0.796, "source": "rain", "target": "carbon", "_source.loads": ["s2"] },
+                    { "jaccard": 0.766, "source": "storm", "target": "heat", "_source.loads": ["s2"] },
+                    { "jaccard": 0.756, "source": "storm", "target": "ocean", "_source.loads": ["s2"] },
+                    { "jaccard": 0.746, "source": "storm", "target": "carbon", "_source.loads": ["s2"] },
+                    { "jaccard": 0.706, "source": "heat", "target": "ocean", "_source.loads": ["s2"] },
+                    { "jaccard": 0.696, "source": "heat", "target": "carbon", "_source.loads": ["s2"] },
+                    { "jaccard": 0.646, "source": "ocean", "target": "carbon", "_source.loads": ["s2"] },
+                    { "jaccard": 0.18, "source": "policy", "target": "doctor", "_source.loads": ["s2"] },
+                    { "jaccard": 0.17, "source": "policy", "target": "market", "_source.loads": ["s2"] },
+                    { "jaccard": 0.16, "source": "policy", "target": "carbon", "_source.loads": ["s2"] },
+                    { "jaccard": 0.15, "source": "data", "target": "hospital", "_source.loads": ["s2"] },
+                    { "jaccard": 0.14, "source": "data", "target": "price", "_source.loads": ["s2"] },
+                    { "jaccard": 0.13, "source": "policy", "target": "care", "_source.loads": ["s2"] },
+                    { "jaccard": 0.12, "source": "policy", "target": "bank", "_source.loads": ["s2"] },
+                    { "jaccard": 0.11, "source": "policy", "target": "heat", "_source.loads": ["s2"] },
+                    { "jaccard": 0.1, "source": "data", "target": "weather", "_source.loads": ["s2"] }
+                ]
+            },
+            "source": { "type": "csv", "name": "text-words-nodes.csv + text-words-edges.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "text-words-nodes.csv + text-words-edges.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "word" },
+                                "edges": {
+                                    "rowsAre": "edges",
+                                    "source": "word_a",
+                                    "target": "word_b",
+                                    "weight": "jaccard"
+                                }
+                            }
+                        },
+                        "unmatched": "leave-out",
+                        "directed": false
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "word", "label": null, "time": null },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "word_a" },
+                                "target": { "column": "word_b" },
+                                "weight": "jaccard",
+                                "time": null,
+                                "edgeId": null
+                            }
+                        }
+                    },
+                    "tables": ["text-words-nodes.csv", "text-words-edges.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 20, "edges": 54 },
+                    "loadedAt": "2026-12-02T11:23:17.566Z",
+                    "counts": { "nodes": 20, "edges": 54 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "patient",
+                        "doctor",
+                        "hospital",
+                        "nurse",
+                        "care",
+                        "treatment",
+                        "market",
+                        "price",
+                        "trade",
+                        "bank",
+                        "money",
+                        "growth",
+                        "weather",
+                        "rain",
+                        "storm",
+                        "heat",
+                        "ocean",
+                        "carbon",
+                        "policy",
+                        "data"
+                    ],
+                    "edges": [
+                        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+                        26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
+                        50, 51, 52, 53
+                    ]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "708b9a1f56915e243c0898d5ec123ead",
+            "config": {
+                "data": {
+                    "directed": false,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "jaccard",
+                        "edgeWeightMeaning": "strength",
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.9879121780395508, "y": 34.66534185409546, "z": -0.2647058963775635 },
+                        "target": { "x": -0.9879121780395508, "y": 0.48525571823120117, "z": -0.2647058963775635 },
+                        "cameraDistance": 34.18008613586426,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.9879121780395508, "y": -33.69483041763306, "z": -0.2647058963775635 },
+                        "target": { "x": -0.9879121780395508, "y": 0.48525571823120117, "z": -0.2647058963775635 },
+                        "cameraDistance": 34.18008613586426,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": -0.9879121780395508, "y": 0.48525571823120117, "z": 33.915380239486694 },
+                        "target": { "x": -0.9879121780395508, "y": 0.48525571823120117, "z": -0.2647058963775635 },
+                        "cameraDistance": 34.18008613586426,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 33.19217395782471, "y": 0.48525571823120117, "z": -0.2647058963775635 },
+                        "target": { "x": -0.9879121780395508, "y": 0.48525571823120117, "z": -0.2647058963775635 },
+                        "cameraDistance": 34.18008613586426,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 34.18008613586426,
+                        "target": { "x": -0.9879121780395508, "y": 0.48525571823120117, "z": -0.2647058963775635 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ]
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [
+                "patient",
+                "doctor",
+                "hospital",
+                "nurse",
+                "care",
+                "treatment",
+                "market",
+                "price",
+                "trade",
+                "bank",
+                "money",
+                "growth",
+                "weather",
+                "rain",
+                "storm",
+                "heat",
+                "ocean",
+                "carbon",
+                "policy",
+                "data"
+            ],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAoE+BDsAAAADAjIUKQAAAAMCsieI/AAAAwPuv+D8AAACAvZUYwAAAACCyaQ5AAAAA4PYH2b8AAADg+tkRwAAAAICDoB9AAAAAYOZXDEAAAABgYNgEwAAAAMD2pSBAAAAAoOoz+r8AAAAgtooIwAAAAACurRZAAAAAoLcLAcAAAABgS2oYwAAAACDHrBLAAAAAIJdPI0AAAABgNkMnwA=="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAAgKf/EUAAAACgHICxvwAAAKA1nBrAAAAAAHvsIMAAAAAAkkj/vwAAAAAsJuS/AAAAgO+/D8AAAADAR4j0PwAAAGAEBBHAAAAA4IH8HEAAAAAg+fr/PwAAACAlD/s/AAAAYOJgFkAAAABAHCIgwAAAAECo1xLAAAAAYFKSIUAAAADg0JEbQAAAAABdMuG/AAAA4GHdIkAAAAAgGb8RwA=="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAA4JQB2r8AAAAASlIYwAAAAEA8T/Y/AAAAIJvAHsAAAACgR3INQAAAAIBHMxpAAAAAQK0fBcAAAADgkJgdQAAAAAAMZPM/AAAAwMMR5b8AAADgYzYbwAAAAECcIRFAAAAAAK+2H8AAAACAXgocQAAAAMATthXAAAAAYJUb1r8AAAAA/P8aQAAAAODGjwnAAAAAgNZS6z8AAADgkbLEPw=="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "4c1771bbba9d0bb2", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "text-words-nodes.csv + text-words-edges.csv",
+                    "loadedAt": "2026-12-02T11:23:17.566Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "word" },
+                            "edges": { "rowsAre": "edges", "source": "word_a", "target": "word_b", "weight": "jaccard" }
+                        }
+                    },
+                    "tables": ["text-words-nodes.csv", "text-words-edges.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 20, "edges": 54 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

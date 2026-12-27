@@ -1,0 +1,384 @@
+{
+    "kind": "graphty-document",
+    "version": 1,
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "requires": ["graphty-data", "graphty-session", "graphty-results"],
+    "members": [
+        {
+            "kind": "graphty-data",
+            "version": 1,
+            "format": "json",
+            "dialect": "node-link",
+            "graph": {
+                "directed": false,
+                "nodes": [
+                    { "id": "u1", "flagged": "yes", "_source.loads": ["s2"] },
+                    { "id": "u2", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "u3", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "u4", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "u5", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "u6", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "u7", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "u8", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "u9", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "u10", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "u11", "flagged": "yes", "_source.loads": ["s2"] },
+                    { "id": "u12", "flagged": "no", "_source.loads": ["s2"] },
+                    { "id": "dev-1", "_source.loads": ["s2"] },
+                    { "id": "card-9", "_source.loads": ["s2"] },
+                    { "id": "ip-shared", "_source.loads": ["s2"] },
+                    { "id": "addr-2", "_source.loads": ["s2"] },
+                    { "id": "dup-row", "_source.loads": ["s2"] }
+                ],
+                "links": [
+                    { "kind": "device", "source": "u1", "target": "dev-1", "_source.loads": ["s2"] },
+                    { "kind": "device", "source": "u2", "target": "dev-1", "_source.loads": ["s2"] },
+                    { "kind": "device", "source": "u3", "target": "dev-1", "_source.loads": ["s2"] },
+                    { "kind": "card", "source": "u3", "target": "card-9", "_source.loads": ["s2"] },
+                    { "kind": "card", "source": "u4", "target": "card-9", "_source.loads": ["s2"] },
+                    { "kind": "ip", "source": "u5", "target": "ip-shared", "_source.loads": ["s2"] },
+                    { "kind": "ip", "source": "u6", "target": "ip-shared", "_source.loads": ["s2"] },
+                    { "kind": "ip", "source": "u7", "target": "ip-shared", "_source.loads": ["s2"] },
+                    { "kind": "ip", "source": "u8", "target": "ip-shared", "_source.loads": ["s2"] },
+                    { "kind": "ip", "source": "u9", "target": "ip-shared", "_source.loads": ["s2"] },
+                    { "kind": "ip", "source": "u10", "target": "ip-shared", "_source.loads": ["s2"] },
+                    { "kind": "address", "source": "u11", "target": "addr-2", "_source.loads": ["s2"] },
+                    { "kind": "address", "source": "u12", "target": "addr-2", "_source.loads": ["s2"] },
+                    { "kind": "device", "source": "u1", "target": "dup-row", "_source.loads": ["s2"] },
+                    { "kind": "device", "source": "u1", "target": "dup-row", "_source.loads": ["s2"] }
+                ]
+            },
+            "source": { "type": "csv", "name": "w119-users.csv + w119-identifiers.csv", "config": {} },
+            "sources": [
+                {
+                    "type": "csv",
+                    "name": "w119-users.csv + w119-identifiers.csv",
+                    "config": {},
+                    "key": "s2",
+                    "kind": "file",
+                    "choices": {
+                        "mapping": {
+                            "tables": {
+                                "nodes": { "rowsAre": "nodes", "key": "id" },
+                                "edges": {
+                                    "rowsAre": "edges",
+                                    "source": "user",
+                                    "target": "identifier",
+                                    "kind": "kind"
+                                }
+                            }
+                        },
+                        "directed": false
+                    },
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id", "label": null, "time": null },
+                            "edges": {
+                                "rowsAre": "edges",
+                                "source": { "column": "user" },
+                                "target": { "column": "identifier" },
+                                "weight": null,
+                                "time": null,
+                                "edgeId": null,
+                                "kind": "kind"
+                            }
+                        }
+                    },
+                    "tables": ["w119-users.csv", "w119-identifiers.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "delimiter": { "value": ",", "detected": true },
+                    "added": { "nodes": 17, "edges": 15 },
+                    "loadedAt": "2026-12-04T14:54:03.470Z",
+                    "counts": { "nodes": 17, "edges": 15 },
+                    "reloadable": true
+                }
+            ],
+            "provenance": {
+                "s2": {
+                    "nodes": [
+                        "u1",
+                        "u2",
+                        "u3",
+                        "u4",
+                        "u5",
+                        "u6",
+                        "u7",
+                        "u8",
+                        "u9",
+                        "u10",
+                        "u11",
+                        "u12",
+                        "dev-1",
+                        "card-9",
+                        "ip-shared",
+                        "addr-2",
+                        "dup-row"
+                    ],
+                    "edges": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+                }
+            }
+        },
+        {
+            "kind": "graphty-session",
+            "version": 1,
+            "id": "259dedacb9ca65db02566c9781f007be",
+            "config": {
+                "data": {
+                    "directed": false,
+                    "knownFields": {
+                        "nodeIdPath": "id",
+                        "nodeLabelPath": null,
+                        "nodeWeightPath": null,
+                        "nodeTimePath": null,
+                        "edgeSrcIdPath": null,
+                        "edgeDstIdPath": null,
+                        "edgeIdPath": null,
+                        "repeatedEdges": "keep",
+                        "edgeWeightPath": "weight",
+                        "edgeWeightMeaning": null,
+                        "edgeTimePath": null,
+                        "positionScale": 1,
+                        "idCoercion": "canonical"
+                    }
+                },
+                "runAlgorithmsOnLoad": false,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "layoutBehavior": { "preSteps": 0, "stepMultiplier": 1, "minDelta": 0 }
+            },
+            "layout": { "id": "force", "engine": "ngraph", "options": { "seed": 1 }, "dimension": "3d" },
+            "visibility": { "filter": null, "window": null, "showContext": false, "outsideByLayers": true },
+            "timelineHiddenAdded": false,
+            "startingCamerasWritten": true,
+            "sets": [],
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 1.184593677520752, "y": 34.42250442504883, "z": -1.27024507522583 },
+                        "target": { "x": 1.184593677520752, "y": 0.19363784790039062, "z": -1.27024507522583 },
+                        "cameraDistance": 34.22886657714844,
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 1.184593677520752, "y": -34.03522872924805, "z": -1.27024507522583 },
+                        "target": { "x": 1.184593677520752, "y": 0.19363784790039062, "z": -1.27024507522583 },
+                        "cameraDistance": 34.22886657714844,
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 1.184593677520752, "y": 0.19363784790039062, "z": 32.95862150192261 },
+                        "target": { "x": 1.184593677520752, "y": 0.19363784790039062, "z": -1.27024507522583 },
+                        "cameraDistance": 34.22886657714844,
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "type": "arcRotate",
+                        "position": { "x": 35.41346025466919, "y": 0.19363784790039062, "z": -1.27024507522583 },
+                        "target": { "x": 1.184593677520752, "y": 0.19363784790039062, "z": -1.27024507522583 },
+                        "cameraDistance": 34.22886657714844,
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "type": "arcRotate",
+                        "alpha": 0.7853981633974483,
+                        "beta": 0.9553166181245092,
+                        "radius": 34.22886657714844,
+                        "target": { "x": 1.184593677520752, "y": 0.19363784790039062, "z": -1.27024507522583 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ],
+            "issues": {
+                "version": 1,
+                "facts": {
+                    "s2": {
+                        "unknownEnds": ["dev-1", "card-9", "ip-shared", "addr-2", "dup-row"],
+                        "repeatedIds": [],
+                        "blankIds": { "nodes": 0, "edges": 0, "examples": [] },
+                        "refusedRows": []
+                    }
+                },
+                "ignored": [],
+                "kept": []
+            }
+        },
+        {
+            "kind": "graphty-arrangement",
+            "version": 1,
+            "ids": [
+                "u1",
+                "u2",
+                "u3",
+                "u4",
+                "u5",
+                "u6",
+                "u7",
+                "u8",
+                "u9",
+                "u10",
+                "u11",
+                "u12",
+                "dev-1",
+                "card-9",
+                "ip-shared",
+                "addr-2",
+                "dup-row"
+            ],
+            "x": {
+                "dtype": "f64",
+                "data": "AAAAAPR2B8AAAABASK/5PwAAAADImcQ/AAAAQMlQAUAAAAAAIoEewAAAAACJ1A1AAAAAYD65/L8AAABA690ZwAAAAABgCCBAAAAAAK+YFUAAAADgw2IPwAAAACCX/SNAAAAAwHVh2T8AAAAAGJcGwAAAAABqDRlAAAAAQCjnAsAAAACgEFkcwA=="
+            },
+            "y": {
+                "dtype": "f64",
+                "data": "AAAA4MzVBUAAAADg4J79vwAAAGDXDxHAAAAAgJnxGsAAAABgp6r+vwAAAACGhfI/AAAAwBmFHcAAAADgFeW3PwAAAKDahxrAAAAAAPzXIUAAAACAr/0OQAAAAOC8hPM/AAAA4F2WFkAAAACAle4kwAAAAKAjPRnAAAAAgN60JUAAAADAhSohQA=="
+            },
+            "z": {
+                "dtype": "f64",
+                "data": "AAAAIJfa4L8AAACgO5gawAAAAMCTm+K/AAAAwBt5GMAAAABAW7QUQAAAAADbbxxAAAAAIGtlEsAAAABAxV8dQAAAAMB1r9Q/AAAAABB8+r8AAAAg0ZciwAAAAAAVIhJAAAAAwJxbJcAAAABAM2ofQAAAACBlBxrAAAAAINaU7b8AAACg4UYgQA=="
+            },
+            "pins": []
+        },
+        { "kind": "graphty-results", "version": 1, "fingerprint": "3f14f4a2d5f0ebfd", "runs": [] },
+        {
+            "kind": "graphty-style",
+            "version": 1,
+            "layers": [
+                {
+                    "name": "Everything",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Everything",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "everything" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "enabled": true,
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "row": "everything_2"
+                },
+                {
+                    "name": "Pinned",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 }
+                },
+                {
+                    "name": "Selected",
+                    "target": "edge",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Selected",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "selected" },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "enabled": true,
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "row": "selected_2"
+                },
+                {
+                    "name": "Hovered",
+                    "target": "node",
+                    "kind": "custom",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" },
+                    "enabled": true
+                }
+            ],
+            "ids": ["everything_1", "everything_2", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "tree": [
+                { "layer": 1, "pin": "bottom" },
+                { "layer": 2, "pin": "top" },
+                { "layer": 4, "pin": "top" },
+                { "layer": 5, "pin": "top" }
+            ]
+        },
+        { "kind": "graphty-notes", "version": 1, "notes": [] },
+        { "kind": "graphty-view-state", "version": 1, "selection": { "nodes": [], "edges": [] } },
+        {
+            "kind": "graphty-sources",
+            "version": 2,
+            "loads": [
+                {
+                    "id": "s2",
+                    "kind": "file",
+                    "name": "w119-users.csv + w119-identifiers.csv",
+                    "loadedAt": "2026-12-04T14:54:03.470Z",
+                    "mode": "replace",
+                    "format": "csv",
+                    "file": {},
+                    "mapping": {
+                        "tables": {
+                            "nodes": { "rowsAre": "nodes", "key": "id" },
+                            "edges": { "rowsAre": "edges", "source": "user", "target": "identifier", "kind": "kind" }
+                        }
+                    },
+                    "tables": ["w119-users.csv", "w119-identifiers.csv"],
+                    "tableRows": ["nodes", "edges"],
+                    "added": { "nodes": 17, "edges": 15 }
+                }
+            ],
+            "waiting": []
+        }
+    ]
+}

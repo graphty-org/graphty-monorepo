@@ -1,0 +1,31 @@
+code_a,code_b,group,count,larger
+trust,family,A,12,A
+trust,family,B,4,B
+trust,family,A minus B,8,A
+trust,health,A,9,A
+trust,health,B,3,B
+trust,health,A minus B,6,A
+family,work,A,7,A
+family,work,B,6,B
+family,work,A minus B,1,A
+health,access,A,5,A
+health,access,B,10,B
+health,access,A minus B,5,B
+risk,cost,A,3,A
+risk,cost,B,11,B
+risk,cost,A minus B,8,B
+cost,access,A,4,A
+cost,access,B,9,B
+cost,access,A minus B,5,B
+risk,stigma,A,2,A
+risk,stigma,B,8,B
+risk,stigma,A minus B,6,B
+stigma,access,A,1,A
+stigma,access,B,6,B
+stigma,access,A minus B,5,B
+trust,risk,A,6,A
+trust,risk,B,2,B
+trust,risk,A minus B,4,A
+work,cost,A,8,A
+work,cost,B,5,B
+work,cost,A minus B,3,A

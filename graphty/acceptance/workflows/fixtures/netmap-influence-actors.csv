@@ -1,0 +1,11 @@
+id,influence,goal
+Ministry,5,+
+NGO,3,+
+Donor,5,+
+Farmers union,2,+
+Village chief,4,-
+Extension office,3,+
+Cooperative,2,+
+Trader,1,-
+Bank,3,-
+Radio,1,+

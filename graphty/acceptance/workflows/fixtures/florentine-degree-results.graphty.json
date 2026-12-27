@@ -1,0 +1,971 @@
+{
+    "$schema": "https://graphty.app/schema/documents/graphty-document/v2.json",
+    "kind": "graphty-document",
+    "version": 2,
+    "id": "bf0c29536f2960df2193c362ba0e5c27",
+    "name": "Florentine families",
+    "created": "2026-12-01T18:25:11.430Z",
+    "modified": "2026-12-01T18:25:11.430Z",
+    "generator": { "name": "graphty-element", "version": "3.39.0" },
+    "sections": {
+        "data": {
+            "$schema": "https://graphty.app/schema/documents/graphty-data/v2.json",
+            "kind": "graphty-data",
+            "version": 2,
+            "id": "ffe04dfbad830d88437cb679c4e2c16c",
+            "created": "2026-12-01T18:25:11.430Z",
+            "modified": "2026-12-01T18:25:11.430Z",
+            "generator": { "name": "graphty-element", "version": "3.39.0" },
+            "build": "01M8SDN18A676RG1Y3HBF441R5",
+            "directed": false,
+            "sources": [
+                {
+                    "id": "src_01M8SDN187PGQE2MQ419RF11QB",
+                    "label": "Florentine families",
+                    "kind": "sample",
+                    "format": "gml",
+                    "origin": {
+                        "copy": "sha256:687f4ce899f123b6e994308a9717112c4fe897b73600bc7e4613c55ee7f1a65c",
+                        "size": 2061
+                    },
+                    "mapping": {
+                        "nodes": { "key": "id", "space": "source:src_01M8SDN187PGQE2MQ419RF11QB" },
+                        "edges": {
+                            "source": "source",
+                            "sourceSpace": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                            "target": "target",
+                            "targetSpace": "source:src_01M8SDN187PGQE2MQ419RF11QB"
+                        }
+                    },
+                    "settings": { "duplicateIds": "first", "unmatched": "add" },
+                    "copy": {
+                        "nodes": {
+                            "id": [
+                                "Acciaiuoli",
+                                "Medici",
+                                "Castellani",
+                                "Peruzzi",
+                                "Strozzi",
+                                "Barbadori",
+                                "Ridolfi",
+                                "Tornabuoni",
+                                "Albizzi",
+                                "Salviati",
+                                "Pazzi",
+                                "Bischeri",
+                                "Guadagni",
+                                "Ginori",
+                                "Lamberteschi"
+                            ],
+                            "name": [
+                                "Acciaiuoli",
+                                "Medici",
+                                "Castellani",
+                                "Peruzzi",
+                                "Strozzi",
+                                "Barbadori",
+                                "Ridolfi",
+                                "Tornabuoni",
+                                "Albizzi",
+                                "Salviati",
+                                "Pazzi",
+                                "Bischeri",
+                                "Guadagni",
+                                "Ginori",
+                                "Lamberteschi"
+                            ]
+                        },
+                        "edges": {
+                            "source": [
+                                "Acciaiuoli",
+                                "Castellani",
+                                "Castellani",
+                                "Castellani",
+                                "Medici",
+                                "Medici",
+                                "Medici",
+                                "Medici",
+                                "Medici",
+                                "Salviati",
+                                "Peruzzi",
+                                "Peruzzi",
+                                "Strozzi",
+                                "Strozzi",
+                                "Ridolfi",
+                                "Tornabuoni",
+                                "Albizzi",
+                                "Albizzi",
+                                "Bischeri",
+                                "Guadagni"
+                            ],
+                            "target": [
+                                "Medici",
+                                "Peruzzi",
+                                "Strozzi",
+                                "Barbadori",
+                                "Barbadori",
+                                "Ridolfi",
+                                "Tornabuoni",
+                                "Albizzi",
+                                "Salviati",
+                                "Pazzi",
+                                "Strozzi",
+                                "Bischeri",
+                                "Ridolfi",
+                                "Bischeri",
+                                "Tornabuoni",
+                                "Guadagni",
+                                "Ginori",
+                                "Guadagni",
+                                "Guadagni",
+                                "Lamberteschi"
+                            ]
+                        }
+                    },
+                    "columns": {
+                        "nodes": {
+                            "id": { "name": "id", "dtype": "string", "nullable": false },
+                            "name": { "name": "name", "dtype": "string", "nullable": false }
+                        },
+                        "edges": {
+                            "source": { "name": "source", "dtype": "string", "nullable": false },
+                            "target": { "name": "target", "dtype": "string", "nullable": false }
+                        }
+                    },
+                    "loaded": "2026-12-01T18:25:11.006Z"
+                }
+            ],
+            "types": [],
+            "joins": [{ "op": "join.add", "source": "src_01M8SDN187PGQE2MQ419RF11QB" }],
+            "edgeIds": {
+                "src_01M8SDN187PGQE2MQ419RF11QB": {
+                    "Acciaiuoli|Medici#1": "0",
+                    "Castellani|Peruzzi#1": "1",
+                    "Castellani|Strozzi#1": "2",
+                    "Castellani|Barbadori#1": "3",
+                    "Medici|Barbadori#1": "4",
+                    "Medici|Ridolfi#1": "5",
+                    "Medici|Tornabuoni#1": "6",
+                    "Medici|Albizzi#1": "7",
+                    "Medici|Salviati#1": "8",
+                    "Salviati|Pazzi#1": "9",
+                    "Peruzzi|Strozzi#1": "10",
+                    "Peruzzi|Bischeri#1": "11",
+                    "Strozzi|Ridolfi#1": "12",
+                    "Strozzi|Bischeri#1": "13",
+                    "Ridolfi|Tornabuoni#1": "14",
+                    "Tornabuoni|Guadagni#1": "15",
+                    "Albizzi|Ginori#1": "16",
+                    "Albizzi|Guadagni#1": "17",
+                    "Bischeri|Guadagni#1": "18",
+                    "Guadagni|Lamberteschi#1": "19"
+                }
+            },
+            "graph": {
+                "directed": false,
+                "multigraph": false,
+                "graph": {},
+                "nodes": [
+                    {
+                        "id": 0,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Acciaiuoli",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Acciaiuoli",
+                        "name": "Acciaiuoli"
+                    },
+                    {
+                        "id": 1,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Medici",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Medici",
+                        "name": "Medici"
+                    },
+                    {
+                        "id": 2,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Castellani",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Castellani",
+                        "name": "Castellani"
+                    },
+                    {
+                        "id": 3,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Peruzzi",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Peruzzi",
+                        "name": "Peruzzi"
+                    },
+                    {
+                        "id": 4,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Strozzi",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Strozzi",
+                        "name": "Strozzi"
+                    },
+                    {
+                        "id": 5,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Barbadori",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Barbadori",
+                        "name": "Barbadori"
+                    },
+                    {
+                        "id": 6,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Ridolfi",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Ridolfi",
+                        "name": "Ridolfi"
+                    },
+                    {
+                        "id": 7,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Tornabuoni",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Tornabuoni",
+                        "name": "Tornabuoni"
+                    },
+                    {
+                        "id": 8,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Albizzi",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Albizzi",
+                        "name": "Albizzi"
+                    },
+                    {
+                        "id": 9,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Salviati",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Salviati",
+                        "name": "Salviati"
+                    },
+                    {
+                        "id": 10,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Pazzi",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Pazzi",
+                        "name": "Pazzi"
+                    },
+                    {
+                        "id": 11,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Bischeri",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Bischeri",
+                        "name": "Bischeri"
+                    },
+                    {
+                        "id": 12,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Guadagni",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Guadagni",
+                        "name": "Guadagni"
+                    },
+                    {
+                        "id": 13,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Ginori",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Ginori",
+                        "name": "Ginori"
+                    },
+                    {
+                        "id": 14,
+                        "graphty.space": "source:src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Lamberteschi",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "id (column)": "Lamberteschi",
+                        "name": "Lamberteschi"
+                    }
+                ],
+                "links": [
+                    {
+                        "source": 0,
+                        "target": 1,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Acciaiuoli|Medici#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Acciaiuoli",
+                        "target (column)": "Medici"
+                    },
+                    {
+                        "source": 2,
+                        "target": 3,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Castellani|Peruzzi#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Castellani",
+                        "target (column)": "Peruzzi"
+                    },
+                    {
+                        "source": 2,
+                        "target": 4,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Castellani|Strozzi#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Castellani",
+                        "target (column)": "Strozzi"
+                    },
+                    {
+                        "source": 2,
+                        "target": 5,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Castellani|Barbadori#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Castellani",
+                        "target (column)": "Barbadori"
+                    },
+                    {
+                        "source": 1,
+                        "target": 5,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Medici|Barbadori#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Medici",
+                        "target (column)": "Barbadori"
+                    },
+                    {
+                        "source": 1,
+                        "target": 6,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Medici|Ridolfi#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Medici",
+                        "target (column)": "Ridolfi"
+                    },
+                    {
+                        "source": 1,
+                        "target": 7,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Medici|Tornabuoni#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Medici",
+                        "target (column)": "Tornabuoni"
+                    },
+                    {
+                        "source": 1,
+                        "target": 8,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Medici|Albizzi#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Medici",
+                        "target (column)": "Albizzi"
+                    },
+                    {
+                        "source": 1,
+                        "target": 9,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Medici|Salviati#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Medici",
+                        "target (column)": "Salviati"
+                    },
+                    {
+                        "source": 9,
+                        "target": 10,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Salviati|Pazzi#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Salviati",
+                        "target (column)": "Pazzi"
+                    },
+                    {
+                        "source": 3,
+                        "target": 4,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Peruzzi|Strozzi#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Peruzzi",
+                        "target (column)": "Strozzi"
+                    },
+                    {
+                        "source": 3,
+                        "target": 11,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Peruzzi|Bischeri#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Peruzzi",
+                        "target (column)": "Bischeri"
+                    },
+                    {
+                        "source": 4,
+                        "target": 6,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Strozzi|Ridolfi#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Strozzi",
+                        "target (column)": "Ridolfi"
+                    },
+                    {
+                        "source": 4,
+                        "target": 11,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Strozzi|Bischeri#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Strozzi",
+                        "target (column)": "Bischeri"
+                    },
+                    {
+                        "source": 6,
+                        "target": 7,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Ridolfi|Tornabuoni#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Ridolfi",
+                        "target (column)": "Tornabuoni"
+                    },
+                    {
+                        "source": 7,
+                        "target": 12,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Tornabuoni|Guadagni#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Tornabuoni",
+                        "target (column)": "Guadagni"
+                    },
+                    {
+                        "source": 8,
+                        "target": 13,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Albizzi|Ginori#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Albizzi",
+                        "target (column)": "Ginori"
+                    },
+                    {
+                        "source": 8,
+                        "target": 12,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Albizzi|Guadagni#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Albizzi",
+                        "target (column)": "Guadagni"
+                    },
+                    {
+                        "source": 11,
+                        "target": 12,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Bischeri|Guadagni#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Bischeri",
+                        "target (column)": "Guadagni"
+                    },
+                    {
+                        "source": 12,
+                        "target": 14,
+                        "graphty.load": "src_01M8SDN187PGQE2MQ419RF11QB",
+                        "graphty.key": "Guadagni|Lamberteschi#1",
+                        "graphty.types": [],
+                        "_source.loads": ["src_01M8SDN187PGQE2MQ419RF11QB"],
+                        "source (column)": "Guadagni",
+                        "target (column)": "Lamberteschi"
+                    }
+                ]
+            }
+        },
+        "style": {
+            "$schema": "https://graphty.app/schema/documents/graphty-style/v2.json",
+            "kind": "graphty-style",
+            "version": 2,
+            "created": "2026-12-01T18:25:11.430Z",
+            "modified": "2026-12-01T18:25:11.430Z",
+            "generator": { "name": "graphty-element", "version": "3.39.0" },
+            "layers": [
+                {
+                    "id": "everything_1",
+                    "name": "Everything",
+                    "target": "edge",
+                    "selector": { "match": "everything" },
+                    "set": {
+                        "edge.color": "darkgrey",
+                        "edge.width": 8,
+                        "edge.style": "solid",
+                        "edge.animationSpeed": 0
+                    },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "row": "everything_2"
+                },
+                {
+                    "id": "everything_2",
+                    "name": "Everything",
+                    "target": "node",
+                    "selector": { "match": "everything" },
+                    "set": { "node.color": "#6366F1", "node.size": 1, "node.shape": "icosphere" },
+                    "source": { "by": "template", "templateId": "graphty:starting-everything" },
+                    "row": "everything_2"
+                },
+                {
+                    "id": "pinned_1",
+                    "name": "Pinned",
+                    "target": "node",
+                    "selector": { "match": "state", "state": "pinned" },
+                    "set": { "node.haloColor": "#868E96", "node.haloScale": 1.3, "node.haloOpacity": 1 },
+                    "source": { "by": "template", "templateId": "graphty:starting-pinned" }
+                },
+                {
+                    "id": "selected_1",
+                    "name": "Selected",
+                    "target": "edge",
+                    "selector": { "match": "state", "state": "selected" },
+                    "set": { "edge.bandColor": "#0077BB", "edge.bandWidth": 2.5, "edge.bandOpacity": 1 },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "row": "selected_2"
+                },
+                {
+                    "id": "selected_2",
+                    "name": "Selected",
+                    "target": "node",
+                    "selector": { "match": "state", "state": "selected" },
+                    "set": { "node.haloColor": "#0077BB", "node.haloScale": 1.45, "node.haloOpacity": 1 },
+                    "source": { "by": "template", "templateId": "graphty:starting-selected" },
+                    "row": "selected_2"
+                },
+                {
+                    "id": "hovered_1",
+                    "name": "Hovered",
+                    "target": "node",
+                    "selector": { "match": "state", "state": "hovered" },
+                    "source": { "by": "template", "templateId": "graphty:starting-hovered" }
+                }
+            ],
+            "tree": [
+                { "layer": "everything_2", "pin": "bottom" },
+                { "layer": "pinned_1", "pin": "top" },
+                { "layer": "selected_2", "pin": "top" },
+                { "layer": "hovered_1", "pin": "top" }
+            ]
+        },
+        "recipe": {
+            "$schema": "https://graphty.app/schema/documents/graphty-recipe/v2.json",
+            "kind": "graphty-recipe",
+            "version": 2,
+            "created": "2026-12-01T18:25:11.430Z",
+            "modified": "2026-12-01T18:25:11.430Z",
+            "generator": { "name": "graphty-element", "version": "3.39.0" },
+            "commands": [
+                {
+                    "op": "algo.run",
+                    "algorithm": "degree",
+                    "as": "degree",
+                    "params": { "direction": "total" },
+                    "style": false
+                },
+                {
+                    "op": "layout.set",
+                    "id": "force",
+                    "options": { "clusterStrength": 1, "nodeGapFront": false, "seed": 1 },
+                    "drawnBy": {
+                        "engine": "ngraph",
+                        "options": {
+                            "dragCoefficient": 0.9,
+                            "gravity": -12,
+                            "springCoefficient": 0.8,
+                            "springLength": 10,
+                            "theta": 0.8,
+                            "timeStep": 0.5
+                        }
+                    },
+                    "dimension": 3
+                }
+            ]
+        },
+        "settings": {
+            "$schema": "https://graphty.app/schema/documents/graphty-settings/v1.json",
+            "kind": "graphty-settings",
+            "version": 1,
+            "created": "2026-12-01T18:25:11.430Z",
+            "modified": "2026-12-01T18:25:11.430Z",
+            "generator": { "name": "graphty-element", "version": "3.39.0" },
+            "settings": {
+                "runAlgorithmsOnLoad": false,
+                "runPlacement": "top",
+                "layoutStepsBeforeDraw": 0,
+                "layoutStepsPerFrame": 1,
+                "layoutSettleDelta": 0,
+                "background": { "backgroundType": "color", "color": "#F5F5F5" },
+                "selectionStyle": {
+                    "color": "#0077BB",
+                    "scale": 1.45,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "pinnedStyle": {
+                    "color": "#868E96",
+                    "scale": 1.3,
+                    "opacity": 1,
+                    "edgeColor": "#0077BB",
+                    "edgeScale": 2.5,
+                    "edgeOpacity": 1
+                },
+                "timelineHiddenLook": "hidden"
+            }
+        },
+        "results": {
+            "$schema": "https://graphty.app/schema/documents/graphty-results/v2.json",
+            "kind": "graphty-results",
+            "version": 2,
+            "created": "2026-12-01T18:25:11.430Z",
+            "modified": "2026-12-01T18:25:11.430Z",
+            "generator": { "name": "graphty-element", "version": "3.39.0" },
+            "bindsTo": { "data": "ffe04dfbad830d88437cb679c4e2c16c" },
+            "runs": {
+                "degree": {
+                    "algorithm": "degree",
+                    "params": { "direction": "total" },
+                    "engine": {
+                        "packages": { "@graphty/graphty-element": "3.39.0", "@graphty/algorithms": "3.4.22" },
+                        "accelerator": "cpu"
+                    },
+                    "seed": null,
+                    "durationMs": 21,
+                    "bindsTo": {
+                        "build": "01M8SDN18A676RG1Y3HBF441R5",
+                        "sources": {
+                            "src_01M8SDN187PGQE2MQ419RF11QB": "sha256:687f4ce899f123b6e994308a9717112c4fe897b73600bc7e4613c55ee7f1a65c"
+                        }
+                    },
+                    "fields": [
+                        { "name": "value", "kind": "node", "type": "integer" },
+                        { "name": "rank", "kind": "node", "type": "integer" },
+                        { "name": "percentile", "kind": "node", "type": "number" },
+                        { "name": "min", "kind": "graph", "type": "number" },
+                        { "name": "max", "kind": "graph", "type": "number" },
+                        { "name": "median", "kind": "graph", "type": "number" },
+                        { "name": "mean", "kind": "graph", "type": "number" },
+                        { "name": "measured", "kind": "graph", "type": "integer" },
+                        { "name": "normalization", "kind": "graph", "type": "string" },
+                        { "name": "tiedAtMin", "kind": "graph", "type": "integer" },
+                        { "name": "inDegree", "kind": "node", "type": "integer" },
+                        { "name": "outDegree", "kind": "node", "type": "integer" }
+                    ],
+                    "caveats": {
+                        "exact": true,
+                        "direction": "undirected",
+                        "weight": null,
+                        "precision": "f64",
+                        "method": "degree",
+                        "facts": []
+                    },
+                    "graph": {
+                        "normalization": "none",
+                        "min": 1,
+                        "max": 6,
+                        "median": 3,
+                        "mean": 2.6666666666666665,
+                        "measured": 15,
+                        "tiedAtMin": 4
+                    },
+                    "nodes": {
+                        "refs": [
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Acciaiuoli" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Medici" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Castellani" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Peruzzi" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Strozzi" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Barbadori" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Ridolfi" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Tornabuoni" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Albizzi" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Salviati" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Pazzi" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Bischeri" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Guadagni" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Ginori" },
+                            { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Lamberteschi" }
+                        ],
+                        "columns": {
+                            "value": [1, 6, 3, 3, 4, 2, 3, 3, 3, 2, 1, 3, 4, 1, 1],
+                            "rank": [12, 1, 4, 4, 2, 10, 4, 4, 4, 10, 12, 4, 2, 12, 12],
+                            "percentile": [
+                                0.26666666666666666, 1, 0.8, 0.8, 0.9333333333333333, 0.4, 0.8, 0.8, 0.8, 0.4,
+                                0.26666666666666666, 0.8, 0.9333333333333333, 0.26666666666666666, 0.26666666666666666
+                            ],
+                            "inDegree": [
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null
+                            ],
+                            "outDegree": [
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null
+                            ]
+                        }
+                    }
+                }
+            },
+            "layout": {
+                "id": "force",
+                "options": { "clusterStrength": 1, "nodeGapFront": false, "seed": 1 },
+                "drawnBy": {
+                    "engine": "ngraph",
+                    "options": {
+                        "dragCoefficient": 0.9,
+                        "gravity": -12,
+                        "springCoefficient": 0.8,
+                        "springLength": 10,
+                        "theta": 0.8,
+                        "timeStep": 0.5
+                    }
+                },
+                "dimension": 3,
+                "seed": 1,
+                "engine": {
+                    "packages": { "@graphty/graphty-element": "3.39.0", "@graphty/layout": "2.7.1" },
+                    "accelerator": "cpu"
+                },
+                "bindsTo": {
+                    "build": "01M8SDN18A676RG1Y3HBF441R5",
+                    "sources": {
+                        "src_01M8SDN187PGQE2MQ419RF11QB": "sha256:687f4ce899f123b6e994308a9717112c4fe897b73600bc7e4613c55ee7f1a65c"
+                    }
+                },
+                "nodes": {
+                    "refs": [
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Acciaiuoli" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Medici" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Castellani" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Peruzzi" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Strozzi" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Barbadori" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Ridolfi" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Tornabuoni" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Albizzi" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Salviati" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Pazzi" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Bischeri" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Guadagni" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Ginori" },
+                        { "space": "source:src_01M8SDN187PGQE2MQ419RF11QB", "key": "Lamberteschi" }
+                    ],
+                    "columns": {
+                        "x": [
+                            -7.259233474731445, 1.075350284576416, 2.7550675868988037, 1.6347811222076416,
+                            -6.041841983795166, 3.9194209575653076, -7.816336631774902, -6.98856258392334,
+                            9.94096851348877, 2.0925979614257812, -6.438182830810547, 5.095168590545654,
+                            4.6496195793151855, 4.464609622955322, 9.73293399810791
+                        ],
+                        "y": [
+                            8.6747465133667, 1.3757140636444092, -7.348278522491455, -11.277386665344238,
+                            -7.172887325286865, 3.2913341522216797, -6.750129222869873, 1.7897592782974243,
+                            -6.74090576171875, 12.55376148223877, 9.775440216064453, -2.007009983062744,
+                            2.1412627696990967, -13.739289283752441, -3.2280664443969727
+                        ],
+                        "z": [
+                            0.09521222114562988, -2.0039868354797363, 5.836241722106934, -3.056347370147705,
+                            5.054567337036133, 9.219353675842285, -5.169416904449463, 0.6473674774169922,
+                            -0.025513119995594025, -5.931291103363037, -11.056709289550781, 3.089932680130005,
+                            -7.205824851989746, 8.806971549987793, -14.859698295593262
+                        ]
+                    }
+                }
+            }
+        },
+        "notes": {
+            "$schema": "https://graphty.app/schema/documents/graphty-notes/v2.json",
+            "kind": "graphty-notes",
+            "version": 2,
+            "created": "2026-12-01T18:25:11.430Z",
+            "modified": "2026-12-01T18:25:11.430Z",
+            "generator": { "name": "graphty-element", "version": "3.39.0" },
+            "bindsTo": { "data": "ffe04dfbad830d88437cb679c4e2c16c" },
+            "notes": []
+        },
+        "view": {
+            "$schema": "https://graphty.app/schema/documents/graphty-view/v1.json",
+            "kind": "graphty-view",
+            "version": 1,
+            "created": "2026-12-01T18:25:11.430Z",
+            "modified": "2026-12-01T18:25:11.430Z",
+            "generator": { "name": "graphty-element", "version": "3.39.0" },
+            "bindsTo": { "data": "ffe04dfbad830d88437cb679c4e2c16c" },
+            "camera": {
+                "dimension": 3,
+                "controller": "orbit",
+                "position": { "x": 1.0623159408569327, "y": -0.5927639007568368, "z": -50.76096666120814 },
+                "target": { "x": 1.0623159408569327, "y": -0.5927639007568368, "z": -2.8201723098754883 },
+                "up": { "x": 0, "y": 1, "z": 0 },
+                "fov": 0.8
+            },
+            "views": [
+                {
+                    "name": "Top",
+                    "camera": {
+                        "dimension": 3,
+                        "controller": "orbit",
+                        "position": { "x": 1.0623159408569336, "y": 41.09681224822998, "z": -2.8201723098754883 },
+                        "target": { "x": 1.0623159408569336, "y": -0.5927639007568359, "z": -2.8201723098754883 },
+                        "up": { "x": 0, "y": 1, "z": 0 },
+                        "fov": 0.8
+                    },
+                    "follows": "topView",
+                    "key": "7"
+                },
+                {
+                    "name": "Bottom",
+                    "camera": {
+                        "dimension": 3,
+                        "controller": "orbit",
+                        "position": { "x": 1.0623159408569336, "y": -42.28234004974365, "z": -2.8201723098754883 },
+                        "target": { "x": 1.0623159408569336, "y": -0.5927639007568359, "z": -2.8201723098754883 },
+                        "up": { "x": 0, "y": 1, "z": 0 },
+                        "fov": 0.8
+                    },
+                    "follows": "bottomView"
+                },
+                {
+                    "name": "Front",
+                    "camera": {
+                        "dimension": 3,
+                        "controller": "orbit",
+                        "position": { "x": 1.0623159408569336, "y": -0.5927639007568359, "z": 38.86940383911133 },
+                        "target": { "x": 1.0623159408569336, "y": -0.5927639007568359, "z": -2.8201723098754883 },
+                        "up": { "x": 0, "y": 1, "z": 0 },
+                        "fov": 0.8
+                    },
+                    "follows": "frontView",
+                    "key": "1"
+                },
+                {
+                    "name": "Side",
+                    "camera": {
+                        "dimension": 3,
+                        "controller": "orbit",
+                        "position": { "x": 42.75189208984375, "y": -0.5927639007568359, "z": -2.8201723098754883 },
+                        "target": { "x": 1.0623159408569336, "y": -0.5927639007568359, "z": -2.8201723098754883 },
+                        "up": { "x": 0, "y": 1, "z": 0 },
+                        "fov": 0.8
+                    },
+                    "follows": "sideView",
+                    "key": "3"
+                },
+                {
+                    "name": "Isometric",
+                    "camera": {
+                        "dimension": 3,
+                        "controller": "orbit",
+                        "position": { "x": 25.131803952875877, "y": 23.476724111262108, "z": 21.24931570214345 },
+                        "target": { "x": 1.0623159408569336, "y": -0.5927639007568359, "z": -2.8201723098754883 },
+                        "up": { "x": 0, "y": 1, "z": 0 },
+                        "fov": 0.8
+                    },
+                    "follows": "isometric"
+                }
+            ],
+            "order": ["everything_1", "everything_2", "degree_1", "pinned_1", "selected_1", "selected_2", "hovered_1"],
+            "layers": [
+                {
+                    "id": "degree_1",
+                    "name": "Degree",
+                    "target": "node",
+                    "selector": { "match": "has", "path": "results.degree.value" },
+                    "encode": { "node.color": { "by": "results.degree.value", "scale": "linear" } },
+                    "source": {
+                        "by": "run",
+                        "runId": "degree",
+                        "algorithm": "degree",
+                        "params": { "direction": "total" }
+                    }
+                }
+            ],
+            "runs": [
+                {
+                    "id": "degree",
+                    "algorithm": "degree",
+                    "params": { "direction": "total" },
+                    "scope": "graph",
+                    "derived": true
+                }
+            ],
+            "layout": {
+                "id": "force",
+                "options": { "clusterStrength": 1, "nodeGapFront": false, "seed": 1 },
+                "drawnBy": {
+                    "engine": "ngraph",
+                    "options": {
+                        "dragCoefficient": 0.9,
+                        "gravity": -12,
+                        "springCoefficient": 0.8,
+                        "springLength": 10,
+                        "theta": 0.8,
+                        "timeStep": 0.5
+                    }
+                },
+                "dimension": 3,
+                "engine": {
+                    "packages": { "@graphty/graphty-element": "3.39.0", "@graphty/layout": "2.7.1" },
+                    "accelerator": "cpu"
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+subject,object,type,confidence,page,method
+William Penn,George Fox,friend,0.95,1,rule
+George Fox,Margaret Fell,spouse,0.99,2,rule
+William Penn,Robert Barclay,correspondent,0.9,3,rule
+Robert Barclay,George Fox,friend,0.85,4,rule
+Margaret Fell,James Nayler,correspondent,0.4,5,rule
+Isaac Penington,Mary Penington,spouse,0.97,6,rule
+William Penn,Isaac Penington,friend,0.8,7,rule
+Thomas Lloyd,William Penn,colleague,0.75,8,rule
+James Nayler,George Fox,rival,0.3,9,rule
+Mary Penington,Margaret Fell,friend,0.6,10,rule
+Thomas Lloyd,Robert Barclay,colleague,0.45,11,llm
+George Fox,Isaac Penington,friend,0.7,12,llm
+James Nayler,Thomas Lloyd,correspondent,0.2,13,llm
+Wm. Penn,Margaret Fell,friend,0.65,14,llm
+Wm. Penn,Mary Penington,correspondent,0.35,15,llm

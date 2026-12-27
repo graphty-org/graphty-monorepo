@@ -1,0 +1,7 @@
+service,attribution
+db,0.71
+payments,0.12
+inventory,0.08
+orders,0.05
+auth,0.03
+gateway,0.01

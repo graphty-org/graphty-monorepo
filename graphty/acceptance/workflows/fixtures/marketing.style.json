@@ -1,0 +1,12 @@
+{
+    "kind": "graphty-style",
+    "version": 1,
+    "layers": [
+        {
+            "name": "Big accounts",
+            "target": "node",
+            "selector": { "match": "expression", "where": "data.followers >= `10000`" },
+            "set": { "node.color": "#E4572E" }
+        }
+    ]
+}

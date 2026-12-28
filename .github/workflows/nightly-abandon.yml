@@ -41,9 +41,17 @@ jobs:
             id-token: write # the results store
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   sparse-checkout: tools
                   ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             # the runner's own Node: nothing is installed next to the deploy key
             - uses: actions/setup-node@v7

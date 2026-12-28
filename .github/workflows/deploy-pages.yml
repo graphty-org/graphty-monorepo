@@ -49,9 +49,17 @@ jobs:
         steps:
             # The deployed commit, with history and tags, so the stamp below can name the app's release.
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   ref: ${{ env.SHA }}
                   fetch-depth: 0
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -363,9 +371,18 @@ jobs:
             - name: Check out canary's site.json
               if: ${{ steps.live.outputs.deploy == 'true' }}
               uses: actions/checkout@v7
-              with:
+              with: &checkout-2-with
                   sparse-checkout: graphty/sites
                   path: ./repo/
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              name: Check out canary's site.json (second try)
+              if: ${{ steps.live.outputs.deploy == 'true' && steps.checkout-2.outcome == 'failure' }}
+              with: *checkout-2-with
+              timeout-minutes: 5
 
             # The kept site-<sha> has no site.json (a promotion writes its own); the canary deploy adds canary's.
             - name: Unpack the site and add canary's site.json

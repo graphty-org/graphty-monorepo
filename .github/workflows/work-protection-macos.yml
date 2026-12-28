@@ -63,6 +63,14 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               with: { ref: "${{ inputs.candidate }}" }
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: { ref: "${{ inputs.candidate }}" }
+              timeout-minutes: 5
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
             - uses: actions/setup-node@v7
               with: { node-version: 22.x }
@@ -85,6 +93,14 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               with: { ref: "${{ inputs.candidate }}" }
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-2.outcome == 'failure'
+              with: { ref: "${{ inputs.candidate }}" }
+              timeout-minutes: 5
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
             - uses: actions/setup-node@v7
               with: { node-version: 22.x }
@@ -121,6 +137,14 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               with: { ref: "${{ inputs.candidate }}" }
+              id: checkout-3
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-3.outcome == 'failure'
+              with: { ref: "${{ inputs.candidate }}" }
+              timeout-minutes: 5
             # the workflow's tools/ (run-group.mjs), not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
               working-directory: .
@@ -168,6 +192,14 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               with: { ref: "${{ inputs.candidate }}" }
+              id: checkout-4
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-4.outcome == 'failure'
+              with: { ref: "${{ inputs.candidate }}" }
+              timeout-minutes: 5
             # the workflow's tools/ (run-group.mjs), not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
               working-directory: .
@@ -235,6 +267,14 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               with: { ref: "${{ inputs.candidate }}" }
+              id: checkout-5
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-5.outcome == 'failure'
+              with: { ref: "${{ inputs.candidate }}" }
+              timeout-minutes: 5
             # the workflow's tools/ (run-group.mjs), not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
               env:
@@ -283,6 +323,14 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               with: { ref: "${{ inputs.candidate }}" }
+              id: checkout-6
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-6.outcome == 'failure'
+              with: { ref: "${{ inputs.candidate }}" }
+              timeout-minutes: 5
             # the workflow's tools/ (run-group.mjs), not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
               working-directory: .
@@ -354,10 +402,18 @@ jobs:
             id-token: write
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-7-with
                   sparse-checkout: |
                       tools
                       .github/actions
+              id: checkout-7
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-7.outcome == 'failure'
+              with: *checkout-7-with
+              timeout-minutes: 5
 
             - uses: ./.github/actions/timings
               with:

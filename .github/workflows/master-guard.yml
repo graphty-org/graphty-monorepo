@@ -48,6 +48,14 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               with: { ref: master, fetch-depth: 0 }
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: { ref: master, fetch-depth: 0 }
+              timeout-minutes: 5
             - uses: actions/setup-node@v7
               with: { node-version: 22.x }
             - run: node tools/master-guard.mjs

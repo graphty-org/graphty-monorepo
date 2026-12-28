@@ -80,9 +80,17 @@ jobs:
             HUSKY: "0"
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   ref: ${{ inputs.base }}
                   fetch-depth: 2
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             # The base's tests, run by master's own tools (this run's commit): a base older than a tools change, or
             # than the tools themselves, still gets the current ones. Only what is tested is the base's.

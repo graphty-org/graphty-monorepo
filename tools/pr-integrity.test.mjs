@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { parse as parseYaml } from "yaml";
+
 import { isolateGit } from "./isolated-git-env.mjs";
 
 import {
@@ -450,11 +452,13 @@ describe("the workflows", () => {
     });
     it("PR Integrity runs master's copy of the check and reads the head only as data (#4421)", () => {
         const wf = read("pr-integrity.yml");
-        // the only checkout is master, so a check fix on master reaches every open pull request
-        assert.deepEqual(
-            [...wf.matchAll(/uses: actions\/checkout@v\d+\n\s+with:\n\s+ref: ([^\n]+)/g)].map((m) => m[1]),
-            ["master"],
-        );
+        // the only checkout is master (twice: the stall guard's second checkout, #12087), so a check fix on master
+        // reaches every open pull request
+        const refs = Object.values(parseYaml(wf).jobs)
+            .flatMap((j) => j.steps ?? [])
+            .filter((s) => String(s.uses ?? "").startsWith("actions/checkout@"))
+            .map((s) => s.with?.ref);
+        assert.deepEqual(refs, ["master", "master"]);
         assert.doesNotMatch(wf, /ref: \$\{\{ ?github\.event\.pull_request\.head/);
         assert.match(
             wf,

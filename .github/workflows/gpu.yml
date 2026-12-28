@@ -243,6 +243,14 @@ jobs:
                   key: ${{ steps.t4-debs-key.outputs.key }}
             - uses: actions/checkout@v7
               with: { ref: "${{ inputs.ref }}" } # the release train's candidate; empty on a dispatch, which takes the dispatched ref
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: { ref: "${{ inputs.ref }}" } # the release train's candidate; empty on a dispatch, which takes the dispatched ref
+              timeout-minutes: 5
             # The workspace is owned by the runner's user, not the container's root, so git refuses it ("dubious
             # ownership", run 37247157286) once checkout's own temporary exception is gone.
             - name: Let git use the checkout inside the container
@@ -598,10 +606,18 @@ jobs:
             id-token: write
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-2-with
                   sparse-checkout: |
                       tools
                       .github/actions
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-2.outcome == 'failure'
+              with: *checkout-2-with
+              timeout-minutes: 5
 
             - uses: ./.github/actions/timings
               with:

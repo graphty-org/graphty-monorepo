@@ -37,6 +37,13 @@ jobs:
             CYREST_PORT: "1234"
         steps:
             - uses: actions/checkout@v7
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 5
 
             - name: Set up Java 17 (Cytoscape's Linux tarball bundles none)
               uses: actions/setup-java@v6

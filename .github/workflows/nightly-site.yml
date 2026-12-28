@@ -78,13 +78,21 @@ jobs:
 
             # master's tip: the tools, and graphty/sites/nightly.json, which the site deploys as site.json
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   ref: master
                   fetch-depth: 0
                   filter: blob:none
                   sparse-checkout: |
                       tools
                       graphty/sites
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -160,10 +168,18 @@ jobs:
 
             - uses: actions/checkout@v7
               if: ${{ steps.current.outputs.ours == 'true' }}
-              with:
+              with: &checkout-2-with
                   repository: ${{ env.SITE_REPO }}
                   path: nightly-site
                   ssh-key: ${{ secrets.NIGHTLY_SITE_DEPLOY_KEY }}
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: ${{ steps.current.outputs.ours == 'true' && steps.checkout-2.outcome == 'failure' }}
+              with: *checkout-2-with
+              timeout-minutes: 5
 
             # deployed.json's history in graphty-nightly is the audit log of every nightly deploy.
             - name: Push deployed.json and channel.json to the site repository

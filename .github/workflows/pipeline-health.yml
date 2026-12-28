@@ -47,6 +47,13 @@ jobs:
                 working-directory: tools/pipeline-health
         steps:
             - uses: actions/checkout@v7
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 5
             - uses: actions/setup-node@v7
               with: { node-version: 22.x }
             - name: Install

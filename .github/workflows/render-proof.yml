@@ -76,8 +76,16 @@ jobs:
                       }
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   lfs: false
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
             # forced-batched runs oracle-scorecard.test.ts, which decodes these Git LFS pictures.
             - name: Fetch the style fidelity oracle pictures from Git LFS
               if: matrix.run.project == 'forced-batched'

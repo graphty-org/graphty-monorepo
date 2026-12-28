@@ -62,8 +62,16 @@ jobs:
         steps:
             # the pick reads the first-parent history, and the third scenario's green parent
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   fetch-depth: 200
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -114,6 +122,13 @@ jobs:
         timeout-minutes: 15
         steps:
             - uses: actions/checkout@v7
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-2.outcome == 'failure'
+              timeout-minutes: 5
 
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 

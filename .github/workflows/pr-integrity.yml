@@ -31,10 +31,18 @@ jobs:
             # enough and nothing from the head executes. Full history, for the merge base, the commits and the
             # revert check; the checkout's fetch also gives origin/master.
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   ref: master
                   fetch-depth: 0
                   lfs: false
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             - name: Setup Node.js
               uses: actions/setup-node@v7

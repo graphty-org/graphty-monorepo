@@ -23,8 +23,16 @@ jobs:
         environment: dependabot-automerge
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   sparse-checkout: tools
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             - name: Setup Node.js
               uses: actions/setup-node@v7

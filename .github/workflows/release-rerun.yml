@@ -39,9 +39,17 @@ jobs:
         timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   ref: master
                   sparse-checkout: tools
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:

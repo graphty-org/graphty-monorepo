@@ -104,6 +104,14 @@ jobs:
                   key: ${{ steps.t4-debs-key.outputs.key }}
             - uses: actions/checkout@v7
               with: { ref: master, fetch-depth: 0 } # every tag, and the release commit bench-ab.js checks out
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: { ref: master, fetch-depth: 0 } # every tag, and the release commit bench-ab.js checks out
+              timeout-minutes: 5
             - name: Let git use the checkout inside the container
               working-directory: .
               run: git config --global --add safe.directory "$GITHUB_WORKSPACE"

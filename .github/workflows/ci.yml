@@ -149,12 +149,20 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               if: github.event_name == 'pull_request'
-              with:
+              with: &checkout-2-with
                   ref: ${{ inputs.ref }}
                   sparse-checkout: |
                       tools/ci-run-cap.mjs
                       tools/lib/github.mjs
                   sparse-checkout-cone-mode: false
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: github.event_name == 'pull_request' && steps.checkout-2.outcome == 'failure'
+              with: *checkout-2-with
+              timeout-minutes: 5
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
               if: github.event_name == 'pull_request'
@@ -227,9 +235,17 @@ jobs:
             artifacts-run: ${{ steps.reuse.outputs.artifacts-run || steps.reuse-build.outputs.artifacts-run }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-3-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 0
+              id: checkout-3
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-3.outcome == 'failure'
+              with: *checkout-3-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -842,9 +858,17 @@ jobs:
             checks: write
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-4-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 0
+              id: checkout-4
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-4.outcome == 'failure'
+              with: *checkout-4-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -1099,9 +1123,17 @@ jobs:
         environment: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && 'nx-cache-write' || '' }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-5-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 0
+              id: checkout-5
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-5.outcome == 'failure'
+              with: *checkout-5-with
+              timeout-minutes: 5
 
             # the workflow's .github/actions/ only: this job checks the commit's own tools/ (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -1304,9 +1336,17 @@ jobs:
             pull-requests: read
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-6-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 0
+              id: checkout-6
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-6.outcome == 'failure'
+              with: *checkout-6-with
+              timeout-minutes: 5
 
             # the workflow's .github/actions/ only: this job checks the commit's own tools/ (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -1622,9 +1662,17 @@ jobs:
         timeout-minutes: 15
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-7-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 0
+              id: checkout-7
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-7.outcome == 'failure'
+              with: *checkout-7-with
+              timeout-minutes: 5
 
             # the workflow's .github/actions/ only: this job checks the commit's own tools/ (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -1732,9 +1780,17 @@ jobs:
             id-token: write
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-8-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 2
+              id: checkout-8
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-8.outcome == 'failure'
+              with: *checkout-8-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -2255,8 +2311,16 @@ jobs:
         timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-9-with
                   ref: ${{ inputs.ref }}
+              id: checkout-9
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-9.outcome == 'failure'
+              with: *checkout-9-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -2394,8 +2458,16 @@ jobs:
               run: echo "DEADLINE=$(( $(date +%s) + 44 * 60 ))" >> "$GITHUB_ENV"
 
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-10-with
                   ref: ${{ inputs.ref }}
+              id: checkout-10
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-10.outcome == 'failure'
+              with: *checkout-10-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -2463,8 +2535,16 @@ jobs:
               run: echo "DEADLINE=$(( $(date +%s) + 44 * 60 ))" >> "$GITHUB_ENV"
 
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-11-with
                   ref: ${{ inputs.ref }}
+              id: checkout-11
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-11.outcome == 'failure'
+              with: *checkout-11-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -2536,8 +2616,16 @@ jobs:
               run: echo "DEADLINE=$(( $(date +%s) + 44 * 60 ))" >> "$GITHUB_ENV"
 
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-12-with
                   ref: ${{ inputs.ref }}
+              id: checkout-12
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-12.outcome == 'failure'
+              with: *checkout-12-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -2624,8 +2712,16 @@ jobs:
               run: echo "DEADLINE=$(( $(date +%s) + 44 * 60 ))" >> "$GITHUB_ENV"
 
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-13-with
                   ref: ${{ inputs.ref }}
+              id: checkout-13
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-13.outcome == 'failure'
+              with: *checkout-13-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -2739,8 +2835,16 @@ jobs:
             id-token: write
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-14-with
                   ref: ${{ inputs.ref }}
+              id: checkout-14
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-14.outcome == 'failure'
+              with: *checkout-14-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -2824,8 +2928,16 @@ jobs:
                 browser: [chromium, webkit]
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-15-with
                   ref: ${{ inputs.ref }}
+              id: checkout-15
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-15.outcome == 'failure'
+              with: *checkout-15-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -2918,13 +3030,21 @@ jobs:
             actions: read
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-16-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 2
                   # cone mode also checks out the root files, visual-review.config.json among them
                   sparse-checkout: |
                       tools
                       visual-review
+              id: checkout-16
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-16.outcome == 'failure'
+              with: *checkout-16-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -3007,9 +3127,17 @@ jobs:
             matrix: ${{ fromJSON(needs.packages.outputs.stories-matrix) }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-17-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 2
+              id: checkout-17
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-17.outcome == 'failure'
+              with: *checkout-17-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -3237,9 +3365,17 @@ jobs:
             LABEL: capture-impact
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-18-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 2
+              id: checkout-18
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-18.outcome == 'failure'
+              with: *checkout-18-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -3468,11 +3604,19 @@ jobs:
 
             - uses: actions/checkout@v7
               if: steps.skip.outputs.skip != 'true'
-              with:
+              with: &checkout-19-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 0
                   # the token is not left in .git/config for a pull request's code
                   persist-credentials: false
+              id: checkout-19
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.skip.outputs.skip != 'true' && steps.checkout-19.outcome == 'failure'
+              with: *checkout-19-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -3696,9 +3840,17 @@ jobs:
 
             - uses: actions/checkout@v7
               if: steps.found.outputs.any != ''
-              with:
+              with: &checkout-20-with
                   ref: ${{ inputs.ref }}
                   persist-credentials: false
+              id: checkout-20
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.found.outputs.any != '' && steps.checkout-20.outcome == 'failure'
+              with: *checkout-20-with
+              timeout-minutes: 5
 
             - name: Fetch this project's baseline images from Git LFS
               if: steps.found.outputs.any != ''
@@ -4031,10 +4183,18 @@ jobs:
             LABEL: many-pictures
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-22-with
                   ref: ${{ inputs.ref }}
                   sparse-checkout: tools
                   persist-credentials: false
+              id: checkout-22
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-22.outcome == 'failure'
+              with: *checkout-22-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -4107,11 +4267,19 @@ jobs:
         steps:
             # The whole history without file contents, so the merge's commits (HEAD^1..HEAD) can be read.
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-23-with
                   ref: ${{ inputs.ref }}
                   fetch-depth: 0
                   filter: blob:none
                   sparse-checkout: tools
+              id: checkout-23
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-23.outcome == 'failure'
+              with: *checkout-23-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -4151,10 +4319,18 @@ jobs:
             pull-requests: read
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-24-with
                   ref: ${{ inputs.ref }} # every checkout names it; empty on this push, so the pushed commit
                   # cone mode also checks out the root files, ci-budgets.json among them
                   sparse-checkout: tools
+              id: checkout-24
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-24.outcome == 'failure'
+              with: *checkout-24-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -4189,12 +4365,20 @@ jobs:
             id-token: write
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-25-with
                   ref: ${{ inputs.ref }} # every checkout names it; empty on this push, so the pushed commit
                   # tools/ci-test-matrix.mjs reads the feature registry (tools/features-on.mjs)
                   sparse-checkout: |
                       tools
                       graphty-element/src/features
+              id: checkout-25
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-25.outcome == 'failure'
+              with: *checkout-25-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -4259,10 +4443,18 @@ jobs:
             id-token: write
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-26-with
                   ref: ${{ inputs.ref }}
                   sparse-checkout: |
                       tools/results
+              id: checkout-26
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-26.outcome == 'failure'
+              with: *checkout-26-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -4300,9 +4492,17 @@ jobs:
         timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-27-with
                   ref: ${{ inputs.ref }}
                   sparse-checkout: tools
+              id: checkout-27
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-27.outcome == 'failure'
+              with: *checkout-27-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -4348,8 +4548,16 @@ jobs:
         timeout-minutes: 45
         steps:
             - uses: actions/checkout@v4
-              with:
+              with: &checkout-28-with
                   ref: ${{ inputs.ref }}
+              id: checkout-28
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v4
+              if: steps.checkout-28.outcome == 'failure'
+              with: *checkout-28-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -4466,11 +4674,19 @@ jobs:
             pull-requests: write
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-29-with
                   ref: ${{ inputs.ref }}
                   sparse-checkout: |
                       tools
                       .github/actions
+              id: checkout-29
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-29.outcome == 'failure'
+              with: *checkout-29-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions

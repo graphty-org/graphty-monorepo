@@ -253,10 +253,18 @@ jobs:
             issues: write # the age:nightly stall alarm
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   sparse-checkout: |
                       tools
                       .github/actions
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             - uses: ./.github/actions/timings
               with:
@@ -309,10 +317,18 @@ jobs:
             # master's history: the fixes' merges since the held commit
             - uses: actions/checkout@v7
               if: ${{ inputs.mode == 'full' || inputs.mode == 'restart' || inputs.mode == 'candidate' }}
-              with:
+              with: &checkout-2-with
                   ref: ${{ github.sha }}
                   fetch-depth: 0
                   ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: ${{ (inputs.mode == 'full' || inputs.mode == 'restart' || inputs.mode == 'candidate') && steps.checkout-2.outcome == 'failure' }}
+              with: *checkout-2-with
+              timeout-minutes: 5
 
             # the runner's own Node: nothing is installed next to the deploy key. Fails open: a failure abandons nothing
             - name: Abandon a stale or pipeline-made hold
@@ -399,9 +415,17 @@ jobs:
             # The commit this run was started on (master's head when it was dispatched), so the run's commit,
             # Coveralls' commit and the tested commit are one and the same.
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-3-with
                   ref: ${{ github.sha }}
                   fetch-depth: 0
+              id: checkout-3
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-3.outcome == 'failure'
+              with: *checkout-3-with
+              timeout-minutes: 5
 
             # The health dashboard's dead-man switch from outside AWS: a paused AWS project silences the collector,
             # its Pushover alerts and the SNS email together (design/ci/health-dashboard.md section 13).
@@ -656,9 +680,17 @@ jobs:
             SCHEDULED: ${{ inputs.scheduled }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-4-with
                   sparse-checkout: tools
                   ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+              id: checkout-4
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-4.outcome == 'failure'
+              with: *checkout-4-with
+              timeout-minutes: 5
 
             - name: Move channel/full-run to the candidate and start the run there
               run: |
@@ -756,8 +788,16 @@ jobs:
             contents: read
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-5-with
                   ref: ${{ needs.pick.outputs.sha }}
+              id: checkout-5
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-5.outcome == 'failure'
+              with: *checkout-5-with
+              timeout-minutes: 5
 
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -810,8 +850,16 @@ jobs:
             owner_item: ${{ steps.llm.outputs.owner_item }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-6-with
                   ref: ${{ needs.pick.outputs.sha }}
+              id: checkout-6
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-6.outcome == 'failure'
+              with: *checkout-6-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -960,9 +1008,17 @@ jobs:
             held: ${{ steps.approvals.outputs.held }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-7-with
                   ref: ${{ needs.pick.outputs.sha }}
                   fetch-depth: 0
+              id: checkout-7
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-7.outcome == 'failure'
+              with: *checkout-7-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -1040,8 +1096,16 @@ jobs:
             issues: write # the red issue
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-8-with
                   sparse-checkout: tools
+              id: checkout-8
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-8.outcome == 'failure'
+              with: *checkout-8-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -1068,8 +1132,16 @@ jobs:
             issues: write # the red issue
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-9-with
                   sparse-checkout: tools
+              id: checkout-9
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-9.outcome == 'failure'
+              with: *checkout-9-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -1095,8 +1167,16 @@ jobs:
             issues: write # the red issue
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-10-with
                   sparse-checkout: tools
+              id: checkout-10
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-10.outcome == 'failure'
+              with: *checkout-10-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -1122,8 +1202,16 @@ jobs:
             issues: write # the red issue
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-11-with
                   sparse-checkout: tools
+              id: checkout-11
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-11.outcome == 'failure'
+              with: *checkout-11-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -1149,8 +1237,16 @@ jobs:
             issues: write # the red issue
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-12-with
                   sparse-checkout: tools
+              id: checkout-12
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-12.outcome == 'failure'
+              with: *checkout-12-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -1176,8 +1272,16 @@ jobs:
             issues: write # the red issue
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-13-with
                   sparse-checkout: tools
+              id: checkout-13
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-13.outcome == 'failure'
+              with: *checkout-13-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -1204,8 +1308,16 @@ jobs:
             issues: write # the red issue
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-14-with
                   sparse-checkout: tools
+              id: checkout-14
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-14.outcome == 'failure'
+              with: *checkout-14-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -1312,8 +1424,16 @@ jobs:
             CARRY: ${{ needs.pick.outputs.source_run != '' && !contains(fromJSON(needs.pick.outputs.capture || '[]'), matrix.project) }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-15-with
                   ref: ${{ needs.pick.outputs.sha }}
+              id: checkout-15
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-15.outcome == 'failure'
+              with: *checkout-15-with
+              timeout-minutes: 5
 
             # The candidate's tree (its baselines, its dependencies, its Storybook below) with master's tools, actions
             # and re-capture code, as of the run's start (channels design, section 5): the picked commit may predate
@@ -1496,8 +1616,16 @@ jobs:
             PROJECT: ${{ matrix.project }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-16-with
                   ref: ${{ needs.pick.outputs.sha }}
+              id: checkout-16
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-16.outcome == 'failure'
+              with: *checkout-16-with
+              timeout-minutes: 5
 
             - name: Use the workflow's own tools and actions
               env:
@@ -1640,12 +1768,20 @@ jobs:
             # and the screenshot gate below reads the baselines' LFS pointers and the approvals from git and checks
             # an approval's commit is an ancestor.
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-17-with
                   sparse-checkout: |
                       tools
                       visual-review
                   fetch-depth: 0
                   filter: blob:none
+              id: checkout-17
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-17.outcome == 'failure'
+              with: *checkout-17-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -1872,12 +2008,20 @@ jobs:
             RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-18-with
                   sparse-checkout: |
                       tools
                       visual-review
                   fetch-depth: 0
                   filter: blob:none
+              id: checkout-18
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-18.outcome == 'failure'
+              with: *checkout-18-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -1950,9 +2094,17 @@ jobs:
             REPLACED: ${{ needs.verdict.outputs.replaced }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-19-with
                   sparse-checkout: tools
                   ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+              id: checkout-19
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-19.outcome == 'failure'
+              with: *checkout-19-with
+              timeout-minutes: 5
 
             - name: Push channel/candidate
               run: |
@@ -2015,12 +2167,20 @@ jobs:
             NIGHTLY: ${{ inputs.mode == 'full' || inputs.mode == 'restart' || inputs.mode == 'candidate' || inputs.mode == 'promote-nightly' }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-20-with
                   sparse-checkout: |
                       tools/release-held.sh
                       tools/gpu-runner-lost.sh
                       tools/release-status.mjs
                   sparse-checkout-cone-mode: false
+              id: checkout-20
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-20.outcome == 'failure'
+              with: *checkout-20-with
+              timeout-minutes: 5
 
             - name: Open or update the held-release issue
               id: hold
@@ -2159,9 +2319,17 @@ jobs:
         steps:
             # The version commit must sit on the tree the lanes tested.
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-21-with
                   ref: ${{ needs.pick.outputs.sha }}
                   fetch-depth: 0
+              id: checkout-21
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-21.outcome == 'failure'
+              with: *checkout-21-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -2334,10 +2502,18 @@ jobs:
             TESTED: ${{ needs.pick.outputs.tested || needs.pick.outputs.sha }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-22-with
                   ref: master
                   fetch-depth: 0
                   ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+              id: checkout-22
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-22.outcome == 'failure'
+              with: *checkout-22-with
+              timeout-minutes: 5
 
             - name: Download the version commit
               if: ${{ needs.version.outputs.commit != '' }}
@@ -2402,8 +2578,16 @@ jobs:
             id-token: write # the results store
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-23-with
                   sparse-checkout: tools
+              id: checkout-23
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-23.outcome == 'failure'
+              with: *checkout-23-with
+              timeout-minutes: 5
 
             - uses: actions/setup-node@v7
               with:
@@ -2451,8 +2635,16 @@ jobs:
             id-token: write # the results store's release state
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-24-with
                   sparse-checkout: tools
+              id: checkout-24
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-24.outcome == 'failure'
+              with: *checkout-24-with
+              timeout-minutes: 5
 
             # the runner's own Node: nightly.mjs imports nothing installed
             - name: File or close the missed-slot issue
@@ -2502,9 +2694,17 @@ jobs:
             COMMIT: ${{ needs.version.outputs.commit }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-25-with
                   ref: ${{ needs.version.outputs.commit }}
                   fetch-depth: 0
+              id: checkout-25
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-25.outcome == 'failure'
+              with: *checkout-25-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions

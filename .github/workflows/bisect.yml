@@ -91,6 +91,14 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               with: { fetch-depth: 0 } # the range's first-parent merges and their parents
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: { fetch-depth: 0 } # the range's first-parent merges and their parents
+              timeout-minutes: 5
             - uses: actions/download-artifact@v8
               if: ${{ inputs.state_run != '' }}
               with:
@@ -149,6 +157,14 @@ jobs:
               run: echo "POINT_DEADLINE=$(( $(date +%s) + 110 * 60 ))" >> "$GITHUB_ENV"
             - uses: actions/checkout@v7
               with: { ref: "${{ matrix.sha }}" }
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-2.outcome == 'failure'
+              with: { ref: "${{ matrix.sha }}" }
+              timeout-minutes: 5
             # the workflow's .github/actions/ only: the point's own tools/ (run-tests.sh, ci-test-matrix.mjs) are what is
             # bisected, and bisect-ci.mjs runs from the workflow's copy in .bisect-tools (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -162,6 +178,14 @@ jobs:
 
             - uses: actions/checkout@v7
               with: { path: .bisect-tools, sparse-checkout: tools }
+              id: checkout-3
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-3.outcome == 'failure'
+              with: { path: .bisect-tools, sparse-checkout: tools }
+              timeout-minutes: 5
             - name: Move the tool out of the tree under test
               run: mv .bisect-tools "$RUNNER_TEMP/bisect-tools"
             - uses: actions/download-artifact@v8
@@ -255,9 +279,17 @@ jobs:
             WF: ${{ inputs.lane == 'gpu' && 'gpu.yml' || inputs.lane == 'hosts' && 'hosts.yml' || 'work-protection-macos.yml' }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-4-with
                   sparse-checkout: tools
                   ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+              id: checkout-4
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-4.outcome == 'failure'
+              with: *checkout-4-with
+              timeout-minutes: 5
             - name: Move the point's branch and dispatch its lane workflow
               id: dispatch
               run: |
@@ -336,6 +368,14 @@ jobs:
         steps:
             - uses: actions/checkout@v7
               with: { sparse-checkout: tools }
+              id: checkout-5
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-5.outcome == 'failure'
+              with: { sparse-checkout: tools }
+              timeout-minutes: 5
             - uses: actions/download-artifact@v8
               with: { name: bisect-state, path: state }
             - uses: actions/download-artifact@v8

@@ -69,8 +69,16 @@ jobs:
             - run: echo "WORK=$RUNNER_TEMP/promote" >> "$GITHUB_ENV"
             # Master's tip: the scripts and graphty/sites/<site>.json a promotion uses.
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   persist-credentials: false
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             # No registry URL input: it writes an npmrc that expects a token, which gets in the way of OIDC.
             - uses: actions/setup-node@v7
@@ -147,10 +155,19 @@ jobs:
             - name: Check out graphty-site
               if: ${{ inputs.dry_run != true && inputs.channel == 'production' }}
               uses: actions/checkout@v7
-              with:
+              with: &checkout-2-with
                   repository: graphty-org/graphty-site
                   ssh-key: ${{ secrets.PRODUCTION_SITE_DEPLOY_KEY }}
                   path: site-repo
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              name: Check out graphty-site (second try)
+              if: ${{ inputs.dry_run != true && inputs.channel == 'production' && steps.checkout-2.outcome == 'failure' }}
+              with: *checkout-2-with
+              timeout-minutes: 5
 
             - name: Push deployed.json to graphty-site
               if: ${{ inputs.dry_run != true && inputs.channel == 'production' }}
@@ -177,17 +194,33 @@ jobs:
             contents: read
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-3-with
                   persist-credentials: false
+              id: checkout-3
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-3.outcome == 'failure'
+              with: *checkout-3-with
+              timeout-minutes: 5
             - uses: actions/download-artifact@v8
               with:
                   name: promote-${{ github.run_id }}
                   path: ${{ runner.temp }}/promote
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-4-with
                   repository: graphty-org/graphty-nightly
                   ssh-key: ${{ secrets.NIGHTLY_SITE_DEPLOY_KEY }}
                   path: site-repo
+              id: checkout-4
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-4.outcome == 'failure'
+              with: *checkout-4-with
+              timeout-minutes: 5
             - run: tools/channel/promote-push.sh site-repo "${{ runner.temp }}/promote/site"
             - timeout-minutes: 30 # a hang guard only
               run: node tools/channel/promote.mjs wait "${{ runner.temp }}/promote/plan.json" --config "$SITE_CONFIG"
@@ -207,9 +240,17 @@ jobs:
             ROLLBACK: ${{ needs.promote.outputs.rollback }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-5-with
                   fetch-depth: 0
                   ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+              id: checkout-5
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-5.outcome == 'failure'
+              with: *checkout-5-with
+              timeout-minutes: 5
             - run: |
                   set -euo pipefail
                   grep -Eqx '[0-9a-f]{40}' <<< "$COMMIT" || { echo "::error::no version commit in the plan"; exit 1; }
@@ -240,8 +281,16 @@ jobs:
             TAG: ${{ needs.promote.outputs.tag }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-6-with
                   token: ${{ secrets.AGENT_AUTOMERGE_TOKEN }}
+              id: checkout-6
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-6.outcome == 'failure'
+              with: *checkout-6-with
+              timeout-minutes: 5
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
             - uses: actions/setup-node@v7
               with:

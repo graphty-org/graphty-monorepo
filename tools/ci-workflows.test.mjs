@@ -92,6 +92,15 @@ import { strayChanges } from "./release-diff.mjs";
 import { trackedFiles } from "./tracked-files.mjs";
 import { changedFiles, skippedProjects } from "./visual-capture-plan.mjs";
 
+/**
+ * A workflow's text without its checkouts' stall guards (#12087): only a first checkout continues on error, since its
+ * second checkout, right after it, fails the job.
+ * @param text workflow text
+ * @returns the text without those continue-on-error lines
+ */
+const withoutStallGuards = (text) =>
+    text.replace(/\n\s+continue-on-error: true\n\n(?=\s+- uses: actions\/checkout@)/g, "\n");
+
 // The temporary directories this file makes go inside this one, removed when the file finishes.
 const TMP = mkdtempSync(join(tmpdir(), "ci-workflows-"));
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -1310,10 +1319,13 @@ describe("ci.yml", () => {
 
     it("can be called by the release train on its candidate, and checks out that commit in every job", () => {
         assert.match(ci, /workflow_call:\n\s+inputs:\n\s+ref:\n(?:.*\n){1,2}\s+type: string\n\s+required: true/);
-        const checkouts = ci.match(/- uses: actions\/checkout@v\d+\n(?:\s+.*\n){0,3}/g);
+        // parsed, so a stall guard's second checkout (with: *alias) is checked with the first's inputs (#12087)
+        const checkouts = Object.values(parseYaml(ci).jobs)
+            .flatMap((j) => j.steps ?? [])
+            .filter((s) => String(s.uses ?? "").startsWith("actions/checkout@") && s.name !== "Check out the gate");
         assert.ok(checkouts.length >= 10);
         for (const c of checkouts) {
-            assert.match(c, /ref: \$\{\{ inputs.ref \}\}/, c);
+            assert.equal(c.with?.ref, "${{ inputs.ref }}", JSON.stringify(c));
         }
     });
 });
@@ -4663,7 +4675,7 @@ describe("release.yml", () => {
         assert.match(workflow("work-protection-macos.yml"), /workflow_call:\n\s+inputs:\n\s+candidate:/);
         assert.match(audit, /ref: \$\{\{ needs.pick.outputs.sha \}\}/);
         assert.match(audit, /run: pnpm audit --prod --audit-level=high/);
-        assert.doesNotMatch(audit, /continue-on-error/, "a high advisory holds the release");
+        assert.doesNotMatch(withoutStallGuards(audit), /continue-on-error/, "a high advisory holds the release");
         assert.match(
             version,
             /needs: \[pick, ci, t4, hosts, autosave_macos, audit, llm, version_dry_run, verdict, resume\]/,
@@ -4728,7 +4740,8 @@ describe("release.yml", () => {
         assert.doesNotMatch(llm, /steps\.due|llm-due/);
         // (the cost steps after the tests, which run after a failed test step too, are not a gate)
         const steps = llm.slice(llm.indexOf("\n        steps:"), llm.indexOf("- name: Price the LLM regression run"));
-        assert.doesNotMatch(steps, /\n\s+if: /, "no step-level gate");
+        // (a stall guard's second checkout runs only when the first failed, #12087)
+        assert.doesNotMatch(steps, /\n\s+if: (?!steps\.[\w-]+\.outcome == 'failure'\n)/, "no step-level gate");
         // the job runs only when the pick chose a candidate to test, never in promote-nightly (which tests nothing)
         assert.match(
             llm,
@@ -4790,7 +4803,7 @@ describe("release.yml", () => {
             /^\s+echo "owner_item=[^\n]*\n\s+echo "::error::the GOOGLE_API_KEY repository secret[^\n]*\n\s+exit 1\n/m,
         );
         assert.ok(check < llm.indexOf("npx vitest run --project llm-regression"), "before the tests run");
-        assert.doesNotMatch(llm, /continue-on-error/, "a failure holds the release");
+        assert.doesNotMatch(withoutStallGuards(llm), /continue-on-error/, "a failure holds the release");
         // the job fails with vitest's own status, and a provider refusing the account marks an owner item
         assert.match(llm, /status=\$\{PIPESTATUS\[0\]\}/);
         assert.match(llm, /exit "\$status"\n/);
@@ -7595,7 +7608,13 @@ describe("release.yml's nightly promotion (#1020)", () => {
         for (const st of all.slice(guard + 1)) {
             const name = st.name ?? st.uses;
             if (name === "Report a failed nightly deploy") assert.equal(st.if, "${{ failure() }}");
-            else assert.equal(st.if, "${{ steps.current.outputs.ours == 'true' }}", name);
+            // a stall guard's second checkout also runs only when the first failed (#12087)
+            else
+                assert.match(
+                    st.if,
+                    /^\$\{\{ steps\.current\.outputs\.ours == 'true'( && steps\.[\w-]+\.outcome == 'failure')? \}\}$/,
+                    name,
+                );
         }
     });
 

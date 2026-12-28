@@ -88,10 +88,18 @@ jobs:
                   echo "rendering $sha from ci.yml run $run"
 
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-with
                   ref: ${{ steps.build.outputs.sha }}
                   # the merges since the last sliced commit, for their reach rows (at most 100 are asked about)
                   fetch-depth: 300
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              with: *checkout-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions
@@ -129,9 +137,17 @@ jobs:
             matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
         steps:
             - uses: actions/checkout@v7
-              with:
+              with: &checkout-2-with
                   ref: ${{ needs.plan.outputs.sha }}
                   fetch-depth: 1
+              id: checkout-2
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout-2.outcome == 'failure'
+              with: *checkout-2-with
+              timeout-minutes: 5
 
             # the workflow's tools/ and .github/actions/, not the checked-out commit's (tools/own-tools-overlay.test.mjs)
             - name: Use the workflow's own tools and actions

@@ -78,6 +78,13 @@ jobs:
                   exit 1
 
             - uses: actions/checkout@v7
+              id: checkout
+              timeout-minutes: 5
+              continue-on-error: true
+
+            - uses: actions/checkout@v7
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 5
 
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 

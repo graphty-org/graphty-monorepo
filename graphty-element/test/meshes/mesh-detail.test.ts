@@ -90,14 +90,12 @@ describe("node.meshDetail and the mesh cache", () => {
         const engine = createLayerRepaint({ nodeCount: () => rows.length, edgeCount: () => 0, elements });
         const styles = createStylesApi({
             elements,
-            base: [
-                {
-                    name: "Default",
-                    source: { by: "element", reason: "default" },
-                    selector: { match: "everything" },
-                    set: { "node.shape": "sphere" },
-                },
-            ],
+            base: {
+                name: "Default",
+                target: "node",
+                selector: { match: "everything" },
+                set: { "node.shape": "sphere" },
+            },
             repaint: engine.repaint,
             encoding: engine.encoding,
             onChange: () => undefined,
@@ -139,7 +137,6 @@ describe("node.meshDetail and the mesh cache", () => {
         const engine = createLayerRepaint({ nodeCount: () => 1, edgeCount: () => 0, elements });
         const styles = createStylesApi({
             elements,
-            base: [],
             repaint: engine.repaint,
             encoding: engine.encoding,
             onChange: () => undefined,

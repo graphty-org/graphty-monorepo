@@ -3,11 +3,17 @@
  * Lower values are more severe.
  */
 export enum LogLevel {
+    /** As a threshold: write nothing. */
     SILENT = 0,
+    /** Something failed. */
     ERROR = 1,
+    /** Something looks wrong but work went on. */
     WARN = 2,
+    /** Normal progress worth noting. */
     INFO = 3,
+    /** Detail for finding a problem. */
     DEBUG = 4,
+    /** The finest detail, step by step. */
     TRACE = 5,
 }
 

@@ -131,4 +131,39 @@ describe("recoloring every node on the batched render path", () => {
         assert.strictEqual(batches.columnRowCount, ROWS, "every row is drawn again once the layer is shown");
         assert.strictEqual(partFrames, 0, "no frame is drawn with part of the show still waiting");
     });
+
+    it("hides and shows a layer of the default size under another layer as a color alone (issue #11890)", async () => {
+        const { element, everything } = await mounted();
+        // A size of 1 is the default: written or not, every node is drawn the same size, but the mesh key differs.
+        await element.session.styles.writeRow(everything, { set: { "node.size": 1 } });
+        // Every node stays in a shown layer while Everything is hidden, so it is drawn in the default look.
+        await element.session.styles.add({
+            name: "Tooltips",
+            target: "node",
+            selector: { match: "everything" },
+            set: { "node.tooltip": "a tooltip" },
+        });
+        await settle(element);
+        const painter = element.graph.getStylePainter();
+        const batches = element.graph.getNodeBatches();
+        assert.isNotNull(batches, "the batched path draws the rows");
+        const freed = vi.spyOn(NodeBatch.prototype, "free");
+        let partFrames = 0;
+        const observer = element.graph.scene.onAfterRenderObservable.add(() => {
+            partFrames += painter.hasPendingNodes ? 1 : 0;
+        });
+        cleanups.push(() => element.graph.scene.onAfterRenderObservable.remove(observer));
+
+        for (const hidden of [true, false, true, false]) {
+            const recoloredBefore = batches.recolored;
+            await element.session.styles.hideRow(everything, hidden);
+            await settle(element);
+            const what = hidden ? "hidden" : "shown";
+            assert.strictEqual(batches.columnRowCount, ROWS, `every row is still drawn with the layer ${what}`);
+            assert.strictEqual(batches.recolored - recoloredBefore, ROWS, `every row took the ${what} look as a color`);
+        }
+
+        assert.strictEqual(freed.mock.calls.length, 0, "no row gave up its batch slot");
+        assert.strictEqual(partFrames, 0, "no frame is drawn with part of a toggle still waiting");
+    });
 });

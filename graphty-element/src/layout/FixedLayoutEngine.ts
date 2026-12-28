@@ -109,6 +109,8 @@ export class FixedLayout extends SnapshotLayoutEngine {
      * in one (#9257).
      */
     #spreadOpen = false;
+    /** Whether the spread was taken from the engine this one replaces, so no run reads it again. */
+    #spreadKept = false;
     /** Whether the next run places every node from its data again, as the first run did. */
     #reseed = false;
     /** Whether this engine took over from another fixed engine, so its first run keeps the array too. */
@@ -162,6 +164,19 @@ export class FixedLayout extends SnapshotLayoutEngine {
         this.#spreadOpen = previous.#spreadOpen;
         this.#continued = true;
         this.#depthFromData = fromFlat;
+    }
+
+    /**
+     * Take the spread of the fixed engine this one replaces over a changed view (a filter under
+     * `layout.visibleOnly`): the shown nodes are drawn at the scale the graph was first drawn at,
+     * not one read again from the shown edges alone (#11716). A spread no edge measured yet is
+     * still read when edges arrive.
+     * @param previous - the engine built over the view before
+     */
+    keepSpread(previous: FixedLayout): void {
+        this.spread = previous.spread;
+        this.#spreadOpen = previous.#spreadOpen;
+        this.#spreadKept = !previous.#spreadOpen;
     }
 
     /**
@@ -318,7 +333,10 @@ export class FixedLayout extends SnapshotLayoutEngine {
      */
     private seeds(input: SnapshotLayoutInput): F32 {
         const seeds = input.dataPositions();
-        this.spread = this.spreadFor(input, seeds);
+        if (!this.#spreadKept) {
+            this.spread = this.spreadFor(input, seeds);
+        }
+
         const factor = this.config.scale * this.spread;
         if (factor !== 1) {
             for (let i = 0; i < seeds.length; i++) {

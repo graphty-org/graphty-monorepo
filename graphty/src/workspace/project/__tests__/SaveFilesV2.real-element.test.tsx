@@ -443,14 +443,17 @@ describe("version 2 save files, a saved style on new data", () => {
 
     it("adds the saved style beside the open one when the reader turns Replace off", async () => {
         const { text, session } = await saveStyleThenOpenOther();
+        const before = styleTree(session);
         await addStyleFile(text, false);
         await waitFor(() => {
             assert.include(styleTree(session), "Saved red/node");
         });
-        // The open graph's rows stay, so its Everything row and the file's are both there.
+        // The open graph's rows stay beside the file's. The default look is the floor under both,
+        // so the file's Everything row takes the place of the open one rather than stacking a second.
+        assert.includeMembers(styleTree(session), before);
         assert.lengthOf(
             styleTree(session).filter((row) => row === "Everything/node"),
-            2,
+            1,
         );
     });
 });

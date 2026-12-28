@@ -6,6 +6,8 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { INVALID_INDEX } from "@graphty/graph-format";
 
+import { meshListReorders } from "../render/enabledMeshCandidates";
+
 /** What an instance draws: a node, whose row may change as rows are renumbered. */
 interface RowOwner {
     readonly index: number;
@@ -196,6 +198,7 @@ function sortListed(meshes: AbstractMesh[], camera: Camera | null): void {
     }
 
     listed.sort(byDepthThenRow);
+    meshListReorders.count++;
     places.forEach((at, i) => {
         const entry = listed[i];
         if (entry !== undefined) {

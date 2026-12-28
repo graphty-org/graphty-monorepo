@@ -315,7 +315,7 @@ export function stall({ state, publishHold, now }) {
         "",
         ...what.map((w) => `- ${w}`),
         "",
-        "No full run reported a missed slot, so a slot may have produced no run at all: check the release scheduler (tools/release-scheduler/) and the newest release.yml runs.",
+        "No full run reported a missed slot, so a slot may have produced no run at all: check the release scheduler (the ReleaseScheduler Lambda, tools/pipeline-health/README.md) and the newest release.yml runs.",
         "",
         "This issue is updated by every release.yml run and closes itself once nightly moves (tools/channel/nightly.mjs stall).",
     ];

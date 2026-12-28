@@ -975,6 +975,13 @@ def groups():
     s.custom("lhead", "lhead=cluster", compound("lhead", "lhead"))
     s.custom("ltail", "ltail=cluster", compound("ltail", "ltail"))
     s.write()
+    # outlines whose half is wider than a box side may be off (5% of the box's smaller side): a box judged out to its
+    # outline's outer edge, or grown by half of it, shows only here (the comparator mutants test, #11979)
+    t = Sheet("specimen-groups-p15", "thick cluster outlines (penwidth) on small clusters", graph={"compound": "true"})
+    t.custom("default", "default", cluster(t, "default", "", {}))
+    for v in ("12", "20"):
+        t.custom(f"penwidth-{v}", f"penwidth={v}", cluster(t, f"penwidth-{v}", "", {"penwidth": v}))
+    t.write()
     for n, (sid, about, g) in enumerate([
         ("bgcolor", "the root graph's bgcolor", {"bgcolor": "#e8f0ff"}),
         ("bgcolor-gradient", "the root graph's gradient background", {"bgcolor": "white:#a0c0ff", "gradientangle": "90"}),

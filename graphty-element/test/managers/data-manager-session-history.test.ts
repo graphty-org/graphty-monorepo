@@ -139,11 +139,16 @@ describe("merged nodes, undone", () => {
 
         await h.session.data.mergeNodes(["a", "b"]);
         assert.deepStrictEqual(drawnNodes(h.dataManager), ["a", "c"]);
+        assert.deepStrictEqual(drawnEdges(h.dataManager), ["a>a", "a>c", "c>a"]);
         assert.isUndefined(h.dataManager.getNode("b"));
 
+        // The moved edges keep their ids (#11680), so undo and redo redraw them between their ends.
         await h.session.undo();
         assert.deepStrictEqual(drawnNodes(h.dataManager), ["a", "b", "c"]);
         assert.deepStrictEqual(drawnEdges(h.dataManager), ["a>b", "b>c", "c>a"]);
+
+        await h.session.redo();
+        assert.deepStrictEqual(drawnEdges(h.dataManager), ["a>a", "a>c", "c>a"]);
     });
 });
 

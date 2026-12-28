@@ -10,7 +10,7 @@
  *   `data.*` keys with a home there, never written here;
  * - refused on save and reported (`NO_HOME`): the `data.*` keys with no home, when not at their
  *   default;
- * - never saved: `author`, `name`, `startingRows`, `editableBase`, and the per-project bookkeeping
+ * - never saved: `author`, `name`, `startingRows`, `hideUnpainted`, `editableBase`, and the per-project bookkeeping
  *   `timelineHiddenAdded` and `startingCamerasWritten`, worked out when a file opens (spec 8.2 rule 2).
  */
 
@@ -55,6 +55,7 @@ export const NOT_SETTINGS: ReadonlySet<string> = new Set([
     "author",
     "name",
     "startingRows",
+    "hideUnpainted",
     "editableBase",
     "timelineHiddenAdded",
     "startingCamerasWritten",

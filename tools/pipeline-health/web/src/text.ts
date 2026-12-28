@@ -760,7 +760,7 @@ export const MEMBER: Record<MemberId, MemberText> = {
     "ci.slice_queue_wait": {
         name: "Queue wait caused by captures",
         short: "queue wait caused by captures",
-        def: "Minutes other jobs waited today while a background screenshot capture held a runner.",
+        def: "Minutes other jobs waited today while every runner was busy and a background screenshot capture held one, at most the runner-minutes the captures held.",
         red: "Over 105 min: captures slow real work; agents make the captures yield to queued jobs.",
     },
     "ci.superseded": {
@@ -1314,6 +1314,14 @@ const S: Record<string, (p: P) => string> = {
     "note.queued_run": (p) => [`run ${runLink(num(p, "run"))}`, ...(p.workflow ? [str(p, "workflow")] : [])].join(", "),
     "note.hung_jobs": (p) => and(arr(p, "jobs").map(esc)),
     "note.flaky_no_issue": (p) => and(arr(p, "tests").map((t) => esc(t))),
+    "note.flaky_blocked": (p) => {
+        const tests = arr(p, "tests");
+        const byPr = new Map<number, string[]>();
+        arr(p, "prs").forEach((pr, i) =>
+            byPr.set(Number(pr), [...(byPr.get(Number(pr)) ?? []), esc(String(tests[i]))]),
+        );
+        return [...byPr].map(([pr, ts]) => `${prLink(pr)} on ${and(ts)}`).join("; ");
+    },
     "ci.longest_queued.note": () => "a master build run, no job yet",
     "flaky.flake_rate.note": (p) => `results since ${at(p, "since")}`,
     "note.combinable_branches": (p) => `${fmtN(num(p, "n"))} ${num(p, "n") === 1 ? "branch" : "branches"}`,

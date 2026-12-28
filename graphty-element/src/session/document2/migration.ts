@@ -700,6 +700,7 @@ function migrateStyle(
             ...(results.size === 0 ? {} : { dependencies: { results: [...results] } }),
         }),
         layers,
+        ...(style.defaultLookInLayers === true ? { defaultLookInLayers: true } : {}),
         ...(palettes.length === 0 ? {} : { palettes }),
         ...(labelLooks.length === 0 ? {} : { labelLooks }),
         ...(shaders.length === 0 ? {} : { shaders }),
@@ -1284,11 +1285,10 @@ function outsideWindowMembers(members: ReadonlyMap<string, JsonObject>): Readonl
 
     const { playback } = session.visibility as JsonObject;
     const drawn = isObject(playback) && playback.outside === "ghost";
-    const layers = objectsOf(style.layers).map((layer) =>
-        isObject(layer.source) && layer.source.by === "element"
-            ? layer
-            : { ...layer, selector: ghostedOutside(layer.selector) },
-    );
+    const layers = objectsOf(style.layers).map((layer): JsonObject => ({
+        ...layer,
+        selector: ghostedOutside(layer.selector),
+    }));
     let added = 0;
     for (const target of ["node", "edge"] as const) {
         const visible = `${target}.visible`;

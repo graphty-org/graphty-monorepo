@@ -177,6 +177,10 @@ export const GroupsP14: StoryObj = {
     ...specimenStory(FORMAT, "specimen-groups-p14", FILES),
     name: "groups-p14",
 };
+export const GroupsP15: StoryObj = {
+    ...specimenStory(FORMAT, "specimen-groups-p15", FILES),
+    name: "groups-p15",
+};
 export const ImagesCharts: StoryObj = {
     ...specimenStory(FORMAT, "specimen-images-charts", FILES),
     name: "images-charts",

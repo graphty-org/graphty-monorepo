@@ -47,7 +47,7 @@ async function openSample(): Promise<{ session: GraphSession; heard: string[] }>
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     return { session, heard };
 }
 

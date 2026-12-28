@@ -54,6 +54,10 @@ export function appendDrawnCurveInWorld(edge: Edge, out: number[]): number {
     }
 
     const world = root.getWorldMatrix();
+    // the identity moves no point, to the last bit: the graph's root is one unless an XR gesture moved it
+    if (world.isIdentity()) {
+        return count;
+    }
 
     for (let at = from; at < out.length; at += 3) {
         Vector3.TransformCoordinatesFromFloatsToRef(out[at], out[at + 1], out[at + 2], world, scratch);

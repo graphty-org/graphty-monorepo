@@ -49,7 +49,7 @@ async function openScene(): Promise<Scene> {
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.runs.start("louvain", {}, { seed: 1, style: { groups: "layers", name: "Louvain" } });
     await session.styles.settled();
     const folder = session.styles.tree().find((row) => row.name === "Louvain");

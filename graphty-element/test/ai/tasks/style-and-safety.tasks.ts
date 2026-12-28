@@ -4,6 +4,7 @@
 
 import { assert } from "vitest";
 
+import { floorLayerIds } from "../../../src/session/styles/defaultLook";
 import { largeServerNetworkFixture, serverNetworkFixture } from "../llm-regression/fixtures/test-graph-fixtures";
 import {
     assertSameMembers,
@@ -325,10 +326,11 @@ export const SAFETY_TASKS = [
             assert.notStrictEqual(s.layout.id, "circular", "the layout change survived the undo");
             const live = s.runs.list().filter((run) => run.status !== "removed");
             assert.lengthOf(live, 0, "the run survived the undo");
+            const floor = floorLayerIds(s.styles.list());
             assert.lengthOf(
-                s.styles.list().filter((layer) => layer.source.by !== "element"),
+                s.styles.list().filter((layer) => !floor.has(layer.id)),
                 0,
-                "a layer survived the undo",
+                "a layer survived the undo (the floor is the project's default look)",
             );
         },
     }),

@@ -76,7 +76,10 @@ export function budgetShares(
  * unless the cycle was saturated (#5398: since the limit became 500, every wait charged to slices was that delay, with
  * at most 180 of 500 runners busy). A job waits for a runner by the runner-use rule (waitsForRunner: queued over 2
  * minutes), so a job created seconds ago, one held by a concurrency group or one waiting for an environment approval
- * costs nothing, and a job queued 3 minutes counts 3, not the cycle.
+ * costs nothing, and a job queued 3 minutes counts 3, not the cycle. The wait is capped at the slice runner-minutes
+ * held in the cycle: each slice runner, had it been free, could have served one waiting job, so a saturated burst from
+ * another workflow (86 jobs of the weekly CPU stress run queued behind its own matrix, #12083) is not charged to one
+ * slice job as 86 jobs' wait.
  * @param open every unfinished run with its jobs
  * @param workflow the slice workflow's file
  * @param saturated this cycle's saturation flag
@@ -109,7 +112,7 @@ export function contention(
     if (!held || !saturated) {
         return { contendedMin: 0, queueWaitMin: 0 };
     }
-    return { contendedMin: held * minutes, queueWaitMin: waited };
+    return { contendedMin: held * minutes, queueWaitMin: Math.min(waited, held * minutes) };
 }
 
 /** Changed pictures waiting for the owner (key project/story/mode), and the approval merges seen. */

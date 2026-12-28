@@ -27,11 +27,18 @@ import { mount, nextModelEvent, stubFetch } from "./helpers";
  * @returns Their names.
  */
 function notReady(meshes: readonly AbstractMesh[]): string[] {
-    return meshes
-        .filter((mesh) => mesh.getClassName() !== "InstancedMesh" && mesh.isEnabled())
-        .filter((mesh) => mesh.isVisible || (mesh as Mesh).instances.length > 0)
-        .filter((mesh) => mesh.material !== null && !mesh.material.isReady(mesh, (mesh as Mesh).instances.length > 0))
-        .map((mesh) => mesh.name);
+    return (
+        meshes
+            .filter((mesh) => mesh.getClassName() !== "InstancedMesh" && mesh.isEnabled())
+            .filter((mesh) => mesh.isVisible || (mesh as Mesh).instances.length > 0)
+            // A mesh with no vertices draws nothing (Babylon's own mesh.isReady skips it), and handing it
+            // to material.isReady throws on its missing subMeshes: the edge-id lines before a first read.
+            .filter((mesh) => mesh.getTotalVertices() > 0)
+            .filter(
+                (mesh) => mesh.material !== null && !mesh.material.isReady(mesh, (mesh as Mesh).instances.length > 0),
+            )
+            .map((mesh) => mesh.name)
+    );
 }
 
 /**

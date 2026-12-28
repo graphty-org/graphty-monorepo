@@ -11,7 +11,7 @@ import { Algorithm } from "./Algorithm";
 import { sessionColumns } from "./input/columns";
 import type { SimplifyPolicy } from "./input/derivedInputs";
 import { type ElementScopedInput, scopeEdges, type ScopeInputDeclaration, scopeNodeIds } from "./input/ScopedInput";
-import { asStrength, type WeightReading } from "./input/weight";
+import { asStrength, readSkippedStrength, type WeightReading } from "./input/weight";
 import {
     type AlgorithmOutput,
     type AlgorithmRunContext,
@@ -214,14 +214,7 @@ export class DijkstraAlgorithm extends DeclaredAlgorithm<DijkstraOptions> {
      */
     protected override weightReading(): WeightReading {
         const reading = super.weightReading();
-        if (!this._schemaOptions.invertStrength || reading.skipped?.params.meaning !== "strength") {
-            return reading;
-        }
-
-        const { attribute } = reading.skipped.params as { attribute: string };
-        const weight = Object.freeze({ attribute, meaning: "strength" as const });
-        // The column is read again for this run: the input left it out as unreadable.
-        return { weight, input: weight };
+        return this._schemaOptions.invertStrength ? readSkippedStrength(reading) : reading;
     }
 
     /**

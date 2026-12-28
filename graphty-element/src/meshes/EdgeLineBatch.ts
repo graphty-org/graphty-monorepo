@@ -4,7 +4,9 @@ import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 
 import { Buffer } from "@babylonjs/core/Buffers/buffer.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { UniqueIdGenerator } from "@babylonjs/core/Misc/uniqueIdGenerator.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
 import { UNTIMED_AGE } from "../session/time/ageFade";
@@ -110,6 +112,53 @@ const drawOrdered = new WeakSet();
  */
 export function edgeDrawPlace(mesh: { readonly alphaIndex: number }): number {
     return drawOrdered.has(mesh) ? mesh.alphaIndex : Infinity;
+}
+
+/** Edge meshes made by an edge a style hid, and drawn by no shown edge since ({@link noteEdgeMeshes}). */
+const madeHidden = new WeakSet<AbstractMesh>();
+/** When an edge mesh made hidden was first drawn by a shown edge: the place it was made at on the batched path. */
+const madeWhenShown = new WeakMap<AbstractMesh, number>();
+
+/**
+ * The next of the ids Babylon gives what it makes (a material's `uniqueId`): what {@link noteEdgeMeshes} reads a mesh
+ * made since against.
+ * @returns The id.
+ */
+export function nextMadeId(): number {
+    return UniqueIdGenerator.UniqueId;
+}
+
+/**
+ * When an edge mesh was made, as the graph draws it among the others of its rank in 2D (`Graph.#drawOverMap`): its
+ * material's `uniqueId`, or for one an edge a style hid made, when a shown edge first drew in it.
+ * @param mesh - The mesh, which has a material.
+ * @param material - Its material.
+ * @param material.uniqueId - The material's id.
+ * @returns The place, lowest drawn first.
+ */
+export function edgeMeshMadeAt(mesh: AbstractMesh, material: { readonly uniqueId: number }): number {
+    return madeWhenShown.get(mesh) ?? material.uniqueId;
+}
+
+/**
+ * Note the meshes an `Edge` was just painted into (#11165). In 2D every edge lies at one depth, so which of two crossing
+ * lines is on top is the order their meshes are drawn in, which is the order they were made in. The objects path makes
+ * an `Edge`'s meshes even while a style hides it, and the batched path makes nothing for it; so a mesh made by a hidden
+ * edge is drawn as made when the first shown edge draws in it, where the batched path makes it.
+ * @param meshes - The meshes (a pulled batch as the line batch it draws with).
+ * @param shown - Whether the edge is shown.
+ * @param since - {@link nextMadeId} before the paint: a mesh whose material's id is above it was made by it.
+ */
+export function noteEdgeMeshes(meshes: Iterable<AbstractMesh>, shown: boolean, since: number): void {
+    for (const mesh of meshes) {
+        if (shown) {
+            if (madeHidden.delete(mesh)) {
+                madeWhenShown.set(mesh, nextMadeId());
+            }
+        } else if ((mesh.material?.uniqueId ?? -1) > since && !madeWhenShown.has(mesh)) {
+            madeHidden.add(mesh);
+        }
+    }
 }
 
 /**
@@ -1208,33 +1257,32 @@ export class EdgeLineBatch {
         this.fitCurveTemplate();
         this.fitTemplate();
         this.followAges();
-        const { uploads } = this;
         if (this.ageRuns.dirty && this.ages !== null) {
-            const runs = this.ageRuns.take(uploads.on);
+            const runs = this.ageRuns.take();
             this.send(runs, this.ages, this.ageBuffer, 1);
         }
 
         if (this.staticRuns.dirty && this.statics !== null) {
-            const runs = this.staticRuns.take(uploads.on);
+            const runs = this.staticRuns.take();
             this.send(runs, this.statics, this.staticBuffer, EDGE_STATIC_FLOATS);
         }
 
         const shown = this.hiddenRuns.dirty;
         if (shown) {
-            const runs = this.hiddenRuns.take(uploads.on);
+            const runs = this.hiddenRuns.take();
             if (this.hidden !== null) {
                 this.send(runs, this.hidden, this.hiddenBuffer, 1);
             }
         }
 
         if (this.colorRuns.dirty && this.colors !== null) {
-            const runs = this.colorRuns.take(uploads.on);
+            const runs = this.colorRuns.take();
             this.send(runs, this.colors, this.colorBuffer, FLOATS_PER_COLOR);
         }
 
         const placed = this.slotRuns.dirty;
         if (placed) {
-            const runs = this.slotRuns.take(uploads.on);
+            const runs = this.slotRuns.take();
             if (this.buffer) {
                 this.send(runs, this.slots, this.buffer, this.stride);
             } else {

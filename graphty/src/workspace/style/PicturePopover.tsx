@@ -32,6 +32,7 @@ const WIDTH = 240;
  * @returns the object URL, or undefined.
  */
 function useThumbnail(session: GraphSession | null, ref: string): string | undefined {
+    // on reload: fresh: read: made again from the picture graphty-element holds
     const [url, setUrl] = useState<string | undefined>(undefined);
     useEffect(() => {
         const record = session?.assets.find(ref);
@@ -185,9 +186,13 @@ export function PicturePopover({
     onClose,
 }: Readonly<PicturePopoverProps>): React.JSX.Element | null {
     const { session, store } = useWorkspace();
+    // on reload: fresh: in flight: a picture being loaded, which a reload ends
     const [busy, setBusy] = useState(false);
+    // on reload: fresh: notice: why the last picture given was refused
     const [problem, setProblem] = useState<CodedFact | null>(null);
+    // on reload: fresh: notice: a model given where a picture goes, let go when the pop-over closes
     const [model, setModel] = useState<ArrivedModel | null>(null);
+    // on reload: fresh: pointer: the tile Tab reaches, moved by focus
     const [focused, setFocused] = useState<string | undefined>(undefined);
     const clearModel = useCallback(() => {
         setModel(null);

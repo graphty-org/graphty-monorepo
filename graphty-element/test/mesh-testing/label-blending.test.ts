@@ -27,7 +27,7 @@ describe("how a label is blended", () => {
 
     test("the plane is one quad, drawn from both sides by the material, not two coincident quads", () => {
         const label = RichTextLabel.createLabel(scene, { text: "words" });
-        const mesh = label.labelMesh;
+        const mesh = label.labelMesh?.drawn ?? null;
         assert.isNotNull(mesh);
         assert.strictEqual(mesh.getTotalVertices(), 4);
         assert.strictEqual(mesh.getTotalIndices(), 6);

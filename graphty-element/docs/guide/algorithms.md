@@ -395,6 +395,19 @@ Find minimum spanning trees:
 await graph.runAlgorithm("graphty", "prim");
 ```
 
+Both read the edge weight by its meaning. Over a distance (a cost) the tree keeps the cheapest
+edges: the minimum spanning tree, and `totalWeight` is its cost. Over a strength (a larger weight
+is a stronger connection, such as a similarity) it keeps the strongest edges: the maximum spanning
+tree, and `totalWeight` is the strength it keeps. The run's `caveats.weight` says which it read. A
+weight nobody gave a meaning, or a capacity, is left unread and every edge counts the same.
+
+```typescript
+const tree = await element.session.runs.start("kruskal", {
+    weight: { attribute: "proximity", meaning: "strength" },
+});
+const { totalWeight } = tree.graph;
+```
+
 ### Flow Algorithms
 
 Network flow analysis:

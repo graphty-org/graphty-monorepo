@@ -64,7 +64,11 @@ function cameraStop(stops: readonly TourStop[], view: string): TourStop {
 export function ToursSection({ session, element, store }: ToursProps): React.JSX.Element {
     const opened = useWorkspaceState((state) => state.viewsToursOpen);
     const progress = useWorkspaceState((state) => state.tourProgress);
-    const { names, setOpen, setRenaming, wrapper, deleteItems, listProps, cards } = useNamedList(session.tours, store);
+    const { names, setOpen, setRenaming, wrapper, deleteItems, listProps, cards } = useNamedList(
+        session.tours,
+        "views:tours:open",
+        store,
+    );
     const drawn = nothingDrawn(session);
 
     const writeTour = (what: string, name: string, tour: Tour): void => {

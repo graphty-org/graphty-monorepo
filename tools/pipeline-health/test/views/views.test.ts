@@ -441,6 +441,12 @@ describe("views", () => {
         const store = new MemoryStore();
         await setCursor(store, "pr-stocks", JSON.stringify({ oldest: 1234, greenStuck: [], armedLong: [7, 8] }), T0);
         await setCursor(store, "flaky-no-issue", JSON.stringify(["a.test.ts > flips"]), T0);
+        await setCursor(
+            store,
+            "flaky-blocked",
+            JSON.stringify([{ pr: 41, tests: ["a.test.ts > flips", "b.test.ts > flops"] }]),
+            T0,
+        );
         const ev = await evaluate(store, T0);
         const set = (id: string, v: Partial<(typeof ev.members)[number]>) =>
             Object.assign(
@@ -452,6 +458,7 @@ describe("views", () => {
         set("pr.automerge_green_stuck", { value: 0, state: "OK" });
         set("ci.chronic_jobs", { value: 3, state: "FAILING", facts: { "ci.chronic_no_issue": 1 } });
         set("flaky.no_issue", { value: 1 });
+        set("flaky.blocked", { value: 1, state: "FAILING" });
         set("flaky.net_new", { value: -1, state: "OK", facts: { "flaky.net_added": 2, "flaky.net_resolved": 3 } });
         const vs = await buildViews(store, T0, ev);
         const row = (page: string, id: string) =>
@@ -476,6 +483,11 @@ describe("views", () => {
         expect(row("flaky", "flaky.no_issue").note).toEqual({
             code: "note.flaky_no_issue",
             params: { tests: ["a.test.ts > flips"] },
+        });
+        // #12051: the row names the pull requests it counts and the flaky tests holding each
+        expect(row("flaky", "flaky.blocked").note).toEqual({
+            code: "note.flaky_blocked",
+            params: { prs: [41, 41], tests: ["a.test.ts > flips", "b.test.ts > flops"] },
         });
     });
 

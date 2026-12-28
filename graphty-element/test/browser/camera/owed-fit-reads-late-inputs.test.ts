@@ -19,6 +19,7 @@ import "../../../src/graphty-element";
 import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import type { Graphty } from "../../../index.js";
+import { framingWalk } from "../../../src/managers/UpdateManager";
 
 const WIDTH = 640;
 const HEIGHT = 480;
@@ -139,6 +140,45 @@ describe("an owed fit reads the inputs in force when the picture is final", () =
             assert.isAtLeast(at.y, 0, `${id} is inside the shortened canvas`);
             assert.isAtMost(at.y, SHORT, `${id} is inside the shortened canvas`);
         }
+    });
+
+    it("a selection landing as the fit lands measures the graph no more than the fit alone (issue #11870)", async () => {
+        /**
+         * Count the graph's measures from a fit to its final picture.
+         * @param select - Select a node right after the fit lands, before the frame that shows it.
+         * @returns The measures.
+         */
+        const measuresOfFit = async (select: boolean): Promise<number> => {
+            let fits = 0;
+            const off = element.graph.on("zoom-to-fit-complete", () => {
+                if (select && fits++ === 0) {
+                    void element.session.selection.apply({ nodes: ["n0"] });
+                }
+            });
+            const before = framingWalk.measures;
+            try {
+                element.zoomToFit();
+                await element.waitForStableFrame();
+            } finally {
+                off();
+            }
+
+            return framingWalk.measures - before;
+        };
+
+        // As an application's Selected layer does: a halo on the selected nodes.
+        await element.session.styles.add({
+            name: "Selected",
+            target: "node",
+            selector: { match: "state", state: "selected" },
+            set: { "node.halo": true },
+        });
+        await element.waitForStableFrame();
+        const alone = await measuresOfFit(false);
+        const selected = await measuresOfFit(true);
+        assert.deepEqual(element.session.selection.nodes, ["n0"], "the node was selected");
+        // A selection gives the node a halo and changes nothing else of it: no node's framing box moved.
+        assert.strictEqual(selected, alone, "the selection re-measured nothing");
     });
 });
 

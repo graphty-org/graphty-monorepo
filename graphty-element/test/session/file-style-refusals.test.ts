@@ -5,9 +5,6 @@
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, GraphtyError } from "../../session";
-import { fileStylesOn } from "../helpers/file-styles-on";
-
-fileStylesOn();
 
 describe("refusals while a file's styles are applied", () => {
     it("refuses a background color it cannot parse with E_BAD_COMMAND", async () => {

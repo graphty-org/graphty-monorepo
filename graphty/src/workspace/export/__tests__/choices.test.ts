@@ -155,13 +155,13 @@ describe("the Export dialog's choices", () => {
         assert.strictEqual(options.sanitizeIds, "mangle");
     });
 
-    it("asks for no styles where the element's catalog offers no styles option (file styles off)", () => {
+    it("asks for no styles where a format offers no styles option", () => {
         const graphml = formatDescriptor("graphml");
         assert.isDefined(graphml);
         if (graphml === undefined) {
             return;
         }
-        // What session.catalog.formats() hands over with the file styles experiment off.
+        // A format whose writer takes no styles option.
         const { styles: _styles, ...plain } = graphml;
         const off = { ...plain, writerOptions: (graphml.writerOptions ?? []).filter((o) => o.name !== "styles") };
         const [row] = formatRows([off]);
@@ -231,6 +231,7 @@ describe("the Export dialog's choices", () => {
             ["interrupted", "The camera was moved, so the recording stopped."],
             ["replaced", "Another camera move took over, so the recording stopped."],
             ["mode-changed", "The drawing mode changed, so the recording stopped."],
+            ["removed", "The tour was deleted, so the recording stopped."],
         ] as const) {
             assert.equal(failureWords(thrown("E_CAPTURE_FAILED", { reason })), words);
         }

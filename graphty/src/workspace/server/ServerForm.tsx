@@ -37,6 +37,7 @@ import { GLYPHS } from "../glyphs";
 import { replaceWith } from "../replace/commands";
 import { INSPECTOR_EVENTS, useSessionEvents } from "../sessionEvents";
 import { addSource, urlSource } from "../start/open";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import {
     EXPAND_DEFAULTS,
@@ -949,18 +950,36 @@ function ServerForm({ onClose }: Readonly<{ onClose: () => void }>): React.JSX.E
     const { session, element, store } = useWorkspace();
     const kinds = serverKinds();
     const editing = store.get().serverEdit;
-    // Opened on the source the store names, else on the first listed (NDEx, which needs no sign-in).
-    // An edit opens filled in with what the load holds.
-    const [form, setForm] = useState<ServerFormState>(() => {
+    // The form as the reader left it lives in the workspace store, so a reload puts it back; until
+    // it is changed it is the one it opened on: the source the store names, else the first listed
+    // (NDEx, which needs no sign-in), and an edit filled in with what the load holds.
+    const [work, setWork] = useKeptEntry("serverWork", `form:${editing ?? store.get().serverKind ?? ""}`);
+    // on reload: fresh: secret: the password and API key are never kept; Load asks for them again
+    const [signIn, setSignIn] = useState<Pick<ServerFormState, "secret" | "apiKey">>({ secret: "", apiKey: "" });
+    const openedOn = (): Omit<ServerFormState, "secret" | "apiKey"> => {
         const asked = store.get().serverKind;
         const opened = kinds.find((each) => each.id === asked) ?? kinds[0];
         const settings = editing === null ? undefined : session?.data.sourceSettings(editing);
-        return settings === undefined ? freshForm(opened) : formFromSettings(opened, settings);
-    });
+        const {
+            secret: _secret,
+            apiKey: _apiKey,
+            ...kept
+        } = settings === undefined ? freshForm(opened) : formFromSettings(opened, settings);
+        return kept;
+    };
+    const form: ServerFormState = { ...(work?.form ?? openedOn()), ...signIn };
+    const setForm = (next: ServerFormState | ((was: ServerFormState) => ServerFormState)): void => {
+        const { secret, apiKey, ...kept } = typeof next === "function" ? next(form) : next;
+        setSignIn({ secret, apiKey });
+        setWork((was) => ({ ...was, form: kept }));
+    };
     const loading = useRef<AbortController | null>(null);
     useEffect(() => () => loading.current?.abort(), []);
+    // on reload: fresh: notice: Test's sample rows; Test reads them again
     const [preview, setPreview] = useState<SourcePreview | null>(null);
+    // on reload: fresh: notice: what Test or Load refused with, said until the reader changes something
     const [failure, setFailure] = useState<CodedFact | null>(null);
+    // on reload: fresh: in flight: a Test or a Load under way, which the reload ends
     const [busy, setBusy] = useState<"test" | "load" | null>(null);
     // on reload: fresh: pointer: a group of settings opened for a look
     const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -1250,6 +1269,7 @@ function ServerForm({ onClose }: Readonly<{ onClose: () => void }>): React.JSX.E
 function WaitingLoads(): React.JSX.Element | null {
     const { session } = useWorkspace();
     useSessionEvents(session, INSPECTOR_EVENTS);
+    // on reload: fresh: notice: an Approve that failed; the load still waits and Approve tries again
     const [failed, setFailed] = useState<Readonly<Partial<Record<string, CodedFact>>>>({});
     const waiting = session?.data.pendingSourceLoads() ?? [];
     if (session === null || waiting.length === 0) {

@@ -11,10 +11,10 @@ import {
     type ShardRunItem,
 } from "../../src/model/items.js";
 import { putRaw, recordSource, takeQuota } from "../../src/model/raw.js";
-import { recompute } from "../../src/model/rollup.js";
+import { recompute, windowValue } from "../../src/model/rollup.js";
 import { MemoryStore } from "../../src/model/store.js";
 import { type MemberConfig, type SlaConfig, SLAS } from "../../src/sla/config.js";
-import { evaluate, projectMonth } from "../../src/sla/engine.js";
+import { evaluate, measureValue, projectMonth } from "../../src/sla/engine.js";
 import { HOUR, job, MIN, obs, pr, run, T0 } from "../model/helpers.js";
 
 const LIVE = ["collector", "views", "ci-results", "release", "npm", "billing", "aws-usage", "coverage"];
@@ -251,7 +251,7 @@ describe("thresholds", () => {
         const member0 = async (store: MemoryStore, id: string) => (await evaluate(store, T0, only(id))).members[0];
         // Every member inside its own 900 s shard budget, 1,270 s together with the 10 s gaps: 81.4% of 1,560 s.
         const near = (run: number) => [
-            member(run, "compact-mantine", 463),
+            member(run, "remote-logger", 463),
             member(run, "visual-review", 286),
             member(run, "algorithms-storybook", 135),
             member(run, "webgpu-graph-algorithms-browser", 76),
@@ -270,14 +270,14 @@ describe("thresholds", () => {
         });
 
         it("judges the newest full run, not the slowest, so moving a member out clears it", async () => {
-            const later = [member(43600000000, "compact-mantine", 463), member(43600000000, "layout-storybook", 32)];
+            const later = [member(43600000000, "remote-logger", 463), member(43600000000, "layout-storybook", 32)];
             const m = await deadline(await world([...near(43547830976), ...later]));
             expect(m.facts?.group_total_ms).toBe(515_000);
             expect(m.state).toBe("OK");
         });
 
         it("is FAILING past 90%, and leaves out runs that are not a group member's", async () => {
-            const over = [...near(1), member(1, "remote-logger", 160)];
+            const over = [...near(1), member(1, "algorithms-browser", 160)];
             const outside = { ...member(1, "graphty-1", 900), variant: "graphty-1|flags=off|whole" };
             const m = await deadline(await world([...over, outside]));
             expect(m.facts?.group_total_ms).toBe(1_440_000);
@@ -287,7 +287,7 @@ describe("thresholds", () => {
         it("flags a member slower than its GROUP_MEMBER_SECONDS entry by more than 10 s", async () => {
             const table = {
                 ...CI_GROUPS.memberSeconds,
-                "compact-mantine": 342,
+                "remote-logger": 342,
                 "visual-review": 280,
                 "graph-io-browser": 150,
             };
@@ -298,12 +298,13 @@ describe("thresholds", () => {
             }
             const [g] = groupTimes(dims, { ...CI_GROUPS, memberSeconds: table });
             const stale = g.members.filter((x) => x.stale).map((x) => x.member);
-            // compact-mantine is 121 s over its entry; visual-review only 6 s, inside the 10 s a command adds
-            expect(stale).toEqual(["compact-mantine"]);
+            // remote-logger is 121 s over its entry; visual-review only 6 s, inside the 10 s a command adds
+            expect(stale).toEqual(["remote-logger"]);
             expect(g.members.find((x) => x.member === "graph-io-browser")?.maxMs).toBe(154_000);
             const m = await deadline(await world(near(7)));
-            // against today's table only graph-io-browser (154 s with its retry, entry 20 s) is flagged
-            expect(m.facts?.stale_members).toBe(1);
+            // against today's table remote-logger (463 s, entry 25 s) and graph-io-browser (154 s with its retry,
+            // entry 27 s) are flagged
+            expect(m.facts?.stale_members).toBe(2);
         });
     });
 });
@@ -655,5 +656,58 @@ describe("quantiles", () => {
         const m = await member(store, "ci.runner_wait");
         expect(m.n).toBe(30);
         expect(m.value).toBe(9 * MIN);
+    });
+
+    describe("ci.runner_wait follows the jobs that started in its window (#11690)", () => {
+        // A job that started `ago` before T0 after waiting `wait` for a runner.
+        const waited = (id: number, ago: number, wait: number) =>
+            job(id, { createdAt: T0 - ago - wait, startedAt: T0 - ago, completedAt: T0 - ago + MIN });
+        // Waits spread evenly over [lo, hi], each starting at a time inside [from, from + span) before T0.
+        const spread = (id0: number, k: number, lo: number, hi: number, from: number, span: number) =>
+            Array.from({ length: k }, (_, i) => waited(id0 + i, from + (i * span) / k, lo + ((hi - lo) * i) / (k - 1)));
+        const sixHour = async (store: MemoryStore) => {
+            const w = await windowValue(store, "ci.runner_wait", "6h", T0);
+            return measureValue({ type: "p90", metric: "ci.runner_wait" }, w.total, T0 - w.from);
+        };
+
+        it("the hour and the six hours differ when their history does, even inside one histogram bin", async () => {
+            // 2026-12-06: both windows' p90 fell in bin 19 (17.3-24.9 min) and the deployed collector read the bin's
+            // middle, 20.75 min, for both, for hours. The hour: 85 short waits and 15 between 18 and 24 min; the six
+            // hours add 500 older waits in that bin, which move the 6 h p90 up the bin and leave the hour's alone.
+            const hour = [
+                ...spread(1000, 85, 20_000, 40_000, 5 * MIN, 50 * MIN),
+                ...spread(2000, 15, 18 * MIN, 24 * MIN, 5 * MIN, 50 * MIN),
+            ];
+            const older = spread(3000, 500, 18 * MIN, 24 * MIN, 70 * MIN, 4 * HOUR);
+            const store = await world([...hour, ...older]);
+            const m = await member(store, "ci.runner_wait");
+            const v6 = await sixHour(store);
+            expect(m.n).toBe(100);
+            expect(m.value).toBeDefined();
+            expect(v6).toBeDefined();
+            // Within a bin's width (44 %) of the exact p90s: 19.7 min for the hour, about 23.3 min for the six hours.
+            expect(m.value!).toBeGreaterThan(18 * MIN);
+            expect(m.value!).toBeLessThan(20 * MIN);
+            expect(v6!).toBeGreaterThan(23 * MIN);
+        });
+
+        it("falls once the queue drains: old long waits leave the hour, new short ones set it", async () => {
+            const older = spread(3000, 300, 20 * MIN, 24 * MIN, 70 * MIN, 4 * HOUR);
+            const recent = spread(1000, 40, 10_000, 40_000, 5 * MIN, 50 * MIN);
+            const store = await world([...older, ...recent]);
+            const m = await member(store, "ci.runner_wait");
+            expect(m.n).toBe(40);
+            expect(m.state).toBe("OK");
+            expect(m.value!).toBeLessThan(MIN);
+            expect((await sixHour(store))!).toBeGreaterThan(15 * MIN);
+        });
+
+        it("holds no value, not the last one, when no job started in the hour", async () => {
+            const store = await world(spread(3000, 300, 20 * MIN, 24 * MIN, 70 * MIN, 4 * HOUR));
+            const m = await member(store, "ci.runner_wait");
+            expect(m.value).toBeUndefined();
+            expect(m.state).not.toBe("FAILING");
+            expect((await sixHour(store))!).toBeGreaterThan(15 * MIN);
+        });
     });
 });

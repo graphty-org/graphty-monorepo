@@ -63,7 +63,7 @@ async function open(
         throw new Error("the element never came up");
     }
     await load(session);
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     return session;
 }
 

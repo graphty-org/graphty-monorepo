@@ -6,7 +6,7 @@
 import { createGraphSession, type GraphSession } from "@graphty/graphty-element/session";
 import { afterEach, assert, describe, it } from "vitest";
 
-import { runName } from "../runWords";
+import { ranOverWords, runName } from "../runWords";
 
 const sessions: GraphSession[] = [];
 
@@ -42,6 +42,18 @@ function names(session: GraphSession): string[] {
     return session.runs.list().map((run) => runName(session, run));
 }
 
+describe("ranOverWords", () => {
+    it("counts what was showing, and words any other scope as a run's name does", async () => {
+        const session = await sessionWithGraph();
+        const team = session.sets.create({ kind: "fixed", nodes: ["a", "b"], reading: "induced" }, { name: "Team" });
+
+        assert.strictEqual(ranOverWords(session, "visible", 4), "4 showing");
+        assert.strictEqual(ranOverWords(session, "graph", 4), "whole graph");
+        assert.strictEqual(ranOverWords(session, { set: team }, 2), "Team");
+        assert.strictEqual(ranOverWords(session, { set: "gone" }, 2), "set gone");
+    });
+});
+
 describe("runName", () => {
     it("names a run by its algorithm, and by the setting its result was named after", async () => {
         const session = await sessionWithGraph();
@@ -50,7 +62,32 @@ describe("runName", () => {
         session.runs.start("pagerank", { dampingFactor: 0.9 }, { style: false });
         session.runs.start("eigenvector", { mode: "out" }, { style: false });
 
-        assert.include(names(session), "PageRank (damping 0.9)");
+        const named = names(session);
+        assert.include(named, "PageRank (damping 0.9)");
+        assert.include(named, "Louvain (resolution 1.5)");
+    });
+
+    it("names siblings told apart only by scope by each scope", async () => {
+        const session = await sessionWithGraph();
+        await session.selection.apply({ nodes: ["a", "b"] });
+        session.runs.start("degree", {}, { scope: "graph", style: false });
+        session.runs.start("degree", {}, { scope: "visible", style: false });
+        session.runs.start("degree", {}, { scope: "selection", style: false });
+        session.runs.start("degree", {}, { scope: { nodes: ["a", "c"] }, style: false });
+        session.runs.start("degree", {}, { scope: { where: "id == 'a'" }, style: false });
+        session.runs.start(
+            "degree",
+            {},
+            { scope: { define: { kind: "fixed", nodes: ["b"], reading: "induced" } }, style: false },
+        );
+
+        const named = names(session);
+        for (const words of ["whole graph", "visible", "selection", "2 nodes", "id == 'a'", "fixed set"]) {
+            assert.isTrue(
+                named.some((name) => name.endsWith(`(${words})`)),
+                `${words} in ${named.join(" | ")}`,
+            );
+        }
     });
 
     it("adds the options that tell siblings apart, or the scope when only the scope does", async () => {

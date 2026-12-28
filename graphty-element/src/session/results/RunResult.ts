@@ -39,6 +39,8 @@ import {
     type NumericColumnSource,
     rankedPrefix,
     rankOrder,
+    rankOrderHead,
+    ranksOf,
     topOfRanking,
 } from "./statistics";
 import {
@@ -704,35 +706,38 @@ function deferRanks(table: ElementTable, field: string, percentile: boolean): vo
  */
 function fillPendingRanks(table: ElementTable, field: string, percentile: boolean): void {
     table.pendingRanks = null;
-    for (const name of percentile ? ["rank", "percentile"] : ["rank"]) {
+    // Numbered without ordering the elements: only a ranking read later needs their order. The
+    // ranked column is found once, not once per element (issue #11868).
+    const values = table.columns.get(field);
+    const { ranks, measured } = ranksOf(table.length, (position) => numberOf(values?.[position]));
+    const fill = (name: string, of: (rank: number) => number): void => {
         const column = table.columns.get(name);
+        // Sealed full of the run's own numbers: it has no place left to fill.
         if (column instanceof Float64Array) {
-            // Sealed full of the run's own numbers; filling writes only where it has none.
-            table.columns.set(name, Array.from(column));
+            return;
         }
-    }
-
-    const order = orderOf(table, field);
-    const measured = order.length;
-    let rank = 0;
-    let previous = Number.NaN;
-    for (let index = 0; index < measured; index++) {
-        const position = order[index];
-        const value = numberOf(valueAt(table, field, position));
-        if (value !== previous) {
-            rank = index + 1;
-            previous = value;
+        // None of its own and every element ranked: written whole, with no slot per element to seal
+        // (issue #11868: a PageRank at 100,000 nodes built, filled and sealed two such columns).
+        if (column === undefined && measured === table.length) {
+            // A plain loop: a typed array's `from` with a mapping function walks an iterator.
+            const whole = new Float64Array(ranks.length);
+            for (let position = 0; position < ranks.length; position++) {
+                whole[position] = of(ranks[position] ?? 0);
+            }
+            table.columns.set(name, whole);
+            return;
         }
+        ranks.forEach((rank, position) => {
+            if (rank !== 0) {
+                fillElement(table, name, position, of(rank));
+            }
+        });
+        sealColumn(table, name);
+    };
 
-        fillElement(table, "rank", position, rank);
-        if (percentile) {
-            fillElement(table, "percentile", position, (measured - rank + 1) / measured);
-        }
-    }
-
-    sealColumn(table, "rank");
+    fill("rank", (rank) => rank);
     if (percentile) {
-        sealColumn(table, "percentile");
+        fill("percentile", (rank) => (measured - rank + 1) / measured);
     }
 }
 
@@ -1095,15 +1100,17 @@ class Result implements RunResult {
         }
 
         const table = this.#tableFor(field);
-        const order = orderOf(table, field);
         const column = tableColumn(table, field);
+        const valueOf = (position: number): number => column.get(position);
+        const idOf = (position: number): NodeId => table.index.idOf(position);
+        // A few of the best, with no ranking kept yet, rank only as far as the few reach.
+        if (limit !== undefined && limit < table.length && !table.orders.has(field)) {
+            const head = rankOrderHead(table.length, limit, valueOf, idOf);
+            return rankedPrefix(head.order, limit, valueOf, idOf, head.measured);
+        }
+        const order = orderOf(table, field);
 
-        return rankedPrefix(
-            order,
-            limit ?? order.length,
-            (position) => column.get(position),
-            (position) => table.index.idOf(position),
-        );
+        return rankedPrefix(order, limit ?? order.length, valueOf, idOf);
     }
 
     /**
@@ -1514,6 +1521,45 @@ class Result implements RunResult {
     }
 
     /**
+     * How many elements one half publishes values for: the positions {@link fieldAtPosition} reads.
+     * @param half - Nodes or edges.
+     * @returns The count.
+     */
+    elementCount(half: "node" | "edge"): number {
+        return (half === "node" ? this.#nodes : this.#edges).length;
+    }
+
+    /**
+     * One field's value at a position of the result's own order, read from its column without
+     * finding the element by id or building its record.
+     * @param half - Nodes or edges.
+     * @param position - The position, below {@link elementCount}.
+     * @param field - The field.
+     * @returns The value, or undefined when the element carries none.
+     */
+    fieldAtPosition(half: "node" | "edge", position: number, field: string): unknown {
+        return valueAt(half === "node" ? this.#nodes : this.#edges, field, position);
+    }
+
+    /**
+     * One field's whole column in the result's own order, found once: a walk of every element
+     * reads it by position with no lookup of the field per element (issue #11868).
+     * @param half - Nodes or edges.
+     * @param field - The field.
+     * @returns The value at a position, undefined where the element carries none.
+     */
+    fieldReader(half: "node" | "edge", field: string): (position: number) => unknown {
+        const column = columnOf(half === "node" ? this.#nodes : this.#edges, field);
+        if (column === undefined) {
+            return (): undefined => undefined;
+        }
+        return (position) => {
+            const value = column[position];
+            return value === MISSING ? undefined : value;
+        };
+    }
+
+    /**
      * The ids of the elements one half publishes values for, in the result's own order.
      * @param half - Nodes or edges.
      * @returns The ids.
@@ -1743,6 +1789,27 @@ export function retentionOf(result: RunResult): { readonly bytes: number; readon
  */
 export function elementIdsOf(result: RunResult, half: "node" | "edge"): readonly NodeId[] {
     return result instanceof Result ? result.elementIds(half) : [];
+}
+
+/**
+ * One field of one half of a result, read by position in the result's own order: how many
+ * elements it holds and each one's value, with no record built per element. A result this module
+ * did not build holds none it can read this way.
+ * @param result - The result.
+ * @param half - Nodes or edges.
+ * @param field - The field.
+ * @returns The count, and the value at a position.
+ */
+export function resultFieldColumn(
+    result: RunResult,
+    half: "node" | "edge",
+    field: string,
+): { readonly length: number; readonly at: (position: number) => unknown } {
+    if (!(result instanceof Result)) {
+        return { length: 0, at: (): undefined => undefined };
+    }
+
+    return { length: result.elementCount(half), at: result.fieldReader(half, field) };
 }
 
 /**

@@ -473,7 +473,7 @@ describe("GraphtyError", () => {
 
     it("lands on the run, layer or scope that caused it", () => {
         const onLayer = new GraphtyError({
-            code: "E_PROTECTED",
+            code: "E_LOCKED",
             message: "locked",
             source: "style",
             target: { kind: "layer", id: "base" },

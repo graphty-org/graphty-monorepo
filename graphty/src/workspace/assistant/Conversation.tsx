@@ -97,6 +97,7 @@ function turnsOf(messages: readonly AiConversationMessage[]): readonly Turn[] {
  * @returns true after a second of it.
  */
 function useLate(running: boolean): boolean {
+    // on reload: fresh: in flight: whether the run under way has gone on a second
     const [late, setLate] = useState(false);
     useEffect(() => {
         setLate(false);
@@ -121,6 +122,7 @@ function useLate(running: boolean): boolean {
  * @returns The row
  */
 function StepRow({ step }: Readonly<{ step: Step }>): React.JSX.Element {
+    // on reload: fresh: pointer: a step opened for a look
     const [open, setOpen] = useState(false);
     const opens = step.asked.length > 0 || step.result.length > 0;
     const line = (
@@ -533,6 +535,7 @@ function ReplyRows({
     const news = useWorkspaceState((state) => state.assistantEnded?.news === true);
     // Open while it runs or waits on the reader, so steps show as they happen and still show when a
     // reload brings a waiting request back with no run going (#9977); then closed, unless the reader chose.
+    // on reload: fresh: pointer: the steps opened or closed for a look; a waiting request opens them again
     const [chosen, setChosen] = useState<boolean | null>(null);
     const running = isRunning(status);
     const prose = proseOf(turn, status);
@@ -647,6 +650,7 @@ export function Conversation({
     const rows = useRef<HTMLDivElement>(null);
     const following = useRef(true);
     const lastTop = useRef(0);
+    // on reload: fresh: derived: measured from the log's scroll, which starts at its foot
     const [behind, setBehind] = useState(false);
     const running = isRunning(status);
     const late = useLate(running);

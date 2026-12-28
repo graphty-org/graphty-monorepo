@@ -420,6 +420,44 @@ describe("fixed issues", () => {
     });
 });
 
+describe("location issues", () => {
+    /**
+     * A session holding a CSV of nodes.
+     * @param csv - The file's text.
+     * @returns The session.
+     */
+    async function nodesOf(csv: string): Promise<GraphSession> {
+        const session = createGraphSession();
+        await session.data.import({
+            type: "csv",
+            config: { file: new File([csv], "nodes.csv", { type: "text/csv" }) },
+            name: "nodes.csv",
+        });
+        return session;
+    }
+
+    it("names the rows whose latitude or longitude is blank or unreadable, before any map layout runs", async () => {
+        const session = await nodesOf("id,lat,lon\nG01,45.5,-122.6\nG09,,-122.7\nG10,45.6,\nG11,north,-122.8\n");
+        const found = session.data.issues().find((each) => each.code === "location-unplaced");
+        assert.deepInclude(found, { id: "location-unplaced:node:lat+lon", count: 3, fixes: [] });
+        assert.isUndefined(found?.column, "two columns: no one column holds the problem");
+        assert.deepEqual(found?.params, { ids: ["G09", "G10", "G11"], columns: ["lat", "lon"] });
+        session.dispose();
+    });
+
+    it("names the rows of a location column that give no point, and nothing when every row does", async () => {
+        const session = await nodesOf('id,where\na,"45.5,-122.6"\nb,"40.7,-74.0"\nc,\nd,"48.8,2.3"\n');
+        const found = session.data.issues().find((each) => each.code === "location-unplaced");
+        assert.deepInclude(found, { id: "location-unplaced:node:where", column: { kind: "node", name: "where" } });
+        assert.deepEqual(found?.params, { ids: ["c"], columns: ["where"] });
+        session.dispose();
+
+        const clean = await nodesOf("id,lat,lon\na,45.5,-122.6\n");
+        assert.isUndefined(clean.data.issues().find((each) => each.code === "location-unplaced"));
+        clean.dispose();
+    });
+});
+
 describe("data.ignoreIssue", () => {
     it("hides an ignored issue, lists it with includeIgnored, and keeps it through a reload", async () => {
         const session = await fraud();

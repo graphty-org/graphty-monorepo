@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
+import { RELEASE_SHARE } from "./ci-run-cap.mjs";
+
 import {
     issueBody,
     junitFailures,
@@ -231,6 +233,33 @@ describe("the workflow", () => {
         assert.match(code, /RESULTS_REPEAT: \$\{\{ matrix\.repeat \}\}/);
         // the screenshot capture is never repeated here
         assert.doesNotMatch(code, /visual-review|capture/);
+    });
+
+    it("cuts the plan at GitHub's 256-job matrix cap into two stress jobs with the same steps (#12052)", () => {
+        assert.match(code, /import \{ splitLines \} from "\.\/tools\/ci-test-matrix\.mjs"/);
+        assert.match(
+            code,
+            /matrix: \$\{\{ fromJSON\(needs\.build\.outputs\.test-matrix-1\) \}\}\n\s+steps: &stress-steps/,
+        );
+        assert.match(code, /if: needs\.build\.outputs\.test-matrix-2 != ''/);
+        assert.match(
+            code,
+            /matrix: \$\{\{ fromJSON\(needs\.build\.outputs\.test-matrix-2\) \}\}\n\s+steps: \*stress-steps/,
+        );
+        assert.match(code, /needs: \[build, stress, stress-2\]/);
+        assert.equal(
+            code.match(/name: Restricted CPU \(\$\{\{ matrix\.shard \}\}, repeat \$\{\{ matrix\.repeat \}\}\)/g).length,
+            2,
+        );
+    });
+
+    it("caps both stress matrices at the full run's share of runners, so master and slices keep the rest (#12083)", () => {
+        const caps = [...code.matchAll(/max-parallel: (\d+)/g)].map((m) => Number(m[1]));
+        assert.equal(caps.length, 2);
+        assert.equal(
+            caps.reduce((a, b) => a + b),
+            RELEASE_SHARE,
+        );
     });
 
     it("pulls the Git LFS files each shard reads, as ci.yml's test job does (#5443)", () => {

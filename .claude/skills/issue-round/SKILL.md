@@ -245,8 +245,9 @@ Take the first job that passes the checks below and step 4. An issue the owner o
 
 **A `rescan: #a #b ...` line** means those top-10 issues of the queue are in no group of the ledger (new since the
 last scan; an issue the last scan listed as blocked is never named), or the last scan is over 2 hours old: start the free-queue scan (step 4) and keep taking jobs from this
-output. Each such issue is already a job of its own, marked `unscanned` (`job #a <priority> unscanned -- in no group
-of the ledger`), in its place in the order; before starting one, route it by step 3.
+output. Each such issue is already a job, marked `unscanned` (`job #a <priority> unscanned -- in no group
+of the ledger`), in its place in the order, joined by the other unscanned issues of its `family:` label (up to four);
+before starting one, route each of its issues by step 3.
 
 **When it exits 3** (only while the ledger is empty: `stale: rebuild the free queue (<reason>)`), start the
 free-queue scan (step 4) and, this round only, take the top issue as below and route it by step 3. Exit 3 from a
@@ -344,7 +345,7 @@ owner-guarded paths, breaking with non-breaking, staged behind something else, a
 on master). For source changes the same topic, package, label, oracle program or record file is never enough. Each
 member records its own test, the member it holds against and its own reason, never the group's summary. Caps by the
 group's riskiest member: **docs** (only Markdown, `design/`, READMEs, doc and code comments) 10 issues; **tests**
-(only test files, fixtures, test helpers) 8 issues and 12 points; **source** 2 issues and 3 points (`effort:low` 1,
+(only test files, fixtures, test helpers) 8 issues and 12 points; **source** 2 issues and 2 points (`effort:low` 1,
 `medium` 2, `high` 3, none 2; a fold 0). When unsure about a source change, do not group.
 
 **Routing a single issue** (an `unscanned` job, or the top issue while `jobs` exits 3): read it and the code it points

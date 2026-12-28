@@ -26,8 +26,8 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                # forced-batched in the full run's shape: the same twelve shards (ELEMENT_BROWSER_PARTS in
-                # tools/ci-test-matrix.mjs) and no GPU flags, so a green run here is a green full run, and a crash in
+                # forced-batched in the full run's shape: twelve shards (the full run's
+                # ELEMENT_BROWSER_PARTS is in tools/ci-test-matrix.mjs) and no GPU flags, so a green run here is a green full run, and a crash in
                 # one file ends one shard rather than the whole project.
                 run:
                     - {

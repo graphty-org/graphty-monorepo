@@ -43,12 +43,15 @@ async function openRings(): Promise<{ session: GraphSession; store: WorkspaceSto
     }
     await session.config.set({
         startingRows: true,
-        editableBase: true,
+        hideUnpainted: true,
         data: { knownFields: { nodeLabelPath: "label" } },
     });
     await session.data.addNodes(NODES);
     await session.data.addEdges(EDGES);
     await session.styles.settled();
+    // The tree shows the starting rows: until then it may still show the new project's default
+    // look, the row the starting Everything takes the place of.
+    await screen.findByRole("treeitem", { name: /^Selected, / });
     return { session, store };
 }
 

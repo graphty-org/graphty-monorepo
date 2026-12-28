@@ -205,7 +205,8 @@ describe("a file's stored positions", () => {
         const [sample] = SAMPLES;
         await graph
             .getSession()
-            .data.import({ type: sample.format, config: { data: sample.text, layout: "recommended" } });
+            // The file's styles, drawn, would draw its positions in their unit: this reads the data's own.
+            .data.import({ type: sample.format, config: { data: sample.text, layout: "recommended", styles: "none" } });
         await settled(graph);
 
         assert.strictEqual(graph.getSession().layout.id, "fixed");

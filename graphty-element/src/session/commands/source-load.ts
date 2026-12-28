@@ -7,6 +7,8 @@
 
 import type { SessionCommand } from "../planning";
 import type { CommandDefinition, UndoableDefinition } from "../project/Dispatcher";
+import type { CodedFact } from "../shared";
+import type { HistoryCode } from "../types";
 import { dataImport, type DataImportCommand } from "./data";
 
 /** `data.import-source`: the rows a network source load read, loaded as one undoable step. */
@@ -26,16 +28,31 @@ function sourceIdOf(command: DataImportSourceCommand): string | null {
     return type?.startsWith("source:") === true ? type.slice("source:".length) : (type ?? null);
 }
 
+/**
+ * What a load's step is called and what it did, for a batch that holds the load as its own step.
+ * @param command - The load's command.
+ * @returns Its label and fact.
+ */
+export function importSourceMark(command: DataImportSourceCommand): {
+    readonly label: string;
+    readonly fact: CodedFact<HistoryCode>;
+} {
+    return {
+        label: `Loaded ${command.source.name ?? sourceIdOf(command) ?? "a source"}`,
+        fact: {
+            code: "data.import-source",
+            params: { source: sourceIdOf(command), name: command.source.name ?? null },
+        },
+    };
+}
+
 const dataImportSource: UndoableDefinition<DataImportSourceCommand> = {
     ...(dataImport as unknown as UndoableDefinition<DataImportSourceCommand>),
     op: "data.import-source",
     undo: {
         kind: "undoable",
-        label: (command) => `Loaded ${command.source.name ?? sourceIdOf(command) ?? "a source"}`,
-        fact: (command) => ({
-            code: "data.import-source",
-            params: { source: sourceIdOf(command), name: command.source.name ?? null },
-        }),
+        label: (command) => importSourceMark(command).label,
+        fact: (command) => importSourceMark(command).fact,
     },
     execute: (command, ctx) => dataImport.execute({ ...command, op: "data.import" }, ctx),
 };

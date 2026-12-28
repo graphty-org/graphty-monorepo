@@ -24,14 +24,10 @@ import {
     fillDefaults,
     StylePainter,
 } from "../../src/managers/StylePainter";
-import {
-    createStylesApi,
-    type ElementLayerSpec,
-    type RepaintContext,
-    type SessionStylesApi,
-} from "../../src/session/styles/index";
+import { createStylesApi, type RepaintContext, type SessionStylesApi } from "../../src/session/styles/index";
 import type { SelectorSource } from "../../src/session/styles/predicate";
 import { createLayerRepaint, type ElementPaint, type RepaintEngine } from "../../src/session/styles/repaint";
+import type { RowSpec } from "../../src/session/styles/rows";
 
 /** One element's columns, keyed by the path a selector or a binding names. */
 type Row = Readonly<Record<Path, unknown>>;
@@ -66,10 +62,8 @@ const NODE_DEFAULT_COLOR =
  * color. Taken from the default object rather than retyped, so a change to the element's default
  * appearance moves this test with it.
  */
-const NODE_BASE: ElementLayerSpec = {
+const NODE_BASE: RowSpec = {
     name: "Node defaults",
-    kind: "base",
-    source: { by: "element", reason: "default" },
     target: "node",
     selector: { match: "everything" },
     set: {
@@ -114,7 +108,7 @@ function harness(directed: boolean | ((row: number) => boolean) = true): Harness
     });
     const styles = createStylesApi({
         elements,
-        base: [NODE_BASE],
+        base: NODE_BASE,
         repaint: engine.repaint,
     });
     const painter = new StylePainter(typeof directed === "function" ? directed : () => directed);

@@ -1,5 +1,5 @@
 /**
- * The gradient of a node's Fill in the Style panel by part (the file-styles experiment): the
+ * The gradient of a node's Fill in the Style panel by part: the
  * gradient's stops drawn and edited in the shared gradient editor, read from and written to the
  * element's two list channels (`node.gradientColors`, `node.gradientStops`) through the catalog's
  * one reader and writer of their items, both in one step. The editor picks colors without
@@ -75,6 +75,7 @@ const COLORS = "Gradient colors";
 export function GradientRow({ ctx }: Readonly<{ ctx: RowContext }>): React.JSX.Element {
     const { store } = useWorkspace();
     const moving = useRef(false);
+    // on reload: fresh: pointer: a pop-over opened for a change; each stop is written as it settles
     const [opened, setOpened] = useState(false);
     const { stops, written } = stopsOf(ctx);
     const bar = stops.map((stop) => `${stop.color} ${String(stop.offset * 100)}%`).join(", ");

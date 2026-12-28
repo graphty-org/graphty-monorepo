@@ -37,7 +37,7 @@ async function openGraph(): Promise<{ session: GraphSession; store: WorkspaceSto
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.styles.add({
         name: "Picked",
         target: "node",
@@ -49,7 +49,7 @@ async function openGraph(): Promise<{ session: GraphSession; store: WorkspaceSto
 }
 
 /**
- * Fills the Everything layer's Fill: it sets Color already, and a picture here, so Fill's "+" has
+ * Fills the Everything layer's Visibility: it sets Show here, so Visibility's "+" has
  * nothing left to add.
  * @param session - the element's session.
  */
@@ -58,7 +58,7 @@ async function fillEverything(session: GraphSession): Promise<void> {
     if (everything === undefined) {
         throw new Error("no Everything layer");
     }
-    await session.styles.update(everything.id, { set: { ...everything.set, "node.texture": "asset:not-held" } });
+    await session.styles.update(everything.id, { set: { ...everything.set, "node.visible": true } });
 }
 
 /**
@@ -85,6 +85,68 @@ async function whichRow(): Promise<HTMLElement> {
 function focused(): string {
     const active = document.activeElement;
     return `${active?.tagName ?? "none"} ${active?.getAttribute("aria-label") ?? active?.textContent ?? ""}`;
+}
+
+/**
+ * A control as a reader names it: its role and its accessible name.
+ * @param at - the control.
+ * @returns its role and name.
+ */
+function named(at: Element | null): string {
+    if (at === null) {
+        return "none";
+    }
+    const role = at.getAttribute("role") ?? at.tagName.toLowerCase();
+    const name = at.getAttribute("aria-label") ?? (at.textContent ?? "").trim().slice(0, 40);
+    return `${role} "${name}"`;
+}
+
+/**
+ * What one key press met, for the message of an assertion on what it did: where focus was, the
+ * menus and dialogs showing, whether the press was handled before it reached the window (where the
+ * app's keys and graphty-element's keymap listen) and after them, the selection's size on the way
+ * in and out, whether the page's graphty-element still holds the session the test reads, and the
+ * notice the keymap posts when it clears a selection.
+ * @param session - the session the test reads.
+ * @param store - the workspace's store.
+ * @returns a function that stops watching and says what the press met.
+ */
+function watchPress(session: GraphSession, store: WorkspaceStore): () => string {
+    const seen: string[] = [];
+    const overlays = (): string =>
+        [...document.querySelectorAll('[role="menu"], [role="dialog"], [role="listbox"], dialog[aria-modal="true"]')]
+            .filter((overlay) => overlay.checkVisibility())
+            .map((overlay) => named(overlay) + (overlay.closest('[style*="opacity: 0"]') === null ? "" : " (fading)"))
+            .join(", ") || "none";
+    // On arrival: the window's capture phase, before any listener on the button, the inspector or the page.
+    const arriving = (event: Event): void => {
+        seen.push(
+            `focus ${named(document.activeElement)}, target ${named(event.target as Element)}, open ${overlays()}, ` +
+                `handled on arrival ${String(event.defaultPrevented)}, selection ${session.selection.size}`,
+        );
+    };
+    // Past the document's own listeners (StyleTree's selecting mode, the selection editor), before the window's.
+    const pastDocument = (event: Event): void => {
+        seen.push(`handled before the window ${String(event.defaultPrevented)}`);
+    };
+    // After the app's keys and the keymap, which were attached when the workspace came up.
+    const leaving = (event: Event): void => {
+        seen.push(`handled after the keymap ${String(event.defaultPrevented)}, selection ${session.selection.size}`);
+    };
+    globalThis.addEventListener("keydown", arriving, { capture: true });
+    document.addEventListener("keydown", pastDocument);
+    globalThis.addEventListener("keydown", leaving);
+    return () => {
+        globalThis.removeEventListener("keydown", arriving, { capture: true });
+        document.removeEventListener("keydown", pastDocument);
+        globalThis.removeEventListener("keydown", leaving);
+        const elements = document.querySelectorAll("graphty-element");
+        const same = elements[0]?.session === session;
+        return (
+            `${seen.join("; ") || "no keydown reached the window"}; ${elements.length} graphty-element, ` +
+            `its session is the test's ${String(same)}; notice ${JSON.stringify(store.get().notice?.message ?? null)}`
+        );
+    };
 }
 
 // Every experiment stays off here.
@@ -186,7 +248,7 @@ describe("keys that close what they leave and land focus in the right place", ()
     });
 
     it("Escape on a button in the inspector clears the graph's selection", async () => {
-        const { session } = await openGraph();
+        const { session, store } = await openGraph();
         await session.selection.apply({
             nodes: session.data
                 .nodes()
@@ -198,9 +260,10 @@ describe("keys that close what they leave and land focus in the right place", ()
         await userEvent.click(page.elementLocator(inspector).getByRole("tab", { name: "Style", exact: true }));
         const field = await within(inspector).findByRole("button", { name: "Add to node shape" });
         field.focus();
+        const met = watchPress(session, store);
         await userEvent.keyboard("{Escape}");
         // The command runs on the key press itself, so the selection reads as it stands.
-        assert.strictEqual(session.selection.size, 0, "Escape kept the selection");
+        assert.strictEqual(session.selection.size, 0, `Escape kept the selection: ${met()}`);
     });
 
     it("Enter on Undo with nothing left to undo says so", async () => {
@@ -230,22 +293,22 @@ describe("keys that close what they leave and land focus in the right place", ()
         });
     });
 
-    it("Tab from Add to node text passes over the full Fill +", async () => {
+    it("Tab from Add to node order and groups passes over the full Visibility +", async () => {
         const { session } = await openGraph();
         await fillEverything(session);
         await openRow("Everything");
-        const text = await screen.findByRole("button", { name: "Add to node text" });
-        const fill = screen.getByRole("button", { name: "Add to node fill" });
-        assert.strictEqual(fill.getAttribute("aria-disabled"), "true", "Fill has nothing left to add");
+        const text = await screen.findByRole("button", { name: "Add to node order and groups" });
+        const fill = screen.getByRole("button", { name: "Add to node visibility" });
+        assert.strictEqual(fill.getAttribute("aria-disabled"), "true", "Visibility has nothing left to add");
         text.focus();
         await userEvent.keyboard("{Tab}");
         assert.notStrictEqual(document.activeElement, fill, focused());
         assert.notStrictEqual(document.activeElement, document.body, "focus fell to the page");
         // The pointer still hears why.
-        await userEvent.hover(page.getByRole("button", { name: "Add to node fill", exact: true }));
+        await userEvent.hover(page.getByRole("button", { name: "Add to node visibility", exact: true }));
         // A hang guard: the tooltip waits its 1 s open delay, as long as findBy's default.
         const tip = await screen.findByRole("tooltip", {});
-        assert.strictEqual(tip.textContent, "Everything in node fill is set");
+        assert.strictEqual(tip.textContent, "Everything in node visibility is set");
     });
 
     it("puts the drawing in a region named for it", async () => {

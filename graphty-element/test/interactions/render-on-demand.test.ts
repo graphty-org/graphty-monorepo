@@ -502,23 +502,27 @@ describe("renderOnDemand", () => {
             document.removeEventListener("keydown", resizeOnKey);
         });
 
+        // One observer, created after the element's own ResizeObserver, so it runs after the
+        // element's in the rendering step the resize is painted in: every frame of that step has
+        // been drawn. It is made once, before the loop: on a slow machine the code after
+        // `await step` runs inside this observer's delivery, and a new observer's observe() there
+        // is skipped and reported as "ResizeObserver loop completed with undelivered notifications"
+        // (issue #12059).
+        let stepped: ((at: number) => void) | undefined;
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry.contentRect.height === heights[0]) {
+                stepped?.(Number(document.timeline.currentTime));
+            }
+        });
+        observer.observe(element);
+        cleanups.push(() => {
+            observer.disconnect();
+        });
+
         while (heights.length > 0) {
             const height = heights[0];
-            // Created after the element's own ResizeObserver, so it runs after the element's in the
-            // rendering step the resize is painted in: every frame of that step has been drawn.
             const step = new Promise<number>((resolve) => {
-                const observer = new ResizeObserver(([entry]) => {
-                    if (entry.contentRect.height !== height) {
-                        return;
-                    }
-
-                    observer.disconnect();
-                    resolve(Number(document.timeline.currentTime));
-                });
-                observer.observe(element);
-                cleanups.push(() => {
-                    observer.disconnect();
-                });
+                stepped = resolve;
             });
             const before = engine.getRenderHeight();
             await tapKey("t");
@@ -594,6 +598,34 @@ describe("renderOnDemand", () => {
         await untilResting(element);
 
         assert.strictEqual(loopTicks(element).drawn - before, 0, "no frame for a setting that draws nothing");
+        await restsOnTheCurrentPicture(element);
+    });
+
+    // An after-frame listener's wait was a frame observer, and a new frame observer made the resting
+    // loop draw a whole frame for it: the graphty app hears every event after the frame, so a play
+    // that drew nothing of its own drew a frame per event heard (#10812).
+    it("draws no frame for an after-frame listener, or afterFrame(), of a change that draws nothing", async () => {
+        const element = await mounted(true);
+        await element.session.data.addNodes([{ id: "d", t: 2, position: { x: 0, y: -3, z: 0 } }]);
+        await untilResting(element);
+        const before = loopTicks(element).drawn;
+        const heard: string[] = [];
+        const offs = (["time:field", "history:changed"] as const).map((event) =>
+            element.session.on(event, () => heard.push(event), { afterFrame: true }),
+        );
+
+        await element.session.time.setField({ nodes: { start: "t" } });
+        await element.session.afterFrame();
+        offs.forEach((off) => {
+            off();
+        });
+
+        assert.include(heard, "time:field", "the after-frame listener heard the change");
+        assert.strictEqual(
+            loopTicks(element).drawn - before,
+            0,
+            "no frame drawn for a listener of a change that draws nothing",
+        );
         await restsOnTheCurrentPicture(element);
     });
 

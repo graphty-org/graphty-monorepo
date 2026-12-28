@@ -73,7 +73,7 @@ describe("session parallel edges fanned by Cytoscape desktop", () => {
             (i) => snapshot.ids.idOf(src[i]) === "169329" && snapshot.ids.idOf(dst[i]) === "169196",
         );
         const across = pair.map((i) =>
-            typeof bends[i] === "string" ? Math.sign(Number(bends[i].split(",")[1])) : null,
+            typeof bends[i] === "string" ? Math.sign(Number(bends[i].split(" ")[0].split(",")[1])) : null,
         );
         expect(across).toEqual([1, null]);
     });

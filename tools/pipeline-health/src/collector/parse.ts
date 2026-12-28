@@ -365,12 +365,19 @@ export interface RunnerUse {
     /**
      * Linux and Windows jobs "queued" over 2 minutes that wait on their own workflow, not on GitHub: a job created
      * later already holds a runner, so a runner was free. A matrix job held back by its `max-parallel` reads "queued".
+     * So does a matrix job while a job of the same matrix in its run, created at most 2 minutes before it, holds a
+     * runner and the pool is below its limit: the full run creates its 131 Test legs within 5 seconds and runs 24 at
+     * once (max-parallel) in creation order, so no later job ever runs and the rest read as a runner outage
+     * (release.yml run 51690408159, issue #12073).
      */
     heldByRun: number;
     /**
      * Runs queued with no jobs while a Linux or Windows job created over 2 minutes after them already holds a runner:
      * runners were free, so GitHub has dropped them (CodeQL run 43448526218 sat queued 2 days, issue #8316). They
-     * count in neither `queuedOver2` nor `longestQueuedMs`.
+     * count in neither `queuedOver2` nor `longestQueuedMs`. So does a run queued with no jobs for over a day, even
+     * with nothing running (GitHub drops a job queued 24 hours, so nothing that old still waits for a runner), and any
+     * queued run of GitHub's default code scanning setup (event `dynamic`), which no pipeline step waits on: CodeQL
+     * run queued from 2026-11-13 read as a 40-day runner wait while master was idle (issue #12050).
      */
     stuck: number;
     /** The age of the oldest Linux or Windows job, or run with no jobs, that is "queued" and really waits for a runner. */
@@ -397,8 +404,17 @@ export function waitsForRunner(j: GhJob, nowMs: number): boolean {
  * @param p - the job's pool
  * @param nowMs - the current epoch ms
  * @param newestRunning - the creation epoch ms of the newest Linux or Windows job that holds a runner
+ * @param newestSibling - the creation epoch ms of the newest job of the same matrix and run that holds a runner, or
+ * -Infinity when none does or the pool is at its limit
  */
-function countWaiting(use: RunnerUse, j: GhJob, p: JobItem["pool"], nowMs: number, newestRunning: number): void {
+function countWaiting(
+    use: RunnerUse,
+    j: GhJob,
+    p: JobItem["pool"],
+    nowMs: number,
+    newestRunning: number,
+    newestSibling: number,
+): void {
     if (p === "other") {
         return;
     } // machine.dev and self-hosted pools are outside GitHub's limit
@@ -407,7 +423,7 @@ function countWaiting(use: RunnerUse, j: GhJob, p: JobItem["pool"], nowMs: numbe
         return;
     } // waiting, pending and macOS jobs wait on something other than GitHub's runners
     const created = Date.parse(j.created_at);
-    if (created < newestRunning - 2 * MIN) {
+    if (created < newestRunning - 2 * MIN || created <= newestSibling + 2 * MIN) {
         if (waitsForRunner(j, nowMs)) {
             use.heldByRun++;
         }
@@ -420,13 +436,35 @@ function countWaiting(use: RunnerUse, j: GhJob, p: JobItem["pool"], nowMs: numbe
 }
 
 /**
+ * For a job, the creation epoch ms of the newest Linux or Windows job of the same matrix in the same run that holds a
+ * runner, or -Infinity when none does or the pool is at its limit (then every queued job waits for a runner). A
+ * matrix's jobs share a name up to " (": "CI / Test (graphty-features-on-1, -10)" is matrix "CI / Test".
+ * @param jobs - the jobs of every unfinished run
+ * @param limit - the Linux and Windows runner limit
+ * @returns the lookup
+ */
+function newestRunningSibling(jobs: GhJob[], limit: number): (j: GhJob) => number {
+    const matrix = (j: GhJob): string => `${j.run_id} ${j.name.replace(/ \(.*$/, "")}`;
+    const running = jobs.filter((j) => j.status === "in_progress");
+    if (running.filter((j) => pool(j.labels) !== "other").length >= limit - 3) {
+        return () => -Infinity;
+    }
+    const newest = new Map<string, number>();
+    for (const j of running.filter((r) => pool(r.labels) === "linux_windows")) {
+        newest.set(matrix(j), Math.max(newest.get(matrix(j)) ?? 0, Date.parse(j.created_at)));
+    }
+    return (j) => newest.get(matrix(j)) ?? -Infinity;
+}
+
+/**
  * Jobs running per pool and jobs waiting, from the jobs of the unfinished runs.
  * @param jobs - the jobs of every unfinished run
  * @param runsWithoutJobs - unfinished runs GitHub has created no jobs for yet
  * @param nowMs - the current epoch ms
+ * @param limit - the Linux and Windows runner limit: at it, a matrix job waits for a runner, not on its own matrix
  * @returns the runner use counts
  */
-export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number): RunnerUse {
+export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number, limit = Infinity): RunnerUse {
     const use: RunnerUse = {
         running: { linux_windows: 0, macos: 0, other: 0 },
         queued: 0,
@@ -443,6 +481,7 @@ export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number
             .filter((j) => j.status === "in_progress" && pool(j.labels) === "linux_windows")
             .map((j) => Date.parse(j.created_at)),
     );
+    const newestSibling = newestRunningSibling(jobs, limit);
     for (const j of jobs) {
         const p = pool(j.labels);
         if (j.status === "in_progress") {
@@ -451,7 +490,7 @@ export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number
                 use.running.linux_windows++;
             } // a macOS job counts against the shared pool too
         } else if (j.status === "queued" || j.status === "waiting" || j.status === "pending") {
-            countWaiting(use, j, p, nowMs, newestRunning);
+            countWaiting(use, j, p, nowMs, newestRunning, newestSibling(j));
         }
     }
     for (const r of runsWithoutJobs) {
@@ -459,11 +498,11 @@ export function runnerUse(jobs: GhJob[], runsWithoutJobs: GhRun[], nowMs: number
             continue;
         }
         const created = Date.parse(r.created_at);
-        if (created < newestRunning - 2 * MIN) {
+        const age = nowMs - created;
+        if (created < newestRunning - 2 * MIN || age > DAY || r.event === "dynamic") {
             use.stuck++;
             continue;
         }
-        const age = nowMs - created;
         use.longestQueuedMs = Math.max(use.longestQueuedMs, age);
         // In an Actions outage runs sit queued before GitHub creates their jobs: each counts as one job waiting.
         if (age > 2 * MIN) {
@@ -1308,6 +1347,8 @@ export interface StressRun {
     foundFailures: boolean;
     /** The job that broke the run (Build, or the filing job), or "File the load-sensitive tests" when it never ran. */
     failedJob?: string;
+    /** Its "Restricted CPU (...)" jobs; absent on runs read before it was kept (the collector reads those again). */
+    stressJobs?: number;
 }
 
 /** One stress run as the collector's `stress` cursor keeps it (the Data sources page reads it). */
@@ -1334,11 +1375,17 @@ export function stressRunState(jobs: GhJob[]): StressRun {
             (j.steps ?? []).some((s) => s.name === STRESS_FOUND && s.conclusion === "success"),
     );
     const buildBroke = BAD.has(build?.conclusion ?? "");
+    const stressJobs = stress.length;
+    if (!buildBroke && stressJobs === 0) {
+        // Build passed and no shard job started: GitHub refused the matrix (above its 256-job cap, #12052), so the
+        // run tested nothing -- broken, never "found nothing"
+        return { state: 2, foundFailures, failedJob: "Restricted CPU", stressJobs };
+    }
     const broke = buildBroke || !report || BAD.has(report.conclusion ?? "");
     if (!broke) {
-        return { state: 0, foundFailures };
+        return { state: 0, foundFailures, stressJobs };
     }
-    return { state: 2, foundFailures, failedJob: buildBroke ? "Build" : REPORT };
+    return { state: 2, foundFailures, failedJob: buildBroke ? "Build" : REPORT, stressJobs };
 }
 
 /** Weeks of stress runs the "found nothing" rule reads. */
@@ -1347,12 +1394,16 @@ export const STRESS_WEEKS = 3;
 /**
  * Found nothing three weeks running: a run in each of the last three weeks (7-day slots back from now), and none of
  * the runs in them found a failure. Three runs alone are not three weeks: a re-run or a dispatch puts two in a week.
+ * A broken run (state 2) tested nothing, so its week is not a week that found nothing.
  * @param runs the stress runs (any order)
  * @param nowMs now
  * @returns true when every one of the last three weeks had a run and none found a failure
  */
-export function stressQuiet(runs: Pick<StressCursorRun, "at" | "foundFailures">[], nowMs: number): boolean {
-    const inRange = runs.filter((r) => nowMs - r.at < STRESS_WEEKS * 7 * DAY);
+export function stressQuiet(
+    runs: (Pick<StressCursorRun, "at" | "foundFailures"> & { state?: StressRun["state"] })[],
+    nowMs: number,
+): boolean {
+    const inRange = runs.filter((r) => r.state !== 2 && nowMs - r.at < STRESS_WEEKS * 7 * DAY);
     const weeks = new Set(inRange.map((r) => Math.floor((nowMs - r.at) / (7 * DAY))));
     return weeks.size === STRESS_WEEKS && !inRange.some((r) => r.foundFailures);
 }

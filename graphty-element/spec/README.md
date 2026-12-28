@@ -878,7 +878,7 @@ A settings section holds `settings`, `playback` and, from a migrated version 1 f
     drops it:
     - `viewRotation` and `framing` (view holds them);
     - `author` and `name`;
-    - `startingRows` and `editableBase`;
+    - `startingRows`, `hideUnpainted` and `editableBase`;
     - `timelineHiddenAdded` and `startingCamerasWritten` (per-project bookkeeping, worked out on
       open, 8.2 rule 2);
     - any `data.*` name. Each has its home in the data section, and one with no home is refused on
@@ -1822,7 +1822,7 @@ hand.
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `registry/algorithms.json` | `key`, `formerKeys`, `shape`, `scopeInput`, `weightMeaning`, `requires`, `approximable` (`method`, `defaultSample`, `seeded`), `options`, `fields`                                                                                                                                                                                           |
 | `registry/layouts.json`    | `id` (the arrangement), `maxDimensions`, `options` (the arrangement's saved options as option objects, 5 rule 9), `engines` (`[{ engine, options }]`, `options` the option objects of the extra options that engine takes: the `drawnBy` vocabulary). An option the engine works out from the dimension carries `"derivedFrom": "dimension"` |
-| `registry/channels.json`   | `channel`, `target`, `accepts`, `values`, `min`, `exclusiveMin`, `max`, `integer`, `step`, `perWorldUnit`, `experimental`                                                                                                                                                                                                                    |
+| `registry/channels.json`   | `channel`, `target`, `accepts`, `values`, `min`, `exclusiveMin`, `max`, `integer`, `step`, `perWorldUnit`                                                                                                                                                                                                                                    |
 | `registry/scales.json`     | `name`, `domainKind`, `options` (the definitions are in builtins.md "Scales")                                                                                                                                                                                                                                                                |
 
 Each file holds `registry` (its name), `version` (the shape of the file, now 1), `$generated` (a

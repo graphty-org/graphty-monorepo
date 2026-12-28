@@ -811,38 +811,38 @@ Each is `{ code, params }`; the application writes the words. `message` params c
 parser's or the driver's own text as data; a structured `reason` accompanies it where one can be
 derived (`"unexpected-token"`, `"undeclared-name"`, `"type-mismatch"`).
 
-| Code                                              | Params                                  | When                                                           |
-| ------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------- |
-| `shader.header-missing`                           |                                         | no header and no recognized entry function                     |
-| `shader.header-json`                              | `line`, `column`, `message`, `reason?`  | the header is not JSON, or does not end where it should        |
-| `shader.header-key`                               | `key`                                   | an unknown or missing header key                               |
-| `shader.kind-unknown`                             | `kind`                                  |                                                                |
-| `shader.id-invalid` / `shader.id-taken`           | `id`, `free?` (a free id)               |                                                                |
-| `shader.param-invalid`                            | `param`, `field`                        | a bad type, name, range or default                             |
-| `shader.too-many-params`                          | `count`, `limit`                        |                                                                |
-| `shader.too-large` / `shader.too-many`            | `bytes` or `count`, `limit`             |                                                                |
-| `shader.not-ascii`                                | `line`, `column`                        |                                                                |
-| `shader.preprocessor`                             | `line`, `column`                        |                                                                |
-| `shader.reserved`                                 | `line`, `column`, `name`                | a declaration or name the element writes                       |
-| `shader.loop-unbounded`                           | `line`, `column`                        | `while`, `do`, recursion, or a loop not in the Appendix A form |
-| `shader.loop-too-long`                            | `line`, `column`, `iterations`, `limit` |                                                                |
-| `shader.too-costly`                               | `cost`, `limit`                         | the static cost or unrolled size bound                         |
-| `shader.too-deep`                                 | `line`, `column`, `limit`               | an array or nesting limit                                      |
-| `shader.texture-unsupported`                      | `line`, `column`                        |                                                                |
-| `shader.entry-missing` / `shader.entry-signature` | `kind`, `expected`                      |                                                                |
-| `shader.compile`                                  | `line`, `column`, `message`, `reason?`  | the driver's error                                             |
-| `shader.over-budget`                              | `ms`, `limit`, `pixels`                 | the test frame grew too fast or ran too long                   |
-| `shader.webgpu-unsupported`                       |                                         | `webgpu: "none"` on the WebGPU renderer                        |
-| `shader.unknown`                                  | `id`                                    | a loaded layer names a shader the catalog does not list        |
-| `shader.kind-mismatch`                            | `id`, `expected`, `kind`                | a loaded layer names a shader of the wrong kind                |
-| `shader.held`                                     | `id` (or `ids`)                         | waiting for approval                                           |
-| `shader.quarantined`                              | `id`                                    | it was drawing when the GPU context or device was lost         |
-| `shader.flashing`                                 | `id`                                    | its output flashed more than 3 times a second; time is frozen  |
-| `shader.guard-off`                                | `level`                                 | the frame guard turned it off                                  |
-| `shader.still`                                    | `reason`: `"guard"` or `"system"`       | drawn, but without motion                                      |
-| `shader.program-cap`                              | `limit`                                 | too many distinct shader programs at once                      |
-| `shader.param-unused`                             | `param`, `shader`                       | a parameter set for a shader not drawn here                    |
-| `shader.effect-cap` / `shader.boundary-cap`       | `left`, `limit`                         |                                                                |
+| Code                                              | Params                                                                                 | When                                                           |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `shader.header-missing`                           |                                                                                        | no header and no recognized entry function                     |
+| `shader.header-json`                              | `line`, `column`, `message`, `reason?`                                                 | the header is not JSON, or does not end where it should        |
+| `shader.header-key`                               | `key`                                                                                  | an unknown or missing header key                               |
+| `shader.kind-unknown`                             | `kind`                                                                                 |                                                                |
+| `shader.id-invalid` / `shader.id-taken`           | `id`, `free?` (a free id)                                                              |                                                                |
+| `shader.param-invalid`                            | `param`, `field`                                                                       | a bad type, name, range or default                             |
+| `shader.too-many-params`                          | `count`, `limit`                                                                       |                                                                |
+| `shader.too-large` / `shader.too-many`            | `bytes` or `count`, `limit`                                                            |                                                                |
+| `shader.not-ascii`                                | `line`, `column`                                                                       |                                                                |
+| `shader.preprocessor`                             | `line`, `column`                                                                       |                                                                |
+| `shader.reserved`                                 | `line`, `column`, `name`                                                               | a declaration or name the element writes                       |
+| `shader.loop-unbounded`                           | `line`, `column`                                                                       | `while`, `do`, recursion, or a loop not in the Appendix A form |
+| `shader.loop-too-long`                            | `line`, `column`, `iterations`, `limit`                                                |                                                                |
+| `shader.too-costly`                               | `cost`, `limit`                                                                        | the static cost or unrolled size bound                         |
+| `shader.too-deep`                                 | `line`, `column`, `limit`                                                              | an array or nesting limit                                      |
+| `shader.texture-unsupported`                      | `line`, `column`                                                                       |                                                                |
+| `shader.entry-missing` / `shader.entry-signature` | `kind`, `expected`                                                                     |                                                                |
+| `shader.compile`                                  | `line`, `column`, `message`, `reason?`                                                 | the driver's error                                             |
+| `shader.over-budget`                              | `ms`, `limit`, `pixels`, `reason` (`frame-limit`, or `growth` with `ratio`, `allowed`) | the test frame grew too fast or ran too long                   |
+| `shader.webgpu-unsupported`                       |                                                                                        | `webgpu: "none"` on the WebGPU renderer                        |
+| `shader.unknown`                                  | `id`                                                                                   | a loaded layer names a shader the catalog does not list        |
+| `shader.kind-mismatch`                            | `id`, `expected`, `kind`                                                               | a loaded layer names a shader of the wrong kind                |
+| `shader.held`                                     | `id` (or `ids`)                                                                        | waiting for approval                                           |
+| `shader.quarantined`                              | `id`                                                                                   | it was drawing when the GPU context or device was lost         |
+| `shader.flashing`                                 | `id`                                                                                   | its output flashed more than 3 times a second; time is frozen  |
+| `shader.guard-off`                                | `level`                                                                                | the frame guard turned it off                                  |
+| `shader.still`                                    | `reason`: `"guard"` or `"system"`                                                      | drawn, but without motion                                      |
+| `shader.program-cap`                              | `limit`                                                                                | too many distinct shader programs at once                      |
+| `shader.param-unused`                             | `param`, `shader`                                                                      | a parameter set for a shader not drawn here                    |
+| `shader.effect-cap` / `shader.boundary-cap`       | `left`, `limit`                                                                        |                                                                |
 
 `shader.held`, `shader.quarantined`, `shader.guard-off`, `shader.unknown`,
 `shader.kind-mismatch`, `shader.program-cap` and `shader.webgpu-unsupported` are also reported per

@@ -128,8 +128,10 @@ element.addEventListener("graphty-progress-change", (e) => {
 session.on("progress:changed", (change) => console.log(change.task, change.phase, change.completed));
 ```
 
-`task` is `"load"`, `"prepare"` (reading a load draft) or `"run"` (more may be added, so handle one
-you do not know); a run's report
+`task` is `"load"`, `"prepare"` (reading a load draft), `"run"`, or, on a graph of 50,000 nodes
+and edges or more, `"dimension"` (a 2D/3D switch) and `"layout"` (a change of layout), which send
+only their start and their end (see [graphty-progress-change](./events#graphty-progress-change));
+more may be added, so handle one you do not know. A run's report
 also carries `run`, the run's id. Every task sends `phase: "end"` once when it stops, whether it
 succeeded, failed or was canceled. A load cannot know its size in advance, so `completed` counts
 the node and edge records read so far and `total` and `fraction` are `null`. On the element,

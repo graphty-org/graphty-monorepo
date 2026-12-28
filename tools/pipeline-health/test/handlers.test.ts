@@ -229,6 +229,7 @@ describe("ingest: who may write", () => {
             at: NOW - 60_000,
             issuesPerMergedPr: 1.09,
             multiFixShare: 0.155,
+            mergedPrs: 40,
             releasedShare: 0.003,
             ready: 16,
             combinable: 0,
@@ -241,6 +242,7 @@ describe("ingest: who may write", () => {
         expect(values).toEqual({
             "issues.per_merged_pr": 1.09,
             "issues.multi_issue_share": 0.155,
+            "issues.merged_prs": 40,
             "issues.group_released_share": 0.003,
             "issues.groups_ready": 16,
             "issues.groups_combinable": 0,

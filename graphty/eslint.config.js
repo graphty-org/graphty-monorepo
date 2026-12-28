@@ -81,6 +81,12 @@ const APP_REPLACEMENTS = [
         importNames: ["Popover"],
         message: "Use Popout from @graphty/compact-mantine: a titled pop-out with a close button a finger can reach.",
     },
+    {
+        name: "react",
+        importNames: ["act"],
+        message:
+            "Import act from src/test/test-utils (Testing Library's): src/test/setup.ts turns the act environment off, and React's own act then logs a warning for every update it holds (#11793).",
+    },
 ];
 
 // The files that may still use Mantine's Popover, each with its reason.

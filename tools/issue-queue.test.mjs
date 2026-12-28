@@ -408,13 +408,20 @@ describe("jobs", () => {
         assert.doesNotMatch(full.out, /rescan|unscanned/);
     });
 
-    it("offers each free top-10 issue as unscanned when no scanned job is left", () => {
+    it("offers each free top-10 issue as unscanned when no scanned job is left, one job per family (#12077)", () => {
         const r = JSON.parse(run(cache([{ issues: [99] }])).out);
         assert.deepEqual(r.rescan, [1, 2, 3, 4, 5]);
         assert.deepEqual(
-            r.jobs.map((j) => j.issues),
-            [[1], [2], [3], [4], [5]],
+            r.jobs.map((j) => [j.issues, j.unscanned]),
+            [
+                [[1], true],
+                [[2], true],
+                [[3], true],
+                [[4, 5], true],
+            ],
         );
+        const out = run(cache([{ issues: [99] }]), ["jobs"]).out;
+        assert.match(out, /^job #4 #5 low unscanned -- not in the free-queue scan$/m);
     });
 
     it("splits a scan job of more than four into consecutive jobs in queue order", () => {

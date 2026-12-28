@@ -161,6 +161,8 @@ export function mapGrouping(m) {
     // The ledger's counts of issues per merged pull request (body links and commit Fixes lines), over windowDays.
     if (typeof m.issuesPerMergedPr === "number") row.issuesPerMergedPr = m.issuesPerMergedPr;
     if (typeof m.multiFixShare === "number") row.multiFixShare = m.multiFixShare;
+    // Since #12049: the merges those two cover, posted even when there were none (then the two ratios are null).
+    if (typeof m.mergedPrs === "number") row.mergedPrs = m.mergedPrs;
     if (typeof m.ledger.releasedNotPartShare === "number") row.releasedShare = m.ledger.releasedNotPartShare;
     if (typeof m.ledger.ready === "number") row.ready = m.ledger.ready;
     // Since 2026-11-16 (#8509): families of ready branches that can each open as one pull request, and their branches.

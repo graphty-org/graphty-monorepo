@@ -23,11 +23,9 @@ import { type ExportResult, exportSession } from "../../src/data/export";
 import { GraphtyError } from "../../src/errors";
 import { createRunResult } from "../../src/session/results";
 import type { RunExecutionContext, RunOutcome } from "../../src/session/runs";
+import { floorLayerIds } from "../../src/session/styles/defaultLook";
 import type { ExplainTarget } from "../../src/session/styles/explain";
-import { fileStylesOn } from "../helpers/file-styles-on";
 import { loadedLayers } from "../helpers/loaded-layers";
-
-fileStylesOn();
 
 const CORPUS = join(__dirname, "..", "..", "..", "graph-io", "test", "corpus", "styles");
 
@@ -479,27 +477,24 @@ function anyNamespace(value: unknown): unknown {
  * @returns The specs, bottom first.
  */
 function specs(session: GraphSession): unknown[] {
-    return session.styles
-        .list()
-        .filter((layer) => layer.source.by !== "element")
-        .map((layer) => {
-            let { selector } = layer;
-            if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
-                selector = { match: "everything" };
-            } else if (selector.match === "expression") {
-                const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
-                selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
-            }
+    return session.styles.list().map((layer) => {
+        let { selector } = layer;
+        if (selector.match === "has" && new RegExp(`^${SCOPE}$`).test(selector.path)) {
+            selector = { match: "everything" };
+        } else if (selector.match === "expression") {
+            const scoped = new RegExp(String.raw`^\((.*)\) && ${SCOPE} != \`null\`$`).exec(selector.where);
+            selector = scoped === null ? selector : { match: "expression", where: scoped[1] };
+        }
 
-            return anyNamespace({
-                name: layer.name,
-                target: layer.target,
-                kind: layer.kind,
-                selector,
-                set: layer.set ?? {},
-                encode: layer.encode ?? {},
-            });
+        return anyNamespace({
+            name: layer.name,
+            target: layer.target,
+            kind: layer.kind,
+            selector,
+            set: layer.set ?? {},
+            encode: layer.encode ?? {},
         });
+    });
 }
 
 /** A note of an export or a load, as the coverage check reads it. */
@@ -695,13 +690,8 @@ async function roundTrip(source: GraphSession, writer: (typeof WRITERS)[number],
 
     if (!writer.rules) {
         // A format with no style slots and no block: every channel a layer draws is named as not
-        // written. The element's own base layers are not: loading the file draws them again.
-        const base = new Set(
-            source.styles
-                .list()
-                .filter((layer) => layer.source.by === "element" && layer.source.reason === "default")
-                .map((layer) => layer.id),
-        );
+        // written. The floor (the base look) is not: loading the file draws it again.
+        const base = floorLayerIds(source.styles.list());
         const drawnBy = (target: ExplainTarget): string[] =>
             source.styles
                 .explain(target)

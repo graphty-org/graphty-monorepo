@@ -86,7 +86,13 @@ describe("isStyleSlotColumn", () => {
 
 describe("TOOL_DEFAULTS roundedCornerRadius", () => {
     // the programs whose own cap is read from their source or their drawing
-    const MEASURED: Readonly<Record<string, number>> = { "cytoscape-js": 8, graphviz: 12, "vis-network": 6 };
+    const MEASURED: Readonly<Record<string, number>> = {
+        "cytoscape-js": 8,
+        // Cytoscape Web draws with Cytoscape.js
+        "cytoscape-web": 8,
+        graphviz: 12,
+        "vis-network": 6,
+    };
 
     it("is each program's own cap where it is known: Cytoscape.js 8, Graphviz 12 points, vis-network 6", () => {
         for (const [tool, cap] of Object.entries(MEASURED)) {

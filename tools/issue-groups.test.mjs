@@ -43,6 +43,7 @@ import {
     main,
     MAX_ISSUES,
     MAX_POINTS,
+    fetchClosedPrs,
     metrics,
     prRecord,
     mutate,
@@ -113,12 +114,13 @@ describe("create and the caps", () => {
         const l = fresh();
         const extra = Array.from({ length: MAX_ISSUES }, (_, k) => ({ n: k + 2, test: k < 2 ? "T3" : "T5" }));
         assert.throws(() => make(l, 1, extra), /issues already|effort points/);
-        // Issues of effort high (3 points each), and one of low or medium for the rest, to reach MAX_POINTS + 1.
-        const highs = Math.floor((MAX_POINTS + 1) / 3);
-        const rest = (MAX_POINTS + 1) % 3;
+        // Issues of effort high (3 points each), one of low or medium for the rest of MAX_POINTS, and one low issue
+        // (factsOf's default) past it, so a group of two or more issues reaches MAX_POINTS + 1.
+        const highs = Math.floor(MAX_POINTS / 3);
+        const rest = MAX_POINTS % 3;
         const spec = Object.fromEntries(Array.from({ length: highs }, (_, k) => [k + 1, ["effort:high"]]));
         if (rest) spec[highs + 1] = [rest === 1 ? "effort:low" : "effort:medium"];
-        const members = Array.from({ length: highs + (rest ? 1 : 0) - 1 }, (_, k) => ({ n: k + 2, test: "T3" }));
+        const members = Array.from({ length: highs + (rest ? 1 : 0) }, (_, k) => ({ n: k + 2, test: "T3" }));
         assert.throws(() => make(fresh(), 1, members, factsOf(spec)), new RegExp(`${MAX_POINTS + 1}|effort points`));
     });
 
@@ -150,7 +152,7 @@ describe("create and the caps", () => {
     });
 
     it("lets a critical issue group only through T1 or T2 (rubric X2)", () => {
-        const f = factsOf({ 1: ["priority:critical"] });
+        const f = factsOf({ 1: ["priority:critical", "effort:low"] });
         assert.throws(() => make(fresh(), 1, [{ n: 2, test: "T3" }], f), /critical/);
         assert.equal(make(fresh(), 1, [{ n: 2, test: "T2" }], f).members.length, 2);
     });
@@ -361,10 +363,10 @@ describe("route", () => {
 
     it("adds to a proposed group, joins a ready one, and starts its own when the target is full", () => {
         const l = fresh();
-        // #1 (medium), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
-        const fillers = Array.from({ length: MAX_POINTS - 3 }, (_, k) => k + 10);
+        // #1 (low), #2 (low) and low fillers fill g1 to the point cap, so #4 overflows it.
+        const fillers = Array.from({ length: MAX_POINTS - 2 }, (_, k) => k + 10);
         const f = factsOf({
-            1: ["effort:medium"],
+            1: ["effort:low"],
             2: ["effort:low"],
             3: ["effort:low"],
             ...Object.fromEntries(fillers.map((n) => [n, ["effort:low"]])),
@@ -1182,6 +1184,40 @@ describe("jobs", () => {
         assert.match(lines.at(-1), /^rescan: #10/);
     });
 
+    it("starts the unscanned issues of one family as one job, up to four (#12077)", () => {
+        const l = fresh();
+        l.scannedAt = new Date(NOW).toISOString();
+        make(l, 1);
+        const fam = (rows) => rows.map((i) => ({ ...i, family: i.number >= 2 && i.number <= 7 ? "family:x" : null }));
+        const result = ledgerJobs(
+            l,
+            fam(
+                q(
+                    [1, "high"],
+                    [2, "medium"],
+                    [3, "medium"],
+                    [4, "medium"],
+                    [5, "medium"],
+                    [6, "medium"],
+                    [7, "low"],
+                    [8, "low"],
+                ),
+            ),
+            NOW,
+            { everyMemberReviewed: true },
+        );
+        assert.deepEqual(
+            result.jobs.map((j) => [j.group, j.issues, Boolean(j.unscanned)]),
+            [
+                ["g1", [1], false],
+                [null, [2, 3, 4, 5], true],
+                [null, [6, 7], true],
+                [null, [8], true],
+            ],
+        );
+        assert.match(jobLines(result)[1], /^job #2 #3 #4 #5 medium unscanned -- in no group of the ledger$/);
+    });
+
     it("keeps only the lead and its T1 folds together until every member is reviewed", () => {
         const l = fresh();
         make(
@@ -1525,7 +1561,11 @@ describe("metrics", () => {
         assert.equal(m.single.closedUnmergedRate, 0.5);
         assert.equal(m.issuesPerMergedPr, 1.33);
         assert.equal(m.multiFixShare, 0.333);
+        assert.equal(m.mergedPrs, 3);
         assert.deepEqual(m.breaches, []);
+        // No merges in the window: no ratio, and a count of 0 so the dashboard can say too few (#12049)
+        const empty = metrics(l, [pr(13, 0, null)], NOW, 0, {});
+        assert.deepEqual([empty.mergedPrs, empty.issuesPerMergedPr, empty.multiFixShare], [0, null, null]);
         const many = Array.from({ length: 20 }, (_, k) => pr(100 + k, 2, 8));
         assert.ok(metrics(l, many, NOW, 0, {}).breaches.includes("75th percentile hours to merge, grouped, source"));
         // grouped before the rubric went live: neither grouped nor single
@@ -1624,6 +1664,26 @@ describe("folds only", () => {
         assert.deepEqual(readLedger(ledgerPath).foldsOnly, { source: 10795 });
         assert.equal(main(["folds-only", "source", "--end"], deps).out, "source groups normally again");
         assert.deepEqual(readLedger(ledgerPath).foldsOnly, {});
+    });
+});
+
+describe("fetchClosedPrs", () => {
+    it("drops a pull request closed before the 7-day window that the day-wide search still returns (#12049)", () => {
+        const node = (number, closedAt) => ({ number, createdAt: closedAt, mergedAt: closedAt, closedAt });
+        const queries = [];
+        const run = (q) => {
+            queries.push(q);
+            const nodes = [
+                node(1, new Date(NOW - 7 * 24 * HOUR - HOUR).toISOString()),
+                node(2, new Date(NOW - HOUR).toISOString()),
+            ];
+            return { search: { pageInfo: { hasNextPage: false }, nodes } };
+        };
+        assert.deepEqual(
+            fetchClosedPrs(NOW, run).map((p) => p.number),
+            [2],
+        );
+        assert.match(queries[0], /closed:>=2026-11-09/);
     });
 });
 
@@ -1726,6 +1786,50 @@ describe("the command line", () => {
         assert.equal(main(["--bogus"], deps).code, 2);
     });
 
+    it("keeps a dated wait target as a label only its due time ends, and never reads its year as an issue (#12041)", () => {
+        const ledgerPath = join(tempDir(), "groups.json");
+        const { run, calls } = issueRunner();
+        const deps = { ledgerPath, run, now: NOW };
+        const due = new Date(NOW + HOUR).toISOString();
+        const said = main(["wait", "11367", "--on", "fullrun/2026-12-13T12", "--due", due, "--why", "x"], deps).out;
+        assert.match(said, /fullrun\/2026-12-13T12 is no #<n>, branch or group, so only its due time or wait --end/);
+        assert.doesNotMatch(main(["wait", "7", "--on", "fix/8609-x", "--why", "y"], deps).out, /is no #<n>/);
+        assert.equal(main(["check", "--fix"], deps).code, 0);
+        assert.ok(!calls.some((q) => /i2026:/.test(q)), "the date's year is never asked for as an issue");
+        assert.ok(
+            calls.some((q) => /i8609:/.test(q)),
+            "a fix/<n>-topic branch's issue still is",
+        );
+        assert.equal(waitPrRef(emptyLedger(), { on: "fullrun/2026-12-13T12", test: "X6" }), null);
+    });
+
+    it("check --fix reports a target GitHub cannot resolve on one line and goes on (#12041)", () => {
+        const ledgerPath = join(tempDir(), "groups.json");
+        const { run } = issueRunner();
+        const deps = { ledgerPath, run, now: NOW };
+        main(["wait", "5", "--on", "fix/404-gone", "--why", "x"], deps);
+        main(["wait", "6", "--on", "#8667", "--why", "y"], { ...deps, run: () => ({ repository: {} }) });
+        const partial = (query) => {
+            const data = run(query);
+            delete data.repository.i404;
+            throw Object.assign(new Error("gh api graphql: Could not resolve to an Issue with the number of 404."), {
+                data,
+                errors: [{ message: "Could not resolve to an Issue with the number of 404." }],
+            });
+        };
+        const r = main(["check", "--fix"], { ...deps, run: partial });
+        assert.match(r.out, /^skipped an unreadable target: Could not resolve to an Issue with the number of 404\.$/m);
+        assert.match(r.out, /fixed wait of #6 on #8667 ended/, "the rest of the round still runs");
+        const hard = () => {
+            throw new Error("gh api graphql: HTTP 502");
+        };
+        assert.throws(
+            () => main(["check", "--fix"], { ...deps, run: hard }),
+            /HTTP 502/,
+            "no answer at all still fails",
+        );
+    });
+
     it("seeds once, refusing to overwrite without --force, and refuses a bad seed", () => {
         const dir = tempDir();
         const ledgerPath = join(dir, "groups.json");
@@ -1792,6 +1896,7 @@ describe("the command line", () => {
                         state: "MERGED",
                         createdAt: "2026-11-16T21:30:00Z",
                         mergedAt: "2026-11-16T22:00:00Z",
+                        closedAt: "2026-11-16T22:00:00Z",
                         closingIssuesReferences: { nodes: [{ number: 1 }, { number: 2 }] },
                         commits: { nodes: [] },
                     },
@@ -2059,6 +2164,12 @@ describe("idle", () => {
 });
 
 describe("pipeline jobs", () => {
+    // a trusted `fix attempt` marker on a branch, as markersOf stores it
+    const attempt = (branch, at) => ({
+        kind: "fix attempt",
+        at,
+        text: `pipeline-round: fix attempt ${branch} abc1234 -- x`,
+    });
     const pr = (number, extra = {}) => ({
         number,
         branch: `fix/${number}-x`,
@@ -2087,7 +2198,7 @@ describe("pipeline jobs", () => {
             pr(9100 + k, k % 3 ? { mergeable: "CONFLICTING", checks: "SUCCESS" } : {}),
         );
         prs.push(pr(9200, { author: "apowers313" }), pr(9201, { branch: "revert/9201" }));
-        prs.push(pr(9202, { markers: [{ kind: "fix attempt", at: NOW - HOUR }] }));
+        prs.push(pr(9202, { markers: [attempt("fix/9202-x", NOW - HOUR)] }));
         prs.push(pr(9203, { markers: [{ kind: "inherited", at: NOW - 9 * HOUR }] }));
         prs.push(pr(9204, { priority: "high" }));
         const r = ledgerJobs(withPrs(prs), q([1, "medium"]), NOW, { claims: [] });
@@ -2222,7 +2333,7 @@ describe("pipeline jobs", () => {
     });
 
     it("offers nothing for a live fix attempt, a live claim, an inherited break, the owner's, a fresh head or a green one", () => {
-        const recent = { kind: "fix attempt", at: NOW - HOUR };
+        const recent = attempt("fix/9002-x", NOW - HOUR);
         const prs = [
             pr(9002, { markers: [recent] }),
             pr(9003),
@@ -2241,16 +2352,35 @@ describe("pipeline jobs", () => {
         const old = ledgerJobs(
             withPrs([
                 pr(9009, {
-                    markers: [
-                        { kind: "fix attempt", at: NOW - 8 * HOUR },
-                        { kind: "fix attempt", at: NOW - 7 * HOUR },
-                    ],
+                    markers: [attempt("fix/9009-x", NOW - 8 * HOUR), attempt("fix/9009-x", NOW - 7 * HOUR)],
                 }),
             ]),
             [],
             NOW,
         );
         assert.match(jobLines(old)[0], /2 fix attempts: close it, branch kept$/);
+    });
+
+    it("counts only the fix attempts naming the pull request's own branch (#11791)", () => {
+        // 2026-12-07: #11773 (fix/10913-drop-protected-layers) was offered as "3 fix attempts: close it"; every attempt
+        // on its issue #10913 named fix/10913-default-look-names-no-built-ins, whose pull request #11284 had merged
+        const earlier = [
+            attempt("fix/10913-default-look-names-no-built-ins", NOW - 3 * HOUR),
+            attempt("fix/10913-default-look-names-no-built-ins", NOW - 2 * HOUR),
+            attempt("fix/10913-default-look-names-no-built-ins", NOW - HOUR),
+        ];
+        const r = ledgerJobs(
+            withPrs([pr(11773, { branch: "fix/10913-drop-protected-layers", markers: earlier })]),
+            [],
+            NOW,
+        );
+        const red = r.jobs.filter((j) => j.kind === "fix-red");
+        assert.deepEqual(
+            red.map((j) => [j.pr, j.attempts]),
+            [[11773, 0]],
+            "offered, the other branch's recent attempts neither hold it nor count",
+        );
+        assert.doesNotMatch(jobLines(r)[0], /close it/);
     });
 
     it("holds a pull request red on an inherited break while its cause is open, then offers it (#11538)", () => {

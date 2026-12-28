@@ -142,6 +142,7 @@ describe("settings section", () => {
             "author",
             "name",
             "startingRows",
+            "hideUnpainted",
             "editableBase",
             "timelineHiddenAdded",
             "startingCamerasWritten",

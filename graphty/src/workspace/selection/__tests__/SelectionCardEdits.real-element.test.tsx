@@ -85,7 +85,7 @@ async function openCards(
         throw new Error("the element never came up");
     }
     await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     const layer = await session.styles.add({
         name: "Calm",
         target: "node",
@@ -313,5 +313,49 @@ describe("a card's menu", () => {
         await waitFor(() => {
             assert.match(cards()[1]?.getAttribute("aria-label") ?? "", /^NY, /, "the card reads NY");
         });
+    });
+
+    it("the card's own name typed again with spaces around it leaves the card as it was, and says nothing", async () => {
+        const named: UnionLeaf = {
+            ...TWO_CARDS,
+            branches: TWO_CARDS.branches.map((branch) => (branch.id === "b" ? { ...branch, name: "NY" } : branch)),
+        };
+        const { session, layer, modal, heard } = await openCards(named);
+        await runItem("NY", /^Rename/);
+        await waitFor(() => {
+            const box = modal.querySelector(".cm-card-head input");
+            assert.isNotNull(box);
+            assert.strictEqual(document.activeElement, box, "the name box has focus");
+        });
+        await userEvent.keyboard("{Control>}a{/Control}  NY  {Enter}");
+        await waitFor(() => {
+            assert.isNull(modal.querySelector(".cm-card-head input"), "the name box closed");
+        });
+        assert.match(cards()[1]?.getAttribute("aria-label") ?? "", /^NY, /, "the card still reads NY");
+        assert.strictEqual(branchesOf(session, layer)[1]?.name, "NY", "no spaces were kept");
+        assert.isFalse(
+            heard.some((said) => said.startsWith("Renamed") || said === "Name cleared"),
+            "nothing is said",
+        );
+    });
+});
+
+describe("a folded card", () => {
+    it("stays folded while a condition is added to another card, and after it is picked", async () => {
+        const { session, layer } = await openCards(TWO_CARDS);
+        await userEvent.click(cardLocator(cards()[0]).getByRole("button", { name: "Collapse A", exact: true }));
+        await waitFor(() => {
+            assert.isTrue(cards()[0].hasAttribute("data-folded"), "A is folded");
+        });
+        await userEvent.click(cardLocator(cards()[1]).getByRole("button", { name: "Condition", exact: true }));
+        await screen.findByRole("combobox", { name: "Find attributes, results" });
+        assert.isNotNull(cards()[1].querySelector("[data-new-step]"), "B's new step waits for its value");
+        assert.isTrue(cards()[0].hasAttribute("data-folded"), "A stays folded while B's picker is open");
+        await userEvent.keyboard("Largest component{Enter}");
+        await waitFor(() => {
+            assert.lengthOf(branchesOf(session, layer)[1]?.steps ?? [], 2, "B holds its new condition");
+        });
+        assert.isTrue(cards()[0].hasAttribute("data-folded"), "A is still folded");
+        assert.isFalse(cards()[1].hasAttribute("data-folded"), "B is open");
     });
 });

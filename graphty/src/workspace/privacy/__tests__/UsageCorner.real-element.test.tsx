@@ -6,12 +6,11 @@
 // Registers the real <graphty-element>, as main.tsx does.
 import "@graphty/graphty-element";
 
-import { act } from "react";
 import { afterEach, assert, beforeAll, beforeEach, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { openSampleFromStart } from "../../../test/open";
-import { screen, waitFor } from "../../../test/test-utils";
+import { act, screen, waitFor } from "../../../test/test-utils";
 import { openDataPage } from "../../data-page/request";
 import { forgetUsageAnswer } from "../usageData";
 

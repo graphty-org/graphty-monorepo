@@ -6,9 +6,11 @@
 import type { DuplicatePolicy } from "@graphty/graph-format";
 
 import type { EdgeId, NodeId, SourceKey } from "../../catalog/types";
+import type { HeldRows } from "../commands/data";
 import type { DataImportSourceCommand } from "../commands/source-load";
 import type { DefaultableLimits } from "../limits";
 import type { SessionCommand } from "../planning";
+import type { ReplacePlan } from "../replace";
 import type { SessionEventMap, SourceLoaded } from "../types";
 import type { SourceLedger } from "./ledger";
 import type { ExpandOptions, SourceLoadRecord, SourceRefreshReport } from "./types";
@@ -60,6 +62,12 @@ export interface SourceHost {
      * @returns the entry's key, or undefined when the graph lists none for it
      */
     sourceKeyOf(load: string): SourceKey | undefined;
+    /**
+     * The loads that would make each node on a fresh read of them, by `data.sources()` key: an
+     * edge table read with unmatched ends left out makes none of the nodes it only named.
+     * @returns the loads by node id, oldest first
+     */
+    nodeMakers(): ReadonlyMap<NodeId, readonly SourceKey[]>;
     /**
      * The credential slot an opened project's load filled, as its file named it.
      * @param load - the load's key
@@ -160,7 +168,31 @@ export interface SourceHost {
         load: string,
         command: DataImportSourceCommand,
     ) => Promise<SourceRefreshReport | undefined>;
+    /**
+     * The steps a refresh takes so the columns the load read and its newer copy lacks come off the
+     * rows it keeps, and the load's record of its columns becomes the newer copy's (issue #11978),
+     * as a replace takes them off; none for a load that kept no record of its columns.
+     * @param load - the load's key, from `loads()`
+     * @param nodes - the load's nodes now
+     * @param edges - the load's edges now
+     * @param held - the newer copy's rows
+     * @param plan - the refresh's plan, for the rows it removes
+     * @returns the steps, to run before the refresh's own updates
+     */
+    droppedColumns(
+        load: string,
+        nodes: LoadRows<NodeId>,
+        edges: LoadRows<EdgeId>,
+        held: HeldRows,
+        plan: Pick<ReplacePlan, "removeNodes" | "removeEdges">,
+    ): readonly SessionCommand[];
 }
+
+/** A load's nodes or edges as the graph holds them now, each with its record. */
+export type LoadRows<I extends NodeId | EdgeId> = readonly {
+    readonly id: I;
+    readonly data: Readonly<Record<string, unknown>>;
+}[];
 
 /** An expansion running for some seeds, and the options it was asked with. */
 export interface RunningExpansion {

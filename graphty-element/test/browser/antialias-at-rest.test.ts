@@ -288,6 +288,40 @@ describe('antialias "at-rest"', () => {
         });
     }
 
+    it("says whether the frame on the canvas is multisampled (frameMultisampled)", async () => {
+        const { element, frames } = await loaded("at-rest");
+        await untilHeld(element);
+        assert.isTrue(element.frameMultisampled, "the frame a still scene rests on");
+        // From the press on: the mouse's move onto the node before it is a motion of its own, which may
+        // end in a held frame.
+        const shownAfter: boolean[] = [];
+        let pressed = false;
+        element.addEventListener("pointerdown", () => (pressed = true), { once: true, capture: true });
+        element.graph.getScene().onAfterRenderObservable.add(() => {
+            if (pressed) {
+                shownAfter.push(element.frameMultisampled);
+            }
+        });
+        await dragNode(element, frames);
+        await untilHeld(element);
+
+        assert.isAtLeast(shownAfter.length, 2, "the drag drew frames");
+        assert.isTrue(shownAfter.at(-1), "the held frame");
+        assert.deepEqual(
+            shownAfter.slice(0, -1).filter(Boolean),
+            [],
+            `every frame drawn while moving is not: ${JSON.stringify(shownAfter)}`,
+        );
+    });
+
+    it("reads frameMultisampled true under antialias true and false under false", async () => {
+        const on = await loaded(true);
+        assert.isTrue(on.element.frameMultisampled);
+        on.element.remove();
+        const off = await loaded(false);
+        assert.isFalse(off.element.frameMultisampled);
+    });
+
     it("draws the multisampled frame again after a resize", async () => {
         const { element } = await loaded("at-rest");
         await untilHeld(element);

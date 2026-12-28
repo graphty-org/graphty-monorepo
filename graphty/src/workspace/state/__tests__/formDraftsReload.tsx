@@ -1038,7 +1038,7 @@ export function describeFormDraftsReload({ lostSession }: { lostSession: boolean
         });
 
         describe("with styles from files on, whose Style tab draws every property's own field", () => {
-            withFeatures(["file-styles"]);
+            withFeatures([]);
 
             it("puts back the words typed in a property row's text field, which Enter then writes", async () => {
                 const before = await openAutosaved("Les Miserables");

@@ -112,8 +112,8 @@ never zoomed past 100 percent, as yEd's Fit Content frames it.
 await element.session.data.import(source, { styles: "file", styleOptions: { framing: "file" } });
 ```
 
-The setting is saved in a project file and undone like any other project setting. A load with
-`styles: "file"` needs the `file-styles` experiment; see [Styles from Files](./file-styles).
+The setting is saved in a project file and undone like any other project setting. See
+[Styles from Files](./file-styles) for the rest of what a load with `styles: "file"` draws.
 
 ### Zoom In and Out
 

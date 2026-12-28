@@ -871,12 +871,7 @@ await element.session.styles.add({
 `stops` takes the place of `scale`, `domain`, `range` and `palette` (leave `scale` out or set it to
 `"linear"`); the others are refused beside it, because the points already say what each would. It
 is how a Cytoscape continuous mapping is drawn when a file's styles are loaded (see
-[Styles from Files](./file-styles), the `file-styles` experiment).
-
-The channels and values added to draw other programs' files (flat node shapes, borders, widths and
-heights, more arrowheads and line patterns, and the rest) are part of the `file-styles` experiment:
-with it off, `session.catalog.channels(target)` leaves them out, and a layer that writes one is
-still drawn. See [Experiments](./experiments).
+[Styles from Files](./file-styles)).
 
 A number outside what a channel can draw (a negative size, an opacity above 1) is still clamped,
 and a node color with alpha is still drawn opaque; `styles.counts(id)` reports both per layer, as
@@ -929,17 +924,25 @@ pins, a reader's lock and hidden rows. The tree is the paint order. See
 [Previewing a Binding](./binding-preview.md), [One Color for One Value](./value-entries.md) and
 [Colors Across Rows](./colors-across-rows.md).
 
-## Layers the element owns
+## The default look is an ordinary row
 
-Every graph starts with two layers the element owns, with `source: { by: "element" }`: the
-defaults every node and edge is drawn from (`reason: "default"`), and the one that paints the
-selection. How elements outside a time window look is never one of them: that is an ordinary
-layer selecting `{ match: "state", state: "outsideWindow" }`, such as the Timeline Hidden row the
-timeline adds. See [What lies outside the window](./timeline.md#what-lies-outside-the-window).
+Every new project starts with one row, Everything, that selects every node and edge and sets the
+colors and sizes they are drawn with before anything else is asked for. It is data written once,
+not a layer the element keeps for itself: like any row it can be renamed, edited, moved, hidden,
+locked or deleted, and a save keeps whatever was done to it. It writes no shape, line pattern or
+arrowhead: a channel no row sets is drawn with its default (`ChannelDescriptor.default`).
+`toDocument()` writes the row with the rest and marks the document `defaultLookInLayers: true`; a
+file written before that mark gets the default look back, at the bottom, when it opens as a
+project.
 
-They are `locked`: removing, editing or moving one is refused with `E_PROTECTED`, and `add()` will
-not mint an element source at all. You paint over them by adding your own layer on top, which is
-what a layer on top is for.
+The bottom row, when every layer of it selects everything, is the stack's floor: the base look. A
+run's suggested layers are never held back by it, a legend leaves its fixed values out, and a
+style document that holds a whole look puts its own floor in place of the stack's. Which row is
+the floor follows from where it sits and what it selects, never from who made it.
+
+How elements outside a time window look is an ordinary layer too, selecting
+`{ match: "state", state: "outsideWindow" }`, such as the Timeline Hidden row the timeline adds.
+See [What lies outside the window](./timeline.md#what-lies-outside-the-window).
 
 ## What is not a style
 
@@ -1006,7 +1009,6 @@ word:
 
 | `fact.code`       | Why the channel cannot be edited there                                   | `fact.params`                        |
 | ----------------- | ------------------------------------------------------------------------ | ------------------------------------ |
-| `layer.locked`    | The layer belongs to the element; add a layer above it instead           | `layerId`, `name`                    |
 | `channel.encoded` | The layer works the channel out from the data; `resolveToStatic()` first | `layerId`, `name`, `channel`, `path` |
 
 ```typescript

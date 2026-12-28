@@ -816,6 +816,24 @@ export class ManagedRun<T = RunResult> implements Run<T> {
     }
 
     /**
+     * {@link ManagedRun.result}, or undefined once the run is removed: what `status` and `result`
+     * read together, with the slice's entry looked up once. Internal: a style walk reads a run's
+     * result once per element, and the two getters looked the entry up twice each time (issue
+     * #11868).
+     * @returns The result, or undefined when there is none or the run is removed.
+     */
+    resultUnlessRemoved(): T | undefined {
+        if (this.surroundings.entry === undefined) {
+            return this.statusValue === "removed" ? undefined : this.resultValue;
+        }
+
+        const entry = this.surroundings.entry();
+        const status = this.live || !this.committed ? this.statusValue : (entry?.record.status ?? "removed");
+
+        return status === "removed" ? undefined : (entry?.result as T | undefined);
+    }
+
+    /**
      * The result the latest execution produced, before it is recorded: what a commit writes.
      * @returns The result, or undefined when the execution produced none.
      */

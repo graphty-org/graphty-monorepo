@@ -134,8 +134,9 @@ promotion", listed in its issue, not as dead.
 `release.yml` keeps its name and its trusted-publishing entries. It becomes the full run plus the
 nightly promotion.
 
-**Schedule.** The Cloudflare Worker in `tools/release-scheduler/` keeps its cron
-(`0 0,6,12,18 * * *`) and its dispatch; only the input gains `mode: "full"`.
+**Schedule.** The release scheduler keeps its slots (00:00, 06:00, 12:00 and 18:00 UTC) and its
+dispatch; only the input gains `mode: "full"`. (It was a Cloudflare Worker; since 2026-12 it is the
+`ReleaseScheduler` Lambda in `tools/pipeline-health/`.)
 
 **Which commit.** The pick job takes the newest master first-parent commit whose push run of
 ci.yml is green and whose `site-<sha>` artifact exists, as `deploy-pages.yml` recorded them in the

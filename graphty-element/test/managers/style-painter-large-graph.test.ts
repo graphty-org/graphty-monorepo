@@ -40,7 +40,7 @@ async function painted(large: () => boolean, detail?: "full" | "low"): Promise<S
         elements,
         measured: () => undefined,
     });
-    const styles = createStylesApi({ elements, base: [], repaint: engine.repaint });
+    const styles = createStylesApi({ elements, repaint: engine.repaint });
     const painter = new StylePainter(undefined, undefined, undefined, large);
     painter.bind(engine);
     if (detail !== undefined) {

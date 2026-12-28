@@ -1,7 +1,7 @@
 import { ModalFooter, PageList } from "@graphty/compact-mantine";
 import { CANVAS_KEY_DESCRIPTORS } from "@graphty/graphty-element/catalog";
 import { Button, Kbd, Modal, Stack, Text, Title } from "@mantine/core";
-import React, { useState } from "react";
+import React from "react";
 
 import { BrandLogo } from "../../components/BrandLogo";
 import { switchedOff } from "../commands/registry";
@@ -39,6 +39,9 @@ function AboutDialog(): React.JSX.Element {
 /** The group the drawing's own keys are listed under: they work while the drawing has focus. */
 const CANVAS_GROUP = "Drawing";
 
+/** The dialog id's prefix for a picked group: "shortcuts:<group>". */
+const SHORTCUTS_GROUP = "shortcuts:";
+
 /**
  * The keys graphty-element answers on the focused drawing, from its catalog: one row per action
  * and view, such as "Zoom in, 3D: W = +".
@@ -54,13 +57,18 @@ function canvasRows(): { label: string; keys: string[] }[] {
 /**
  * Keyboard shortcuts: every built command that has a key, and the drawing's own keys, in a centered two-column dialog like
  * Settings -- "All" plus one entry per command group on the left, that group's rows on the right.
- * @returns The dialog, open while the workspace dialog is "shortcuts"
+ * @returns The dialog, open while the workspace dialog is "shortcuts" (All) or "shortcuts:<group>"
  */
 function ShortcutsDialog(): React.JSX.Element {
     const workspace = useWorkspace();
     const { store, registry, session } = workspace;
-    const opened = useWorkspaceState((state) => state.dialog === "shortcuts");
-    const [current, setCurrent] = useState("all");
+    const dialog = useWorkspaceState((state) => state.dialog);
+    const opened = dialog === "shortcuts" || (dialog?.startsWith(SHORTCUTS_GROUP) ?? false);
+    // The group shown rides in the kept dialog id, as Settings' section does, so a reload reopens on it.
+    const picked = dialog?.startsWith(SHORTCUTS_GROUP) === true ? dialog.slice(SHORTCUTS_GROUP.length) : "all";
+    const setCurrent = (group: string): void => {
+        store.set({ dialog: group === "all" ? "shortcuts" : `${SHORTCUTS_GROUP}${group}` });
+    };
     const close = (): void => {
         store.set({ dialog: null });
     };
@@ -76,6 +84,8 @@ function ShortcutsDialog(): React.JSX.Element {
         }
     }
     groups.set(CANVAS_GROUP, canvasRows());
+    // A group no longer there (a command switched off) shows All.
+    const current = groups.has(picked) ? picked : "all";
     const shown = current === "all" ? [...groups] : [...groups].filter(([group]) => group === current);
     const title = current === "all" ? "All" : current;
     return (

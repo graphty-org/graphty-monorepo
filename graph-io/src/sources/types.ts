@@ -174,6 +174,11 @@ export interface SourceFile {
  * @category Network sources
  */
 export type SourceRequestInit = RequestInit & {
+    /**
+     * Ends this one request when it aborts (a deadline of its own), beside the load's signal, which
+     * always applies. Its abort rejects the fetch with its reason and is never retried.
+     */
+    readonly signal?: AbortSignal | null | undefined;
     /** false: never retry this request. */
     readonly retry?: false | undefined;
     /** Mark a POST as safe to retry (a read-only query). GET and HEAD always are. */

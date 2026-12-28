@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { FieldDescriptor, NodeId } from "../catalog/types";
 import { defineOptions, type InferOptions, parseOptions } from "../config";
 import { otherIdSpelling, rowOfEitherSpelling } from "../data/nodeIdSpelling";
-import type { ResultElementValues } from "../session/results";
 import { caveat, noted } from "../session/runs/caveatFacts";
 import type { GraphSession } from "../session/types";
 import { Algorithm } from "./Algorithm";
@@ -277,11 +276,18 @@ export class PageRankAlgorithm extends MetricAlgorithm<PageRankOptions> {
         context.signal.throwIfAborted();
 
         const { ids } = snapshot;
-        const measured: ResultElementValues[] = [];
-        await walkInChunks(nodeIds, context, "reading-ranks", (nodeId) => {
-            const index = ids.indexOf(nodeId);
+        /* Published as columns, as degree is: an object per node, read back into a column by the
+           result, cost more than reading the ranks (about 70 ms of a click at 100,000 nodes, issue
+           #11868). A node the snapshot does not hold is left out, so it reads as unmeasured. */
+        const measured: NodeId[] = [];
+        const ranks = new Float64Array(nodeIds.length);
+        await walkInChunks(nodeIds, context, "reading-ranks", (nodeId, at) => {
+            // The run's nodes are the snapshot's rows in order unless a scope cut them: no id lookup then.
+            const index = at < ids.size && ids.idOf(at) === nodeId ? at : ids.indexOf(nodeId);
             const rank = index === INVALID_INDEX ? undefined : value.scores[index];
-            measured.push({ id: nodeId, values: rank === undefined ? {} : { value: rank } });
+            if (rank !== undefined) {
+                ranks[measured.push(nodeId) - 1] = rank;
+            }
         });
 
         const facts = [caveat("pagerank.damping", { dampingFactor }), caveat("pagerank.sums-to-one")];
@@ -311,7 +317,7 @@ export class PageRankAlgorithm extends MetricAlgorithm<PageRankOptions> {
         }
 
         return {
-            nodes: measured,
+            nodes: { ids: measured, columns: { value: ranks.subarray(0, measured.length) } },
             // Raw ranks, published as they were computed.
             normalization: "none",
             caveats: {

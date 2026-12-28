@@ -15,6 +15,7 @@ import { GENERATED, type SampleCardData } from "./sampleLibrary";
  * @returns The picture
  */
 function CardPicture({ address }: Readonly<{ address: () => string | undefined }>): React.JSX.Element {
+    // on reload: fresh: read: the picture's address is worked out again from the site's configuration
     const picture = useSyncExternalStore(onSiteConfig, address);
     return picture === undefined ? (
         <span className="ws-land-sample-pic ws-land-sample-none" aria-hidden>

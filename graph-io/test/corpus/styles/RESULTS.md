@@ -15,7 +15,7 @@ Tool values are elements drawn with the writing program's default.
 | cx/fidelity/lianhe-affiliation.cx.gz | ok | 244 | 388 | 5 | 5 | 323 | 52% | 26% | 0 | 3951 | 0 | W_STYLE_NOT_CARRIED |
 | cx/fidelity/nci-pid-rhoa.cx | ok | 48 | 63 | 4 | 6 | 159 | 0% | 0% | 0 | 714 | 0 | W_STYLE_NOT_CARRIED |
 | cx/fidelity/polygenic-sle.cx.gz | ok | 127 | 497 | 6 | 3 | 969 | 0% | 0% | 0 | 3998 | 0 | W_STYLE_MAPPING_COLUMN_MISSING, W_STYLE_NOT_CARRIED |
-| cx/fidelity/radiation-bibliography.cx.gz | ok | 188 | 207 | 5 | 7 | 505 | 9% | 9% | 0 | 2558 | 0 | W_STYLE_MAPPING_COLUMN_MISSING, W_STYLE_NOT_CARRIED |
+| cx/fidelity/radiation-bibliography.cx.gz | ok | 188 | 207 | 5 | 7 | 506 | 9% | 9% | 0 | 2558 | 0 | W_STYLE_MAPPING_COLUMN_MISSING, W_STYLE_NOT_CARRIED |
 | cx/fidelity/repro-locked-own-size.cx | ok | 12 | 12 | 5 | 2 | 22 | 82% | 82% | 0 | 384 | 0 |  |
 | cx/fidelity/repro-unplaced-boxes.cx | ok | 24 | 29 | 3 | 3 | 0 | - | - | 0 | 799 | 0 |  |
 | cx/fidelity/syn-bypass.cx | ok | 64 | 90 | 7 | 5 | 278 | 99% | 90% | 0 | 988 | 0 | W_STYLE_NOT_CARRIED |

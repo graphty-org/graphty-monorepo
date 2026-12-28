@@ -119,6 +119,16 @@ type DataSourceClass = (new (opts: object) => DataSource) & FormatStatics;
 const dataSourceRegistry = new SharedImplementationMap<DataSourceClass>("format");
 
 /**
+ * The class registered for a format, without making a reader: a reader's constructor may act (a
+ * registered source records its options), so a question about the format asks the class.
+ * @param type - The format.
+ * @returns The class, or undefined when no reader reads the format.
+ */
+export function readerClassOf(type: string): (new (opts: object) => DataSource) | undefined {
+    return dataSourceRegistry.get(type);
+}
+
+/**
  * The keys in an options object that belong to the ELEMENT rather than to the format.
  *
  * Three of them are how bytes arrive and two are the limits the base class applies, all declared

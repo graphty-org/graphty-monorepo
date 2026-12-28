@@ -77,8 +77,8 @@ describe("the empty Fill color box", () => {
         const session = await openSample();
         const id = await openLayer(session, "Unpainted", { "node.size": 2 });
         await userEvent.click(page.getByRole("button", { name: "Add to node fill", exact: true }));
-        // Fill offers Color and Picture in a menu.
-        await userEvent.click(page.getByRole("menuitem", { name: "Color", exact: true }));
+        // Fill lists its paints in a menu: Solid is the color.
+        await userEvent.click(page.getByRole("menuitem", { name: "Solid", exact: true }));
         const box = await waitFor(() => {
             const found = document.querySelector<HTMLInputElement>('[data-line="node.color"] input');
             assert.isNotNull(found);

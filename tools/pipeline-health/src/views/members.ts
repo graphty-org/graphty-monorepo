@@ -650,6 +650,20 @@ async function untrackedNote(reads: Reads, s: MemberStatus): Promise<Fact | unde
 }
 
 /**
+ * The pull requests flaky.blocked counts and the flaky tests holding each, as parallel lists, one entry per test.
+ * @param reads - the store reads shared by this build
+ * @param s - the member's status
+ * @returns the note, or undefined when it counts none
+ */
+async function blockedNote(reads: Reads, s: MemberStatus): Promise<Fact | undefined> {
+    const list = s.value ? await readSnapshot(reads.store, "flaky-blocked") : undefined;
+    const pairs = (list ?? []).flatMap((b) => b.tests.map((t) => [b.pr, t] as const));
+    return pairs.length
+        ? f("note.flaky_blocked", { prs: pairs.map(([pr]) => pr), tests: pairs.map(([, t]) => t) })
+        : undefined;
+}
+
+/**
  * What is known about a member now, under its definition: the pull requests behind a PR count, and how many
  * chronically failing jobs have no open issue (that, not the count, turns the row red).
  * @param reads - the store reads shared by this build
@@ -666,6 +680,9 @@ async function noteOf(reads: Reads, s: MemberStatus): Promise<Fact | undefined> 
     }
     if (s.id === "flaky.no_issue") {
         return untrackedNote(reads, s);
+    }
+    if (s.id === "flaky.blocked") {
+        return blockedNote(reads, s);
     }
     if (s.id === "flaky.net_new") {
         const added = s.facts?.["flaky.net_added"];

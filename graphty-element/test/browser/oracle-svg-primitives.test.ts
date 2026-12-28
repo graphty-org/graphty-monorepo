@@ -602,6 +602,8 @@ describe("the oracle SVG reader", () => {
             ${label('<tspan dy="11px" x="0" style="color: rgb(255, 0, 0); fill: rgb(255, 0, 0);">Red</tspan>', 220)}
             ${label('<tspan dy="11px" x="0" style="font-weight: bold;">A long</tspan>...', 320)}
             ${label('<tspan dy="27px" x="0"><tspan style="font-weight: bold;">Red arrows</tspan></tspan><tspan dy="45px" x="0"><tspan style="font-weight: bold;">rather</tspan></tspan>', 20)}
+            ${label('<tspan dy="11px" x="0" style="font-weight: bold;">A long</tspan>\u2026', 120)}
+            ${label('<tspan dy="11px" x="0" style="font-weight: bold;">A long</tspan> label', 220)}
         </svg>`;
         const texts = readSvgPrimitives(svg).prims.flatMap((p) => (p.text ? [p.text] : []));
         assert.deepEqual(
@@ -610,10 +612,13 @@ describe("the oracle SVG reader", () => {
                 ["Bold", 700, 12, "#000000"],
                 ["H2", 700, 18, "#000000"],
                 ["Red", 400, 12, "#ff0000"],
-                // a word outside the tspan: the text's own font
-                ["A long...", 400, 12, "#000000"],
+                // a truncation mark outside the tspan is no word: the run's font (p5 v2-markup-wrapping)
+                ["A long...", 700, 12, "#000000"],
                 // graphml-yfiles-html-ss13-tree.svg: paragraphs of <strong>, a tspan in a tspan
                 ["Red arrows\nrather", 700, 12, "#000000"],
+                ["A long\u2026", 700, 12, "#000000"],
+                // a word outside the tspan: the text's own font
+                ["A long label", 400, 12, "#000000"],
             ],
         );
     });

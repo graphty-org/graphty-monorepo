@@ -49,7 +49,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 
 import { weightName } from "../analyze/words";
 import { NO_NODE_ROW } from "../data-place/words";
-import { fileStylesOn } from "../features";
 import { focusIsLost } from "../frame/focus";
 import { GLYPHS } from "../glyphs";
 import { valueWord } from "../inspector/words";
@@ -559,7 +558,7 @@ function DataPageView({ onRestart }: { readonly onRestart: () => void }): React.
                           session,
                           sources[0].key,
                           incoming,
-                          loadChoices(draft, choices, "merge", fileStylesOn(session)),
+                          loadChoices(draft, choices, "merge"),
                       ).catch(() => {
                           store.set({ notice: { message: "Not replaced" } });
                       });
@@ -1180,7 +1179,6 @@ function weightTable(page: LoadDraftState, draft: LoadDraft | null): DraftTable 
  * @returns The button, its menu and the pop-overs
  */
 function PageMore({ page }: PartProps): React.JSX.Element {
-    const { session } = useWorkspace();
     const { draft, settings, choices } = page;
     const type = settings.type ?? draft?.type;
     const weighted = weightTable(page, draft);
@@ -1188,7 +1186,7 @@ function PageMore({ page }: PartProps): React.JSX.Element {
     const direction =
         (Object.keys(DIRECTIONS) as (keyof typeof DIRECTIONS)[]).find((key) => DIRECTIONS[key] === choices.directed) ??
         "auto";
-    const styles = draft !== null && fileStylesOn(session) && offersStyles(draft);
+    const styles = draft !== null && offersStyles(draft);
     const file: OptionGroup = {
         id: "file",
         title: "File settings",

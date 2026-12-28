@@ -19,6 +19,7 @@ import React, { useState } from "react";
 import { imageKey } from "../canvas/legendWords";
 import { GLYPHS } from "../glyphs";
 import { runName } from "../runWords";
+import { useKeptEntry } from "../state/useKeptEntry";
 import { useWorkspace, useWorkspaceState } from "../state/WorkspaceContext";
 import { useDataVersion } from "../style/useStyleVersion";
 import {
@@ -109,8 +110,14 @@ export function ReportOutput({
     const { element, session, store } = useWorkspace();
     const project = useWorkspaceState((state) => state.project?.name ?? "untitled");
     const legendShown = useWorkspaceState((state) => state.legendShown);
+    // on reload: fresh: read: the saved reports, read again from the browser's storage
     const [configs, setConfigs] = useState<readonly ReportConfig[]>(readReportConfigs);
-    const [savedName, setSavedName] = useState<string | null>(null);
+    // The saved report picked comes back on reload while the output is open.
+    const [saved, keepSaved] = useKeptEntry("textDrafts", "export:report:saved");
+    const savedName = saved?.typing ?? null;
+    const setSavedName = (name: string | null): void => {
+        keepSaved(name === null ? undefined : { typing: name });
+    };
     const pins = useWorkspaceState((state) => state.reportPins);
     // Counted on each draw, which a data change brings: a dialog a reload reopens is drawn before
     // the work is back.

@@ -72,9 +72,10 @@ export function isTourPause(stop: AnyStop): stop is TourPause {
  * `cancelCameraAnimation()` was called; `"interrupted"` the reader moved the camera or pressed the
  * canvas; `"replaced"` another tour, a recording, `setCameraState`, `applyCameraView`, the
  * `view.camera` op or a screenshot with a `camera` moved the camera; `"mode-changed"` the drawing
- * mode switched (2D, 3D or immersive).
+ * mode switched (2D, 3D or immersive); `"removed"` the saved tour it plays was removed or renamed in
+ * `session.tours` (an undo or a project load included).
  */
-export type TourEndReason = "finished" | "canceled" | "interrupted" | "replaced" | "mode-changed";
+export type TourEndReason = "finished" | "canceled" | "interrupted" | "replaced" | "mode-changed" | "removed";
 
 /** One stop of a {@link TourPlan}. */
 export interface TourPlanStop {

@@ -283,8 +283,6 @@ const OPERATIONS: readonly Operation[] = [
 function origin(layer: Layer): string {
     const { source } = layer;
     switch (source.by) {
-        case "element":
-            return `element:${source.reason}`;
         case "template":
             return `template:${source.templateId}`;
         case "run":

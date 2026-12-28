@@ -30,7 +30,6 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js"
 import { RawTexture2DArray } from "@babylonjs/core/Materials/Textures/rawTexture2DArray.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
-import { VertexBuffer } from "@babylonjs/core/Meshes/buffer.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
@@ -38,7 +37,9 @@ import type { Observer } from "@babylonjs/core/Misc/observable.js";
 import type { RenderingGroupInfo } from "@babylonjs/core/Rendering/renderingManager.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
+import { syncWorldMatrix } from "../render/syncWorldMatrix";
 import { PREMULTIPLIED_ALPHA_MODE } from "./LabelBatch";
+import type { LabelPlane } from "./LabelPlane";
 
 /** The name of a scene's one label draw. */
 const LABEL_ATLAS_NAME = "labelAtlas";
@@ -55,6 +56,9 @@ const LABEL_GROUP = 1;
  * labels nearest the camera, so the array's labels behind them are drawn first, as before.
  */
 const ATLAS_ALPHA_INDEX = 1e308;
+
+/** Floats {@link LabelAtlas.gather} keeps a shown label: its unturned matrix (12), size (2), turn (1) and texels (5). */
+const GATHERED = 20;
 
 /** The side of one layer of the array, in texels. */
 const SIDE = 2048;
@@ -116,15 +120,10 @@ interface Page {
  * not kept: its pixels live only in the array, so the label can free them (LabelTexture).
  */
 interface Entry {
-    readonly mesh: Mesh;
+    readonly mesh: LabelPlane;
     width: number;
     height: number;
     slot: Slot;
-    /** The plane's position buffer its size was read from: a resized plane gets a new one (RichTextLabel's `spanTarget`). */
-    positions: VertexBuffer | null;
-    /** The plane's width and height, as its vertices hold them. */
-    sizeX: number;
-    sizeY: number;
     /**
      * The plane's world matrix before the camera's turn: rows x, y and z of its 3x3 part, then its position. A
      * camera-facing plane's world matrix is this, turned like the camera (see {@link LabelAtlas.place}); only the turn
@@ -141,7 +140,12 @@ interface Placement {
     /** The parent's world matrix, and the update it was copied at. */
     readonly parentWorld: Float32Array;
     parentFlag: number;
-    /** The plane's billboard mode, position, scaling and rotation (a quaternion's w, or NaN for Euler angles). */
+    /** The parent's parent's {@link versionOf} when the parent's matrix was copied, or NaN. */
+    grandVersion: number;
+    /**
+     * The plane's billboard mode, position, scaling and rotation (a quaternion's w, or NaN for Euler angles); then, for a
+     * plane hung from a pivot, the pivot's position, scaling and eye line, and the camera's view it was read under.
+     */
     readonly own: Float64Array;
 }
 
@@ -155,20 +159,16 @@ interface Placement {
  * @param into - The placement.
  * @returns True when the plane may have moved.
  */
-function readPlacement(mesh: Mesh, into: Placement): boolean {
+function readPlacement(mesh: LabelPlane, into: Placement): boolean {
     const { parent, position, scaling, rotationQuaternion: q, rotation } = mesh;
     let moved = into.parent !== parent;
     into.parent = parent;
     if (parent instanceof TransformNode) {
-        const world = parent.getWorldMatrix();
-        if (world.updateFlag !== into.parentFlag) {
-            into.parentFlag = world.updateFlag;
-            moved = copyIfChanged(world.m, into.parentWorld) || moved;
-        }
+        moved = readParent(parent, into, moved) || moved;
     }
     const { own } = into;
-    let changed = own[0] !== mesh.billboardMode;
-    own[0] = mesh.billboardMode;
+    let changed = own[0] !== mesh.facing;
+    own[0] = mesh.facing;
     changed = setIfChanged(own, 1, position.x) || changed;
     changed = setIfChanged(own, 2, position.y) || changed;
     changed = setIfChanged(own, 3, position.z) || changed;
@@ -179,7 +179,134 @@ function readPlacement(mesh: Mesh, into: Placement): boolean {
     changed = setIfChanged(own, 8, q ? q.y : rotation.y) || changed;
     changed = setIfChanged(own, 9, q ? q.z : rotation.z) || changed;
     changed = setIfChanged(own, 10, q ? q.w : Number.NaN) || changed;
+    const { pivot } = mesh;
+    if (pivot !== null) {
+        // A pivot turns like the camera, and the label hangs in front of it: every camera move moves the label.
+        changed = setIfChanged(own, 11, pivot.position.x) || changed;
+        changed = setIfChanged(own, 12, pivot.position.y) || changed;
+        changed = setIfChanged(own, 13, pivot.position.z) || changed;
+        changed = setIfChanged(own, 14, pivot.scaling.x) || changed;
+        changed = setIfChanged(own, 15, pivot.scaling.y) || changed;
+        changed = setIfChanged(own, 16, pivot.scaling.z) || changed;
+        changed = setIfChanged(own, 17, pivot.eyeLine ? 1 : 0) || changed;
+        const camera = mesh.getScene().activeCamera;
+        changed = setIfChanged(own, 18, camera?.getViewMatrix().updateFlag ?? Number.NaN) || changed;
+    } else {
+        changed = setIfChanged(own, 11, Number.NaN) || changed;
+    }
     return moved || changed;
+}
+
+/**
+ * Bring a placement's copy of the parent's world matrix up to date, unless it still holds.
+ * @param parent - The label's parent.
+ * @param into - The placement.
+ * @param reparented - Whether the label was hung from another parent since the placement was read.
+ * @returns True when the parent's matrix changed.
+ */
+function readParent(parent: TransformNode, into: Placement, reparented: boolean): boolean {
+    const current = !reparented && parentCurrent(parent, into);
+    if (current && parent.worldMatrixFromCache.updateFlag === into.parentFlag) {
+        return false;
+    }
+    // As of now, not as of the last render: the node it hangs from may have been rescaled this frame. A parent computed
+    // again since, with nothing of its own or its parent's moved, is read as it was computed: computed again here,
+    // every label's node was, when the graph root was stale to Babylon (a pick's target computes it, forced) --
+    // 100,000 of them on the first hover after a read of every node's place (issue #11925).
+    const world = current ? parent.worldMatrixFromCache : syncWorldMatrix(parent);
+    let changed = false;
+    if (world.updateFlag !== into.parentFlag) {
+        into.parentFlag = world.updateFlag;
+        changed = copyIfChanged(world.m, into.parentWorld);
+    }
+    const { parent: grand } = parent;
+    into.grandVersion = grand instanceof TransformNode ? versionOf(grand) : -1;
+    return changed;
+}
+
+/** A parent's parent's world matrix as {@link parentCurrent} last read it, and a count of the times its numbers changed. */
+interface Grandparent {
+    flag: number;
+    readonly world: Float64Array;
+    version: number;
+}
+
+const grandparents = new WeakMap<TransformNode, Grandparent>();
+
+/** {@link versionOf}'s last answer: the node, the render and its matrix's update it was given for. */
+const lastVersion: { node: WeakRef<TransformNode> | null; renderId: number; flag: number; version: number } = {
+    node: null,
+    renderId: Number.NaN,
+    flag: Number.NaN,
+    version: 0,
+};
+
+/**
+ * How many times a node's world matrix has changed by value since it was first asked about. Babylon counts a matrix
+ * computed again to the same numbers as changed (its update flag), and the graph root is computed again, to the same
+ * numbers, by any forced computation below it (a pick's target, a framing): every node under it is then stale to
+ * Babylon, and reading 100,000 label parents' matrices on the next camera move computed each one again, about 80 ms
+ * (issue #11667).
+ * @param node - The node.
+ * @returns The count.
+ */
+function versionOf(node: TransformNode): number {
+    // Every label of a graph shares one: asked again in the same render, unmoved, it is the last answer.
+    const memo = lastVersion;
+    const renderId = node.getScene().getRenderId();
+    if (
+        memo.node?.deref() === node &&
+        memo.renderId === renderId &&
+        memo.flag === node.worldMatrixFromCache.updateFlag &&
+        node.isSynchronized()
+    ) {
+        return memo.version;
+    }
+    let seen = grandparents.get(node);
+    if (seen === undefined) {
+        seen = { flag: Number.NaN, world: new Float64Array(16), version: 0 };
+        grandparents.set(node, seen);
+    }
+    const world = syncWorldMatrix(node);
+    if (world.updateFlag !== seen.flag) {
+        seen.flag = world.updateFlag;
+        const { m } = world;
+        let changed = false;
+        for (let i = 0; i < 16; i++) {
+            if (seen.world[i] !== m[i]) {
+                seen.world[i] = m[i];
+                changed = true;
+            }
+        }
+        if (changed) {
+            seen.version++;
+        }
+    }
+    if (memo.node?.deref() !== node) {
+        memo.node = new WeakRef(node);
+    }
+    memo.renderId = renderId;
+    memo.flag = world.updateFlag;
+    memo.version = seen.version;
+    return seen.version;
+}
+
+/**
+ * Whether a label's parent's cached world matrix is its world matrix now, without asking Babylon to compute it:
+ * nothing of its own moved since its last compute, and its own parent's world matrix holds the same numbers as when
+ * the placement was read. When its update flag is also the one copied, the placement still holds.
+ * @param parent - The label's parent.
+ * @param into - The placement, which keeps the parent's parent's {@link versionOf} it was read under.
+ * @returns True when the parent's cached matrix is current.
+ */
+function parentCurrent(parent: TransformNode, into: Placement): boolean {
+    const { parent: grand } = parent;
+    const version = grand instanceof TransformNode ? versionOf(grand) : -1;
+    return (
+        version === into.grandVersion &&
+        !(parent as unknown as { _isDirty: boolean })._isDirty &&
+        parent._isSynchronized()
+    );
 }
 
 /**
@@ -405,13 +532,18 @@ export class LabelAtlas {
     private readonly material: StandardMaterial;
     private texture: RawTexture2DArray | null = null;
     private readonly packer = new Packer();
-    private readonly entries = new Map<Mesh, Entry>();
+    private readonly entries = new Map<LabelPlane, Entry>();
     private matrices = new Float32Array(16 * 64);
     private boxes = new Float32Array(4 * 64);
     private layers = new Float32Array(64);
     private readonly shown: Entry[] = [];
     /** Back-to-front sort keys, one per shown label; see {@link LabelAtlas.update}. */
     private keys = new Float64Array(64);
+    /**
+     * What each shown label's instance is written from, {@link GATHERED} floats a label in the order the labels were
+     * walked; see {@link LabelAtlas.gather}.
+     */
+    private gathered = new Float64Array(GATHERED * 64);
     /** Reads a distance's float32 bits for its sort key. */
     private readonly bits = new Float32Array(1);
     private readonly bitsAsInt = new Uint32Array(this.bits.buffer);
@@ -434,6 +566,8 @@ export class LabelAtlas {
     private changed = true;
     /** Instances written since the atlas was made, for tests: a still scene writes none. */
     private written = 0;
+    /** Labels copied into the array since the atlas was made, for tests. */
+    private uploads = 0;
     /**
      * World matrices computed for labels since the atlas was made, for tests: a camera move computes none, since a
      * camera-facing plane's matrix is its unturned one turned like the camera.
@@ -465,7 +599,7 @@ export class LabelAtlas {
      * @param scene - The label's scene.
      * @param mesh - Its plane.
      */
-    static remove(scene: Scene, mesh: Mesh): void {
+    static remove(scene: Scene, mesh: LabelPlane): void {
         const atlas = LabelAtlas.perScene.get(scene);
         if (!atlas) {
             return;
@@ -498,25 +632,20 @@ export class LabelAtlas {
      * @param mesh - Its plane.
      * @returns The matrix, or null when the label is not drawn from the array.
      */
-    static unturnedOf(scene: Scene, mesh: Mesh): Float64Array | null {
+    static unturnedOf(scene: Scene, mesh: LabelPlane): Float64Array | null {
         const atlas = LabelAtlas.perScene.get(scene);
         const entry = atlas?.entries.get(mesh);
         if (!atlas || entry === undefined) {
             return null;
         }
-        // Its parent's world matrix as of now, as a forced computation of its own would read it: the node it hangs
-        // from may have been rescaled this frame, after Babylon last computed it.
-        const { parent } = mesh;
-        if (parent instanceof TransformNode) {
-            parent.computeWorldMatrix(true);
-        }
+        // Its parent's world matrix as of now, which the placement reads (readPlacement).
         atlas.place(entry);
         return entry.unturned;
     }
 
     /**
      * How many labels are drawn from the array, how many instances the last frame drew, how many instances have
-     * been written in all, and how many layers deep the array is.
+     * been written in all, how many labels have been copied in, and how many layers deep the array is.
      * @param scene - The scene.
      * @returns The counts; zero where there is no array.
      */
@@ -524,6 +653,7 @@ export class LabelAtlas {
         labels: number;
         drawn: number;
         written: number;
+        uploads: number;
         layers: number;
         computed: number;
     } {
@@ -533,10 +663,11 @@ export class LabelAtlas {
                   labels: atlas.entries.size,
                   drawn: atlas.mesh.thinInstanceCount,
                   written: atlas.written,
+                  uploads: atlas.uploads,
                   layers: atlas.packer.layers,
                   computed: atlas.computed,
               }
-            : { labels: 0, drawn: 0, written: 0, layers: 0, computed: 0 };
+            : { labels: 0, drawn: 0, written: 0, uploads: 0, layers: 0, computed: 0 };
     }
 
     private constructor(
@@ -591,7 +722,7 @@ export class LabelAtlas {
      * @param canvas - What its texture would upload: its canvas, at the size it is drawn at.
      * @returns False when it does not fit (larger than a page, or the array is full); the label then draws itself.
      */
-    put(mesh: Mesh, canvas: ICanvas): boolean {
+    put(mesh: LabelPlane, canvas: ICanvas): boolean {
         const { width, height } = canvas;
         if (width > PAGE || height > PAGE || width < 1 || height < 1) {
             this.drop(mesh);
@@ -614,9 +745,6 @@ export class LabelAtlas {
                 width,
                 height,
                 slot,
-                positions: null,
-                sizeX: 0,
-                sizeY: 0,
                 unturned: kept?.unturned ?? new Float64Array(12),
                 placedFrom: kept?.placedFrom ?? null,
             };
@@ -638,7 +766,7 @@ export class LabelAtlas {
         return this.packer.take(width, height);
     }
 
-    private drop(mesh: Mesh): void {
+    private drop(mesh: LabelPlane): void {
         const entry = this.entries.get(mesh);
         if (entry !== undefined) {
             this.packer.give(entry.slot);
@@ -716,6 +844,7 @@ export class LabelAtlas {
      * @param canvas - What it is drawn from, at the entry's size.
      */
     private upload(entry: Entry, canvas: ICanvas): void {
+        this.uploads++;
         const internal = this.texture?.getInternalTexture();
         if (!internal) {
             return;
@@ -774,6 +903,9 @@ export class LabelAtlas {
         if (this.keys.length < this.entries.size) {
             this.keys = new Float64Array(this.entries.size * 2);
         }
+        if (this.gathered.length < this.entries.size * GATHERED) {
+            this.gathered = new Float64Array(this.entries.size * GATHERED * 2);
+        }
         const { keys } = this;
         for (const entry of this.entries.values()) {
             const { mesh } = entry;
@@ -788,6 +920,7 @@ export class LabelAtlas {
             const u = entry.unturned;
             bits[0] = Math.hypot(u[9] - eye.x, u[10] - eye.y, u[11] - eye.z);
             keys[shown.length] = 0x7fffffff - bitsAsInt[0];
+            this.gather(shown.length, entry);
             shown.push(entry);
         }
         const count = shown.length;
@@ -804,7 +937,7 @@ export class LabelAtlas {
             this.mesh.thinInstanceSetBuffer("labelLayer", this.layers, 1, false);
         }
         for (let i = 0; i < count; i++) {
-            this.write(i, shown[order[i]]);
+            this.write(i, order[i]);
         }
         this.written += count;
         if (count === 0) {
@@ -856,16 +989,18 @@ export class LabelAtlas {
             parent: undefined,
             parentWorld: new Float32Array(16).fill(Number.NaN),
             parentFlag: Number.NaN,
-            own: new Float64Array(11).fill(Number.NaN),
+            grandVersion: Number.NaN,
+            own: new Float64Array(19).fill(Number.NaN),
         });
         if (!readPlacement(entry.mesh, placedFrom)) {
             return;
         }
         this.readTurns();
-        // Forced: a matrix computed earlier in this render may be from a camera that has moved since.
-        const { m } = entry.mesh.computeWorldMatrix(true);
+        // Computed again: a matrix computed earlier in this render may be from a camera that has moved since. Not
+        // forced, which would force the graph root too and leave every other node's matrix stale.
+        const { m } = syncWorldMatrix(entry.mesh);
         this.computed++;
-        const turn = this.turnOf(entry.mesh.billboardMode);
+        const turn = this.turnOf(entry.mesh.facing);
         const { undo } = this;
         for (let r = 0; r < 3; r++) {
             for (let c = 0; c < 3; c++) {
@@ -893,51 +1028,69 @@ export class LabelAtlas {
     }
 
     /**
-     * One instance: the plane's unturned matrix turned like the camera, scaled from the unit plane to the label's, and
-     * where its texels are.
-     * @param i - The instance.
+     * Copy what a shown label's instance is written from into {@link LabelAtlas.gathered}, while the walk has its
+     * plane and entry at hand: its unturned matrix, its size, its turn and where its texels are. The instances are
+     * written back to front, an order unrelated to where the entries and planes lie in memory, and reading each one's
+     * scattered objects there cost about 0.8 microseconds a label: 80 ms of a camera move at 100,000 labels
+     * (issue #11667). From here they read one packed array.
+     * @param at - The label's place in the walk.
      * @param entry - The label.
      */
-    private write(i: number, entry: Entry): void {
+    private gather(at: number, entry: Entry): void {
         const { mesh } = entry;
-        // The plane's size, read again only when its vertices change: `getBoundingInfo` also rebuilds the plane's
-        // world box, which nothing reads on a plane drawn from the array, and at 10,000 labels cost more than the draw.
-        const positions = mesh.getVertexBuffer(VertexBuffer.PositionKind);
-        if (positions !== entry.positions) {
-            const half = mesh.getBoundingInfo().boundingBox.extendSize;
-            entry.positions = positions;
-            entry.sizeX = 2 * half.x;
-            entry.sizeY = 2 * half.y;
-        }
+        const g = this.gathered;
+        const o = at * GATHERED;
         const u = entry.unturned;
-        const turn = this.turnOf(mesh.billboardMode);
+        for (let k = 0; k < 12; k++) {
+            g[o + k] = u[k];
+        }
+        g[o + 12] = mesh.width;
+        g[o + 13] = mesh.height;
+        g[o + 14] = mesh.facing === Mesh.BILLBOARDMODE_ALL ? 1 : 0;
+        const { slot } = entry;
+        g[o + 15] = slot.x;
+        g[o + 16] = slot.y;
+        g[o + 17] = entry.width;
+        g[o + 18] = entry.height;
+        g[o + 19] = slot.layer;
+    }
+
+    /**
+     * One instance: a gathered label's unturned matrix turned like the camera, scaled from the unit plane to the
+     * label's, and where its texels are.
+     * @param i - The instance.
+     * @param at - The label's place in {@link LabelAtlas.gathered}.
+     */
+    private write(i: number, at: number): void {
+        const g = this.gathered;
+        const o = at * GATHERED;
+        const turn = g[o + 14] === 1 ? this.turnAll : this.turnXY;
         const out = this.matrices;
-        const at = i * 16;
+        const m = i * 16;
         for (let r = 0; r < 3; r++) {
             let scale = 1;
             if (r === 0) {
-                scale = entry.sizeX;
+                scale = g[o + 12];
             } else if (r === 1) {
-                scale = entry.sizeY;
+                scale = g[o + 13];
             }
-            const a = u[r * 3];
-            const b = u[r * 3 + 1];
-            const c = u[r * 3 + 2];
-            out[at + r * 4] = (a * turn[0] + b * turn[3] + c * turn[6]) * scale;
-            out[at + r * 4 + 1] = (a * turn[1] + b * turn[4] + c * turn[7]) * scale;
-            out[at + r * 4 + 2] = (a * turn[2] + b * turn[5] + c * turn[8]) * scale;
-            out[at + r * 4 + 3] = 0;
+            const a = g[o + r * 3];
+            const b = g[o + r * 3 + 1];
+            const c = g[o + r * 3 + 2];
+            out[m + r * 4] = (a * turn[0] + b * turn[3] + c * turn[6]) * scale;
+            out[m + r * 4 + 1] = (a * turn[1] + b * turn[4] + c * turn[7]) * scale;
+            out[m + r * 4 + 2] = (a * turn[2] + b * turn[5] + c * turn[8]) * scale;
+            out[m + r * 4 + 3] = 0;
         }
-        out[at + 12] = u[9];
-        out[at + 13] = u[10];
-        out[at + 14] = u[11];
-        out[at + 15] = 1;
-        const { slot } = entry;
-        this.boxes[i * 4] = slot.x;
-        this.boxes[i * 4 + 1] = slot.y;
-        this.boxes[i * 4 + 2] = entry.width;
-        this.boxes[i * 4 + 3] = entry.height;
-        this.layers[i] = slot.layer;
+        out[m + 12] = g[o + 9];
+        out[m + 13] = g[o + 10];
+        out[m + 14] = g[o + 11];
+        out[m + 15] = 1;
+        this.boxes[i * 4] = g[o + 15];
+        this.boxes[i * 4 + 1] = g[o + 16];
+        this.boxes[i * 4 + 2] = g[o + 17];
+        this.boxes[i * 4 + 3] = g[o + 18];
+        this.layers[i] = g[o + 19];
     }
 
     /**

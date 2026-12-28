@@ -1,11 +1,12 @@
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
-import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 
 import { animatesEveryFrame } from "../managers/everyFrameAnimations";
 import { FrameRoster } from "./FrameRoster";
+import type { LabelPlane } from "./LabelPlane";
 
 /** The animated labels of each scene, behind one before-render observer; see {@link FrameRoster}. */
 export const labelAnimationFrames = new FrameRoster();
@@ -47,7 +48,11 @@ export class RichTextAnimator {
      * @param material - The mesh material (for glow animation)
      * @param progressCallback - Optional callback for progress-based animations
      */
-    setupAnimation(mesh: Mesh, material: StandardMaterial | null, progressCallback?: (value: number) => void): void {
+    setupAnimation(
+        mesh: TransformNode | LabelPlane,
+        material: StandardMaterial | null,
+        progressCallback?: (value: number) => void,
+    ): void {
         if (this.options.animation === "none") {
             return;
         }
@@ -63,7 +68,7 @@ export class RichTextAnimator {
     }
 
     private updateAnimation(
-        mesh: Mesh,
+        mesh: TransformNode | LabelPlane,
         material: StandardMaterial | null,
         progressCallback?: (value: number) => void,
     ): void {
@@ -88,7 +93,7 @@ export class RichTextAnimator {
         }
     }
 
-    private animatePulse(mesh: Mesh): void {
+    private animatePulse(mesh: TransformNode | LabelPlane): void {
         const scale = this.baseScale * (1 + Math.sin(this.animationTime * 3) * 0.1);
         mesh.scaling.x = scale;
         mesh.scaling.y = scale;
@@ -103,14 +108,14 @@ export class RichTextAnimator {
         this.baseScale = scale;
     }
 
-    private animateBounce(mesh: Mesh): void {
+    private animateBounce(mesh: TransformNode | LabelPlane): void {
         if (this.originalPosition) {
             const bounce = Math.abs(Math.sin(this.animationTime * 2)) * 0.3;
             mesh.position.y = this.originalPosition.y + bounce;
         }
     }
 
-    private animateShake(mesh: Mesh): void {
+    private animateShake(mesh: TransformNode | LabelPlane): void {
         if (this.originalPosition) {
             const shakeX = Math.sin(this.animationTime * 20) * 0.02;
             const shakeY = Math.cos(this.animationTime * 25) * 0.02;

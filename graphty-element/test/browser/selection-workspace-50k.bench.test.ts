@@ -12,9 +12,13 @@
  * and until `waitForPainted()`, the frames drawn in between and the longest of them, and how many
  * meshes the step added to the scene.
  *
- * WHAT IS ASSERTED IS COUNTED WORK: each step ends with nothing pending, no node is rebuilt twice
- * (a faint node is drawn from a source mesh of its own opacity, so opening and closing rebuild each
- * node once), and an edit rebuilds only the nodes whose branch changed.
+ * WHAT IS ASSERTED IS COUNTED WORK: the load builds each node once, each step ends with nothing
+ * pending, no node is rebuilt twice (a faint node is drawn from a source mesh of its own opacity, so
+ * opening and closing rebuild each node at most once), and an edit rebuilds only the nodes whose
+ * branch changed. Babylon announces a new mesh from a timer, so each count waits for the
+ * announcements queued before it starts and before it ends: counted from the step's start alone, the
+ * load's 13,000 meshes (3,000 nodes built at full detail and again at low) were announced inside the
+ * open step whenever its timer had not fired yet, and only then (#12019).
  *
  * Measured on the development machine (i9-14900, RTX 4070 SUPER), 2026-11-06, until
  * waitForPainted(): on the GPU, open 4.7 s and 26 frames, edit 0.3 s, close 4.5 s and 29 frames
@@ -29,6 +33,7 @@ import { afterAll, assert, beforeAll, describe, it } from "vitest";
 
 import type { StepsWatch, UnionLeaf } from "../../session";
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { meshAnnouncementsDelivered } from "../helpers/mesh-announcements";
 
 const GPU = ((import.meta.env as Record<string, string | undefined>).GRAPHTY_BROWSER_GPU ?? "") !== "";
 /** A fifth of the nodes on the software renderer: see the file comment. */
@@ -73,6 +78,11 @@ describe(`the selection workspace on ${String(NODES)} nodes`, () => {
         document.body.appendChild(container);
         graph = new Graph(container);
         await graph.init();
+        await meshAnnouncementsDelivered();
+        let loadMeshes = 0;
+        const counted = graph.scene.onNewMeshAddedObservable.add(() => {
+            loadMeshes++;
+        });
         const session = graph.getSession();
         await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
         await graph.setLayout("random");
@@ -90,6 +100,10 @@ describe(`the selection workspace on ${String(NODES)} nodes`, () => {
         await session.data.setType({ kind: "node", name: "community" }, "category");
         await operationQueueOf(graph).waitForCompletion();
         await graph.waitForPainted();
+        await meshAnnouncementsDelivered();
+        graph.scene.onNewMeshAddedObservable.remove(counted);
+        console.log(`[selection-workspace-50k] load: ${String(loadMeshes)} meshes added`);
+        assert.isAtMost(loadMeshes, NODES + 16, "the load builds each node once");
         console.log(`[selection-workspace-50k] renderer: ${graph.engine.getInfo().renderer}`);
     });
 
@@ -106,6 +120,7 @@ describe(`the selection workspace on ${String(NODES)} nodes`, () => {
      * @returns What it cost.
      */
     async function measure(change: () => void): Promise<Step> {
+        await meshAnnouncementsDelivered();
         let meshesAdded = 0;
         const added = graph.scene.onNewMeshAddedObservable.add(() => {
             meshesAdded++;
@@ -126,6 +141,7 @@ describe(`the selection workspace on ${String(NODES)} nodes`, () => {
             const settledMs = performance.now() - start;
             await graph.waitForPainted();
             const paintedMs = performance.now() - start;
+            await meshAnnouncementsDelivered();
             return { settledMs, paintedMs, frames, longestFrameMs, meshesAdded };
         } finally {
             graph.scene.onAfterRenderObservable.remove(observer);

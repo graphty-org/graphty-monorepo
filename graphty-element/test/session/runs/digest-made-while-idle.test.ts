@@ -95,6 +95,23 @@ describe("a run's data digest is made while idle (#10801)", () => {
         });
     }
 
+    it("waits while the layout runs, and is made once it pauses (#11749)", async () => {
+        const before = digestCounters.dataBuilds;
+        const made = digestCounters.dataMade;
+        const session = await ring(4000);
+        await session.layout.play();
+        assert.strictEqual(session.layout.motion, "running");
+        // The digest's idle turn was asked for at the load, before this one.
+        await idle();
+        assert.strictEqual(session.layout.motion, "running", "the layout is still running");
+        assert.strictEqual(digestCounters.dataBuilds - before, 0, "no pass started while the layout runs");
+
+        await session.layout.pause();
+        await digestsMade(made + 1);
+        assert.strictEqual(digestCounters.dataBuilds - before, 1, "made once the layout stopped");
+        session.dispose();
+    });
+
     it("is made again once the data moves, once", async () => {
         const loaded = digestCounters.dataMade;
         const session = await ring(1000);

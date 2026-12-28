@@ -4,7 +4,8 @@
  * WHY. The first style pass over a graph past the budget paints every node no layer gives a detail at "low"
  * (StylePainter's `coarsened`). A node built from the full-detail bootstrap paint then had its mesh disposed and built
  * again by that pass: at 50,000 nodes the rebuild was over a second of opening a file (issue #10556). Built at the
- * detail the pass paints, the pass keeps the mesh.
+ * detail the pass paints, the pass keeps the mesh. A load read in chunks counts the whole load from its first chunk:
+ * counted a chunk at a time, a first chunk under the budget was built at full detail and rebuilt (issue #12019).
  */
 
 import { assert, describe, it } from "vitest";
@@ -55,5 +56,16 @@ describe("a load past the full-detail budget", () => {
 
         assert.strictEqual(keyOf(h.dataManager.getNode("a")), "graphty-bootstrap");
         assert.isUndefined(detailOf(h.dataManager.getNode("a")));
+    });
+
+    it("builds the first chunk of a load read in chunks at low detail", async () => {
+        const h = withBudgetFor(2);
+        const data = JSON.stringify({ nodes: [{ id: "a" }, { id: "b" }, { id: "c" }], edges: [] });
+        await h.session.data.import({ type: "json", config: { data, chunkSize: 1 } });
+
+        for (const id of ["a", "b", "c"]) {
+            const node = h.dataManager.getNode(id);
+            assert.strictEqual(keyOf(node), "graphty-bootstrap|low", `node ${id} is built from the low-detail paint`);
+        }
     });
 });

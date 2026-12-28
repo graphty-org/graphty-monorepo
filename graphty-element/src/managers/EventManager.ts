@@ -519,6 +519,7 @@ export class EventManager implements Manager {
             case "screenshot-ready":
             case "style-changed":
             case "camera-state-changed":
+            case "canvas-resized":
             case "data-loading-progress":
             case "data-loading-error":
             case "data-loading-error-summary":

@@ -453,7 +453,7 @@ describe("every saved place carries the shader it names", () => {
         assert.deepEqual(
             opened.styles
                 .list()
-                .filter((layer) => layer.name !== "Node defaults" && layer.name !== "Edge defaults")
+                .filter((layer) => layer.name !== "Everything")
                 .map((layer) => [layer.name, layer.set?.["node.shaders"]]),
             [
                 ["Marbles", [{ shader: "pearl" }]],

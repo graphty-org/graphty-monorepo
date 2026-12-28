@@ -16,7 +16,10 @@ type EntryField =
     | "bulkBindings"
     | "groupLists"
     | "matchesWork"
-    | "layoutWork";
+    | "questionPicks"
+    | "layoutWork"
+    | "analyzeWork"
+    | "serverWork";
 
 /** What one entry of such a record holds. */
 type EntryOf<F extends EntryField> = WorkspaceState[F][string];

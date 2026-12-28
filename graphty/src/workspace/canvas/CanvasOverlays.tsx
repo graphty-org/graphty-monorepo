@@ -371,8 +371,24 @@ const WORK_CARD_DELAY_MS = 500;
 /** The tasks whose progress has a card of its own elsewhere: the load card, the Data page, the model dialog. */
 const OWN_CARD: ReadonlySet<string> = new Set(["load", "prepare", "asset"]);
 
+/**
+ * The element's work that holds the main thread from its start report to its end (a 2D/3D switch, a
+ * change of layout), with the words its card says. Its card mounts on the start, since no timer
+ * fires while the work runs; a switch's card is faded in by CSS after the delay instead
+ * (`.ws-long-work`), and a change of layout's shows at once: one that is not animated often ends
+ * within 0.5 s, and the reader is owed a bar for it all the same.
+ */
+const BLOCKING_WORK: Readonly<Partial<Record<string, (session: GraphSession) => string>>> = {
+    dimension: (session) => `Switching to ${session.layout.dimension === "2d" ? "2D" : "3D"}`,
+    layout: () => "Arranging the graph",
+};
+
 /** One piece of the element's work in flight, as its progress reports it. */
 interface Work {
+    /** The task its progress names. */
+    readonly task: string;
+    /** What its card says, for a task in {@link BLOCKING_WORK}. */
+    readonly title?: string;
     /** The run, when the work is one. */
     readonly run?: RunId;
     /** How far it has got, from 0 to 1, or null when the element cannot say. */
@@ -408,8 +424,10 @@ function useLongWork(session: GraphSession | null): Work | null {
                 setShown(null);
                 return;
             }
-            if (showing) {
-                setShown([...going.values()].at(-1) ?? null);
+            const newest = [...going.values()].at(-1);
+            if (showing || newest?.title !== undefined) {
+                showing = true;
+                setShown(newest ?? null);
             } else {
                 timer ??= setTimeout(() => {
                     timer = null;
@@ -427,7 +445,10 @@ function useLongWork(session: GraphSession | null): Work | null {
                 if (change.phase === "end") {
                     going.delete(key);
                 } else {
+                    const title = BLOCKING_WORK[change.task]?.(session);
                     going.set(key, {
+                        task: change.task,
+                        ...(title === undefined ? {} : { title }),
                         ...(change.run === undefined ? {} : { run: change.run }),
                         fraction: change.fraction,
                     });
@@ -437,7 +458,7 @@ function useLongWork(session: GraphSession | null): Work | null {
             session.on("run:changed", ({ run, phase }) => {
                 const key = `run:${run.id}`;
                 if (phase === "start") {
-                    going.set(key, { run: run.id, fraction: null });
+                    going.set(key, { task: "run", run: run.id, fraction: null });
                 } else if (phase === "end" || phase === "removed") {
                     going.delete(key);
                 } else {
@@ -471,13 +492,20 @@ function LongWorkCard({ session }: Readonly<{ session: GraphSession }>): React.J
         return null;
     }
     const run = work.run === undefined ? undefined : session.runs.get(work.run);
+    const card = (
+        <StateCard
+            icon={<GLYPHS.loading size={20} />}
+            title={work.title ?? (run === undefined ? "Drawing" : `Running ${runName(session, run)}`)}
+            progress={work.fraction}
+        />
+    );
     return (
         <div className="ws-state-card-slot">
-            <StateCard
-                icon={<GLYPHS.loading size={20} />}
-                title={run === undefined ? "Drawing" : `Running ${runName(session, run)}`}
-                progress={work.fraction}
-            />
+            {work.title === undefined ? (
+                card
+            ) : (
+                <div className={work.task === "layout" ? "ws-long-work ws-long-work-now" : "ws-long-work"}>{card}</div>
+            )}
         </div>
     );
 }

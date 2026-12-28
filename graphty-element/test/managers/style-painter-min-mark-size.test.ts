@@ -38,7 +38,7 @@ async function paintedZero(minimums: () => MarkMinimums | undefined): Promise<St
         elements,
         measured: () => undefined,
     });
-    const styles = createStylesApi({ elements, base: [], repaint: engine.repaint });
+    const styles = createStylesApi({ elements, repaint: engine.repaint });
     const painter = new StylePainter(undefined, minimums);
     painter.bind(engine);
     await styles.add({ name: "Zero", target: "node", selector: { match: "everything" }, set: { "node.size": 0 } });

@@ -156,6 +156,7 @@ describe("a rule bound to a whole label style", () => {
                         "node.labelShiftY",
                         "node.labelShiftOf",
                         "node.labelGapOf",
+                        "node.labelTurnFirst",
                         "node.labelBox",
                         "node.labelDeclutter",
                         "node.labelMinNodeScreenSize",

@@ -6,6 +6,7 @@
  */
 
 import type { EdgeId, NodeId } from "../../../catalog/types";
+import { pushAll } from "../../../utils/pushAll";
 import type { SourceDraftMadeCounts, SourceDraftMarkCounts } from "../../types";
 import { nodeId } from "./build";
 import type { DraftMarks, DraftState } from "./draft";
@@ -36,7 +37,7 @@ export function stepRefs(state: DraftState, query: StepBuckets): ElementRef[] {
     const out: ElementRef[] = [];
     for (const bucket of query.buckets) {
         try {
-            out.push(...drillElements(state, { step: query.step, bucket: bucket as never }));
+            pushAll(out, drillElements(state, { step: query.step, bucket: bucket as never }));
         } catch {
             // A count this step does not keep lists nothing.
         }

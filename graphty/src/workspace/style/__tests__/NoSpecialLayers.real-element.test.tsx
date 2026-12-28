@@ -32,13 +32,16 @@ async function openProject(): Promise<GraphSession> {
         assert.isDefined(found);
         return found;
     });
-    await session.config.set({ startingRows: true, editableBase: true });
+    await session.config.set({ startingRows: true, hideUnpainted: true });
     await session.data.addNodes(NODES.map((id, at) => ({ id, label: at < 2 ? "first" : "second" })));
     await session.data.addEdges([
         { source: "a", target: "b" },
         { source: "b", target: "c" },
     ]);
     await session.styles.settled();
+    // The panel shows the starting rows: until then it may still show the new project's default
+    // look, the row the starting Everything takes the place of.
+    await treeRow("Selected");
     return session;
 }
 

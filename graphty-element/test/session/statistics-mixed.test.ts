@@ -4,9 +4,6 @@ import { assert, describe, it } from "vitest";
 import { EDGE_DIRECTED_COLUMN } from "../../src/data/GraphStore";
 import { createElementSession } from "../../src/session/GraphSession";
 import { computeStatistics } from "../../src/session/statistics";
-import { fileStylesOn } from "../helpers/file-styles-on";
-
-fileStylesOn();
 
 const FILE = { by: "file", statedBy: 'edgedefault="directed"' } as const;
 

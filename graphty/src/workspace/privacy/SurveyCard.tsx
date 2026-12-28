@@ -132,8 +132,11 @@ function Rating({
  */
 export function SurveyCard(): React.JSX.Element | null {
     const answer = useUsageAnswer();
+    // on reload: fresh: request: a question PostHog asks once; it is marked seen when shown, so a reload does not ask it again
     const [survey, setSurvey] = useState<{ survey: Survey; question: Question } | undefined>();
+    // on reload: fresh: in flight: an answer to a question a reload does not ask again
     const [choice, setChoice] = useState<string | null>(null);
+    // on reload: fresh: in flight: the open answer goes with its question; what is typed is sent, never stored
     const [otherText, setOtherText] = useState("");
 
     // Sharing turned off drops the card for good: a later Share never brings back a question

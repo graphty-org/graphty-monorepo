@@ -87,7 +87,7 @@ describe("the inspector and the table", () => {
     it("says what the Degree row does, speaks its change, and shows a membership's layer in the tree", async () => {
         const { store, session } = await openWorkspace();
         await session.data.import({ type: "gml", name: "les-miserables.gml", config: { data: lesMiserables } });
-        await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+        await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
         await session.runs.start("louvain", {}, { seed: 1, style: { groups: "layers", name: "Louvain" } });
         await session.styles.settled();
         const valjean = session.data

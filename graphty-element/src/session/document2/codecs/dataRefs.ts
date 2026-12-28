@@ -864,6 +864,7 @@ export function copyTables(
  * @param facts - What its load read.
  * @param folded - Whether the session holds the reader's edits, removes or merges.
  * @param edgeIdColumn - The edge-id column, if any.
+ * @param ownId - Each edge's own `id` value.
  * @returns The copy.
  */
 function copyOf(
@@ -873,9 +874,11 @@ function copyOf(
     facts: LoadFacts | undefined,
     folded: boolean,
     edgeIdColumn: string | undefined,
+    ownId: OwnId,
 ): Copy {
-    const repeated = repeatedEdgeRows(source.edges, edgeIdColumn, source.load.choices?.duplicateIds === "merge");
-    const edgeRows = source.edges.map(({ id: _id, ...edge }, row) => ({
+    const own = source.edges.map((edge) => ownColumns(edge, ownId));
+    const repeated = repeatedEdgeRows(own, edgeIdColumn, source.load.choices?.duplicateIds === "merge");
+    const edgeRows = own.map((edge, row) => ({
         ...edge,
         ...(repeated.has(row) && edgeIdColumn !== undefined ? { [edgeIdColumn]: undefined } : {}),
         source: keyCellOf(refs.get(edge.source), edge.source),
@@ -956,6 +959,37 @@ export function repeatedEdgeRows(
         }
     });
     return rows;
+}
+
+/** An edge's own `id` value as its record arrived, by the session edge id. */
+type OwnId = (id: EdgeId) => unknown;
+
+/**
+ * The edge-id cell of a session edge: under a column named `id`, the file's own value, which a
+ * session record holds the element's edge id in place of (#11739).
+ * @param edge - The edge's record.
+ * @param column - The edge-id column.
+ * @param ownId - The edge's own `id` value.
+ * @returns The cell.
+ */
+function edgeIdCell(edge: Readonly<JsonObject> & { readonly id: EdgeId }, column: string, ownId: OwnId): unknown {
+    return column === "id" ? ownId(edge.id) : edge[column];
+}
+
+/**
+ * An edge's columns as its source supplied them: without the element's edge id, with the file's
+ * own `id` when the record carried one.
+ * @param edge - The edge's record.
+ * @param ownId - The edge's own `id` value.
+ * @returns The columns.
+ */
+function ownColumns(
+    edge: EdgeRecord,
+    ownId: OwnId,
+): { readonly source: NodeId; readonly target: NodeId; readonly [column: string]: unknown } {
+    const { id, ...rest } = edge;
+    const own = ownId(id);
+    return own === undefined ? rest : { id: own, ...rest };
 }
 
 /**
@@ -1367,10 +1401,11 @@ function dataModelOf(session: GraphSession): DataModel {
 
     const folded = foldedOperations(session, edits.lost).size > 0;
     const edgeIdColumn = edgeIdColumnOf(session);
+    const ownId: OwnId = (id) => dispatcherOf(session).services.edgeIdentity?.ownId(id);
     const copies = new Map(
         sources.map((source) => [
             source.id,
-            copyOf(source, nodeRefs, memory, factsOf(session, source.load.key), folded, edgeIdColumn),
+            copyOf(source, nodeRefs, memory, factsOf(session, source.load.key), folded, edgeIdColumn, ownId),
         ]),
     );
     const edgeRefs = new Map<EdgeId, EdgeRef>();
@@ -1381,7 +1416,10 @@ function dataModelOf(session: GraphSession): DataModel {
                 return;
             }
 
-            const id = edgeIdColumn === undefined || copy.repeated.has(row) ? undefined : edge[edgeIdColumn];
+            const id =
+                edgeIdColumn === undefined || copy.repeated.has(row)
+                    ? undefined
+                    : edgeIdCell(edge, edgeIdColumn, ownId);
             const key = keyText(id);
             edgeRefs.set(edge.id, { load: source.id, key: key ?? (copy.keyless[row] as string) });
         });
@@ -1391,8 +1429,8 @@ function dataModelOf(session: GraphSession): DataModel {
     // repeats it; else by a ULID minted once. An edge added to a node standing in for a group is
     // a reader edge too, written by view with its collapse (spec 4.7 rule 8), not in this copy.
     const allReader = [...readerEdges.map((edge) => ({ id: edge.id, record: edge })), ...(expanded?.added ?? [])];
-    const readerEdgeIds = allReader.map(({ record }) =>
-        edgeIdColumn === undefined ? undefined : keyText(record[edgeIdColumn]),
+    const readerEdgeIds = allReader.map(({ id, record }) =>
+        edgeIdColumn === undefined ? undefined : keyText(edgeIdCell({ ...record, id }, edgeIdColumn, ownId)),
     );
     const counts = new Map<string | undefined, number>();
     for (const own of readerEdgeIds) {
@@ -1405,7 +1443,13 @@ function dataModelOf(session: GraphSession): DataModel {
         edgeRefs.set(id, { load: READER, key: unique ? own : readerKeyOf(memory, `e:${id}`) });
     });
 
-    const reader = readerCopyOf(readerNodes, readerEdges, { nodeRefs, edgeRefs, memory, edits: edits.operations });
+    const reader = readerCopyOf(readerNodes, readerEdges, {
+        nodeRefs,
+        edgeRefs,
+        memory,
+        edits: edits.operations,
+        ownId,
+    });
     return {
         session,
         directed: session.status.directed,
@@ -1455,6 +1499,7 @@ export function addedColumns(values: Readonly<JsonObject>): { columns: JsonObjec
  * @param named.edgeRefs - Each edge's reference.
  * @param named.memory - The memory.
  * @param named.edits - The reader's edits an open read, written back as read.
+ * @param named.ownId - Each edge's own `id` value.
  * @returns The reader copy, or undefined when the reader added nothing.
  */
 function readerCopyOf(
@@ -1465,9 +1510,10 @@ function readerCopyOf(
         edgeRefs: ReadonlyMap<EdgeId, EdgeRef>;
         memory: DataMemory;
         edits: readonly JsonObject[];
+        ownId: OwnId;
     },
 ): ReaderCopy | undefined {
-    const { nodeRefs, edgeRefs, memory, edits } = named;
+    const { nodeRefs, edgeRefs, memory, edits, ownId } = named;
     if (nodes.length + edges.length + edits.length + memory.heldOperations.length === 0) {
         return undefined;
     }
@@ -1481,14 +1527,17 @@ function readerCopyOf(
             ...addedColumns(node),
             ...memory.readerAdds.get(readerAddKey(nodeRefs.get(node.id), undefined)),
         })),
-        ...edges.map(({ id, source, target, ...columns }) => ({
-            op: "add",
-            edge: edgeRefs.get(id),
-            from: nodeRefs.get(source),
-            to: nodeRefs.get(target),
-            ...addedColumns(columns),
-            ...memory.readerAdds.get(readerAddKey(undefined, edgeRefs.get(id))),
-        })),
+        ...edges.map((edge) => {
+            const { source, target, ...columns } = ownColumns(edge, ownId);
+            return {
+                op: "add",
+                edge: edgeRefs.get(edge.id),
+                from: nodeRefs.get(source),
+                to: nodeRefs.get(target),
+                ...addedColumns(columns),
+                ...memory.readerAdds.get(readerAddKey(undefined, edgeRefs.get(edge.id))),
+            };
+        }),
         ...edits,
         // What a held source supplies is not in the session: the operations on it as read.
         ...memory.heldOperations,
@@ -1527,8 +1576,10 @@ function spaceOf(refs: readonly (NodeRef | undefined)[]): string | undefined {
 function mappingOf(source: ModelSource, model: DataModel, copy: Copy): JsonObject {
     const { edgeIdColumn, nodeRefs } = model;
     const own = spaceOf(source.nodes.map((node) => nodeRefs.get(node.id))) ?? `source:${model.sources[0].id}`;
+    const ownId: OwnId = (id) => dispatcherOf(model.session).services.edgeIdentity?.ownId(id);
     const hasEdgeId =
-        edgeIdColumn !== undefined && source.edges.some((edge) => keyText(edge[edgeIdColumn]) !== undefined);
+        edgeIdColumn !== undefined &&
+        source.edges.some((edge) => keyText(edgeIdCell(edge, edgeIdColumn, ownId)) !== undefined);
     return {
         ...(copy.tables.nodes === undefined ? {} : { nodes: { key: "id", space: own } }),
         ...(source.edges.length === 0

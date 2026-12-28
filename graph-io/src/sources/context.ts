@@ -608,7 +608,9 @@ class SourceFetcher {
             credentials: "omit",
             redirect: this.runtime === "browser" ? "error" : "manual",
         };
-        const request = new Request(url, { ...requestInit, headers, signal: this.signal, ...(attach ? guarded : {}) });
+        // a source's own signal (a deadline for one request) ends that request, never the load
+        const signal = init.signal ? AbortSignal.any([this.signal, init.signal]) : this.signal;
+        const request = new Request(url, { ...requestInit, headers, signal, ...(attach ? guarded : {}) });
         if (!attach || options.credential === undefined) {
             return request;
         }

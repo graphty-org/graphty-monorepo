@@ -29,7 +29,7 @@ import type { PositionEntry } from "../types";
 import type { DerivationLane } from "./derive";
 import type { Draft } from "./draft";
 import { type GraphOps, nodeOfKey } from "./graphOps";
-import type { ArrangementCapture, ProjectState } from "./state";
+import type { ArrangementCapture, LayoutChoice, ProjectState } from "./state";
 import { retainArray, strictStateEnabled, strictViolation } from "./strict";
 
 /**
@@ -102,6 +102,13 @@ export interface ArrangementEngine {
      * @param ids - The nodes the graph holds before the source grows.
      */
     holdDrawn?(ids: ReadonlySet<NodeId>): void;
+    /**
+     * Whether bringing the layout to this value builds a new engine, which takes the lane as it is then.
+     * Absent on an engine that is never replaced.
+     * @param choice - The `layout` slice's value.
+     * @returns True when the engine running now is about to be replaced.
+     */
+    replacedFor?(choice: LayoutChoice): boolean;
 }
 
 /** Where a capture is sealed: the history's seal target. */
@@ -254,6 +261,12 @@ export class Arrangement {
             ) {
                 source.positions.moved();
                 const { cause } = this.lane;
+                // A command's layout rebuilt for 2D reads the flattened rows as it is built: handing them to the
+                // 3D engine it replaces first walked every row for nothing (26 ms at 100,000 nodes, issue #11867).
+                if (cause === "command" && this.engine?.replacedFor?.(target.layout) === true) {
+                    return;
+                }
+
                 this.engine?.loadArrangement(cause !== "command", false, cause !== "command" && cause !== "rollback");
             }
         });

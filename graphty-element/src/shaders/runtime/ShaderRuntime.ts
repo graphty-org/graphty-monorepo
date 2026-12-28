@@ -24,9 +24,10 @@
  * **The test frame is advisory.** It catches a runaway shader the static bound missed; it does not
  * bound cost. It draws on a 4 x 4 square, then 64 x 64, then 256 x 256 of a render target, at the
  * defaults, every minimum and every maximum and at three times, and stops at once when the time
- * grows faster than the pixel count. A shader whose cost per pixel, over the largest area its kind
- * can cover here, would take longer than {@link FRAME_LIMIT_MS} is refused with
- * `shader.over-budget`.
+ * grows faster than the pixel count, judged with every time floored at {@link MIN_TIMED_MS} so a
+ * size drawn in about the clock's resolution is not a baseline. A shader whose cost per pixel, over
+ * the largest area its kind can cover here, would take longer than {@link FRAME_LIMIT_MS} is refused
+ * with `shader.over-budget`; its `reason` param says which rule refused.
  *
  * **A pause is not a cost.** A size's time is wall-clock time, and a pause of the whole process --
  * a CPU quota running out, a busy GPU process -- lands in it as tens of milliseconds the shader
@@ -55,6 +56,16 @@ const logger: Logger = GraphtyLogger.getLogger(["graphty", "shaders", "runtime"]
 
 /** The longest one frame of a shader may be estimated at before the test frame refuses it. */
 const FRAME_LIMIT_MS = 250;
+
+/**
+ * The shortest time the test frame trusts. A size timed faster than this is read as this long: the
+ * smaller squares draw in about the clock's resolution (0 to 1 ms, coarsened by the browser), so a
+ * growth ratio over a raw sub-millisecond baseline is noise (issue #12043).
+ */
+const MIN_TIMED_MS = 4;
+
+/** How much faster than the pixel count a size's time may grow, for fixed costs, before it is a runaway. */
+const GROWTH_ALLOWANCE = 2;
 
 /** The most times the test frame draws a size that would refuse the shader, keeping the fastest. */
 const TEST_REPEATS = 3;
@@ -466,22 +477,38 @@ export class ShaderRuntime {
         const largest = TEST_SIZES.at(-1);
         const resting = this.uniforms.currentTime;
         let previous: { size: number; ms: number } | null = null;
-        let perPixel = 0;
         try {
             for (const size of TEST_SIZES) {
                 const last = previous;
-                const refuses = (ms: number): boolean =>
+                const refusal = (ms: number): ShaderProblem | null => {
+                    const perPixel = ms / (draws * size * size);
+                    if (size === largest && perPixel * area > FRAME_LIMIT_MS) {
+                        return this.overBudget(perPixel, shader, { reason: "frame-limit" });
+                    }
+
+                    if (last === null) {
+                        return null;
+                    }
+
                     // Growth faster than the pixel count (with room for fixed costs) is a runaway.
-                    (last !== null && ms > 4 && ms / last.ms > ((size * size) / last.size ** 2) * 2) ||
-                    (size === largest && (ms / (draws * size * size)) * area > FRAME_LIMIT_MS);
+                    const ratio = Math.max(ms, MIN_TIMED_MS) / Math.max(last.ms, MIN_TIMED_MS);
+                    const allowed = ((size * size) / last.size ** 2) * GROWTH_ALLOWANCE;
+                    return ratio > allowed
+                        ? this.overBudget(perPixel, shader, {
+                              reason: "growth",
+                              ratio: Math.round(ratio * 10) / 10,
+                              allowed,
+                          })
+                        : null;
+                };
                 let ms = await this.timeSize(effect, shader, size, variants);
-                for (let repeat = 1; repeat < TEST_REPEATS && refuses(ms); repeat++) {
+                for (let repeat = 1; repeat < TEST_REPEATS && refusal(ms) !== null; repeat++) {
                     ms = Math.min(ms, await this.timeSize(effect, shader, size, variants));
                 }
 
-                perPixel = ms / (draws * size * size);
-                if (refuses(ms)) {
-                    return this.overBudget(perPixel, shader);
+                const refused = refusal(ms);
+                if (refused !== null) {
+                    return refused;
                 }
 
                 previous = { size, ms };
@@ -511,16 +538,22 @@ export class ShaderRuntime {
     }
 
     /**
-     * The over-budget problem.
+     * The over-budget problem: the estimated frame time, the limit and the area, and which rule
+     * refused (`reason`: `frame-limit`, or `growth` with the measured `ratio` and the `allowed` one).
      * @param perPixel - The measured cost of one pixel, in milliseconds.
      * @param shader - The shader.
+     * @param rule - Which rule refused, and its numbers.
      * @returns The problem.
      */
-    private overBudget(perPixel: number, shader: HostShader): ShaderProblem {
+    private overBudget(
+        perPixel: number,
+        shader: HostShader,
+        rule: { reason: "frame-limit" } | { reason: "growth"; ratio: number; allowed: number },
+    ): ShaderProblem {
         const pixels = this.areaOf(shader);
         return {
             code: "shader.over-budget",
-            params: { ms: Math.round(perPixel * pixels), limit: FRAME_LIMIT_MS, pixels },
+            params: { ms: Math.round(perPixel * pixels), limit: FRAME_LIMIT_MS, pixels, ...rule },
         };
     }
 

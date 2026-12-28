@@ -7,7 +7,7 @@
 
 import { assert, describe, it } from "vitest";
 
-import { createGraphSession } from "../../../src/session";
+import { createGraphSession, type GraphSession } from "../../../src/session";
 
 describe("styles.counts read on history:changed after a style edit", () => {
     it("answers the layer's last painted count, not 0", async () => {
@@ -53,5 +53,51 @@ describe("styles.counts read on history:changed after a style edit", () => {
         await session.styles.settled();
         assert.strictEqual(session.styles.counts(layer.id).painted["node.color"] ?? 0, 0);
         session.dispose();
+    });
+});
+
+describe("styles.agreement read on history:changed after hiding a value (issue #11696)", () => {
+    /**
+     * Nine nodes in two groups under a layer that colors them by group.
+     * @returns The session and the layer's id.
+     */
+    async function grouped(): Promise<{ session: GraphSession; id: string }> {
+        const session = createGraphSession();
+        await session.data.addNodes(Array.from({ length: 9 }, (_, at) => ({ id: `n${String(at)}`, group: at % 2 })));
+        const layer = await session.styles.add({
+            name: "Groups",
+            target: "node",
+            selector: { match: "has", path: "data.group" },
+            encode: { "node.color": { by: "data.group", scale: "ordinal" } },
+        });
+        await session.styles.settled();
+        return { session, id: layer.id };
+    }
+
+    it("answers the hidden value once its repaint lands, not the answer read before it", async () => {
+        const { session, id } = await grouped();
+        const before = JSON.stringify(session.styles.agreement("graph", "node.color"));
+
+        let reads = 0;
+        const stop = session.on("history:changed", () => {
+            reads++;
+            session.styles.agreement("graph", "node.color");
+        });
+        await session.styles.setValueHidden(id, "node.color", 0, true);
+        await session.styles.settled();
+        stop();
+        const after = JSON.stringify(session.styles.agreement("graph", "node.color"));
+
+        // The same edit with no read in between: what the agreement is once the repaint lands.
+        const fresh = await grouped();
+        await fresh.session.styles.setValueHidden(fresh.id, "node.color", 0, true);
+        await fresh.session.styles.settled();
+        const expected = JSON.stringify(fresh.session.styles.agreement("graph", "node.color"));
+
+        assert.isAbove(reads, 0, "the edit recorded a step");
+        assert.notStrictEqual(expected, before, "hiding the value changes the agreement");
+        assert.strictEqual(after, expected);
+        session.dispose();
+        fresh.session.dispose();
     });
 });

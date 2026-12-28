@@ -5,11 +5,13 @@
  * draws nothing. Babylon still walked every such plane when it chose each frame's meshes: it computed the plane's
  * world matrix (camera-facing, so never cached) and its checks before it read the mask and moved on. On the heavy
  * 10,000-node page that walk was most of the first frame after a switch to the circular layout. The scene's list of
- * candidates now leaves those planes out, and the atlas computes each shown plane's matrix where it reads it.
+ * candidates left those planes out; since issue #11648 a plane is no mesh at all (a scene node with a size), so no
+ * list holds one, and the atlas computes each shown plane's matrix where it reads it.
  *
- * Counted: label planes in the candidate lists Babylon walked over the frames from the switch until the graph is
- * painted (0; one per label per unfrozen frame before). Unchanged: the atlas instances the switch wrote, to the bit,
- * and the frame drawn, against the same graph with the planes walked as before.
+ * Counted: label planes, and meshes of theirs, in the candidate lists Babylon walked over the frames from the switch
+ * until the graph is painted: none, even handed every enabled mesh (one per label per unfrozen frame before #11330).
+ * Unchanged: the atlas instances the switch wrote, to the bit, and the frame drawn, against the same graph with every
+ * enabled mesh walked.
  */
 
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
@@ -17,6 +19,7 @@ import { afterEach, assert, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
 import { LabelAtlas } from "../../src/meshes/LabelAtlas";
+import { labelPlanesOf } from "../../src/meshes/LabelPlane";
 import { renderPathDefault } from "../../src/meshes/NodeBatch";
 import { assertSameFrame, type CanvasFrame, readCanvas } from "../helpers/whole-canvas";
 
@@ -72,10 +75,10 @@ async function switchLabeled(walkPlanes: boolean): Promise<Switched> {
         await readCanvas(graph);
 
         const { scene } = graph;
-        const planes = new Set<AbstractMesh>(
-            scene.meshes.filter((mesh) => mesh.billboardMode !== 0 && mesh.layerMask === 0),
-        );
-        assert.strictEqual(planes.size, NODES, "every label is drawn by the atlas, its plane drawing nothing");
+        const labelPlanes = [...(labelPlanesOf(scene) ?? [])];
+        assert.strictEqual(labelPlanes.length, NODES, "every node has a label plane");
+        assert.strictEqual(LabelAtlas.countsOf(scene).labels, NODES, "every label is drawn by the atlas");
+        const planes = new Set<unknown>([...labelPlanes, ...labelPlanes.flatMap((plane) => plane.drawn ?? [])]);
         const narrowed = scene.getActiveMeshCandidates.bind(scene);
         const every = { data: [] as AbstractMesh[], length: 0 };
         let planesWalked = 0;
@@ -115,7 +118,7 @@ describe("a layout switch on a labeled graph", () => {
         const walked = await switchLabeled(true);
 
         assert.isAbove(narrowed.lists, 0, "frames chose their meshes after the switch");
-        assert.isAbove(walked.planesWalked, 0, "handed every enabled mesh, Babylon walks the planes");
+        assert.strictEqual(walked.planesWalked, 0, "handed every enabled mesh, Babylon finds no label plane in it");
         assert.strictEqual(narrowed.planesWalked, 0, "no label plane is walked to choose a frame's meshes");
 
         assert.strictEqual(narrowed.matrices.length, NODES * 16, "the atlas drew every label");

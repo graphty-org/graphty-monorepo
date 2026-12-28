@@ -157,6 +157,25 @@ const zAsOption: OptionDescriptor = {
         "the z coordinate it lifts nodes out of the plane.",
 };
 
+/**
+ * Which Cytoscape a CX2 file's style is drawn as: desktop and Cytoscape Web draw the same style differently (node
+ * borders, curved edges, arrow sizes, mappings over a shared column the file does not hold).
+ */
+const cytoscapeProgramOption: OptionDescriptor = {
+    name: "program",
+    plainName: "Cytoscape Program",
+    technicalName: "program",
+    type: "enum",
+    values: [
+        { value: "cytoscape", label: "Cytoscape desktop" },
+        { value: "cytoscape-web", label: "Cytoscape Web" },
+    ],
+    default: "cytoscape",
+    description:
+        "The program whose drawing of the file's style to match: Cytoscape desktop, or Cytoscape Web " +
+        "(web.cytoscape.org and NDEx), which draws a node's whole border and ignores curved edges and arrow sizes.",
+};
+
 /** The network of a file that holds several, by name. */
 const networkOption: OptionDescriptor = {
     name: "graphName",
@@ -706,7 +725,7 @@ const SHIPPED_FORMATS: readonly FormatDescriptor[] = [
         mimeTypes: ["application/json"],
         canImport: true,
         canExport: true,
-        options: [zAsOption],
+        options: [zAsOption, cytoscapeProgramOption],
         writerOptions: writerOptionsOf("cx2"),
         styles: { read: true, write: "rules" },
     },

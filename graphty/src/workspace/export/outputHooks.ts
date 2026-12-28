@@ -139,7 +139,9 @@ export function useImagePreview<C extends { size: ImageSize }>(
 }
 
 /**
- * The sizes the element refuses for these choices, each with its reason.
+ * The sizes the element refuses for these choices, each with its reason. Asked again whenever the
+ * canvas changes size, since a multiple of the canvas is what the element refuses; the component
+ * renders again then too, so a size's label reads the new canvas size.
  * @param element - the element, or null.
  * @param choices - the image choices.
  * @param build - the choices' capture options.
@@ -152,6 +154,20 @@ export function useRefusedSizes<C extends { size: ImageSize }>(
 ): Partial<Record<ImageSize, string>> {
     // on reload: fresh: read: asked of graphty-element again for the choices
     const [refused, setRefused] = useState<Partial<Record<ImageSize, string>>>({});
+    // on reload: fresh: derived: counts the element's canvas-resized events
+    const [resizes, setResizes] = useState(0);
+    useEffect(() => {
+        if (element === null) {
+            return undefined;
+        }
+        const resized = (): void => {
+            setResizes((n) => n + 1);
+        };
+        element.addEventListener("canvas-resized", resized);
+        return () => {
+            element.removeEventListener("canvas-resized", resized);
+        };
+    }, [element]);
     useEffect(() => {
         if (element === null) {
             return undefined;
@@ -170,7 +186,7 @@ export function useRefusedSizes<C extends { size: ImageSize }>(
         return () => {
             live = false;
         };
-    }, [element, choices, build]);
+    }, [element, choices, build, resizes]);
     return refused;
 }
 

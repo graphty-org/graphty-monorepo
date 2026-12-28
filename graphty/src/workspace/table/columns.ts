@@ -264,10 +264,11 @@ const ROLE_ORDER: readonly ColumnRole[] = [
 /**
  * The roles a header's Role menu offers for a kind: every role graphty-element says a column of
  * the kind can take (`COLUMN_ROLES`), in the app's order; the roles the rows are made from only
- * when the column's load can be read again, as Fields offers them. Source and target are an edge
+ * when the column's load can be read again with a new mapping for its table (not a table whose
+ * roles the format sets, `LoadedSource.fixedTables`), as Fields offers them. Source and target are an edge
  * table's; a table of nodes is read as edges from Fields' "Rows are".
  * @param kind - nodes or edges.
- * @param reloadable - whether the column's load can be read again.
+ * @param reloadable - whether the column's load can be read again with its table's roles changed.
  * @returns the roles.
  */
 export function headerRoles(kind: RecordKind, reloadable = true): ColumnRole[] {
@@ -433,6 +434,9 @@ const ISSUE_WORDS: Readonly<Partial<Record<string, readonly [one: string, many: 
     "rows-as-nodes": ["row read as a node", "rows read as nodes"],
     "mixed-type": ["mixed types", "mixed types"],
     "could-be-yes-no": ["value could be yes/no", "values could be yes/no"],
+    "location-unmatched": ["place not found", "places not found"],
+    "location-ambiguous": ["ambiguous place", "ambiguous places"],
+    "location-unplaced": ["node with no location", "nodes with no location"],
 };
 
 /**

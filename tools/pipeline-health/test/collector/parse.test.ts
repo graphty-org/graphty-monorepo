@@ -359,7 +359,38 @@ describe("runner use: jobs our own workflow holds", () => {
     });
 
     it("a later job started within 2 minutes of the queued one does not make it held", () => {
-        const use = runnerUse([j("queued", at(10)), j("in_progress", at(9))], [], NOW);
+        const use = runnerUse([j("queued", at(10)), j("in_progress", at(9), 2)], [], NOW);
+        expect(use).toMatchObject({ queuedOver2: 1, heldByRun: 0 });
+    });
+
+    // 2026-12-25: the 00:00 full run (release.yml run 51690408159) created its 131 Test legs from 00:03:45 to
+    // 00:03:49 and ran 24 at once (max-parallel 24) in creation order while about 45 of 180 runners were busy; the
+    // queued legs, created a few seconds after the running ones, read as a runner outage (#12073)
+    const leg = (status: string, shard: number, runId = 1): GhJob => ({
+        ...j(status, new Date(NOW - 45 * MIN + Math.floor(shard / 30) * 1000).toISOString(), runId),
+        name: `CI / Test (shard-${shard})`,
+    });
+    const matrix = (running: number, queued: number): GhJob[] => [
+        ...Array.from({ length: running }, (_, i) => leg("in_progress", i)),
+        ...Array.from({ length: queued }, (_, i) => leg("queued", running + i)),
+    ];
+
+    it("matrix legs created with legs that already run are held by their run's max-parallel", () => {
+        const use = runnerUse(matrix(24, 110), [], NOW, 180);
+        expect(use).toMatchObject({ queued: 110, queuedOver2: 0, heldByRun: 110, longestQueuedMs: 0 });
+        expect(runnerFlags(use, 180)).toEqual({ saturated: false, unassigned: false });
+    });
+
+    it("matrix legs queued while the pool is at its limit wait for a runner", () => {
+        const others = Array.from({ length: 160 }, () => j("in_progress", at(50), 2));
+        const use = runnerUse([...matrix(24, 5), ...others], [], NOW, 180);
+        expect(use).toMatchObject({ queuedOver2: 5, heldByRun: 0 });
+        expect(runnerFlags(use, 180).saturated).toBe(true);
+    });
+
+    it("a running job of another matrix or another run does not hold a queued leg", () => {
+        const other = { ...leg("in_progress", 0), name: "CI / Story tests (graph-io-1)" };
+        const use = runnerUse([other, leg("in_progress", 1, 2), leg("queued", 2)], [], NOW, 180);
         expect(use).toMatchObject({ queuedOver2: 1, heldByRun: 0 });
     });
 });
@@ -380,7 +411,7 @@ describe("runner use: stuck runs and jobs", () => {
 
     it("an old queued job while newer jobs run is left out of the longest wait", () => {
         const old = { ...base, status: "queued", labels: ["ubuntu-24.04"], created_at: at(3000) };
-        const fresh = { ...old, created_at: at(3) };
+        const fresh = { ...old, run_id: old.run_id + 1, created_at: at(3) };
         const use = runnerUse([running, old, fresh], [], NOW);
         expect(use).toMatchObject({ heldByRun: 1, queuedOver2: 1, longestQueuedMs: 3 * MIN });
     });
@@ -388,6 +419,21 @@ describe("runner use: stuck runs and jobs", () => {
     it("with nothing running, an old queued run still reads as waiting (an Actions outage)", () => {
         const run = { created_at: at(600), status: "queued" } as GhRun;
         expect(runnerUse([], [run], NOW)).toMatchObject({ stuck: 0, queuedOver2: 1, longestQueuedMs: 600 * MIN });
+    });
+
+    // 2026-12-24: a CodeQL default-setup run queued since 2026-11-13 read as a 40-day wait whenever nothing else ran
+    // (issue #12050)
+    it("with nothing running, a run queued with no jobs for over a day is stuck, not an outage", () => {
+        const run = { created_at: at(58571), status: "queued", event: "push" } as GhRun;
+        const use = runnerUse([], [run], NOW);
+        expect(use).toMatchObject({ stuck: 1, queuedOver2: 0, longestQueuedMs: 0 });
+        expect(runnerFlags(use, 300)).toEqual({ saturated: false, unassigned: false });
+        expect(runnerUse([], [{ ...run, created_at: at(23 * 60) }], NOW)).toMatchObject({ stuck: 0, queuedOver2: 1 });
+    });
+
+    it("a queued CodeQL default-setup run (event dynamic) is stuck even with nothing running", () => {
+        const run = { created_at: at(30), status: "queued", event: "dynamic" } as GhRun;
+        expect(runnerUse([], [run], NOW)).toMatchObject({ stuck: 1, queuedOver2: 0, longestQueuedMs: 0 });
     });
 
     it("waiting and pending jobs are not counted in the longest wait", () => {
@@ -950,13 +996,32 @@ describe("stress run state", () => {
             state: 2,
             foundFailures: true,
             failedJob: "File the load-sensitive tests",
+            stressJobs: 3,
         });
     });
 
     it("finds nothing when no marker step ran (a skipped marker is not a failure)", () => {
         const skipped = shards.map((j) => ({ ...j, steps: [quota, { ...marker, conclusion: "skipped" }] }));
         const run = [job("Build", "success"), ...skipped, job("File the load-sensitive tests", "success")];
-        expect(stressRunState(run)).toEqual({ state: 0, foundFailures: false });
+        expect(stressRunState(run)).toEqual({ state: 0, foundFailures: false, stressJobs: 3 });
+    });
+
+    it("reads a run whose matrix made no shard job as broken, never as found nothing (#12052)", () => {
+        // runs 49146710681 and 50609099810: the matrix passed GitHub's 256-job cap, so only Build and the filing job ran
+        const run = [job("Build", "success"), job("File the load-sensitive tests", "success")];
+        expect(stressRunState(run)).toEqual({
+            state: 2,
+            foundFailures: false,
+            failedJob: "Restricted CPU",
+            stressJobs: 0,
+        });
+    });
+
+    it("does not count a broken run's week as a week that found nothing", () => {
+        const now = Date.parse("2026-12-24T08:00:00Z");
+        const weeks = [3, 10, 17].map((d) => ({ at: now - d * DAY, foundFailures: false }));
+        expect(stressQuiet(weeks, now)).toBe(true);
+        expect(stressQuiet([{ ...weeks[0], state: 2 as const }, ...weeks.slice(1)], now)).toBe(false);
     });
 });
 

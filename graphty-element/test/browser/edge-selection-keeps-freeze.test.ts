@@ -20,6 +20,13 @@ import { click, hover, type Modifiers, type Point } from "../helpers/real-input"
 
 const SIZE = 400;
 const SIDE = 20;
+/**
+ * How far beside an edge's line the band is looked for, in pixels: past the line, about 3 pixels either side of its
+ * middle at this zoom, and well inside the band, about 10 pixels and more. The zoom is the 16 nodes framed on the
+ * 400-pixel canvas; framed before the canvas took its size, it was half that, and 3 pixels was past the line only
+ * then (issue #11889).
+ */
+const BESIDE = 8;
 const cleanups: (() => void)[] = [];
 
 /** How the grid is drawn. */
@@ -207,7 +214,7 @@ describe("an edge added to or taken out of the selection on the objects path", (
             const middle = (SIDE / 2) * SIDE + SIDE / 2 - 1;
             const first = edgePoint(element, middle);
             const second = edgePoint(element, middle - 2 * SIDE);
-            const unmarked = await pixelBeside(element, second, 3);
+            const unmarked = await pixelBeside(element, second, BESIDE);
 
             // The first selected edge builds the band's batch, which may thaw once.
             const select = await clickCounted(element, first);
@@ -215,11 +222,11 @@ describe("an edge added to or taken out of the selection on the objects path", (
 
             const add = await clickCounted(element, second, { shift: true });
             assert.lengthOf(add.edges, 2, "the shift-click added the second edge");
-            assert.notDeepEqual(await pixelBeside(element, second, 3), unmarked, "the added edge's band is drawn");
+            assert.notDeepEqual(await pixelBeside(element, second, BESIDE), unmarked, "the added edge's band is drawn");
 
             const remove = await clickCounted(element, second, { ctrl: true });
             assert.deepEqual(remove.edges, select.edges, "the ctrl-click took the second edge out");
-            assert.deepEqual(await pixelBeside(element, second, 3), unmarked, "the removed edge's band is gone");
+            assert.deepEqual(await pixelBeside(element, second, BESIDE), unmarked, "the removed edge's band is gone");
 
             for (const counts of [add, remove]) {
                 const seen = JSON.stringify({ select, add, remove });

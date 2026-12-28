@@ -431,7 +431,7 @@ type Spread = readonly LayerValue[] | undefined;
 
 /** What a property row reads of its rows. */
 interface FieldLines {
-    /** The row's own line; a line on a locked layer (the element's own base layers) is not this row's. */
+    /** The row's own line. */
     readonly own: Line | undefined;
     /** Several rows that set it differently. */
     readonly partly: Partly;
@@ -447,8 +447,7 @@ interface FieldLines {
  * @returns its own line, how many rows set it, and each layer's plain value.
  */
 function fieldLines(ctx: RowContext, channel: Channel, pending: boolean): FieldLines {
-    const line = lineIn(ctx, channel);
-    const own = line !== undefined && !line.layer.locked ? line : undefined;
+    const own = lineIn(ctx, channel);
     if (own !== undefined) {
         return { own, partly: undefined, spread: undefined };
     }

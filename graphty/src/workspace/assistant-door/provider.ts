@@ -174,6 +174,7 @@ function subscribe(changed: () => void): () => void {
  * @returns the choice, or null.
  */
 export function useAssistantChoice(): AssistantChoice | null {
+    // on reload: fresh: read: the saved choice, read again from the browser's storage
     const text = useSyncExternalStore(subscribe, () => {
         const raw = readRaw();
         return raw === null ? null : JSON.stringify(raw);

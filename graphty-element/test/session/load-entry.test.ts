@@ -646,6 +646,33 @@ describe("the entry's edges", () => {
         assert.strictEqual(session.data.snapshot().nodeCount, 0);
     });
 
+    it("a clear cancels column edits still waiting behind a load: each resolves and leaves no column", async () => {
+        const session = fresh();
+        await session.data.addNodes([
+            { id: "a", size: 1, label: "A" },
+            { id: "b", size: 2, label: "B" },
+        ]);
+        const older = await heldLoad(session, 5);
+        const edits = [
+            session.data.setType({ kind: "node", name: "size" }, "text"),
+            session.data.renameColumn({ kind: "node", name: "label" }, "title"),
+            session.data.derive("doubled", "data.size * `2`"),
+            session.data.deriveScore("score", [{ path: "data.size" }]),
+            session.data.editJoin("no-such-join", { keys: [] }),
+        ];
+        await session.data.clear();
+
+        assert.deepEqual(await Promise.all(edits), [undefined, undefined, undefined, undefined, undefined]);
+        assert.strictEqual(session.data.snapshot().nodeCount, 0);
+        const names = session.data.attributes().map((each) => each.path);
+        for (const gone of ["data.title", "data.doubled", "data.score"]) {
+            assert.notInclude(names, gone, `a canceled edit wrote ${gone}`);
+        }
+        older.read.open();
+        await assertSuperseded(older.load, "the load still reading");
+        assert.strictEqual(session.data.snapshot().nodeCount, 0);
+    });
+
     it("a clear inside a transaction cancels nothing, since the transaction may roll back", async () => {
         const session = fresh();
         const older = await heldLoad(session, 5);

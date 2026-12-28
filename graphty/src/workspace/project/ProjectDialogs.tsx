@@ -37,6 +37,7 @@ function DiscardDialog(): React.JSX.Element {
     // Cancel hands focus back to where the dialog opened. Discard does not: what it continues
     // (an open, Back to start) puts focus where it points the reader, and Mantine's hand-back,
     // on a timer a busy page runs late, would otherwise land after it and take it away.
+    // on reload: fresh: in flight: a Discard under way ends with the reload, and the unsaved changes it was throwing away go with it
     const [discarding, setDiscarding] = useState(false);
     if (opened && discarding) {
         setDiscarding(false);
@@ -162,6 +163,7 @@ function KeepAssetsDialog(): React.JSX.Element {
     const { store, session } = useWorkspace();
     const opened = useWorkspaceState((state) => state.dialog === KEEP_ASSETS_DIALOG);
     const question = opened ? assetQuestion(store) : undefined;
+    // on reload: fresh: request: the save that asked ends with the reload; the next save asks again, from each file's own setting
     const [choices, setChoices] = useState<AssetChoices>({});
 
     useEffect(() => {

@@ -1,5 +1,5 @@
 /**
- * The value picker of a choice property in the Style panel by part (the file-styles experiment): a
+ * The value picker of a choice property in the Style panel by part: a
  * button showing the value, which opens a named, searchable list ("Search 53 shapes") of every
  * value graphty-element offers for the property, with its own name and picture. The values the
  * graph draws now come first, under "In this graph", each with how many nodes or edges carry it.
@@ -107,7 +107,9 @@ export function ValueListbox({
     extraChoices?: readonly ExtraChoice[];
     onPick: (value: string) => void;
 }>): React.JSX.Element {
+    // on reload: fresh: pointer: a list opened to pick from; nothing is written until a pick
     const [opened, setOpened] = useState(false);
+    // on reload: fresh: pointer: the search box narrows a list to pick from; cleared whenever the list closes
     const [query, setQuery] = useState("");
     const values = session.catalog.channelValues(descriptor.channel);
     const current = mixed ? undefined : values.find((each) => each.id === String(value ?? shown));

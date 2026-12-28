@@ -39,6 +39,7 @@ export function useChatRows(
     open: AiConversationSnapshot | null,
 ): { rows: readonly ChatRow[]; reload: () => void } {
     const { element } = useWorkspace();
+    // on reload: fresh: read: the saved chats, listed again by graphty-element
     const [saved, setSaved] = useState<readonly AiConversationSummary[] | null>(null);
     const reload = useCallback((): void => {
         void element?.listAiConversations().then(setSaved);

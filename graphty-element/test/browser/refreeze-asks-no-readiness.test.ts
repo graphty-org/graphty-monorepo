@@ -15,6 +15,7 @@ import { afterEach, assert, describe, it, vi } from "vitest";
 
 import type { Graphty } from "../../index.js";
 import { UpdateManager } from "../../src/managers/UpdateManager";
+import { labelPlanesOf } from "../../src/meshes/RichTextLabel";
 import { drawnFrames } from "../helpers/drawn-frames";
 import { click, hover } from "../helpers/real-input";
 
@@ -152,7 +153,7 @@ describe("re-freezing the drawn list after an input", () => {
         // (issue #10728).
         const element = await grid(true);
         const { scene } = element.graph;
-        const planes = scene.meshes.filter((mesh) => mesh.layerMask === 0 && mesh.name.startsWith("richTextPlane"));
+        const planes = [...(labelPlanesOf(scene) ?? [])].filter((plane) => plane.layerMask === 0);
         assert.isAtLeast(
             planes.length,
             50,

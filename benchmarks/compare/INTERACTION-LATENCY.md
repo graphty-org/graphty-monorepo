@@ -44,6 +44,59 @@ graphty-element's `waitForPainted()` can resolve before a restyle is drawn, so a
 restyle cases look for the new color at the node, wherever it is drawn that frame (a graph just opened still moves).
 That early resolve is a graphty-element defect; the suite does not rely on it for a drawn time.
 
+### Pages smoothed only at rest
+
+graphty-element's `antialias` `"at-rest"` (which the app turns on above 100,000 edges: page A2) multisamples only
+the frame a still page rests on; every frame drawn while anything moves is drawn without it. The switch between the
+two changes the edges of every line (on A2 about 5,400 of the 51,200 pixels of a 256 x 200 thumbnail, and the timed
+box with them), whatever the input did. So the suite compares a box's pixels only between two frames drawn the same
+way, read from the element's `frameMultisampled` beside the pixels:
+
+- before the input the page is at rest, on a multisampled frame. The first frame drawn without it after the input
+  is the "before" of the frames like it, and a later one that differs from it shows the result;
+- the multisampled frame the page rests on again is compared with the one before the input. If it differs when no
+  moving frame did, the result was already on the first moving frame, and is timed from that frame;
+- a result that changes no pixel (hiding a layer whose nodes another layer covers) is never seen: its state time
+  stands in (`noVisible`), or the case records `notDrawn` when it must draw;
+- an input armed while the page was not yet at rest (the previous input's repaint still running) compares its
+  moving frames with its moving "before" and never the rest frame with it.
+
+Before this (commit for issue #11946), on A2 every pixel-timed input ended on the first frame after it (about 25 to
+50 ms) whether or not its result was drawn then, and one armed while the previous repaint ran ended on the rest frame
+(700 to 870 ms after a layer show). A2's pixel-timed cells in `benchmarks/results/interaction-latency-history.jsonl`
+recorded before that commit are therefore not comparable with later ones: read them as the smoothing switch, not as
+the input. Pages that multisample every frame, or none, are measured as before.
+
+### The probe's own readback
+
+The timed box is read without stalling the frame. Reading a WebGL canvas through a 2D canvas's `getImageData`
+waits until the GPU has drawn everything queued on it, about 6.5 ms a frame on the 100,000-node page (A2), and the
+input paid that on every frame up to its result. Each frame now copies the box into a pixel buffer on the GPU
+through the canvas's own WebGL2 context, and judges the bytes once a fence says the copy is done, a frame or so
+later; the result is timed from the frame the copy was made in, so what the reader saw is still what is timed. A
+result that is never drawn is still caught as before (`noVisible`, or `notDrawn` for a case that must draw).
+
+The whole-canvas thumbnail (`pix: "all"`, the camera inputs), a box wider than 256 canvas pixels, a page drawn
+without WebGL2, and the frame log (`LAT_FRAME_LOG`, whose per-frame reads make it a diagnostic run, not a timing
+run) still read the old way and still pay the stall.
+
+What the old read added, on A2 (built app at master 88dce919d2, 7 repetitions per row, three rounds alternating the
+two probes under the GPU lock and reserved cores; median ms per round, and `getImageData` ms per input from CPU
+profiles of the old probe):
+
+| case                    | old probe       | new probe       | `getImageData` per input |
+| ----------------------- | --------------- | --------------- | ------------------------ |
+| `app-run-pagerank`      | 371 / 338 / 342 | 328 / 306 / 311 | 69                       |
+| `app-bind-style`        | 162 / 133 / 133 | 142 / 86 / 86   | 44                       |
+| `app-layer-visibility`  | 139 / 118 / 121 | 91 / 90 / 88    | 28                       |
+| `app-click-select-node` | 97 / 96 / 97    | 82 / 77 / 80    | 16                       |
+
+Every row of both probes ended on pixels, with no `noVisible` and no timeouts. A2's box-timed cells recorded before
+this change (issue #11957) in `benchmarks/results/interaction-latency-history.jsonl` are therefore not comparable
+with later ones: they include the probe's readback, about 15 to 45 ms of the median on these cases. They stay in
+the history as recorded. Smaller pages paid less (the stall scales with the GPU work queued per frame), and cells
+timed on the thumbnail or on state alone are unchanged.
+
 ### Order
 
 The app's cases share one page, and the cases that change it for good (analyses, a time column, layouts) run late,
@@ -294,7 +347,13 @@ with `--only <regex>` (input ids), `--sizes 100,1k,10k,50k,100k`, `--paths`, `--
 `--modes plain,default,styled,heavy`, `--dpr2-sizes`, `--graphs`, `--features`, `--app-dims` and `--reps`;
 `node interaction-latency.mjs tier quick|full <results.jsonl> [--page ...]` runs a tier's pages without recording;
 `node interaction-latency.mjs report <results.jsonl>` prints the tables. With `LAT_CPU_PROFILE=<dir>`, each timed input also
-writes a CPU profile of the page, from the input to its result, as `<dir>/<input id>-<rep>-<time>.cpuprofile`. The yEd Live file is
+writes a CPU profile of the page, from the input to its result, as `<dir>/<input id>-<rep>-<time>.cpuprofile`. With
+`LAT_FRAME_LOG=<file>`, each repetition appends a line to that file: each timed input's frames from the input to 45
+frames past its result, each with the style passes graphty-element announced in it (the node and edge rows each
+repainted), the rows of a repaint drawn over several frames still waiting (`progress:changed`, task `paint`), whether
+the timed box differs from before the input, how many pixels of the whole canvas's thumbnail do, and whether the
+frame was drawn multisampled (`ms`, graphty-element's `frameMultisampled`). It is for finding
+why one repetition is slow, so its numbers are not comparable with a run without it. The yEd Live file is
 `graphty/public/samples/programs/yed-live.graphml` (`LAT_YED_LIVE` points elsewhere); staff-50k.graphml is in
 `design/ui/studio/tool/files` (`python3 big-50k.py` there writes it again).
 

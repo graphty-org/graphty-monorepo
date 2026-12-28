@@ -278,6 +278,7 @@ const FAILURE_WORDS: Partial<Readonly<Record<GraphtyErrorCode | `${GraphtyErrorC
     "E_CAPTURE_FAILED/interrupted": "The camera was moved, so the recording stopped.",
     "E_CAPTURE_FAILED/replaced": "Another camera move took over, so the recording stopped.",
     "E_CAPTURE_FAILED/mode-changed": "The drawing mode changed, so the recording stopped.",
+    "E_CAPTURE_FAILED/removed": "The tour was deleted, so the recording stopped.",
 };
 
 /** The words for the codes a screenshot shares with other failures but means something else by. */

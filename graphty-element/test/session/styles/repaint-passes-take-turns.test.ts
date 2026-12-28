@@ -23,14 +23,10 @@
 import { assert, describe, it } from "vitest";
 
 import type { Path } from "../../../src/catalog/types";
-import {
-    type CompiledLayer,
-    createStylesApi,
-    type ElementLayerSpec,
-    type RepaintContext,
-} from "../../../src/session/styles/index";
+import { type CompiledLayer, createStylesApi, type RepaintContext } from "../../../src/session/styles/index";
 import type { SelectorSource, SelectorTarget } from "../../../src/session/styles/predicate";
 import { createLayerRepaint, type RepaintEngine } from "../../../src/session/styles/repaint";
+import type { RowSpec } from "../../../src/session/styles/rows";
 
 /** One element's columns, keyed by the path a selector names. */
 type Row = Readonly<Record<Path, unknown>>;
@@ -49,9 +45,9 @@ const NODES: readonly Row[] = [
 const MEASURED: Readonly<Record<Path, readonly number[]>> = { "results.louvain.group": [0, 1, 2] };
 
 /** The element's own layer, at the bottom of the stack. */
-const ELEMENT_BASE: ElementLayerSpec = {
+const ELEMENT_BASE: RowSpec = {
     name: "Default",
-    source: { by: "element", reason: "default" },
+    target: "node",
     selector: { match: "everything" },
     set: { "node.color": "#333333" },
 };
@@ -94,7 +90,7 @@ function makeHarness(): Harness {
 
     const styles = createStylesApi({
         elements,
-        base: [ELEMENT_BASE],
+        base: ELEMENT_BASE,
         repaint: engine.repaint,
         encoding: engine.encoding,
         onChange: () => undefined,

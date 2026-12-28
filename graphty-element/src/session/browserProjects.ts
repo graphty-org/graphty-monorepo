@@ -11,6 +11,7 @@
 
 import { PROJECT_FILE } from "../catalog/types";
 import { GraphtyError } from "../errors/GraphtyError";
+import { openIndexedDb } from "./openIndexedDb";
 import { projectFileName, type ProjectSaveOptions, type ProjectSaveReport } from "./projectFile";
 import type { GraphSession } from "./types";
 
@@ -89,7 +90,9 @@ export interface BrowserProjects {
      * @returns What was stored, with the save's report.
      * @throws A `GraphtyError` (as a rejection): `E_UNSUPPORTED` with no usable IndexedDB
      *     (`details.reason` `"no-indexeddb"` when the host has none, `"storage-failed"` with the
-     *     DOM error's `details.name` when it refused the write), `E_TOO_LARGE` when the browser's
+     *     DOM error's `details.name` when it refused the write, `"storage-blocked"` when another
+     *     connection, such as another tab, holds the database and the open does not answer),
+     *     `E_TOO_LARGE` when the browser's
      *     storage quota is used up, and what `project.save` throws.
      */
     save(session: GraphSession, options?: BrowserProjectSaveOptions): Promise<StoredProject>;
@@ -148,6 +151,8 @@ function storageError(error: unknown): GraphtyError {
 /**
  * Open the database, creating its store the first time.
  * @returns The open database.
+ * @throws `E_UNSUPPORTED` with `details.reason` `"storage-blocked"` when another connection holds
+ *     the database (see {@link openIndexedDb}).
  */
 function openDatabase(): Promise<IDBDatabase> {
     const factory = (globalThis as { indexedDB?: IDBFactory }).indexedDB;
@@ -162,20 +167,11 @@ function openDatabase(): Promise<IDBDatabase> {
         );
     }
 
-    return new Promise((resolve, reject) => {
-        try {
-            const request = factory.open(DATABASE, 1);
-            request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "id" });
-            request.onsuccess = () => {
-                resolve(request.result);
-            };
-            request.onerror = () => {
-                reject(storageError(request.error));
-            };
-        } catch (error) {
-            reject(storageError(error));
-        }
-    });
+    return openIndexedDb(factory, DATABASE, 1, (db) => db.createObjectStore(STORE, { keyPath: "id" })).catch(
+        (error: unknown) => {
+            throw storageError(error);
+        },
+    );
 }
 
 /**

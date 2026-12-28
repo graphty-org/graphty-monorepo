@@ -276,6 +276,7 @@ function WeightField({
     const loadedAttribute = loaded?.attribute;
     const loadedMeaning = loaded?.meaning;
     // Why the run would leave the loaded weight unread, or null when it would read it.
+    // on reload: fresh: read: the element's plan for the run, asked again at start
     const [unread, setUnread] = useState<string | null>(null);
     useEffect(() => {
         let live = true;

@@ -11,13 +11,12 @@
 import "@graphty/graphty-element";
 
 import type { GraphSession } from "@graphty/graphty-element/session";
-import { act } from "react";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import FRIENDS from "../../../../../design/ui/studio/tool/files/friends.csv?raw";
 import FRIENDS_V2 from "../../../../../design/ui/studio/tool/files/friends-v2.csv?raw";
-import { render, screen, waitFor, within } from "../../../test/test-utils";
+import { act, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore } from "../../state/store";
 import { Workspace } from "../../Workspace";
 import { openDataPage } from "../request";

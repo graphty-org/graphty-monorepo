@@ -501,6 +501,26 @@ describe("runShard", () => {
         assert.deepEqual(stillRunning(file), []);
     });
 
+    // #11218: browser-8's [HANG] named an XRUIManager test that had finished near the start of the run.
+    it("pairs a test's end with its start by id, and ends a finished file's tests", () => {
+        const file = join(fresh(), "record");
+        const reporter = new RunningTests({ file });
+        const xr = { relativeModuleId: "src/xr.test.ts" };
+        const slow = { relativeModuleId: "src/slow.test.ts" };
+        const test = (module, fullName) => ({ module, fullName });
+        reporter.onTestModuleQueued(xr);
+        reporter.onTestCaseResult(test(xr, "ends before its start"));
+        reporter.onTestCaseReady(test(xr, "ends before its start"));
+        reporter.onTestCaseReady(test(xr, "its end never comes"));
+        reporter.onTestModuleEnd(xr);
+        reporter.onTestCaseReady(test(xr, "starts after its file ended"));
+        reporter.onTestModuleQueued(slow);
+        reporter.onTestCaseResult(test(slow, "ends out of order"));
+        reporter.onTestCaseReady(test(slow, "ends out of order"));
+        reporter.onTestCaseReady(test(slow, "hangs"));
+        assert.deepEqual(stillRunning(file), ["src/slow.test.ts > hangs"]);
+    });
+
     // #6567: graphty-5 ended "still running: UndoRedoWordsKeys..." while TimelineDock had used 451 s of the shard.
     it("names what used the time at a deadline, and how long before it the running test started", () => {
         const file = join(fresh(), "record");

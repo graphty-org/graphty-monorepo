@@ -388,6 +388,9 @@ export class XrCardStack {
             plane.position = top.subtract(new Vector3(0, (height * SCALE) / 2, 0));
             plane.isPickable = card.act !== undefined;
             plane.metadata = card.act === undefined ? null : { xrAiCard: card.act };
+            // Placed in the world now, not at the next frame: a card read or pointed at before then
+            // still stood at the origin (issue #12034).
+            plane.computeWorldMatrix(true);
             top = top.subtract(new Vector3(0, height * SCALE + 0.01, 0));
             this.meshes.push(plane);
         });

@@ -225,6 +225,19 @@ if [ "$CI_MODE" = true ] && [ ${#MISSING[@]} -gt 0 ]; then
     exit 1
 fi
 
+# In CI mode, fail if any shard that writes coverage (tools/ci-test-matrix.mjs, COVERAGE_SHARDS) left no
+# report: one shard's report missing lowers its package's merged total silently (#11949).
+if [ "$CI_MODE" = true ] && [ -n "$ARTIFACTS_DIR" ]; then
+    MISSING_SHARDS=()
+    for shard in $(node --input-type=module -e "import { COVERAGE_SHARDS } from '$SCRIPT_DIR/ci-test-matrix.mjs'; console.log(COVERAGE_SHARDS.join(' '))"); do
+        [ -f "$ARTIFACTS_DIR/coverage-$shard/lcov.info" ] || MISSING_SHARDS+=("$shard")
+    done
+    if [ ${#MISSING_SHARDS[@]} -gt 0 ]; then
+        log_error "CI mode: these shards uploaded no coverage report: ${MISSING_SHARDS[*]}"
+        exit 1
+    fi
+fi
+
 # Merge coverage files
 log_info "Merging coverage files..."
 if pnpm exec lcov-result-merger "$COVERAGE_DIR/*.info" "$OUTPUT_FILE"; then

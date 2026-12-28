@@ -202,7 +202,7 @@ const configSet: UndoableDefinition<ConfigSetCommand> = {
         dropUnusedShaderCopies(named, ctx.state, ctx.draft, ctx.services);
 
         // The default rows arrive with the setting, in its step: undo takes both back. Written once
-        // every key is, so they take the `editableBase`, `pinnedStyle`, `hoveredStyle` and selection look written
+        // every key is, so they take the `pinnedStyle`, `hoveredStyle` and selection look written
         // with it. They are plain data from then on: no later setting adds, removes or rewrites one.
         if (addDefaultRows) {
             ctx.services.styles?.execute({ op: "style.patch", action: "addDefaultRows" }, ctx.draft);
@@ -279,6 +279,7 @@ export function readProjectConfig(slice: ReadonlyMap<string, unknown>, base: Ses
         ...(pinned === undefined ? {} : { pinnedStyle: pinned }),
         ...(hovered === undefined ? {} : { hoveredStyle: hovered }),
         startingRows: read("startingRows") as boolean,
+        hideUnpainted: read("hideUnpainted") as boolean,
         editableBase: read("editableBase") as boolean,
         timelineHiddenLook: read("timelineHiddenLook") as TimelineHiddenLook,
         timelineHiddenAdded: read("timelineHiddenAdded") as boolean,

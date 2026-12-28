@@ -11,9 +11,10 @@
  */
 
 import type { ICanvas } from "@babylonjs/core";
-import { afterEach, assert, describe, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { labelAtlasEnabled } from "../../src/meshes/LabelAtlas";
 import { LabelTexture } from "../../src/meshes/LabelTexture";
 import { renderPathDefault } from "../../src/meshes/NodeBatch";
 
@@ -21,8 +22,15 @@ const COUNT = 40;
 
 const { update } = LabelTexture.prototype;
 
+// Each label draws its own plane, which keeps the texture counted here: a label the label atlas draws lets its texture
+// go, and a center label is drawn from the atlas since issue #11795.
+beforeEach(() => {
+    labelAtlasEnabled.value = false;
+});
+
 afterEach(() => {
     LabelTexture.prototype.update = update;
+    labelAtlasEnabled.value = true;
     renderPathDefault.value = "objects";
 });
 

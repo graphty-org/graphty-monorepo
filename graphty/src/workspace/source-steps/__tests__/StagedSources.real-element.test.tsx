@@ -495,3 +495,72 @@ describe("a waiting source (source-steps)", () => {
         }
     });
 });
+
+describe("a waiting source while another draft is open (source-steps)", () => {
+    /**
+     * Answers the Draft open question, as a reader does.
+     * @param answer - Discard or Commit.
+     */
+    async function answer(choice: "Discard" | "Commit"): Promise<void> {
+        const dialog = await screen.findByRole("dialog", { name: "Draft open" });
+        await userEvent.click(page.elementLocator(dialog).getByRole("button", { name: choice, exact: true }));
+    }
+
+    /**
+     * Runs an item of a staged entry's menu.
+     * @param entry - the entry.
+     * @param name - the source's name.
+     * @param item - the item.
+     */
+    async function fromMenu(entry: HTMLElement, name: string, item: string): Promise<void> {
+        await userEvent.click(page.elementLocator(entry).getByRole("button", { name: `${name} menu`, exact: true }));
+        await userEvent.click(page.getByRole("menuitem", { name: item, exact: true }));
+    }
+
+    it("Add to graph asks Draft open, and Discard then draws it", async () => {
+        const { session } = await withPeopleDropped();
+        const entry = await stage("buildings.csv", BUILDINGS);
+        // Another consumer of the session, such as the assistant, holds a draft open.
+        session.data.draft();
+        await fromMenu(entry, "buildings.csv", "Add to graph");
+        await answer("Discard");
+        await waitFor(() => {
+            assert.strictEqual(session.data.nodes().length, 5);
+        });
+        assert.isEmpty(session.data.staged());
+        assert.isNull(session.data.currentDraft());
+    });
+
+    it("Remove asks Draft open, and Commit then takes it away", async () => {
+        const { session } = await withPeopleDropped();
+        const entry = await stage("buildings.csv", BUILDINGS);
+        session.data.draft();
+        await fromMenu(entry, "buildings.csv", "Remove");
+        await answer("Commit");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("listitem", { name: "buildings.csv" }));
+        });
+        assert.isEmpty(session.data.staged());
+    });
+
+    it("Rows are Nodes on an edge source asks Draft open, and Discard then reads the rows as nodes again", async () => {
+        const { session } = await withPeopleDropped();
+        const entry = await stage("visitors.csv", VISITORS);
+        const rows = within(entry).getByRole("radiogroup", { name: "Rows are" });
+        await userEvent.click(page.elementLocator(rows).getByText("Edges", { exact: true }));
+        await choose(entry, "From", "badge");
+        await choose(entry, "To", "name");
+        const mapped = (): string | undefined =>
+            session.data.sourceTable(session.data.staged()[0]?.key ?? "").summary().mapping.rows;
+        await waitFor(() => {
+            assert.strictEqual(mapped(), "edges");
+        });
+        session.data.draft();
+        const again = within(await openEntry("visitors.csv")).getByRole("radiogroup", { name: "Rows are" });
+        await userEvent.click(page.elementLocator(again).getByText("Nodes", { exact: true }));
+        await answer("Discard");
+        await waitFor(() => {
+            assert.strictEqual(mapped(), "nodes");
+        });
+    });
+});

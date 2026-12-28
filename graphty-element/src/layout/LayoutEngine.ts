@@ -1264,8 +1264,15 @@ export abstract class LayoutEngine {
         rows: ReadonlySet<number> | null,
         members: ReadonlyMap<number, readonly number[]> = new Map(),
     ): void {
-        this.followers = rows === null || rows.size === 0 ? null : rows;
+        const followers = rows === null || rows.size === 0 ? null : rows;
         this.followerMembers = members;
+        // No followers before or after: the hold stands as it is. Re-applied, it re-pins every body, which the first
+        // frame of every new engine paid for nothing (a 2D/3D switch at 10,000 nodes, issue #10226).
+        if (followers === null && this.followers === null) {
+            return;
+        }
+
+        this.followers = followers;
         this.setHoldMask(this.hold, this.holdRows);
     }
 

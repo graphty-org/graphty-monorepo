@@ -1,6 +1,7 @@
 import { assert, describe, it } from "vitest";
 
 import { createGraphSession, isGraphtyError } from "../../../session";
+import { floorLayerIds } from "../../../src/session/styles/defaultLook";
 
 describe("styles.legendOf, the legend blocks of one layer", () => {
     it("answers a base layer, a fixed colour and a rule, and nothing for a hidden layer", async () => {
@@ -22,7 +23,8 @@ describe("styles.legendOf, the legend blocks of one layer", () => {
             selector: { match: "everything" },
             encode: { "node.color": { by: "data.score", palette: "viridis" } },
         });
-        const base = styles.list().find((layer) => layer.kind === "base" && layer.target === "node");
+        const floor = floorLayerIds(styles.list());
+        const base = styles.list().find((layer) => floor.has(layer.id) && layer.target === "node");
         assert.isDefined(base);
 
         const colorOf = (id: string): string | undefined =>

@@ -1629,7 +1629,12 @@ export class NodeMesh {
             fill.computeWorldMatrix(true);
             const box = fill.getBoundingInfo().boundingBox;
             const depth = THIN_DEPTH_RATIO * Math.max(sized.across, MIN_NODE_SIZE);
-            const mesh = ringSlab(`node-${kind}`, piecesOf(outline), depth, scene, false);
+            // a plate turned to the camera needs no walls (issue #10704), but a flat shape's in 3D stays in the node's
+            // plane: seen near edge-on, the line of sight through the node leaves the overlay through its side, so
+            // without walls the overlay vanishes there (issue #11075). An underlay or shadow keeps none: its wall
+            // behind an opaque fill is #10704's dotted line, and an overlay is in front of the node everywhere.
+            const walls = kind === "overlay" && flat && !options.is2D;
+            const mesh = ringSlab(`node-${kind}`, piecesOf(outline), depth, scene, walls);
             // just behind the node's back, or just before its front (2D looks along +z)
             const gap = depth * 0.01;
             const [back, front] = [box.maximum.z * unit[2], box.minimum.z * unit[2]];

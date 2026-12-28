@@ -6,7 +6,7 @@
 
 import { readFileSync } from "node:fs";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
     expandFromSource,
@@ -391,6 +391,44 @@ describe("the sparql source against a local endpoint", () => {
                     server.close(resolve);
                 });
             }
+        }
+    });
+
+    it("loads a page's nodes and edges when its degree query never answers (#11812)", async () => {
+        const degreeAsks: string[] = [];
+        let asked: () => void = () => undefined;
+        const degreeAsked = new Promise<void>((resolve) => {
+            asked = resolve;
+        });
+        // the page is answered at once; the degree query never is, and only its signal ends it
+        const fetch: typeof globalThis.fetch = async (input, init) => {
+            const request = new Request(input, init);
+            const query = new URLSearchParams(await request.text()).get("query") ?? "";
+            if (!query.includes("urn:graphty:degree")) {
+                const { status, body } = answer(query);
+                return new Response(body, { status, headers: { "Content-Type": "application/n-triples" } });
+            }
+            degreeAsks.push(query);
+            asked();
+            return new Promise<Response>((_, reject) => {
+                request.signal.addEventListener("abort", () => {
+                    reject(request.signal.reason as Error);
+                });
+            });
+        };
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            const loading = loadFromSource(sparqlSource, { query: ADVISORS }, { endpoint: fixture.endpoint, fetch });
+            await degreeAsked;
+            await vi.runOnlyPendingTimersAsync();
+            const { snapshot, report } = await loading;
+            expect(snapshot.nodeCount).toBe(7);
+            expect(snapshot.edgeCount).toBeGreaterThan(0);
+            expect(snapshot.nodes.has(SOURCE_DEGREE_ATTR)).toBe(false);
+            expect(report.errorCount).toBe(0);
+            expect(degreeAsks).toHaveLength(1);
+        } finally {
+            vi.useRealTimers();
         }
     });
 

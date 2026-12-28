@@ -1,7 +1,7 @@
 /**
  * @file Projects kept in the browser's IndexedDB: saved from one renderer, listed, opened in
  * another with their data, styles and results, and removed; a failed write leaves the project
- * dirty; a host with no IndexedDB is refused with a code.
+ * dirty; a host with no IndexedDB, or a database another tab holds, is refused with a code.
  */
 
 import { afterEach, assert, beforeEach, describe, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { browserProjects } from "../../session";
 import { isGraphtyError } from "../../src/errors";
 import { setDefaultFeatures } from "../../src/features/resolve";
 import { Graph, operationQueueOf } from "../../src/Graph";
+import { OPEN_STALL_MS } from "../../src/session/openIndexedDb";
 import { sphereGlb } from "../fixtures/models/fixtures";
 import { withoutKinds } from "../helpers/without-kinds";
 
@@ -266,6 +267,48 @@ describe("browserProjects", () => {
         }
 
         assert.isBoolean(await browserProjects.persisted());
+    });
+
+    it("rejects a save with E_UNSUPPORTED storage-blocked while another tab holds the database, and saves once it lets go", async () => {
+        const session = (await threeInARow()).getSession();
+        // Another tab: a connection that ignores versionchange, and a delete it blocks. Every
+        // later open of the database queues behind that delete, and the browser tells it nothing.
+        const holder = await new Promise<IDBDatabase>((resolve) => {
+            const request = indexedDB.open("graphty-projects", 1);
+            request.onsuccess = () => {
+                resolve(request.result);
+            };
+        });
+        holder.onversionchange = null;
+        const blocked = new Promise((resolve) => {
+            const request = indexedDB.deleteDatabase("graphty-projects");
+            request.onblocked = resolve;
+        });
+        const deleted = new Promise((resolve) => {
+            indexedDB.deleteDatabase("graphty-projects").onsuccess = resolve;
+        });
+        await blocked;
+
+        // The open waits OPEN_STALL_MS for an answer the browser never gives: step it on a fake clock.
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        cleanups.push(() => vi.useRealTimers());
+        const saving = browserProjects.save(session).catch((caught: unknown) => caught);
+        await vi.advanceTimersByTimeAsync(OPEN_STALL_MS);
+        const error: unknown = await saving;
+        vi.useRealTimers();
+        assert.isTrue(isGraphtyError(error));
+        assert.strictEqual((error as { code: string }).code, "E_UNSUPPORTED");
+        assert.deepInclude((error as { details: object }).details, {
+            reason: "storage-blocked",
+            database: "graphty-projects",
+        });
+        assert.isTrue(session.project.dirty);
+
+        holder.close();
+        await deleted;
+        const stored = await browserProjects.save(session);
+        assert.isFalse(session.project.dirty);
+        assert.deepStrictEqual(await browserProjects.list(), [stored]);
     });
 
     it("says whether storage is kept, and false when the browser cannot say", async () => {

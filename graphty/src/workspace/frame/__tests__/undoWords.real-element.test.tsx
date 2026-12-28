@@ -171,7 +171,7 @@ describe("Undo, Redo and Clear selection words", () => {
     it("says what Escape cleared when the Selected row has the focus", async () => {
         const { session, store } = await openWithGraph();
         // The starting rows the app turns on for a project it opens; this one was open from the start.
-        await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+        await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
         await session.selection.apply({ where: "value > `0`" });
         const edges = session.selection.edges.length;
         assert.isAbove(edges, 0);

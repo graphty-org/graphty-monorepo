@@ -646,7 +646,8 @@ describe("a third party's palette, in a document somebody saved", () => {
         const report = await session.styles.applyTemplate(document);
         await graph.waitForSettled();
 
-        assert.strictEqual(report.applied.length, 1);
+        // The document holds the whole look: the default look's two parts, then the heat layer.
+        assert.strictEqual(report.applied.length, 3);
         assert.strictEqual(paintedColor("b1"), before, "and the reopened document paints exactly what it saved");
     });
 

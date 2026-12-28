@@ -399,6 +399,12 @@ export interface SessionRunsApi extends RunsApi {
      */
     heldOf(id: RunId): HeldCaptures;
     /**
+     * `get(id)?.result` with the run's entry looked up once: what a style walk reads per element.
+     * @param id - The run id.
+     * @returns The result, or undefined when this session lists no such run or it has none.
+     */
+    resultOf(id: RunId): RunResult | undefined;
+    /**
      * Start one algorithm as `start()` does, except that a listed run of other settings is never
      * re-run in place: a run of these settings is reused, or a new one is started under the next
      * free id (`louvain_2`). What a selection step reads, so changing a step's settings never
@@ -1337,6 +1343,17 @@ class Runs implements SessionRunsApi {
         const run = this.runs.get(id);
 
         return run !== undefined && this.listed(run) ? run : undefined;
+    }
+
+    /**
+     * `get(id)?.result` in one lookup of the run's entry: what a style walk reads once per element.
+     * @param id - The run id.
+     * @returns The result, or undefined when this session lists no such run or it has none.
+     */
+    resultOf(id: RunId): RunResult | undefined {
+        const run = this.runs.get(id);
+
+        return run === undefined || this.dropped.has(id) ? undefined : run.resultUnlessRemoved();
     }
 
     /**
@@ -2322,10 +2339,6 @@ class Runs implements SessionRunsApi {
         const matches = new Map<string, GroupMatch>();
 
         for (const { layer } of draft.styles) {
-            // An element-owned layer is never written, and reads no run's groups.
-            if (layer.locked) {
-                continue;
-            }
             const half = layer.target === "edge" ? "edge" : "node";
             const matchOf = (path: string, named: boolean): GroupMatch | undefined => {
                 // By name, a layer that names no value has nothing to carry or to report.
@@ -2805,16 +2818,6 @@ class Runs implements SessionRunsApi {
                 source: "style",
                 target: { kind: "layer", id: before },
                 details: { id: before },
-            });
-        }
-
-        if (target?.locked === true) {
-            throw new GraphtyError({
-                code: "E_PROTECTED",
-                message: `"${target.name}" is the element's own layer, and nothing moves beneath it.`,
-                source: "style",
-                target: { kind: "layer", id: target.id },
-                details: { id: target.id },
             });
         }
 

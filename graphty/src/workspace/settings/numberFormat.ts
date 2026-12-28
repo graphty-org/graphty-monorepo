@@ -68,6 +68,7 @@ export function setNumberFormat(choice: NumberFormatChoice): void {
  * @returns the formatters.
  */
 export function useNumberFormats(): NumberFormats {
+    // on reload: fresh: read: the format is read again from the browser's storage
     return useSyncExternalStore(
         (listener) => {
             listeners.add(listener);

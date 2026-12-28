@@ -233,6 +233,30 @@ describe("curved edges: Cytoscape desktop", () => {
         expect(await edgeValues(dense, "cx2", "fanSpacing")).toEqual([12, 12, null, null]);
     });
 
+    it("places a fanned edge of a file without positions by its slot in desktop's fan, drawn from its ellipses' outlines", async () => {
+        const doc = cx2(
+            [
+                [1, 2],
+                [1, 2],
+                [2, 1],
+                [2, 3],
+            ],
+            { EDGE_CURVED: true, EDGE_BEND: "" },
+        );
+        const parsed = JSON.parse(doc) as Record<string, unknown>[];
+        parsed.splice(-1, 0, {
+            nodeBypasses: [1, 2, 3].map((id) => ({
+                id,
+                v: { NODE_WIDTH: 40, NODE_HEIGHT: 20, NODE_SHAPE: "ELLIPSE" },
+            })),
+        });
+        const sized = JSON.stringify(parsed);
+        // the edge out of the newer node 2 is straight; the newer of the two out of node 1 bows one fan spacing to
+        // the right of the fan's direction (2 to 1), its own left, and the older one to the fan's left, its own right
+        expect(await edgeValues(sized, "cx2", "fanSlot")).toEqual([-1, 1, null, null]);
+        expect(await edgeValues(sized, "cx2", "fanFrom")).toEqual(["outlines", "outlines", null, null]);
+    });
+
     it("gives each self-loop the two handles desktop loops it round, curved through their midpoints", async () => {
         const doc = JSON.parse(
             cx2(

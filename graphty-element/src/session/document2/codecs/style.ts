@@ -23,6 +23,7 @@ import { assetsMember, restoreAssets, withAcceptedAssetIds } from "../../assets/
 import { dispatcherOf } from "../../dispatchers";
 import type { ProjectSaveOptions } from "../../projectFile";
 import { channelDescriptor, isEnumCount } from "../../styles/channels";
+import { floorLayerIds } from "../../styles/defaultLook";
 import { quotePath, renamePaths, renameRunInPath } from "../../styles/predicate";
 import type { TemplateReport } from "../../styles/StylesApi";
 import type { GraphSession } from "../../types";
@@ -547,10 +548,7 @@ function compose(
 ): SectionWrite {
     const memory = memoryOf(session);
     const document = withAcceptedAssetIds(session, session.styles.toDocument());
-    const ids = session.styles
-        .list()
-        .filter((layer) => !layer.locked)
-        .map((layer) => layer.id);
+    const ids = session.styles.list().map((layer) => layer.id);
     const writtenId = (id: LayerId): string => {
         const original = memory.layers.get(id)?.original.id;
         return typeof original === "string" ? original : id;
@@ -622,6 +620,8 @@ function compose(
         ...(document.shaders === undefined ? {} : { shaders: document.shaders.map(({ id, text }) => ({ id, text })) }),
         ...labelLooksOf(document),
         layers,
+        // The layers are the whole look, the default look's row included or deleted.
+        defaultLookInLayers: true,
         ...(tree === undefined ? {} : { tree }),
         ...(valueLabels.length === 0 ? {} : { valueLabels }),
         ...(kept === undefined ? {} : { assets: kept }),
@@ -864,7 +864,7 @@ function readLayer(raw: unknown, index: number, reading: Reading): Prepared {
         return { kept: "E_UNKNOWN_CHANNEL" };
     }
 
-    const { id: _id, ...rest } = layer;
+    const { id: _id, source: saved, ...rest } = layer;
     // A run named by `as`, or a set by its bare id, binds to the one open run or set (spec 8.2
     // rule 7); one that binds nowhere stays as written and the layer is reported unbound.
     const rename = (run: string): string => {
@@ -875,10 +875,7 @@ function readLayer(raw: unknown, index: number, reading: Reading): Prepared {
 
         return bound ?? run;
     };
-    const source =
-        isObject(rest.source) && rest.source.by === "run" && typeof rest.source.runId === "string"
-            ? { ...rest.source, runId: rename(rest.source.runId) }
-            : rest.source;
+    const source = readSource(saved, rename);
     const spec = {
         ...rest,
         selector: bindSet(renameRuns(selector, rename), reading, at),
@@ -887,6 +884,22 @@ function readLayer(raw: unknown, index: number, reading: Reading): Prepared {
         ...(source === undefined ? {} : { source }),
     };
     return { spec: spec as unknown as LayerSpec };
+}
+
+/**
+ * A saved layer's source as the session holds it: a run's by the run it binds to. A file written
+ * while the element owned layers may call one `{ by: "element" }`; it opens as an ordinary layer
+ * of the reader's, with no source (issue #10913).
+ * @param saved - The source as written.
+ * @param rename - Binds a saved run id to the open run.
+ * @returns The source, or undefined for none.
+ */
+function readSource(saved: unknown, rename: (run: string) => string): unknown {
+    if (!isObject(saved) || saved.by === "element") {
+        return saved === undefined || isObject(saved) ? undefined : saved;
+    }
+
+    return saved.by === "run" && typeof saved.runId === "string" ? { ...saved, runId: rename(saved.runId) } : saved;
 }
 
 /**
@@ -1226,7 +1239,7 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
 
     const memory = memoryOf(session);
     memory.body = undefined;
-    const ownBefore = session.styles.list().filter((layer) => !layer.locked);
+    const ownBefore = session.styles.list();
     const before = new Set(ownBefore.map((layer) => layer.id));
 
     if (Array.isArray(body.assets) && body.assets.length > 0) {
@@ -1294,6 +1307,7 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
     const document: StyleDocument = {
         version: 1,
         layers: specs,
+        ...(body.defaultLookInLayers === true ? { defaultLookInLayers: true } : {}),
         ids: writtenIds.map((id) => (typeof id === "string" ? id : undefined)),
         ...(palettes.length === 0 ? {} : { palettes }),
         ...(labelLooks.length === 0 ? {} : { labelLooks }),
@@ -1309,10 +1323,13 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         unknown(reading, `/layers/${index}`, code);
     }
 
-    // The session's new layers, bottom first, are the applied ones in file order.
+    // The session's new layers, bottom first, are the applied ones in file order. A section that
+    // holds a whole look puts its floor in place of the project's, under the ids the project's
+    // floor gave up: a layer there now that is not the one the project held is new too.
+    const floorBefore = floorLayerIds(ownBefore);
     const added = session.styles
         .list()
-        .filter((layer) => !layer.locked && !before.has(layer.id))
+        .filter((layer) => !before.has(layer.id) || (floorBefore.has(layer.id) && !ownBefore.includes(layer)))
         .map((layer) => layer.id);
     const applied = indexes.filter((index) => !keptAt.has(index));
     added.forEach((id, place) => {
@@ -1358,10 +1375,10 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
         }
     }
 
-    // What the session now writes for each opened layer and, when it held no layer of its own
-    // before, for the whole section: a save that still writes these writes the file's own form.
+    // What the session now writes for each opened layer and, when every layer it holds came from
+    // the section, for the whole section: a save that still writes these writes the file's own form.
     rememberBaselines(session, memory, added);
-    if (ownBefore.length === 0) {
+    if (session.styles.list().every((layer) => added.includes(layer.id))) {
         memory.body = { original: body, baseline: JSON.stringify(compose(session, []).body) };
     }
 
@@ -1377,10 +1394,7 @@ async function read(section: ReadSection, context: ReadContext): Promise<void> {
  */
 function rememberBaselines(session: GraphSession, memory: StyleMemory, added: readonly LayerId[]): void {
     const document = session.styles.toDocument();
-    const ids = session.styles
-        .list()
-        .filter((layer) => !layer.locked)
-        .map((layer) => layer.id);
+    const ids = session.styles.list().map((layer) => layer.id);
     for (const [place, id] of ids.entries()) {
         const opened = memory.layers.get(id);
         const spec = document.layers[place];
@@ -1402,7 +1416,17 @@ export const styleCodec: SectionCodec = {
     version: 2,
     reads: [2],
     bound: false,
-    members: ["palettes", "labelLooks", "shaders", "layers", "tree", "valueLabels", "assets", "savedPalettes"],
+    members: [
+        "palettes",
+        "labelLooks",
+        "shaders",
+        "layers",
+        "defaultLookInLayers",
+        "tree",
+        "valueLabels",
+        "assets",
+        "savedPalettes",
+    ],
     write(context: WriteContext) {
         return Promise.resolve(
             compose(context.session, context.problems, context.sections.has("view"), context.assets),

@@ -79,6 +79,11 @@ patchedDependencies:
     # aria-expanded="false" and no aria-controls until the next re-render, so a screen reader is
     # told the list is closed. The patch re-renders the combobox once when the id is set
     # (issue #1913).
+    # Its Menu also closes only on an Escape pressed inside the dropdown, and the dropdown's focus trap
+    # moves focus there on a zero-delay timer that WebKit runs only after it draws: on a busy page an
+    # Escape pressed in the first few hundred ms reached the menu's button, the menu stayed open, and
+    # the trap then took focus from wherever the reader had gone. The patch makes Menu.Target close
+    # its open menu on Escape too (issue #11678).
     "@mantine/core@8.3.18": patches/@mantine__core@8.3.18.patch
     # typedoc 0.28.20 (the newest) calls Minimatch#matchOne, which minimatch 11 removed, and the
     # minimatch floor below moves it to 11 (GHSA-g3hv-75wg-m249). The patch asks the same question

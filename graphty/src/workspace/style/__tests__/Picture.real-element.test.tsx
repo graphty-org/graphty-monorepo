@@ -13,16 +13,11 @@ import "@graphty/graphty-element";
 import { afterEach, assert, describe, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import policeUrl from "../__fixtures__/car-kit/police.glb?url";
 import colormapUrl from "../__fixtures__/car-kit/Textures/colormap.png?url";
 import { choose, dropOn, openShapes, written } from "./modelHarness";
 import { quadGlb } from "./quadGlb";
-
-// These tests drive the Style panel the app shows with file styles off; the panel by part of the
-// drawing, which replaces the node tab with them on, is tested in PartsPanel.real-element.test.tsx.
-withoutFeatures(["file-styles"]);
 
 /**
  * A fixture as a file, from the test server.
@@ -259,5 +254,22 @@ describe("pictures on nodes, on the real element", () => {
         });
         assert.lengthOf(session.assets.waiting(), 0, "nothing the reader closed on waits for parts");
         assert.isNull(within(picture).queryByRole("button", { name: "Use police as model" }));
+    });
+
+    it("closes a set picture's pop-over on Escape, keeping the picture", async () => {
+        const { session, tab } = await openShapes([], { "node.shape": "sphere" });
+        const ref = await chooseColormap(await addPicture(tab), session);
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
+        });
+
+        await userEvent.click(page.elementLocator(tab).getByLabelText("Node picture, colormap"));
+        await screen.findByRole("dialog", { name: "Picture" });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => {
+            assert.isNull(screen.queryByRole("dialog", { name: "Picture" }));
+        });
+        assert.equal(written(session, "node.texture"), ref, "the picture stays");
+        assert.isNotNull(within(tab).queryByLabelText("Node picture, colormap"), "and its line");
     });
 });

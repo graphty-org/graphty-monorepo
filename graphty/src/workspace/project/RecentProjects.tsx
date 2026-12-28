@@ -82,6 +82,7 @@ function RemoveDialog({
  * @returns true when the browser has not promised to keep them.
  */
 function useMayBeCleared(asking: boolean): boolean {
+    // on reload: fresh: read: whether the browser may clear kept projects is asked again at start
     const [mayBeCleared, setMayBeCleared] = useState(false);
     useEffect(() => {
         if (!asking) {
@@ -147,7 +148,9 @@ export function RecentProjects({
         removed.current = true;
         void removeRecent(entry);
     };
+    // on reload: fresh: notice: a file found missing is found missing again on the next open, which offers to locate it
     const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
+    // on reload: fresh: request: the Remove question ends unanswered, so the project stays listed and Remove asks again
     const [removing, setRemoving] = useState<RecentProject | null>(null);
     const mayBeCleared = useMayBeCleared(entries.some((entry) => entry.stored === true));
     if (entries.length === 0) {

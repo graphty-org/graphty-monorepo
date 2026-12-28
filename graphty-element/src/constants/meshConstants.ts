@@ -66,7 +66,9 @@ export enum PolyhedronType {
 
 /** Defaults and proportions graphty-element draws edges, arrowheads and line patterns with. */
 export const EDGE_CONSTANTS = {
+    /** An edge line's width when its style sets no `line.width`, in the style's line width units. */
     DEFAULT_LINE_WIDTH: 8,
+    /** White, as a hex color. The element does not read it when it draws: an edge's color comes from its style. */
     DEFAULT_LINE_COLOR: "#FFFFFF",
     /** An arrowhead's width when its style sets none, in world units. */
     DEFAULT_ARROW_WIDTH: 1.25,

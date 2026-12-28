@@ -26,6 +26,7 @@ import { afterEach, assert, describe, it } from "vitest";
 import type { Graphty } from "../../index.js";
 import { operationQueueOf } from "../../src/Graph";
 import { dataManagerInternals } from "../../src/managers/DataManager";
+import { labelAtlasEnabled } from "../../src/meshes/LabelAtlas";
 
 /** The most scene items a label restyle may walk per labeled row; a walk per row would be about as many as rows. */
 const PER_ROW = 16;
@@ -33,6 +34,7 @@ const PER_ROW = 16;
 const cleanups: (() => void)[] = [];
 
 afterEach(() => {
+    labelAtlasEnabled.value = true;
     for (const cleanup of cleanups.splice(0)) {
         cleanup();
     }
@@ -188,8 +190,8 @@ describe("a label restyle on batched rows builds no instance mesh", () => {
     });
 
     // A Babylon mesh is about 7.5 KB of heap even with no geometry: the row's label hangs from an anchor that is no
-    // mesh, so its plane is the only mesh a labeled row adds (issue #10978).
-    it("adds one mesh per row, the label's plane", async () => {
+    // mesh (issue #10978), and its plane is no mesh either (issue #11648), so a labeled row adds none.
+    it("adds no mesh per row", async () => {
         const n = 500;
         const element = await mounted(n);
         const { scene } = element.graph;
@@ -205,13 +207,15 @@ describe("a label restyle on batched rows builds no instance mesh", () => {
 
         const nodes = element.graph.getNodes();
         assert.strictEqual(nodes.filter((node) => node.label !== undefined).length, n, "every node has its label");
-        assert.isAtMost(meshes, n + 16, "meshes the labels added");
+        assert.isAtMost(meshes, 16, "meshes the labels added");
     });
 });
 
 describe("removing many labeled nodes at once", () => {
     it("walks the label textures a few times in all, not once per node", async () => {
         const n = 1000;
+        // Drawn on their own planes, every label keeps its texture: a label the atlas draws lets it go (issue #11648).
+        labelAtlasEnabled.value = false;
         const element = await mounted(n, "objects");
         await label(element);
         assert.strictEqual(element.graph.scene.textures.length >= n, true, "every label has a texture");

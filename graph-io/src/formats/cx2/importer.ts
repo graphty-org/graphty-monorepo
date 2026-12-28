@@ -26,6 +26,7 @@ import {
     type ColumnDecl,
     type ColumnHandle,
     type Dtype,
+    GraphFormatError,
     type GraphMetaPatch,
     type GraphSink,
     INVALID_INDEX,
@@ -138,6 +139,14 @@ export interface Cx2ImportOptions extends CommonImportOptions {
      * @defaultValue "column"
      */
     zAs?: "column" | "position" | undefined;
+    /**
+     * The program the file's style is read as drawn by: `"cytoscape"`, Cytoscape desktop, or `"cytoscape-web"`,
+     * Cytoscape Web (web.cytoscape.org, NDEx's viewer). The two draw one CX2 style differently: Cytoscape Web
+     * centers a node's border on its outline, ignores `EDGE_CURVED` and the arrow sizes, and reads a mapping over
+     * `shared interaction` or `shared name` only when the file holds that column.
+     * @defaultValue "cytoscape"
+     */
+    program?: "cytoscape" | "cytoscape-web" | undefined;
 }
 
 /**
@@ -290,6 +299,32 @@ const USED_OPTIONS: ReadonlySet<keyof CommonImportOptions> = new Set<keyof Commo
     "signal",
     "onProgress",
 ]);
+
+/** The values of the `program` option. */
+const PROGRAMS: readonly string[] = ["cytoscape", "cytoscape-web"];
+
+/**
+ * Checks the `program` option.
+ * @param value - the caller's value
+ * @returns the program, `"cytoscape"` when unset; E_UNSUPPORTED for any other value
+ */
+function programOption(value: unknown): "cytoscape" | "cytoscape-web" {
+    if (value === undefined) {
+        return "cytoscape";
+    }
+    if (value !== "cytoscape" && value !== "cytoscape-web") {
+        throw new GraphFormatError(
+            "E_UNSUPPORTED",
+            `option program: ${JSON.stringify(value)} is not one of ${PROGRAMS.join(", ")}`,
+            {
+                option: "program",
+                found: value,
+                supported: [...PROGRAMS],
+            },
+        );
+    }
+    return value;
+}
 
 /** CX2 has no undirected edge: defaultDirected never applies (reported W_OPTION_IGNORED). */
 const FORMAT_DEFAULTS: ImportFormatDefaults = {
@@ -2650,7 +2685,7 @@ function describeStyle(aspect: string, elements: readonly unknown[]): string {
  */
 export const cx2Importer: GraphImporter<Cx2ImportOptions> = Object.freeze({
     format: CX2_FORMAT,
-    options: Object.freeze(["zAs"]),
+    options: Object.freeze(["zAs", "program"]),
     extensions: Object.freeze([".cx2"]),
     mimeTypes: Object.freeze(["application/json"]),
     styles: readCx2Styles,
@@ -2682,6 +2717,7 @@ export const cx2Importer: GraphImporter<Cx2ImportOptions> = Object.freeze({
     ): Promise<ImportReport> {
         const resolved = resolveImportOptions(options, FORMAT_DEFAULTS);
         const zAs = zAsOption(options?.zAs);
+        const program = programOption(options?.program);
         const report = new ImportReportBuilder(CX2_FORMAT, resolved.errorLimit);
         reportSinkOptions(sink, options, report, true);
         reportUnusedOptions(options, report, USED_OPTIONS);
@@ -2697,6 +2733,7 @@ export const cx2Importer: GraphImporter<Cx2ImportOptions> = Object.freeze({
             visualProperties: doc.opaque.get("visualProperties"),
             visualEditorProperties: doc.opaque.get("visualEditorProperties"),
             weightFrom: resolved.weightFrom,
+            program,
         };
         report.keepForStyles(kept);
         throwIfAborted(resolved.signal);

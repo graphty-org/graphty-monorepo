@@ -624,6 +624,66 @@ describe("checking what the Assistant says", () => {
         await within(log()).findByText(/Odd it is\./);
     });
 
+    it("holds a replacing import as Replace with no second line; Keep this graph declines", async () => {
+        const { session } = await openOn(3);
+        model.turns = [
+            calling("import_data", { action: "import", format: "csv", text: "source,target\nx,y", mode: "replace" }),
+            { text: "Kept.", toolCalls: [] },
+        ];
+        await say("Load this instead");
+        const section = await screen.findByRole("region", { name: "Waiting for you" });
+        await within(section).findByText("Replace this graph's 3 nodes?");
+        // The title, then the buttons: no line between them, and no "1 of 2" while it waits alone.
+        assert.deepEqual(
+            [...section.querySelectorAll("p")].map((each) => each.textContent),
+            ["Replace this graph's 3 nodes?"],
+        );
+        await userEvent.click(
+            page.elementLocator(section).getByRole("button", { name: "Keep this graph", exact: true }),
+        );
+        await within(log()).findByText("Declined. Nothing changed.");
+        assert.strictEqual(session.data.statistics().nodeCount, 3);
+    });
+
+    it("answers a several-choice question with its checkboxes, Answer grayed out until one is picked", async () => {
+        await openOn(3);
+        model.turns = [
+            calling("ask_reader", { question: "Which groups?", choices: ["even", "odd"], multiple: true }),
+            { text: "Both it is.", toolCalls: [] },
+        ];
+        await say("Pick some");
+        await screen.findByRole("group", { name: "Which groups?" });
+        const group = page.getByRole("group", { name: "Which groups?" });
+        // Answer stays grayed out until a choice is picked (a browser click on it does nothing).
+        assert.strictEqual(screen.getByRole("button", { name: "Answer" }).getAttribute("aria-disabled"), "true");
+        await userEvent.click(group.getByRole("checkbox", { name: "even" }));
+        await userEvent.click(group.getByRole("checkbox", { name: "odd" }));
+        await userEvent.click(page.getByRole("button", { name: "Answer", exact: true }));
+        await screen.findByText(/Both it is\./);
+    });
+
+    it("answers from a drop-down when there are six choices, and stacks long choices", async () => {
+        await openOn(3);
+        const long = ["the even-numbered nodes", "the odd-numbered nodes"];
+        model.turns = [
+            calling("ask_reader", { question: "Which letter?", choices: ["a", "b", "c", "d", "e", "f"] }),
+            { text: "E it is.", toolCalls: [] },
+            calling("ask_reader", { question: "Which half?", choices: long }),
+            { text: "Halved.", toolCalls: [] },
+        ];
+        await say("Pick a letter");
+        await screen.findByRole("combobox", { name: "Which letter?" });
+        await userEvent.click(page.getByRole("combobox", { name: "Which letter?" }));
+        await userEvent.click(page.getByRole("option", { name: "e", exact: true }));
+        await userEvent.click(page.getByRole("button", { name: "Answer", exact: true }));
+        await screen.findByText(/E it is\./);
+        await finished();
+
+        await say("Pick a half");
+        const half = await screen.findByRole("radiogroup", { name: "Which half?" });
+        assert.strictEqual(half.getAttribute("data-orientation"), "vertical");
+    });
+
     it("shows the reply beside a request while it waits, and reads once after Remove", async () => {
         await openOn(12);
         model.turns = [
@@ -891,6 +951,40 @@ describe("checking what the Assistant says", () => {
         const section = await screen.findByRole("region", { name: "Waiting for you" });
         await within(section).findByText("Remove 12 nodes?");
     });
+
+    for (const lostSession of [false, true]) {
+        it(`keeps the choices picked on a waiting question across a reload (session storage ${lostSession ? "emptied" : "kept"})`, async () => {
+            // A choice not remembered lives in this tab's session storage, so an emptied one needs it remembered.
+            writeAssistantChoice({ provider: "mock", model: "mock", remember: lostSession });
+            const store = createWorkspaceStore({ project: { name: "Check", id: 1 }, autosave: true });
+            const before = { store, view: render(<Workspace store={store} />) };
+            await userEvent.click(page.getByRole("button", { name: "Assistant", exact: true }));
+            await graph(3);
+            await screen.findByRole("textbox", COMPOSER);
+            model.turns = [
+                calling("ask_reader", { question: "Which colors?", choices: ["red", "green", "blue"], multiple: true }),
+            ];
+            await say("Pick colors");
+            await screen.findByRole("group", { name: "Which colors?" });
+            const asked = page.getByRole("group", { name: "Which colors?" });
+            await userEvent.click(asked.getByRole("checkbox", { name: "red" }));
+            await userEvent.click(asked.getByRole("checkbox", { name: "blue" }));
+
+            const after = await reload(before, { lostSession });
+            if (screen.queryByRole("region", { name: "Assistant" }) === null) {
+                await userEvent.click(page.getByRole("button", { name: "Assistant", exact: true }));
+            }
+            const back = await screen.findByRole("group", { name: "Which colors?" });
+            await waitFor(() => {
+                const checked = within(back)
+                    .getAllByRole<HTMLInputElement>("checkbox")
+                    .filter((box) => box.checked)
+                    .map((box) => box.value);
+                assert.sameMembers(checked, ["red", "blue"]);
+            });
+            after.view.unmount();
+        });
+    }
 
     it("says Working on a slow run, then how it ended, and a failure as an alert", async () => {
         const { store } = await openOn(3);

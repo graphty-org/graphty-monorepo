@@ -80,6 +80,8 @@ export interface StyleValues {
     readonly tool?: StyleTool | null;
     /** Whether the import was given program settings other than its defaults (see `FileStyles`). */
     readonly settingsGiven?: boolean;
+    /** How many times the program's default spacing the file's own layout settings give (see `FileStyles`). */
+    readonly spacingScale?: number | undefined;
     /** The unit of every length; defaults to pixels. */
     readonly units?: "px" | "relative";
     /** The graph's own style. */
@@ -200,6 +202,9 @@ export function planStyles(values: StyleValues, features: StyleFeatures, options
                 dialect: values.dialect ?? null,
                 tool: defaults === null ? null : defaults.tool,
                 ...(values.settingsGiven === true ? { settingsGiven: true } : {}),
+                ...(values.spacingScale === undefined || values.spacingScale === 1
+                    ? {}
+                    : { spacingScale: values.spacingScale }),
             },
             units: { length: units },
             graph: graph,

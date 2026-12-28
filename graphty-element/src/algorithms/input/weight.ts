@@ -164,6 +164,24 @@ export function resolveRunWeight(
     };
 }
 
+/**
+ * A distance reader's reading with the strength it left unread read after all, for an algorithm
+ * that has its own use for a strength (a spanning tree keeps the strongest edges; a route with
+ * `invertStrength` crosses an edge at 1 / weight). Any other reading is returned as it is.
+ * @param reading - What the distance reader reads.
+ * @returns The reading, with a skipped strength read.
+ */
+export function readSkippedStrength(reading: WeightReading): WeightReading {
+    if (reading.skipped?.params.meaning !== "strength") {
+        return reading;
+    }
+
+    const { attribute } = reading.skipped.params as { attribute: string };
+    const weight = Object.freeze({ attribute, meaning: "strength" as const });
+    // The column is read again for this run: the input left it out as unreadable.
+    return { weight, input: weight };
+}
+
 /** What a layout's warning about its weight says: a code and its parameters, never a sentence. */
 interface LayoutWeightWarning {
     readonly code: "W_WEIGHT_MEANING_ASSUMED" | "W_WEIGHT_MEANING_MISMATCH" | "W_WEIGHT_MEANING_MIXED";

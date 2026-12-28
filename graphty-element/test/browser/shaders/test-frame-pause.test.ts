@@ -6,6 +6,11 @@
  * pause on the largest square read as a runaway and refused a cheap shader with `shader.over-budget`
  * (issue #5442, seen under a restricted CPU). The pause here is a jump of the page's clock across one
  * pixel read, so the test spends no real time and does not depend on how fast the machine is.
+ *
+ * The growth rule judges a size against the one before it, and the middle square draws in about the
+ * browser clock's resolution (0 or about 0.1 ms). Before that fix, a 256 px draw of 4-10 ms on a slow
+ * software GPU read as more than 32x growth and refused a cheap shader with `ms: 0` (issue #12043).
+ * Those tests set each square's time, and a refusal names the rule that refused.
  */
 
 import "../../../src/graphty-element";
@@ -13,7 +18,9 @@ import "../../../src/graphty-element";
 import { afterEach, assert, describe, it } from "vitest";
 
 import type { Graphty } from "../../../index.js";
+import type { ShaderProblem } from "../../../src/catalog/shaders";
 import { operationQueueOf } from "../../../src/Graph";
+import { ShaderRuntime } from "../../../src/shaders/runtime/ShaderRuntime";
 
 /** A node surface that compiles and costs next to nothing. */
 const SHADER = `/* graphty-shader 1
@@ -26,6 +33,11 @@ vec4 shade(NodeInput n) {
 
 /** Large enough that, read as shader cost on the largest square, it is over every limit. */
 const PAUSE_MS = 5000;
+
+/** The test frame's per-size timer, as the runtime's prototype holds it. */
+interface Timed {
+    timeSize: (effect: unknown, shader: unknown, size: number) => Promise<number>;
+}
 
 const cleanups: (() => void)[] = [];
 
@@ -84,6 +96,34 @@ function pauseOnRead(element: Graphty, which: number): void {
     });
 }
 
+/**
+ * Make every test frame measure the given time for each square size.
+ * @param times - Milliseconds by square side.
+ */
+function timesBySize(times: Record<number, number>): void {
+    const proto = ShaderRuntime.prototype as unknown as Timed;
+    const real = proto.timeSize;
+    proto.timeSize = (_effect, _shader, size) => Promise.resolve(times[size] ?? 0);
+    cleanups.unshift(() => {
+        proto.timeSize = real;
+    });
+}
+
+/**
+ * Add the shader with each square size timed as given, and expect it refused.
+ * @param times - Milliseconds by square side.
+ * @returns The `shader.over-budget` problem.
+ */
+async function refusedWith(times: Record<number, number>): Promise<ShaderProblem> {
+    const element = await mounted();
+    timesBySize(times);
+    const added = await element.session.shaders.add(SHADER);
+    assert.isFalse(added.ok);
+    const [problem] = added.problems;
+    assert.strictEqual(problem.code, "shader.over-budget");
+    return problem;
+}
+
 describe("a shader's test frame", () => {
     it("accepts a cheap shader when the process pauses while it draws the largest square", async () => {
         const element = await mounted();
@@ -99,5 +139,23 @@ describe("a shader's test frame", () => {
         pauseOnRead(element, 2);
         const added = await element.session.shaders.add(SHADER);
         assert.isTrue(added.ok, JSON.stringify(added));
+    });
+
+    it("accepts a cheap shader whose middle square times below the clock's resolution", async () => {
+        const element = await mounted();
+        timesBySize({ 4: 0, 64: 0.1, 256: 6 });
+        const added = await element.session.shaders.add(SHADER);
+        assert.isTrue(added.ok, JSON.stringify(added));
+    });
+
+    it("refuses runaway growth and says it was the growth rule, with the measured ratio", async () => {
+        const { params } = await refusedWith({ 4: 0.1, 64: 5, 256: 500 });
+        assert.deepInclude(params, { reason: "growth", ratio: 100, allowed: 32 });
+    });
+
+    it("refuses a shader over the frame limit and reports the estimated frame time", async () => {
+        // 6000 ms over 9 draws of 256 x 256 is about 305 ms over the 200 x 150 canvas.
+        const { params } = await refusedWith({ 4: 1, 64: 200, 256: 6000 });
+        assert.deepInclude(params, { reason: "frame-limit", ms: 305, limit: 250 });
     });
 });

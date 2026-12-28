@@ -38,7 +38,7 @@ import { cssWords } from "../../meshes/nodeDecoration";
 import { RESULT_ROOT } from "../results/types";
 import type { CodedFact } from "../shared";
 import { DRAFT_MARKS, DRAFT_PATH } from "../sources/steps/paths";
-import { asColorValue, channelDescriptor, toColorValue } from "./channels";
+import { asColorValue, channelDescriptor, parseShaderParamAddress, toColorValue } from "./channels";
 import type { EncodedValue, PreparedBinding } from "./encoding";
 import type { Layer } from "./Layer";
 import type { SelectorTarget } from "./predicate";
@@ -433,7 +433,7 @@ export interface LegendSources {
      */
     readonly painted?: (layerId: LayerId) => Readonly<Partial<Record<Channel, number>>>;
     /**
-     * Whether a layer is the base look's home (the Everything row while `editableBase` is on):
+     * Whether a layer is the base look's home (the bottom Everything row):
      * its plain values are what the picture looks like when nothing has been said about the data,
      * as a base layer's are, so only what it reads from the data is listed.
      *
@@ -1117,8 +1117,11 @@ function buildBlock(
     const { channel } = prepared;
     const rule = authoredRule(layer, channel);
     const kind = kindOf(prepared, layer);
+    // Only a layer above that paints the channel can show its paint in place of this one's on a row
+    // this layer paints: with none, no row is painted over, and the walk that reads every element's
+    // category is skipped (a label read from each of 50,000 names walked them all, issue #11695).
     const all = markPaintedOver(withListColors(allSwatches(prepared, layer, sources), channel), kind, () =>
-        sources.reach?.(layer.id, channel),
+        paintedAbove(layers, at, channel) ? sources.reach?.(layer.id, channel) : undefined,
     );
     const capped = capSwatches(all);
     const { path, scale } = prepared;
@@ -1158,6 +1161,27 @@ function buildBlock(
     };
     UNCAPPED.set(block, all);
     return block;
+}
+
+/**
+ * Whether an enabled layer above one in the stack paints a channel on the same kind of element.
+ * @param layers - The stack, bottom first.
+ * @param at - Where the layer sits in it.
+ * @param channel - The channel.
+ * @returns True when one does.
+ */
+function paintedAbove(layers: readonly Layer[], at: number, channel: Channel): boolean {
+    const { target } = layers[at];
+    return layers
+        .slice(at + 1)
+        .some(
+            (layer) =>
+                layer.enabled &&
+                layer.target === target &&
+                [...Object.keys(layer.set ?? {}), ...Object.keys(layer.encode ?? {})].some(
+                    (name) => (parseShaderParamAddress(name)?.channel ?? name) === channel,
+                ),
+        );
 }
 
 /**
@@ -1213,10 +1237,6 @@ function capSwatches(all: readonly LegendSwatch[]): { swatches: LegendSwatch[]; 
  * were prepared, except each block's `painted` count, which walks the layer's elements once. The one cost it adds is the sweep that finds a stepped
  * encoding's group boundaries, which is a few hundred calls into a closure per block.
  *
- * THE BASE LAYERS ARE NOT IN IT. A layer of kind "base" is what the picture looks like when
- * nothing has been said about the data, and a legend is a list of the things that HAVE been said.
- * A consumer that wants the defaults too reads `styles.list()`, which has them.
- *
  * A DISABLED LAYER IS NOT IN IT EITHER, because it paints nothing, and a legend row for paint
  * nobody can see is the false claim this whole file is arranged against.
  * @param sources - The stack, the prepared encodings, the scales and the field names.
@@ -1229,7 +1249,7 @@ export function buildLegend(sources: LegendSources): readonly LegendBlock[] {
     for (let at = 0; at < layers.length; at++) {
         const layer = layers[at];
 
-        if (!layer.enabled || layer.kind === "base") {
+        if (!layer.enabled) {
             continue;
         }
 

@@ -134,6 +134,10 @@
                 ]
             }
         },
+        "defaultLookInLayers": {
+            "const": true,
+            "description": "The layers are the project's whole look, its default look (the Everything row) included or deleted by the reader. Absent in a file written before the default look was a saved row: opening it as a project adds the default look beneath its layers."
+        },
         "palettes": {
             "type": "array",
             "items": {

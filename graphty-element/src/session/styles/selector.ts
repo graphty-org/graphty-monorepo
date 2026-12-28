@@ -32,6 +32,7 @@
  * Nothing here reaches Babylon.js, Lit or the DOM.
  */
 
+import { ELEMENT_STATES } from "../../catalog/element-states";
 import { parseScope } from "../../catalog/sets/parse";
 import type {
     EdgeId,
@@ -150,17 +151,6 @@ export type Selector =
      * @beta
      */
     | { readonly match: "type"; readonly types: readonly string[] };
-
-/** Every element state, for a refusal that lists what was allowed. */
-const ELEMENT_STATES: readonly ElementState[] = [
-    "selected",
-    "hovered",
-    "ghosted",
-    "filteredOut",
-    "outsideWindow",
-    "pinned",
-    "peeked",
-];
 
 /** The path list every selector that reads no column shares. */
 const EMPTY_PATHS: readonly Path[] = Object.freeze([]);

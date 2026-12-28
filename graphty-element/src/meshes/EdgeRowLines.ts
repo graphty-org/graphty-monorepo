@@ -72,6 +72,9 @@ const NO_LINE = -1;
 /** The node rows that moved: a flag a row, 1 for moved; true for every row; null for none. */
 type MovedEnds = Uint8Array | true | null;
 
+/** Floats a curve's box takes in {@link LineColumns.box}. */
+const BOX_FLOATS = 6;
+
 /** The first rows the line columns hold before they grow. */
 const FIRST_ROWS = 1024;
 
@@ -96,12 +99,15 @@ class LineColumns {
     /**
      * Each row's curve, empty until a row draws one ({@link LineColumns.holdCurves}), so straight lines keep nothing
      * for them: 1 for a curve; its block in the route table (-1 for none) and the points written there; and the
-     * entries past its first its run took, {@link RUN} a row, -1 for none. Read past its end as no curve.
+     * entries past its first its run took, {@link RUN} a row, -1 for none. Read past its end as no curve. `box` holds
+     * the box in graph-root's space around a curve's points, {@link BOX_FLOATS} a row (least x, y, z, then most), so
+     * an edge pick away from a curve reads none of its points (issue #11870).
      */
     curve = new Uint8Array(0);
     route = new Int32Array(0);
     points = new Int32Array(0);
     runs = new Int32Array(0);
+    box = new Float32Array(0);
 
     /** Size the curve columns to the line columns, the first time a row draws a curve. */
     holdCurves(): void {
@@ -115,10 +121,13 @@ class LineColumns {
             points.set(this.points);
             const runs = new Int32Array(rows * RUN).fill(-1);
             runs.set(this.runs);
+            const box = new Float32Array(rows * BOX_FLOATS);
+            box.set(this.box);
             this.curve = curve;
             this.route = route;
             this.points = points;
             this.runs = runs;
+            this.box = box;
         }
     }
 
@@ -439,6 +448,22 @@ export class EdgeRowLines implements StraightPieceHolder {
     }
 
     /**
+     * One end's node row of an edge row's line, with no array made: what the label pass reads for each of the
+     * edges a batch draws with no `Edge`.
+     * @param row - The edge row.
+     * @param end - 0 for its source, 1 for its target.
+     * @returns The node row, or -1 for a row not drawn here.
+     * @internal
+     */
+    endRow(row: number, end: 0 | 1): number {
+        const { lines } = this;
+        if (!lines.has(row)) {
+            return -1;
+        }
+        return end === 0 ? lines.source[row] : lines.target[row];
+    }
+
+    /**
      * Visit each shown row line, in row order, with no object made per row: what an edge pick measures for the
      * edges drawn with no `Edge`.
      * @param visit - Given the edge row and its source and target node rows.
@@ -473,15 +498,26 @@ export class EdgeRowLines implements StraightPieceHolder {
      * `Edge`.
      * @param visit - Given the edge row and its points in graph-root's space, four floats a point (x, y, z, then 0).
      * @param only - Visit only these edge rows; every row when absent.
+     * @param near - Asked first with the box around a curve's points in graph-root's space (least x, y, z, then most,
+     *   at `at` in `box`): a curve it answers false for is skipped with none of its points read.
      */
-    forEachShownCurve(visit: (row: number, points: Float32Array) => void, only?: Iterable<number>): void {
+    forEachShownCurve(
+        visit: (row: number, points: Float32Array) => void,
+        only?: Iterable<number>,
+        near?: (box: Float32Array, at: number) => boolean,
+    ): void {
         if (this.curves === 0) {
             return;
         }
 
         const { lines } = this;
         const each = (row: number): void => {
-            if (lines.curved(row) && lines.hidden[row] === 0 && lines.route[row] >= 0) {
+            if (
+                lines.curved(row) &&
+                lines.hidden[row] === 0 &&
+                lines.route[row] >= 0 &&
+                (near === undefined || near(lines.box, row * BOX_FLOATS))
+            ) {
                 visit(row, this.batches[lines.batchOf[row]].routePoints(lines.route[row], lines.points[row]));
             }
         };
@@ -1064,6 +1100,9 @@ export class EdgeRowLines implements StraightPieceHolder {
 
             lines.route[row] = route;
             lines.points[row] = points === null ? 0 : points.length / 3;
+            if (points !== null) {
+                boxAround(points, lines.box, row * BOX_FLOATS);
+            }
             const at = Math.max(route, 0);
             const parts = Math.ceil((span?.pieces ?? 0) / CURVE_STRIDE);
             batch.setCurve(piece, 0, span, at);
@@ -1186,6 +1225,7 @@ export class EdgeRowLines implements StraightPieceHolder {
         lines.route[edge] = from.route[row];
         lines.points[edge] = from.points[row];
         lines.runs.set(run, edge * RUN);
+        lines.box.set(from.box.subarray(row * BOX_FLOATS, row * BOX_FLOATS + BOX_FLOATS), edge * BOX_FLOATS);
     }
 
     /**
@@ -1418,5 +1458,22 @@ export class EdgeRowLines implements StraightPieceHolder {
             }
         });
         return rows;
+    }
+}
+
+/**
+ * Write the box around a path's points, least x, y, z then most, at `at` in `into`.
+ * @param points - The points, flat (x, y, z) triples.
+ * @param into - The array to write it into.
+ * @param at - Where in it.
+ */
+function boxAround(points: readonly number[], into: Float32Array, at: number): void {
+    into.fill(Infinity, at, at + 3);
+    into.fill(-Infinity, at + 3, at + 6);
+    for (let k = 0; k < points.length; k += 3) {
+        for (let axis = 0; axis < 3; axis++) {
+            into[at + axis] = Math.min(into[at + axis], points[k + axis]);
+            into[at + 3 + axis] = Math.max(into[at + 3 + axis], points[k + axis]);
+        }
     }
 }

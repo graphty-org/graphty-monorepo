@@ -65,7 +65,7 @@ async function openLayer(
             { mode: "merge" },
         );
     }
-    await session.config.set({ startingRows: true, editableBase: true, runPlacement: "top" });
+    await session.config.set({ startingRows: true, hideUnpainted: true, runPlacement: "top" });
     await session.styles.add({
         name: "Paint",
         target: "node",

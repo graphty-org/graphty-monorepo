@@ -18,6 +18,7 @@ import type { AiEffect, AiResultCode, AiResultParams, AiTarget } from "../catalo
 import type { AiEvent } from "../events";
 import { GraphtyLogger, type Logger } from "../logging";
 import type { GraphSession, HistoryStepId, TransactionScope } from "../session/types";
+import { pushAll } from "../utils/pushAll";
 import type { AiStatusManager } from "./AiStatus";
 import type { CommandRegistry } from "./commands";
 import type { CommandContext, CommandResult, GraphCommand } from "./commands/types";
@@ -810,7 +811,7 @@ async function runInTransaction(
         measured.removeNodes += result.measure?.removeNodes ?? 0;
         measured.removeEdges += result.measure?.removeEdges ?? 0;
         measured.changedValues += result.measure?.changedValues ?? 0;
-        affected.push(...(result.affectedNodes ?? []));
+        pushAll(affected, result.affectedNodes ?? []);
         targets.push(...(result.target === undefined ? [] : [result.target]));
     }
 

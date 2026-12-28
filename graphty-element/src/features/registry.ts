@@ -9,7 +9,7 @@
  */
 
 /** The id of an experiment, as `features="..."` and `createGraphSession({ features })` take it. */
-export type FeatureId = "data-management" | "location-map" | "file-styles" | "source-steps" | "source-references";
+export type FeatureId = "data-management" | "location-map" | "source-steps" | "source-references";
 
 /** One experiment this build can switch on. */
 export interface FeatureDescriptor {
@@ -25,9 +25,6 @@ export interface FeatureDescriptor {
 
 /** Every experiment this build can switch on. */
 export const FEATURES: readonly FeatureDescriptor[] = Object.freeze([
-    // Reading and writing the styles other programs write into graph files, and every style channel
-    // and value added to draw them.
-    { id: "file-styles", plainName: "File styles", issue: 706, since: "2026-11-06" },
     // Sources kept as read and the graph rebuilt from ordered steps (design
     // design/data/multiple-data-sources-design.md, stage 1); off, loads, joins and saved files are
     // as before. `all` does not switch it on (features/resolve.ts); name it to try it.
@@ -46,4 +43,5 @@ export const GRADUATED_FEATURES: readonly string[] = Object.freeze([
     "assistant",
     "save-files-v2",
     "cosmograph",
+    "file-styles",
 ]);

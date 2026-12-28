@@ -12,14 +12,10 @@ import "@graphty/graphty-element";
 import { assert, describe, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import { withoutFeatures } from "../../../test/features";
 import { screen, waitFor, within } from "../../../test/test-utils";
 import policeUrl from "../__fixtures__/car-kit/police.glb?url";
 import { addModel, choose, openCustom, openShapes, previewOf, written } from "./modelHarness";
 import { dotPng, quadGlb } from "./quadGlb";
-
-// The Style panel the app shows with file styles off, as CustomModelDialog.real-element.test.tsx drives it.
-withoutFeatures(["file-styles"]);
 
 /**
  * quad.glb, as a chosen file.

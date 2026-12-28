@@ -92,10 +92,10 @@ const PANEL_IDS: ReadonlySet<string> = new Set([
 /**
  * The id `panel_opened` sends for a dialog id, place or page.
  * @param id - the store's value.
- * @returns the id, "settings" for any `settings:<tab>`, else "other".
+ * @returns the id, the dialog's own for `settings:<tab>` and `shortcuts:<group>`, else "other".
  */
 export function panelId(id: string): string {
-    const base = id.startsWith("settings:") ? "settings" : id;
+    const [base] = id.split(":");
     return PANEL_IDS.has(base) ? base : "other";
 }
 

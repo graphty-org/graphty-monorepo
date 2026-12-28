@@ -6,7 +6,7 @@
 import type { GraphSession, SourceDraft, SourceStepRow } from "@graphty/graphty-element/session";
 import { StrictMode } from "react";
 import { assert } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { panelsCaughtUp, render, screen, waitFor, within } from "../../../test/test-utils";
 import { createWorkspaceStore, type WorkspaceStore } from "../../state/store";
@@ -70,6 +70,47 @@ export async function emptyProject(strict = false): Promise<{ store: WorkspaceSt
         throw new Error("the element never came up");
     }
     return { store, session };
+}
+
+/**
+ * People in the graph as type person, other files staged in order, and the workspace opened with Shift+J.
+ * @param people - the people file's contents, keyed by badge.
+ * @param files - the other files' names and contents.
+ * @returns the session, and the workspace.
+ */
+export async function peopleAnd(
+    people: string,
+    ...files: readonly (readonly [name: string, text: string])[]
+): Promise<{ session: GraphSession; modal: HTMLElement }> {
+    await page.viewport(1280, 1000);
+    const { store, session } = await emptyProject();
+    await session.data.import(
+        { type: "csv", config: { data: people }, name: "people.csv" },
+        { key: "badge", type: "person" },
+    );
+    store.set({ dockOpen: false, dockMaximized: false });
+    for (const [name, text] of files) {
+        await stageFile(name, text);
+        await screen.findByRole("listitem", { name });
+    }
+    return { session, modal: await openJoins() };
+}
+
+/**
+ * Presses the header of a field in a source's table, as a reader picks a field there.
+ * @param modal - the workspace.
+ * @param name - the table.
+ * @param field - the field.
+ */
+export async function pressHeader(modal: HTMLElement, name: string, field: string): Promise<void> {
+    const grid = within(modal).getByRole("grid", { name });
+    const header = within(grid)
+        .getAllByRole("columnheader")
+        .find((each) => new RegExp(`(^|Matched|suggested)${field}( |$)`).test(each.textContent ?? ""));
+    if (header === undefined) {
+        throw new Error(`no header for ${field}`);
+    }
+    await userEvent.click(page.elementLocator(header).getByRole("button"));
 }
 
 /**

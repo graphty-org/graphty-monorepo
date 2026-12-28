@@ -211,7 +211,6 @@ describe("panel shadow", () => {
         labels.push(plain, shadowed);
         const height = (l: RichTextLabel): number => {
             const bounds = l.textBounds;
-            l.labelMesh?.refreshBoundingInfo();
             const plane = (l.labelMesh?.getBoundingInfo().boundingBox.extendSize.y ?? 0) * 2;
 
             return (bounds.bottom - bounds.top) * plane;
